@@ -352,4 +352,5 @@ Related Architecture Docs:
 
 Related Commits:
 
-- backlog closeout enforcement commit
+- `test: enforce backlog closeout MP-005`
+- `test: tighten backlog closeout validation MP-005`

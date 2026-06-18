@@ -36,5 +36,10 @@ test("done backlog tasks have validation and related commit records", () => {
     assert.ok(relatedCommits, `${task.id} must record related commits`);
     assert.doesNotMatch(relatedCommits, /\bpending\b/i, `${task.id} must not have pending related commits`);
     assert.doesNotMatch(relatedCommits, /\bnone yet\b/i, `${task.id} must not have empty related commits`);
+    assert.doesNotMatch(
+      relatedCommits,
+      /\b(closeout|enforcement|implementation|follow-up|cleanup|later)\s+commit\b/i,
+      `${task.id} must not use a generic commit placeholder`
+    );
   }
 });
