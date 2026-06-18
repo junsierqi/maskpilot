@@ -1,0 +1,28 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "baseUrl": ".",
+    "paths": {
+      "@maskpilot/workspace-core": ["src/workspace-core/index.ts"],
+      "@maskpilot/profile-core": ["src/profile-core/index.ts"],
+      "@maskpilot/fingerprint-core": ["src/fingerprint-core/index.ts"],
+      "@maskpilot/browser-storage": ["src/browser-storage/index.ts"],
+      "@maskpilot/proxy-core": ["src/proxy-core/index.ts"],
+      "@maskpilot/runtime-settings": ["src/runtime-settings/index.ts"],
+      "@maskpilot/browser-bridge": ["src/browser-bridge/index.ts"],
+      "@maskpilot/browser-carriers": ["src/browser-carriers/index.ts"],
+      "@maskpilot/runtime-adapter": ["src/runtime-adapter/index.ts"],
+      "@maskpilot/automation-api": ["src/automation-api/index.ts"],
+      "@maskpilot/diagnostics-center": ["src/diagnostics-center/index.ts"],
+      "@maskpilot/desktop-ui": ["src/desktop-ui/index.ts"],
+      "@maskpilot/persistence": ["src/persistence/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "tests/**/*.ts"]
+}

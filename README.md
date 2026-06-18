@@ -32,6 +32,18 @@ Read these documents before changing code:
 
 Engineering documentation is English-only and is the source of truth. User documentation can be localized under `docs/user/<locale>`.
 
+## Development
+
+Baseline commands:
+
+```text
+npm install
+npm run typecheck
+npm test
+```
+
+Source directories must use the approved module paths under `src/`. See [Module Boundaries](docs/engineering/02-module-boundaries.md) and [Development Rules](docs/engineering/03-development-rules.md).
+
 ## Language Policy
 
 - Code comments: English by default.

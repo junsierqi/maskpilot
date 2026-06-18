@@ -172,7 +172,7 @@ Related Commits:
 
 ### MP-003 Rebuild fingerprint architecture records
 
-Status: In Progress
+Status: Done
 
 Primary Module: Fingerprint Core
 
@@ -229,3 +229,72 @@ Related Architecture Docs:
 Related Commits:
 
 - pending
+
+### MP-004 Establish project skeleton and tooling
+
+Status: In Progress
+
+Primary Module: Governance
+
+Affected Modules:
+
+- Governance
+- Workspace Core
+- Profile Core
+- Fingerprint Core
+- Browser Storage
+- Proxy Core
+- Runtime Settings
+- Browser Bridge
+- Browser Carriers
+- Runtime Adapter
+- Automation API
+- Diagnostics Center
+- Desktop UI
+- Persistence Infrastructure
+
+Goal:
+
+Create the first runnable engineering skeleton using the approved module paths, TypeScript baseline, npm scripts, and validation commands.
+
+Acceptance:
+
+- MP-004/A1: Root tooling files exist for npm and TypeScript.
+- MP-004/A2: Source directories use only approved module paths.
+- MP-004/A3: Alias directories such as `carrier/`, `storage/`, `storage-state/`, or `persistence-infrastructure/` are not created.
+- MP-004/A4: `npm run typecheck` succeeds.
+- MP-004/A5: `npm test` succeeds or reports a concrete unverified reason.
+- MP-004/A6: README documents the baseline development commands.
+
+Discoveries:
+
+- MP-004/D1: Existing reference material uses npm and TypeScript. The new project should keep current MaskPilot module paths instead of reproducing the previous package layout.
+
+Iterations:
+
+- MP-004/I1: Create minimal TypeScript project skeleton.
+
+Risks:
+
+- MP-004/R1: Tooling should remain minimal until the first real module needs additional build, lint, test, desktop, or runtime dependencies.
+
+Validation:
+
+- MP-004/V1: Passed. `npm install` completed and produced a minimal npm lockfile.
+- MP-004/V2: Passed. `npm run typecheck` completed successfully.
+- MP-004/V3: Passed. `npm test` completed successfully with the module path guard test.
+- MP-004/V4: Passed. Source directory scan confirmed only approved module paths exist under `src/`.
+
+Follow-up Tasks:
+
+- none
+
+Related Architecture Docs:
+
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+
+Related Commits:
+
+- pending project skeleton commit
