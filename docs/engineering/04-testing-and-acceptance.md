@@ -128,6 +128,15 @@ Validate:
 - Audit.
 - Reports.
 
+Minimum diagnostics reports must keep these records separate:
+
+- Planned configuration: what Browser Bridge intended for a profile action.
+- Carrier evidence: what Browser Carriers attempted or applied.
+- Observed evidence: what the browser or external evidence source reported.
+- Acceptance: the pass, fail, partial, pending or unverified summary.
+
+Planned configuration is not proof by itself. It may keep a report pending when no carrier or browser evidence exists, but it must not make a report pass without evidence.
+
 ### Desktop UI
 
 Validate:

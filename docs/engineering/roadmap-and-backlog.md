@@ -739,7 +739,7 @@ Related Commits:
 
 ### MP-011 Establish Diagnostics Center acceptance model
 
-Status: Ready
+Status: Done
 
 Primary Module: Diagnostics Center
 
@@ -770,11 +770,17 @@ Acceptance:
 
 Discoveries:
 
-- MP-011/D1:
+- MP-011/D1: Diagnostics Center can consume Browser Bridge plans and Browser Carriers results without importing product configuration modules directly.
+- MP-011/D2: Planned configuration is not proof by itself. It can explain intent and keep a report pending when no evidence exists, but acceptance must come from carrier or observed browser evidence.
+- MP-011/D3: UI/API projections should render diagnostics reports and rows without owning analysis rules.
 
 Iterations:
 
-- MP-011/I1:
+- MP-011/I1: Added DiagnosticReportInput, BrowserObservation, DiagnosticReport, PlannedConfigurationEvidence, CarrierEvidenceRecord, DiagnosticAcceptance, and DiagnosticViewModel.
+- MP-011/I2: Added report builder, acceptance summarizer, carrier-result mapping, and UI/API view model projection.
+- MP-011/I3: Added TypeScript contract coverage for report and view model shapes.
+- MP-011/I4: Added runtime boundary tests that prevent Diagnostics Center from importing product configuration modules or owning profile, fingerprint, bridge, or carrier operations.
+- MP-011/I5: Updated testing and acceptance standards to define the minimum diagnostics report separation.
 
 Risks:
 
@@ -782,11 +788,14 @@ Risks:
 
 Validation:
 
-- MP-011/V1:
+- MP-011/V1: Passed. `npm test` completed successfully.
+- MP-011/V2: Passed. TypeScript contract validates Diagnostics report, browser observation, and view model shapes.
+- MP-011/V3: Passed. Runtime boundary test confirms Diagnostics Center does not import Profile Core, Fingerprint Core, Browser Storage, Proxy Core, or Runtime Settings.
+- MP-011/V4: Passed. Runtime boundary test confirms Diagnostics Center owns evidence and acceptance only.
 
 Follow-up Tasks:
 
-- MP-011/F1:
+- MP-011/F1: MP-025 should add audit and launch logs as diagnostics evidence inputs without treating logs as diagnostics reports.
 
 Related Architecture Docs:
 
@@ -796,7 +805,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(diagnostics): establish acceptance model MP-011`
 
 ### MP-012 Establish Automation API minimum boundary
 
