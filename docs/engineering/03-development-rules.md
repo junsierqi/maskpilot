@@ -1,0 +1,222 @@
+# Development Rules
+
+This document defines standing engineering constraints. Task records belong in `roadmap-and-backlog.md`. Fingerprint capability schemes belong in `fingerprint-implementation-matrix.md`. Browser Bridge and Browser Carriers design belongs in `chromium-bridge-architecture.md`.
+
+## Language Rules
+
+Default language is English.
+
+- Code comments: English.
+- Technical documentation: English.
+- Commit messages: English.
+- API names: English.
+- Schema keys: English.
+- Error codes: English.
+- Log keys: English.
+- Test names: English.
+
+Localized user documentation must live under `docs/user/<locale>`.
+
+## Hard Rules
+
+- No UI business logic.
+- No hardcoded user-facing UI text.
+- No new fingerprint behavior without Fingerprint Core ownership.
+- No carrier behavior without Browser Bridge planning.
+- No carrier mechanism may shape the fingerprint data model.
+- No carrier mechanism may bypass Browser Bridge.
+- No Automation API shortcut may bypass Profile Core, Fingerprint Core, or Browser Bridge.
+- No new top-level concept without ownership review.
+- No completion claim without validation or explicit unverified status.
+- No commit without diff review and validation summary.
+- No imported unapproved terminology or implementation shortcut without architecture classification.
+- No tracked task without `roadmap-and-backlog.md` status and validation updates.
+- No fingerprint implementation scheme change without `fingerprint-implementation-matrix.md` updates.
+- No Browser Bridge or Browser Carriers design change without `chromium-bridge-architecture.md` updates.
+- No engineering document creation, split, merge, rename, deletion or responsibility change unless the maintainer explicitly asks for that documentation-structure change in the current task.
+
+Small changes do not need a backlog task only when they do not affect behavior, architecture, schema, API, UI workflow, runtime execution, persistence, diagnostics, acceptance, or release output.
+
+Reference material is not product history. Public tasks, commits, and engineering docs must describe current MaskPilot goals, modules, and acceptance criteria, not implementation sourcing.
+
+## Architecture Exception Rule
+
+An exception is allowed when existing modules cannot cover a new requirement.
+
+The exception proposal must explain:
+
+- Why existing modules are insufficient.
+- What data the new concept owns.
+- What lifecycle it owns.
+- What API boundary it owns.
+- What permissions or policies it owns.
+- What tests and acceptance criteria it requires.
+- What existing modules it affects.
+- Whether it can start as a sub-capability instead of a new top-level module.
+
+## UI Rules
+
+Desktop UI renders view models or API projections.
+
+Desktop UI may own:
+
+- Layout.
+- Theme.
+- Interaction.
+- i18n.
+- Presentation state.
+
+Desktop UI must not own:
+
+- Fingerprint validation.
+- Browser execution planning.
+- Carrier behavior.
+- Runtime launch logic.
+- Profile persistence semantics.
+- Diagnostics analysis rules.
+
+User-facing strings must go through localization infrastructure once UI implementation exists. Hardcoded user-facing text is allowed only in temporary prototypes that are not committed as product UI.
+
+## Profile Rules
+
+Profile Core is the entry point for launch and management.
+
+Profile may bind:
+
+- Fingerprint.
+- Browser Storage.
+- Proxy.
+- Runtime Settings.
+- Workspace.
+
+Profile must not store temporary runtime details that belong to runtime state, diagnostics, or audit.
+
+Profile is a durable product asset. It should bind related resources by ID or stable reference rather than duplicating their internal data unless a versioned snapshot is explicitly required.
+
+## Fingerprint Rules
+
+Fingerprint Core owns stable fingerprint data.
+
+New fingerprint fields must define:
+
+- Schema key.
+- Type.
+- Default behavior.
+- Validation.
+- Migration strategy.
+- Coherence rules.
+- Diagnostics expectations.
+
+Fingerprint Core must not depend on patch, hook, inject, CDP, args, or proxy implementation details.
+
+Fingerprint implementation schemes must be recorded in `fingerprint-implementation-matrix.md`.
+
+Fingerprint templates should keep coherent groups together:
+
+- OS.
+- Browser family and major version.
+- UA and Client Hints.
+- Locale and timezone.
+- Screen, viewport and DPR.
+- Hardware.
+- Fonts.
+- Graphics.
+- Media and capability policy.
+- Network-related expectations.
+
+Standalone overrides are allowed only when validation and diagnostics can explain the risk.
+
+## Browser Carriers Rules
+
+Browser Carriers own execution mechanisms only.
+
+Browser Carriers are the implementation carriers selected by Browser Bridge. They are not an independent product path.
+
+Carrier categories:
+
+- Patch.
+- Hook.
+- Inject.
+- CDP.
+- Args.
+- Proxy.
+
+Carrier names may appear in execution plans, diagnostics evidence, and runtime logs. They must not become product-level data models.
+
+Adding a carrier behavior requires:
+
+- Browser Bridge plan.
+- Clear owning input from Fingerprint Core, Proxy Core, Runtime Settings, or Browser Storage.
+- Runtime Adapter impact analysis.
+- Diagnostics evidence.
+- Test or validation path.
+- Backlog task update.
+
+Source directories under `src/` should follow official module names in kebab-case unless a shorter approved path is documented in module boundaries.
+
+Required source paths:
+
+- `src/browser-bridge/` for Browser Bridge.
+- `src/browser-carriers/` for Browser Carriers.
+- `src/browser-storage/` for Browser Storage.
+- `src/persistence/` for Persistence Infrastructure.
+
+Do not introduce aliases such as `carrier-layer/`, `carrier/`, `carriers/`, `browser-carrier/`, `storage-state/`, `storage/`, `storage-layer/`, or `persistence-infrastructure/`.
+
+## Automation Rules
+
+Automation API is a first-class product surface.
+
+Automation may expose:
+
+- Local API.
+- SDK.
+- Agent Tool API.
+- Browser Control API.
+- MCP.
+- OpenAPI contract.
+
+Automation must not:
+
+- Launch non-MaskPilot browsers as the product path.
+- Expose raw CDP as a stable public contract without a separate approved decision.
+- Bypass Profile Core, Fingerprint Core, Browser Bridge or Diagnostics Center.
+- Hide security or audit risks.
+
+Agent tools must be bounded, schema-defined and auditable.
+
+## Diagnostics Rules
+
+Diagnostics Center is the acceptance center.
+
+Diagnostics should explain:
+
+- Expected profile configuration.
+- Actual browser-observed value.
+- Carrier or runtime mechanism used.
+- Evidence source.
+- Pass, warn, fail or unverified status.
+- Known limitations and reopen conditions.
+
+Logs are inputs to Diagnostics Center. They are not a replacement for diagnostics evidence.
+
+## Documentation Rules
+
+Main documentation must be English.
+
+Localized user documentation must be placed under `docs/user/<locale>`.
+
+Architecture docs must use official module names consistently.
+
+Unapproved terminology must not be promoted to official terms without ownership review.
+
+Engineering documents should be split by purpose:
+
+- Stable project purpose and module architecture in `00` through `02`.
+- Standing development rules in `03-development-rules.md`.
+- Testing and acceptance standards in `04-testing-and-acceptance.md`.
+- Fingerprint implementation schemes in `fingerprint-implementation-matrix.md`.
+- Browser Bridge and Browser Carriers design in `chromium-bridge-architecture.md`.
+- The task ledger in `roadmap-and-backlog.md`, listed last in the documentation index.
+
+Changing this documentation structure is itself a Governance task. The maintainer must explicitly ask for the documentation-structure change before files are added, removed, split, merged, renamed or repurposed. After confirmation, record the task in `roadmap-and-backlog.md`.

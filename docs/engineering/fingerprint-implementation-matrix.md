@@ -1,0 +1,91 @@
+# Fingerprint Implementation Matrix
+
+This file is the long-lived scheme record for fingerprint capabilities.
+
+It records what each fingerprint capability is, who owns it, how it maps into Browser Bridge planning, which carrier mechanisms may execute it, what diagnostics prove it, and when work should reopen.
+
+It is not the task ledger. Task status, iterations, validation runs, risk updates, and related commits belong in `roadmap-and-backlog.md`.
+
+## Ownership Rules
+
+- Fingerprint Core owns stable fingerprint data, schema, defaults, validation, migrations, and coherence rules.
+- Browser Bridge translates profile-owned fingerprint configuration into browser execution through mapping, orchestration, carrier selection, and an ExecutionPlan output.
+- Browser Carriers execute patch, hook, inject, CDP, args, and proxy mechanisms.
+- Runtime Adapter integrates the plan with a concrete browser runtime.
+- Diagnostics Center proves expected versus observed browser behavior.
+- Desktop UI and Automation API expose controlled projections only after schema, bridge, carrier, and diagnostics ownership are clear.
+
+Carrier mechanisms must not become product-level data models. A fingerprint field is justified by product data and diagnostics, not by the existence of an easy hook or patch.
+
+## Capability Matrix
+
+| Capability | Owner | Observable Category | Bridge Group | Carrier Strategy | Diagnostics / Acceptance | Gap / Reopen Condition |
+| --- | --- | --- | --- | --- | --- | --- |
+| User agent and browser version | Fingerprint Core | navigator / headers | Identity Bridge | Patch, hook, CDP headers, args where required | JS UA, UA-CH, request headers, version coherence | Reopen when Chromium version changes UA-CH behavior |
+| Client Hints | Fingerprint Core | navigator / headers | Identity Bridge | Patch, hook, CDP headers | `navigator.userAgentData`, low/high entropy hints, request headers | Reopen when new hints ship or permission behavior changes |
+| Accept-Language and navigator languages | Fingerprint Core | locale/time | Locale/Time Bridge | Patch, hook, CDP headers, args when available | JS languages, request header, Intl locale consistency | Reopen when browser locale paths diverge |
+| Timezone | Fingerprint Core | locale/time | Locale/Time Bridge | CDP emulation, hook fallback | Intl timezone, Date offset, diagnostics timestamp sample | Reopen when CDP timezone override is unavailable |
+| Geolocation | Fingerprint Core / Runtime Settings | location | Locale/Time Bridge | CDP geolocation, permission control | Coordinates, permission state, error behavior | Reopen when permission UX changes |
+| Screen, viewport, DPR | Fingerprint Core / Runtime Settings | screen/display | Config Bridge | Args, CDP emulation, hook | `screen`, viewport, DPR, outer/inner size coherence | Reopen when window manager or headless behavior changes |
+| Hardware concurrency and device memory | Fingerprint Core | hardware | Capability Bridge | Hook, patch where stable | JS values and coherence with profile template | Reopen when native value leaks through workers |
+| Platform and OS fields | Fingerprint Core | navigator | Identity Bridge | Patch, hook | `platform`, UA OS, CH platform, Intl and fonts coherence | Reopen for mobile emulation claims |
+| WebGL vendor, renderer, parameters | Fingerprint Core | graphics | Graphics Bridge | Patch plus runtime hook | GL vendor/renderer, parameters, extensions, shader precision | Reopen when new WebGL paths bypass hooks |
+| WebGPU exposure | Fingerprint Core | graphics | Graphics Bridge | Hook or capability policy | API presence, adapter exposure, diagnostics warning | Reopen when stable spoofing evidence exists |
+| Canvas readback | Fingerprint Core | canvas/audio/layout | Graphics Bridge | Patch and hook | Canvas samples, readback hash, text rendering sample | Reopen when encoding path bypasses readback |
+| Audio fingerprint | Fingerprint Core | canvas/audio/layout | Capability Bridge | Hook | OfflineAudioContext sample hash and stability | Reopen when output diverges across runs |
+| Fonts | Fingerprint Core | font/text | Font/Text Bridge | Patch, hook, profile font set | font availability probes, text metrics, fallback behavior | Reopen when OS font fallback leaks |
+| Text and ClientRects metrics | Fingerprint Core | font/text / layout | Font/Text Bridge | Hook, patch when needed | DOMRect samples, text metrics, zoom/DPR coherence | Reopen when layout engine upgrade changes metrics |
+| Plugins, MIME types, PDF viewer | Fingerprint Core | media/capability | Capability Bridge | Hook, patch | `navigator.plugins`, MIME types, PDF viewer presence | Reopen when Chromium plugin model changes |
+| Media devices | Fingerprint Core / Runtime Settings | media/capability | Capability Bridge | Hook, permission control | device enumeration shape, permission behavior | Reopen when real-device passthrough is required |
+| Speech synthesis | Fingerprint Core | media/capability | Capability Bridge | Hook | voice list shape and locale coherence | Reopen when OS voices leak |
+| Permissions | Runtime Settings / Fingerprint Core | capability | Capability Bridge | CDP permission control, hook where needed | permissions API state and browser prompt behavior | Reopen when permission state diverges from runtime settings |
+| WebRTC IP policy | Proxy Core / Runtime Settings | network | Network Identity Bridge | Args, prefs, hook, proxy policy | ICE candidates, local IP exposure, relay policy | Reopen with endpoint-backed leak evidence |
+| Proxy consistency | Proxy Core | network | Network Identity Bridge | Proxy config, diagnostics-only endpoint checks | exit IP, DNS/TLS/QUIC evidence where available | Reopen when network-layer evidence conflicts |
+| Service worker navigator inheritance | Fingerprint Core / Runtime Adapter | worker | Context Propagation Bridge | Patch, inject, hook | worker navigator sample equals page expectations | Reopen when worker context misses a capability |
+| Dedicated/shared worker propagation | Fingerprint Core / Runtime Adapter | worker | Context Propagation Bridge | Inject and hook wrappers | worker samples for navigator, screen, locale, graphics where available | Reopen when new worker creation paths appear |
+| Automation indicators | Runtime Adapter / Diagnostics Center | automation | Capability Bridge | Args, inject, hook, diagnostics | webdriver, automation side-channel checks, warning status | Reopen when diagnostics detect new automation leakage |
+| High-signal APIs | Fingerprint Core / Diagnostics Center | capability | Capability Bridge | Hook, policy, diagnostic-only | API presence, allowed/blocked policy, evidence status | Reopen when an API becomes controllable with evidence |
+
+## Record Format For New Capabilities
+
+New capability records must include:
+
+- Capability name.
+- Owning module.
+- Observable category.
+- Schema key or explicit reason for diagnostic-only status.
+- Coherence rules.
+- Browser Bridge group.
+- Carrier strategy.
+- Runtime Adapter impact.
+- Diagnostics evidence.
+- Acceptance rule.
+- Gap or reopen condition.
+
+## Fingerprint Task Flow
+
+Any change that adds, changes, or removes browser-observable fingerprint behavior must follow this order:
+
+1. Create or update the parent task in `roadmap-and-backlog.md`.
+2. Define Fingerprint Core ownership: schema key, type, default behavior, validation, migration strategy, and coherence rules.
+3. Add or update the capability record in this file.
+4. Define the Browser Bridge mapping, orchestration, carrier selection, and ExecutionPlan output.
+5. Select Browser Carriers execution: patch, hook, inject, CDP, args, proxy, config-only, or diagnostic-only.
+6. Update `chromium-bridge-architecture.md` if the work changes Bridge groups, Browser Carriers rules, or Chromium-specific constraints.
+7. Define Runtime Adapter responsibilities.
+8. Define Diagnostics Center evidence: expected value, observed value, carrier, pass/warn/fail rule, and unverified cases.
+9. Add API and UI exposure only after schema, Browser Bridge, Browser Carriers, and diagnostics ownership are clear.
+10. Validate and update the parent task with discoveries, iterations, risks, evidence, and follow-up work.
+
+Do not create a separate global task for every schema, Browser Bridge, Browser Carriers, diagnostics, or UI step unless the work has a separate goal, owner, acceptance criteria, or release boundary.
+
+## Completion Meaning
+
+A capability is not complete just because a carrier exists. Completion requires:
+
+- Product data ownership.
+- Browser Bridge planning.
+- Carrier execution or explicit diagnostic-only status.
+- Runtime integration path.
+- Diagnostics evidence.
+- Validation recorded under the relevant backlog task.

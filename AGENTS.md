@@ -1,0 +1,153 @@
+# Agent Instructions
+
+This file is the first entry point for AI coding agents working in this repository.
+
+## Authority
+
+Follow this file before any other project-local guidance. If another project file conflicts with this file, stop and report the conflict instead of guessing.
+
+This file is intentionally short and strict. It exists to keep future AI sessions aligned with the project architecture, module boundaries, and task ledger.
+
+## Required Reading
+
+Before any task, read:
+
+1. `docs/README.md`
+2. `docs/engineering/03-development-rules.md`
+3. `docs/engineering/04-testing-and-acceptance.md`
+4. `docs/engineering/roadmap-and-backlog.md`
+
+If the task touches fingerprint schema, fingerprint behavior, browser-observable fields, Browser Bridge behavior, carrier behavior, or diagnostics for fingerprint evidence, also read:
+
+5. `docs/engineering/fingerprint-implementation-matrix.md`
+6. `docs/engineering/chromium-bridge-architecture.md`
+
+If any required file does not exist yet, state that clearly and do not invent a replacement rule.
+
+## Bootstrap Exception
+
+During repository bootstrap, required governance files may not exist yet.
+
+In that case:
+
+- The task may create the missing governance file if the user is asking to define project structure or governance.
+- Do not start feature implementation while required governance files are missing.
+- Do not create an alternate TODO, decision, roadmap, phase, or planning file.
+- After the governance files exist, every tracked task must follow the Task Ledger Rules below.
+
+## Task Ledger Rules
+
+- Every tracked task updates `docs/engineering/roadmap-and-backlog.md`.
+- Fingerprint implementation schemes belong in `docs/engineering/fingerprint-implementation-matrix.md`.
+- Browser Bridge and Browser Carriers rules belong in `docs/engineering/chromium-bridge-architecture.md`.
+- Stable architecture and module ownership belong in `docs/engineering/00-project-charter.md`, `docs/engineering/01-architecture-overview.md`, and `docs/engineering/02-module-boundaries.md`.
+- Do not create side TODO, phase, issue, decision, process, workflow, or planning documents.
+- Do not create, split, merge, rename, delete or repurpose engineering documents unless the maintainer explicitly asks for that documentation-structure change in the current task.
+- Use `MP-000` as the only global task ID format.
+- Row numbers, P0/P1/P2 labels, D1/D2 labels, phases, sprints, and chat-specific labels are references only. They are not task IDs.
+- Local sub-IDs must stay attached to their parent task, such as `MP-012/I1`, `MP-012/D1`, `MP-012/R1`, `MP-012/A1`, `MP-012/V1`, or `MP-012/F1`.
+
+Use this decision rule:
+
+```text
+Task status, acceptance, validation, risk -> roadmap-and-backlog.md
+Stable module ownership and architecture -> 00/01/02 architecture docs
+Fingerprint implementation scheme -> fingerprint-implementation-matrix.md
+Browser Bridge and Browser Carriers design -> chromium-bridge-architecture.md
+Temporary implementation checklist -> roadmap-and-backlog.md under the parent task
+```
+
+If a task is too small to track in the backlog, say so explicitly before editing.
+
+Small changes do not need a backlog task only when they do not affect behavior, architecture, schema, API, UI workflow, runtime execution, persistence, diagnostics, acceptance, or release output. Examples include typos, formatting-only edits, and non-product comments.
+
+Bug fixes, feature work, migrations, refactors, API changes, UI behavior changes, runtime changes, diagnostics changes, testing changes, and documentation governance changes are tracked tasks by default.
+
+For multi-session or exploratory work, keep the same `MP-000` task and record discoveries, iterations, risks, validation evidence, and follow-up tasks under that task. Do not create new global task IDs just to represent each development session.
+
+## Architecture Guardrails
+
+- Use the official top-level module names from `docs/engineering/00-project-charter.md`.
+- Do not introduce new top-level concepts without ownership review.
+- Do not use `Domain`, `Identity`, `State Identity`, `Browser Boundary`, or top-level `Surface` as architecture layers.
+- Do not use `Carrier Layer` as an official module name. Use `Browser Carriers`.
+- Do not use `Storage State` or `Storage Layer` as official module names. Use `Browser Storage` and `Persistence Infrastructure`.
+- `Surface` may only describe an observable browser category inside Fingerprint Core or Diagnostics Center.
+- Profile Core is the entry point for launch and management.
+- Fingerprint Core owns fingerprint data.
+- Browser Storage owns cookies and browser session state.
+- Browser Bridge owns the browser boundary, bridge contract, mapping, and orchestration from product configuration to browser execution.
+- ExecutionPlan is a Browser Bridge output artifact, not the definition of Browser Bridge itself.
+- Browser Carriers are the implementation carriers selected by Browser Bridge.
+- Browser Carriers must not bypass Browser Bridge or shape Fingerprint Core data.
+- Runtime Adapter owns concrete runtime integration.
+- Diagnostics Center owns evidence and acceptance.
+- Desktop UI renders view models or API projections only.
+- Automation API must not bypass Profile Core, Fingerprint Core, or Browser Bridge.
+- Reference material is not product history. Public tasks, commits, and engineering docs must describe current MaskPilot goals, modules, and acceptance criteria, not implementation sourcing.
+
+## Source Directory Guardrails
+
+Source directories under `src/` must follow the approved module paths:
+
+- `src/workspace-core/`
+- `src/profile-core/`
+- `src/fingerprint-core/`
+- `src/browser-storage/`
+- `src/proxy-core/`
+- `src/runtime-settings/`
+- `src/browser-bridge/`
+- `src/browser-carriers/`
+- `src/runtime-adapter/`
+- `src/automation-api/`
+- `src/diagnostics-center/`
+- `src/desktop-ui/`
+- `src/persistence/`
+
+Do not create alias directories such as `carrier-layer/`, `carrier/`, `carriers/`, `browser-carrier/`, `storage-state/`, `storage/`, `storage-layer/`, or `persistence-infrastructure/`.
+
+## Language Rules
+
+- Code comments are English by default.
+- Engineering documentation is English-only.
+- Commit messages are English.
+- API names, schema keys, log keys, and error codes are English.
+- Localized user documentation belongs under `docs/user/<locale>`.
+
+## Before Editing
+
+Before editing files:
+
+- Restate the current goal, constraints, and acceptance criteria.
+- Check the current workspace state.
+- Read relevant code, docs, tests, and existing implementation.
+- Classify the task by affected module.
+- Check `roadmap-and-backlog.md` for an existing task, unless the file is being created during bootstrap.
+- State what will be changed and why.
+
+## Before Closing
+
+Before closing a task:
+
+- Validate the acceptance criteria.
+- Do not mark a task Done unless validation passed or every unverified item has a concrete reason.
+- Update `roadmap-and-backlog.md` for tracked tasks.
+- Update `fingerprint-implementation-matrix.md` when fingerprint implementation schemes changed.
+- Update `chromium-bridge-architecture.md` when Browser Bridge or Browser Carriers rules changed.
+- Report changes, completed items, pending items, validation results, unverified items, residual risks, and key technical details.
+
+Do not claim completion without validation or an explicit unverified status.
+
+## Non-Negotiable Stop Conditions
+
+Stop and ask or report before continuing when:
+
+- A requested change conflicts with official module ownership.
+- A task requires a new top-level module but no ownership review exists.
+- A feature would bypass Profile Core, Fingerprint Core, Browser Bridge, or Diagnostics Center.
+- A fingerprint change lacks schema, Browser Bridge, Browser Carriers, or diagnostics ownership.
+- Required governance files are missing and the task is not about creating them.
+- The work seems to require a new engineering document, new task ledger, new workflow document, or new top-level concept.
+- The work seems to require changing the meaning or ownership of an existing engineering document.
+
+In these cases, do not draft or apply the structure change first. Ask for maintainer confirmation first.

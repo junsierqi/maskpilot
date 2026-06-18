@@ -1,0 +1,194 @@
+# Chromium Bridge Architecture
+
+This file is the long-lived design reference for Browser Bridge and Browser Carriers behavior in Chromium-based runtimes.
+
+It records bridge groups, carrier taxonomy, carrier inventory, execution constraints, diagnostics requirements, and Chromium-specific reopen conditions.
+
+It is not the task ledger. Task status and validation runs belong in `roadmap-and-backlog.md`.
+
+## Core Model
+
+```text
+Profile Core
+  -> Fingerprint Core / Browser Storage / Proxy Core / Runtime Settings
+  -> Browser Bridge
+  -> Browser Carriers
+  -> Runtime Adapter
+  -> Diagnostics Center
+```
+
+Browser Bridge owns the browser boundary, bridge contract, mapping, and orchestration. It translates profile-owned configuration into browser execution through Browser Carriers.
+
+ExecutionPlan is an output artifact produced by Browser Bridge for a launch or runtime action. It is not the definition of Browser Bridge itself.
+
+Browser Carriers are the implementation carriers selected by Browser Bridge. They own execution mechanisms, but they do not own product data.
+
+Browser Carriers must never bypass Browser Bridge, reverse-drive Fingerprint Core schema, or become a public product control model.
+
+Runtime Adapter applies the execution plan to concrete Chromium launch, automation, and runtime integration paths.
+
+Diagnostics Center proves expected values against observed browser evidence.
+
+## Carrier Taxonomy
+
+- Patch: source or binary-level browser changes maintained as patchsets.
+- Hook: runtime interception inside browser-observable JavaScript or native paths.
+- Inject: script or context installation before page code can observe values.
+- CDP: Chrome DevTools Protocol controls used as runtime commands.
+- Args: Chromium launch arguments and feature flags.
+- Proxy: network exit and proxy behavior beyond JavaScript fingerprint fields.
+- Diagnostic-only: evidence collection without spoofing or enforcement.
+- Config-only: profile/runtime data that does not require a direct carrier.
+
+Carrier names may appear in execution plans, diagnostics evidence, and runtime logs. They must not become product-level schema names.
+
+Bridge groups describe boundary planning. Carrier categories describe implementation mechanisms. A carrier category is valid only when it is selected by a Bridge group for a profile-owned input.
+
+## Bridge Groups
+
+| Bridge Group | Responsibility | Typical Carriers | Owning Inputs |
+| --- | --- | --- | --- |
+| Config Bridge | Launch and runtime configuration | Args, prefs, CDP | Profile Core, Runtime Settings |
+| Identity Bridge | UA, Client Hints, platform, browser identity | Patch, hook, inject, CDP headers, args | Fingerprint Core |
+| Locale/Time Bridge | locale, language, timezone, geolocation | CDP, patch, hook, args | Fingerprint Core, Runtime Settings |
+| Graphics Bridge | WebGL, WebGPU, canvas, GPU-related behavior | Patch, hook, args, diagnostic-only | Fingerprint Core |
+| Font/Text Bridge | fonts, text metrics, layout metrics | Patch, hook, profile font set | Fingerprint Core, Browser Storage where needed |
+| Network Identity Bridge | proxy, WebRTC, DNS/TLS/QUIC evidence | Proxy, args, prefs, hook, diagnostic-only | Proxy Core, Runtime Settings |
+| Capability Bridge | permissions, media, plugins, high-signal APIs | Hook, CDP, args, policy | Fingerprint Core, Runtime Settings |
+| Context Propagation Bridge | workers, service workers, iframes, isolated worlds | Patch, inject, hook | Fingerprint Core, Runtime Adapter |
+
+## Carrier Inventory
+
+### Patch Carriers
+
+Patch carriers are allowed when runtime hooks cannot reliably cover early, native, worker, or encoding paths.
+
+Current planned patch areas:
+
+- User agent and Client Hints native paths.
+- WebGL scalar parameters, extensions, and shader precision where runtime hooks are insufficient.
+- Canvas readback, encoding, and float paths.
+- Service worker and worker navigator inheritance.
+- Font availability and fallback paths.
+
+Patch carriers require:
+
+- Clear Fingerprint Core data ownership.
+- Bridge group assignment.
+- Runtime upgrade impact analysis.
+- Diagnostics evidence.
+- Reopen condition for Chromium upgrades.
+
+### Hook Carriers
+
+Hook carriers are allowed for browser-observable JavaScript behavior when they can run before page observation and can cover relevant contexts.
+
+Current planned hook areas:
+
+- Navigator identity fields.
+- `navigator.userAgentData`.
+- Do Not Track and capability fields.
+- Screen, viewport, DPR, and related getters.
+- WebGL parameters and extension enumeration.
+- Canvas and audio samples.
+- Plugins, MIME types, and PDF viewer exposure.
+- Media devices and permissions.
+- Speech synthesis voices.
+- ClientRects and text metrics.
+- WebRTC candidate shaping where safe.
+- High-signal API presence or policy behavior.
+
+Hook carriers require context propagation coverage. Page-only hooks are insufficient when workers, iframes, service workers, or isolated worlds can observe different values.
+
+### Inject Carriers
+
+Inject carriers install scripts or wrappers early enough for page and worker contexts.
+
+Current planned inject areas:
+
+- Early page script installation.
+- Worker constructor wrapping.
+- Iframe and isolated-world propagation.
+- Diagnostics probes that must run in browser context.
+
+Inject carriers must be ordered before page code can observe target values.
+
+### CDP Carriers
+
+CDP carriers are runtime controls, not stable product data.
+
+Current planned CDP areas:
+
+- Extra HTTP headers.
+- Timezone override.
+- Geolocation override.
+- Permission state.
+- Viewport or device emulation where appropriate.
+- Early script installation through runtime adapter paths.
+
+Raw CDP should not be exposed as a stable public Automation API without an explicit architecture review.
+
+### Args Carriers
+
+Args carriers configure Chromium launch.
+
+Current planned args areas:
+
+- Window size and launch mode.
+- Proxy server and proxy bypass.
+- WebRTC IP handling policy.
+- Feature enables/disables when they are part of a documented execution plan.
+- Runtime configuration paths.
+
+Args must be generated by Browser Bridge from profile-owned configuration, not assembled ad hoc by UI or Automation API callers.
+
+### Proxy Carriers
+
+Proxy carriers belong to Proxy Core and Network Identity Bridge.
+
+They cover:
+
+- Network exit.
+- Proxy authentication.
+- DNS behavior where controlled.
+- WebRTC relay or leak prevention policy.
+- Endpoint evidence collection when available.
+
+Network, TLS, DNS, QUIC, and WebRTC claims require endpoint-backed diagnostics before they are treated as complete.
+
+## Execution Rules
+
+- Browser Bridge produces one ExecutionPlan per launch or runtime action.
+- Browser Carriers apply only what the execution plan requests.
+- Browser Carriers must not create an independent plan.
+- Runtime Adapter may translate the plan into Playwright, Puppeteer, CDP, Chromium args, or desktop launch mechanics.
+- Desktop UI and Automation API must request profile actions, not direct carrier actions.
+- Diagnostics Center records which carrier produced or attempted each observable value.
+
+## Diagnostics Requirements
+
+Every bridge behavior should produce diagnostics that include:
+
+- Expected profile value.
+- Observed browser value.
+- Bridge group.
+- Carrier mechanism.
+- Runtime context.
+- Evidence source.
+- Pass, warn, fail, or unverified status.
+- Known limitation or reopen condition.
+
+Logs are inputs. They do not replace diagnostics evidence.
+
+## Reopen Conditions
+
+Reopen Browser Bridge or Browser Carriers design when:
+
+- A Chromium upgrade changes an observable path.
+- A worker, iframe, service worker, or isolated-world context observes divergent values.
+- Endpoint network evidence contradicts proxy or WebRTC expectations.
+- A carrier cannot run early enough.
+- A carrier introduces instability or detectable inconsistency.
+- A new fingerprint capability needs a bridge group that current groups cannot cover.
+
+If a new top-level module seems necessary, stop and apply the Architecture Exception Rule before adding it.

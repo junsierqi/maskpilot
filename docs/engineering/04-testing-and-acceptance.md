@@ -1,0 +1,232 @@
+# Testing and Acceptance
+
+## Acceptance Philosophy
+
+A feature is complete only when it is implemented, verified, and explainable through the right module boundary.
+
+Evidence matters. A browser fingerprint capability is not complete because a field exists. It is complete when the system can show the expected value, the execution plan, the carrier behavior, and the observed browser evidence or a clearly documented limitation.
+
+Acceptance must be recorded in `roadmap-and-backlog.md` for tracked tasks.
+
+If a task cannot be fully verified, the unverified item must name the missing fact. Vague deferrals are not acceptable.
+
+## Test Layers
+
+### Workspace Core
+
+Validate:
+
+- Workspace membership.
+- Permissions.
+- Entitlements.
+- Sync policy.
+
+### Profile Core
+
+Validate:
+
+- Profile CRUD.
+- Profile lifecycle.
+- Binding rules.
+- Import and export.
+- Launch entry behavior.
+
+### Fingerprint Core
+
+Validate:
+
+- Schema.
+- Defaults.
+- Templates.
+- Validation.
+- Migration.
+- Coherence rules.
+
+### Browser Storage
+
+Validate:
+
+- Cookie import and export.
+- Storage isolation.
+- Storage migration.
+- Session persistence.
+
+### Proxy Core
+
+Validate:
+
+- Proxy schema.
+- Proxy validation.
+- Geo resolution.
+- WebRTC policy.
+- Network exit consistency.
+
+### Runtime Settings
+
+Validate:
+
+- Browser version selection.
+- Runtime path validation.
+- Launch args allowlist and denylist.
+- Extension policy.
+- Headless and headful settings.
+
+### Browser Bridge
+
+Validate:
+
+- Bridge contract.
+- Execution plan generation.
+- Fingerprint mapping.
+- Consistency rules.
+- Failure handling.
+
+### Browser Carriers
+
+Validate:
+
+- Patch carrier behavior.
+- Hook carrier behavior.
+- Inject carrier behavior.
+- CDP carrier behavior.
+- Args carrier behavior.
+- Proxy carrier behavior.
+- Carrier evidence emission.
+
+### Runtime Adapter
+
+Validate:
+
+- Browser launch.
+- Runtime discovery.
+- CDP attach.
+- Automation framework attach.
+- Process state.
+- Shutdown.
+
+### Automation API
+
+Validate:
+
+- API contract.
+- SDK examples.
+- Agent Tool behavior.
+- Browser Control behavior.
+- Audit entries.
+- Permission and bounds.
+
+### Diagnostics Center
+
+Validate:
+
+- Profile health.
+- Expected versus actual evidence.
+- Carrier evidence.
+- Network evidence.
+- Automation evidence.
+- Logs.
+- Audit.
+- Reports.
+
+### Desktop UI
+
+Validate:
+
+- Rendering.
+- i18n.
+- Interaction.
+- ViewModel mapping.
+- API integration.
+- No business logic ownership.
+
+### Persistence Infrastructure
+
+Validate:
+
+- Database migration.
+- File storage.
+- Backup and restore.
+- Secret handling.
+- Data integrity.
+
+## Minimum Closeout Standard
+
+Every completed task must report:
+
+- Changes.
+- Completed items.
+- Pending items.
+- Validation results.
+- Unverified items and reasons.
+- Residual risks.
+- Key technical details.
+
+For tracked tasks, the task entry must include:
+
+- Final status.
+- Acceptance result.
+- Validation evidence.
+- Unverified items and reasons.
+- Residual risks.
+- Related commits when available.
+
+## Validation Preference
+
+Prefer direct automated tests.
+
+When automated tests are not available, use the closest practical validation:
+
+- Typecheck.
+- Lint.
+- Build.
+- Script validation.
+- Service startup.
+- Manual inspection of critical flows.
+- Diagnostic evidence.
+
+## Failure Handling
+
+When validation fails:
+
+- Identify whether the failure is related to the current change.
+- Fix related failures when feasible.
+- Report unrelated failures without hiding them.
+- Report blockers clearly when they cannot be fixed in the current task.
+
+## Fingerprint Acceptance Standard
+
+Fingerprint-related work must show:
+
+- Fingerprint Core schema or template ownership.
+- Browser Bridge mapping, carrier selection, and ExecutionPlan output.
+- Browser Carriers execution or diagnostic-only classification.
+- Runtime Adapter impact.
+- Diagnostics Center evidence plan.
+- UI or Automation API exposure only after the previous items are clear.
+- Regression tests or the closest practical validation.
+
+UI presence alone does not complete fingerprint behavior.
+
+Stored JSON alone does not complete fingerprint behavior.
+
+Diagnostic-only observation must be labeled as diagnostic-only.
+
+## UI Acceptance Standard
+
+Desktop UI work must show:
+
+- ViewModel or API projection source.
+- No business logic ownership.
+- No hardcoded user-facing product text once localization infrastructure exists.
+- Interaction validation.
+- Relevant screenshots or manual inspection when visual behavior matters.
+
+## Automation Acceptance Standard
+
+Automation API work must show:
+
+- Stable input and output schemas.
+- Permission or scope behavior when relevant.
+- Audit behavior for controlled actions.
+- No raw CDP exposure unless explicitly approved.
+- Tests or examples that use MaskPilot Profile paths.
