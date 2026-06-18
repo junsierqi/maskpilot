@@ -602,7 +602,7 @@ Related Commits:
 
 ### MP-009 Establish Browser Bridge minimum contract
 
-Status: Proposed
+Status: Done
 
 Primary Module: Browser Bridge
 
@@ -633,11 +633,17 @@ Acceptance:
 
 Discoveries:
 
-- MP-009/D1:
+- MP-009/D1: Browser Bridge can consume Fingerprint Core schema and profile-owned references without importing Browser Carriers or Runtime Adapter implementations.
+- MP-009/D2: ExecutionPlan is useful as an output artifact only when each requirement preserves owner module, source path, Bridge group, carrier category, expected value, and diagnostic expectation.
+- MP-009/D3: Runtime Settings must be able to restrict allowed carrier categories so Browser Bridge validation can reject unsupported requirements before execution.
 
 Iterations:
 
-- MP-009/I1:
+- MP-009/I1: Added BrowserBridgeInput, FingerprintBridgeInput, BrowserStorageBridgeInput, ProxyBridgeInput, RuntimeSettingsBridgeInput, ExecutionPlan, CarrierRequirement, diagnostics expectation, validation issue, and validation error contracts.
+- MP-009/I2: Added createExecutionPlan and validation for required inputs, schema version, target browser, duplicate requirement IDs, disallowed carrier categories, proxy requirements, and diagnostic-only policy.
+- MP-009/I3: Added a TypeScript contract file for Browser Bridge input and ExecutionPlan shape.
+- MP-009/I4: Added runtime boundary tests that prevent Browser Bridge from importing Browser Carriers or Runtime Adapter and from implementing execution behavior.
+- MP-009/I5: Updated `chromium-bridge-architecture.md` with the minimum Bridge contract.
 
 Risks:
 
@@ -645,11 +651,14 @@ Risks:
 
 Validation:
 
-- MP-009/V1:
+- MP-009/V1: Passed. `npm test` completed successfully.
+- MP-009/V2: Passed. TypeScript contract validates Browser Bridge input, ExecutionPlan, CarrierRequirement, and validation issue shapes.
+- MP-009/V3: Passed. Runtime boundary test confirms Browser Bridge does not import Browser Carriers or Runtime Adapter.
+- MP-009/V4: Passed. Runtime boundary test confirms Browser Bridge exposes planning only and does not implement execution operations.
 
 Follow-up Tasks:
 
-- MP-009/F1:
+- MP-009/F1: MP-010 should define Browser Carriers interfaces that consume ExecutionPlan requirements without accepting raw Fingerprint Core data directly.
 
 Related Architecture Docs:
 
@@ -659,7 +668,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(bridge): establish execution plan contract MP-009`
 
 ### MP-010 Establish Browser Carriers minimum interfaces
 

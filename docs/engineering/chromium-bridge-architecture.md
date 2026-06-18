@@ -29,6 +29,41 @@ Runtime Adapter applies the execution plan to concrete Chromium launch, automati
 
 Diagnostics Center proves expected values against observed browser evidence.
 
+## Minimum Bridge Contract
+
+Browser Bridge accepts profile-owned product inputs through explicit module boundaries:
+
+- Profile Core: profile ID and launch context.
+- Fingerprint Core: fingerprint ID, schema version, and product-level fingerprint schema.
+- Browser Storage: browser storage reference when storage-dependent planning is needed.
+- Proxy Core: proxy mode and endpoint reference when network planning is needed.
+- Runtime Settings: target browser, launch mode, and allowed carrier categories.
+
+Browser Bridge outputs an `ExecutionPlan`.
+
+The minimum `ExecutionPlan` contains:
+
+- Plan ID.
+- Profile ID.
+- Target browser.
+- Creation timestamp.
+- Carrier requirements selected by Bridge group.
+- Owning product input for each requirement.
+- Source path for each product input.
+- Expected value for diagnostics.
+- Diagnostic observable and evidence source.
+
+Browser Bridge may name carrier categories in the plan. It must not import Browser Carriers implementations, invoke Runtime Adapter behavior, execute CDP commands, install hooks, apply patches, inject scripts, launch browsers, or store product data.
+
+Browser Bridge validation must reject:
+
+- Missing required profile, fingerprint, or runtime input.
+- Unsupported schema or target browser versions.
+- Duplicate requirement IDs.
+- Carrier requirements disallowed by Runtime Settings.
+- Proxy requirements without Proxy Core input.
+- Diagnostic-only requirements when policy forbids them.
+
 ## Carrier Taxonomy
 
 - Patch: source or binary-level browser changes maintained as patchsets.
