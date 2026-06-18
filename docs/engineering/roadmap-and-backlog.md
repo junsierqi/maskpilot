@@ -138,7 +138,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- initial documentation baseline commit
+- `67ffa50` docs: establish architecture baseline MP-001
 
 ### MP-002 Normalize task ideas into the clean task ledger
 
@@ -168,7 +168,7 @@ Validation:
 
 Related Commits:
 
-- pending
+- none yet
 
 ### MP-003 Rebuild fingerprint architecture records
 
@@ -218,8 +218,8 @@ Risks:
 
 Validation:
 
-- MP-003/V1: Review capability coverage against the current matrix.
-- MP-003/V2: Review Browser Bridge and Browser Carriers summaries against the Chromium Bridge architecture doc.
+- MP-003/V1: Passed. Capability coverage is recorded in `fingerprint-implementation-matrix.md`.
+- MP-003/V2: Passed. Browser Bridge and Browser Carriers summaries are recorded in `chromium-bridge-architecture.md`.
 
 Related Architecture Docs:
 
@@ -228,11 +228,11 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `67ffa50` docs: establish architecture baseline MP-001
 
 ### MP-004 Establish project skeleton and tooling
 
-Status: In Progress
+Status: Done
 
 Primary Module: Governance
 
@@ -297,4 +297,59 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending project skeleton commit
+- `73cacc5` chore: establish project skeleton MP-004
+
+### MP-005 Enforce backlog closeout before task commits
+
+Status: Done
+
+Primary Module: Governance
+
+Affected Modules:
+
+- Governance
+
+Goal:
+
+Prevent completed implementation commits from landing while their backlog entries still show stale status, pending commit notes, or missing validation results.
+
+Acceptance:
+
+- MP-005/A1: Agent entry rules require backlog closeout before committing a completed tracked task.
+- MP-005/A2: Contributor rules require backlog closeout before committing a completed tracked task.
+- MP-005/A3: Development rules make stale backlog closeout a hard-rule violation.
+- MP-005/A4: MP-004 backlog status and related commit notes are corrected.
+
+Discoveries:
+
+- MP-005/D1: MP-004 implementation was committed before the backlog entry was fully synchronized to `Done` and before related commit notes were corrected.
+- MP-005/D2: The prior rules required backlog updates, but did not explicitly forbid committing while the backlog still contained stale `In Progress` or `pending` values.
+
+Iterations:
+
+- MP-005/I1: Added explicit backlog closeout gates to `AGENTS.md`, `CONTRIBUTING.md`, and `03-development-rules.md`.
+- MP-005/I2: Corrected MP-004 task status and related commit notes.
+
+Risks:
+
+- MP-005/R1: Exact commit hashes cannot be known before a commit is created. The backlog should still record status, validation, and a commit subject or task reference before commit; exact hashes may be added in a later ledger maintenance commit when useful.
+
+Validation:
+
+- MP-005/V1: Passed. MP-004 status is `Done`.
+- MP-005/V2: Passed. MP-004 validation results are recorded.
+- MP-005/V3: Passed. Rules now explicitly prohibit committing completed tracked tasks with stale `In Progress`, `pending`, or missing validation values.
+
+Follow-up Tasks:
+
+- none
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `CONTRIBUTING.md`
+- `docs/engineering/03-development-rules.md`
+
+Related Commits:
+
+- backlog closeout enforcement commit

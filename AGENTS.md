@@ -131,7 +131,8 @@ Before closing a task:
 
 - Validate the acceptance criteria.
 - Do not mark a task Done unless validation passed or every unverified item has a concrete reason.
-- Update `roadmap-and-backlog.md` for tracked tasks.
+- Update `roadmap-and-backlog.md` for tracked tasks before committing the task implementation.
+- Do not commit a completed tracked task while its backlog entry still says `In Progress`, `pending`, or lacks validation results.
 - Update `fingerprint-implementation-matrix.md` when fingerprint implementation schemes changed.
 - Update `chromium-bridge-architecture.md` when Browser Bridge or Browser Carriers rules changed.
 - Report changes, completed items, pending items, validation results, unverified items, residual risks, and key technical details.

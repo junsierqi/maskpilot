@@ -192,5 +192,6 @@ Before committing:
 - Review the diff.
 - Confirm validation results.
 - Update the relevant task entry in `roadmap-and-backlog.md`.
+- Do not commit a completed tracked task while its backlog entry still says `In Progress`, `pending`, or lacks validation results.
 - Update `fingerprint-implementation-matrix.md` when fingerprint implementation schemes changed.
 - Update `chromium-bridge-architecture.md` when Browser Bridge or Browser Carriers rules changed.

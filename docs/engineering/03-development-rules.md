@@ -31,6 +31,7 @@ Localized user documentation must live under `docs/user/<locale>`.
 - No commit without diff review and validation summary.
 - No imported unapproved terminology or implementation shortcut without architecture classification.
 - No tracked task without `roadmap-and-backlog.md` status and validation updates.
+- No completed tracked task commit while its backlog entry still says `In Progress`, `pending`, or lacks validation results.
 - No fingerprint implementation scheme change without `fingerprint-implementation-matrix.md` updates.
 - No Browser Bridge or Browser Carriers design change without `chromium-bridge-architecture.md` updates.
 - No engineering document creation, split, merge, rename, deletion or responsibility change unless the maintainer explicitly asks for that documentation-structure change in the current task.
