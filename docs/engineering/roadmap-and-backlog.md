@@ -739,7 +739,7 @@ Related Commits:
 
 ### MP-011 Establish Diagnostics Center acceptance model
 
-Status: Proposed
+Status: Ready
 
 Primary Module: Diagnostics Center
 
@@ -853,6 +853,963 @@ Related Architecture Docs:
 - `docs/engineering/01-architecture-overview.md`
 - `docs/engineering/02-module-boundaries.md`
 - `docs/engineering/03-development-rules.md`
+
+Related Commits:
+
+- pending
+
+### MP-013 Normalize reference capability coverage into the current backlog
+
+Status: Done
+
+Primary Module: Governance
+
+Affected Modules:
+
+- Governance
+- Profile Core
+- Fingerprint Core
+- Browser Storage
+- Proxy Core
+- Runtime Settings
+- Browser Bridge
+- Browser Carriers
+- Runtime Adapter
+- Diagnostics Center
+- Automation API
+- Desktop UI
+- Persistence Infrastructure
+
+Source:
+
+- Maintainer requested autonomous development toward functional parity by decomposing approved reference material into current architecture tasks.
+
+Goal:
+
+Convert relevant product capabilities into current `MP-000` backlog tasks using current module names, current architecture boundaries, and current acceptance standards without treating reference material as public product history.
+
+Acceptance:
+
+- MP-013/A1: Relevant capabilities are represented as current MaskPilot backlog tasks.
+- MP-013/A2: Tasks use official module names and do not introduce old package names as architecture concepts.
+- MP-013/A3: Tasks describe current product goals, boundaries, acceptance, validation, and risks.
+- MP-013/A4: Existing `MP-011` and `MP-012` remain the next interface-boundary tasks before broader runtime/API implementation.
+
+Discoveries:
+
+- MP-013/D1: The current skeleton has stable Profile, Fingerprint, Browser Bridge, and Browser Carriers contracts, but still needs Diagnostics, Automation API, Persistence, Browser Storage, Proxy, Runtime Settings, Runtime Adapter, Local API, Desktop UI, audit/logging, device catalog, runtime script, and Chromium governance capabilities before functional parity.
+- MP-013/D2: Reference material includes both completed product capabilities and lower-priority polish. The current backlog should prioritize core engine closure and product boundaries before workflow polish.
+- MP-013/D3: Browser Control and Agent Tool API work should remain behind the shared Automation API boundary, not become separate paths that bypass Profile Core, Browser Bridge, or Diagnostics Center.
+- MP-013/D4: Chromium patch and runtime verification work belongs behind Browser Bridge, Browser Carriers, Runtime Adapter, and Diagnostics evidence gates.
+
+Iterations:
+
+- MP-013/I1: Preserved `MP-011` as the next Ready task for Diagnostics Center.
+- MP-013/I2: Preserved `MP-012` as the Automation API boundary task.
+- MP-013/I3: Added follow-on tasks for persistence, browser storage, proxy, runtime settings, runtime adapter, profile orchestration, device catalog, runtime scripts, Chromium governance, Local API, Desktop UI, audit/logging, Browser Control, Agent Tool, SDK, and product validation.
+
+Risks:
+
+- MP-013/R1: Capability decomposition is intentionally architecture-level. Each task must refine implementation details inside its own task before code changes begin.
+- MP-013/R2: Some reference capabilities depend on local Chromium builds, external proxy/network evidence, Electron packaging, or real browser devices; those must remain explicit validation gates instead of vague deferrals.
+
+Validation:
+
+- MP-013/V1: Passed. Current tasks are recorded as `MP-011` through `MP-028` using current module names and current acceptance standards.
+- MP-013/V2: Passed. Reference material was classified as input only; task descriptions use current MaskPilot goals rather than implementation sourcing.
+
+Follow-up Tasks:
+
+- MP-013/F1: Continue with `MP-011` before implementing broader runtime and API tasks.
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `CONTRIBUTING.md`
+- `docs/engineering/01-architecture-overview.md`
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `docs: normalize reference capability backlog MP-013`
+
+### MP-014 Establish Persistence Infrastructure baseline
+
+Status: Proposed
+
+Primary Module: Persistence Infrastructure
+
+Affected Modules:
+
+- Persistence Infrastructure
+- Profile Core
+- Fingerprint Core
+- Browser Storage
+- Proxy Core
+- Runtime Settings
+- Diagnostics Center
+
+Source:
+
+- Current architecture requires durable local storage for module-owned data.
+
+Goal:
+
+Define the local persistence baseline for repositories, migrations, data integrity, and sensitive-field boundaries without moving product semantics into `src/persistence/`.
+
+Acceptance:
+
+- MP-014/A1: Persistence interfaces and migration model are defined under `src/persistence/`.
+- MP-014/A2: Product modules keep lifecycle and validation semantics outside Persistence Infrastructure.
+- MP-014/A3: Repository contracts cover profiles, fingerprints, browser storage references, proxies, runtime settings, diagnostics, launch logs, and audit events where appropriate.
+- MP-014/A4: Sensitive-field handling and redaction requirements are explicit before storing proxy credentials, cookies, tokens, or secrets.
+
+Discoveries:
+
+- MP-014/D1:
+
+Iterations:
+
+- MP-014/I1:
+
+Risks:
+
+- MP-014/R1: A repository layer can become an accidental product model if it starts owning validation or lifecycle transitions.
+
+Validation:
+
+- MP-014/V1:
+
+Follow-up Tasks:
+
+- MP-014/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+
+Related Commits:
+
+- pending
+
+### MP-015 Establish Browser Storage baseline
+
+Status: Proposed
+
+Primary Module: Browser Storage
+
+Affected Modules:
+
+- Browser Storage
+- Profile Core
+- Persistence Infrastructure
+- Runtime Adapter
+- Diagnostics Center
+
+Source:
+
+- Current architecture treats cookies, localStorage, IndexedDB, cache, service workers, and session data as Browser Storage attached to Profile.
+
+Goal:
+
+Define Browser Storage data contracts for profile-bound cookies and site storage operations without mixing them into Fingerprint Core or generic persistence semantics.
+
+Acceptance:
+
+- MP-015/A1: Browser Storage owns cookie snapshot and site storage contracts.
+- MP-015/A2: Browser Storage references attach to Profile Core by stable ID.
+- MP-015/A3: Import, export, clear, and isolation semantics are represented in contracts or tests.
+- MP-015/A4: Sensitive cookie values and storage payloads have redaction or encryption requirements before durable storage.
+
+Discoveries:
+
+- MP-015/D1:
+
+Iterations:
+
+- MP-015/I1:
+
+Risks:
+
+- MP-015/R1: Browser Storage can be mistaken for Fingerprint Core because cookies affect account state. It must remain profile storage data, not static fingerprint schema.
+
+Validation:
+
+- MP-015/V1:
+
+Follow-up Tasks:
+
+- MP-015/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/03-development-rules.md`
+
+Related Commits:
+
+- pending
+
+### MP-016 Establish Proxy Core baseline
+
+Status: Proposed
+
+Primary Module: Proxy Core
+
+Affected Modules:
+
+- Proxy Core
+- Profile Core
+- Runtime Settings
+- Browser Bridge
+- Diagnostics Center
+- Persistence Infrastructure
+
+Source:
+
+- Current architecture requires per-profile proxy configuration and network consistency evidence.
+
+Goal:
+
+Define proxy configuration, validation, redaction, binding, and route evidence contracts without making network spoofing claims that lack Diagnostics evidence.
+
+Acceptance:
+
+- MP-016/A1: Proxy Core schema supports HTTP, HTTPS, SOCKS5, authentication metadata, and public redaction.
+- MP-016/A2: Proxy binding to Profile is represented by stable references.
+- MP-016/A3: Proxy checks distinguish TCP connectivity, exit IP, route evidence, and external facts that may be unavailable locally.
+- MP-016/A4: Browser Bridge consumes only bounded proxy input and Diagnostics records network evidence separately.
+
+Discoveries:
+
+- MP-016/D1:
+
+Iterations:
+
+- MP-016/I1:
+
+Risks:
+
+- MP-016/R1: Network Identity work can overpromise TLS, JA3, DNS, or proxy-layer control unless evidence is endpoint-backed.
+
+Validation:
+
+- MP-016/V1:
+
+Follow-up Tasks:
+
+- MP-016/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/chromium-bridge-architecture.md`
+
+Related Commits:
+
+- pending
+
+### MP-017 Establish Runtime Settings baseline
+
+Status: Proposed
+
+Primary Module: Runtime Settings
+
+Affected Modules:
+
+- Runtime Settings
+- Profile Core
+- Browser Bridge
+- Runtime Adapter
+- Automation API
+
+Source:
+
+- Current architecture requires runtime path, browser version, launch policy, startup args, extension policy, and headless/headful settings.
+
+Goal:
+
+Define runtime settings contracts that can feed Browser Bridge and Runtime Adapter without letting UI, Automation API, or raw startup args bypass product policy.
+
+Acceptance:
+
+- MP-017/A1: Runtime Settings owns browser target, runtime path, launch args policy, extension policy, headless/headful mode, and allowed carrier categories.
+- MP-017/A2: Startup args are filtered through an allowlist/denylist contract.
+- MP-017/A3: Browser UI locale and certificate error policy are represented as runtime policies, not fingerprint fields.
+- MP-017/A4: Runtime Settings can be attached to Profile Core by stable ID.
+
+Discoveries:
+
+- MP-017/D1:
+
+Iterations:
+
+- MP-017/I1:
+
+Risks:
+
+- MP-017/R1: Advanced launch args can alter browser behavior and weaken fingerprint consistency if treated as normal UI fields.
+
+Validation:
+
+- MP-017/V1:
+
+Follow-up Tasks:
+
+- MP-017/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/chromium-bridge-architecture.md`
+
+Related Commits:
+
+- pending
+
+### MP-018 Establish Runtime Adapter baseline
+
+Status: Proposed
+
+Primary Module: Runtime Adapter
+
+Affected Modules:
+
+- Runtime Adapter
+- Browser Bridge
+- Browser Carriers
+- Runtime Settings
+- Diagnostics Center
+
+Source:
+
+- Current architecture requires concrete runtime integration after Browser Bridge and Browser Carriers contracts.
+
+Goal:
+
+Define runtime session, launch, shutdown, process state, CDP attach, and browser adapter contracts that apply ExecutionPlan requirements without owning product data.
+
+Acceptance:
+
+- MP-018/A1: Runtime Adapter consumes ExecutionPlan and Browser Carrier results without changing product configuration.
+- MP-018/A2: Runtime sessions record process ID, CDP endpoint, target browser, status, timestamps, and failure details.
+- MP-018/A3: Launch and shutdown contracts distinguish normal stop, failed start, crash, and timeout.
+- MP-018/A4: Runtime Adapter emits diagnostics/audit-ready events without owning Diagnostics analysis rules.
+
+Discoveries:
+
+- MP-018/D1:
+
+Iterations:
+
+- MP-018/I1:
+
+Risks:
+
+- MP-018/R1: Runtime Adapter can become a hidden orchestration layer if it creates plans or reads product modules directly.
+
+Validation:
+
+- MP-018/V1:
+
+Follow-up Tasks:
+
+- MP-018/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/chromium-bridge-architecture.md`
+
+Related Commits:
+
+- pending
+
+### MP-019 Establish profile orchestration service
+
+Status: Proposed
+
+Primary Module: Profile Core
+
+Affected Modules:
+
+- Profile Core
+- Persistence Infrastructure
+- Fingerprint Core
+- Browser Storage
+- Proxy Core
+- Runtime Settings
+- Browser Bridge
+- Runtime Adapter
+- Diagnostics Center
+
+Source:
+
+- Current architecture requires an end-to-end profile lifecycle from durable creation through launch, stop, diagnostics, and failure recording.
+
+Goal:
+
+Create a profile orchestration boundary that coordinates module references while preserving each module's ownership.
+
+Acceptance:
+
+- MP-019/A1: Profile lifecycle supports created, ready, starting, running, stopping, stopped, failed, and crashed or an explicitly justified current subset.
+- MP-019/A2: Create flow binds Fingerprint, Browser Storage, Proxy, and Runtime Settings references.
+- MP-019/A3: Launch flow routes through Browser Bridge, Browser Carriers, Runtime Adapter, and Diagnostics-ready events.
+- MP-019/A4: Stop/failure flow records status, errors, and launch log information without leaking secrets.
+
+Discoveries:
+
+- MP-019/D1:
+
+Iterations:
+
+- MP-019/I1:
+
+Risks:
+
+- MP-019/R1: Orchestration can blur module ownership unless boundaries stay explicit in contracts and tests.
+
+Validation:
+
+- MP-019/V1:
+
+Follow-up Tasks:
+
+- MP-019/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/01-architecture-overview.md`
+- `docs/engineering/02-module-boundaries.md`
+
+Related Commits:
+
+- pending
+
+### MP-020 Establish device profile catalog and template generation
+
+Status: Proposed
+
+Primary Module: Fingerprint Core
+
+Affected Modules:
+
+- Fingerprint Core
+- Profile Core
+- Diagnostics Center
+- Automation API
+- Desktop UI
+
+Source:
+
+- Current product model requires coherent device-profile templates rather than random field stitching.
+
+Goal:
+
+Define a desktop-first, mobile-ready device profile catalog that can generate coherent fingerprint defaults and explain future device-family gates.
+
+Acceptance:
+
+- MP-020/A1: Catalog entries group OS, browser major, Client Hints, locale/timezone, screen/DPR, hardware, fonts, graphics, media, and diagnostics expectations.
+- MP-020/A2: Desktop templates are available without promising unsupported mobile behavior.
+- MP-020/A3: Android and iOS families are represented only as future gated families until runtime behavior is designed and validated.
+- MP-020/A4: Template generation is stable per profile and supports explicit overrides without regenerating on every launch.
+
+Discoveries:
+
+- MP-020/D1:
+
+Iterations:
+
+- MP-020/I1:
+
+Risks:
+
+- MP-020/R1: Mobile templates can become misleading if represented by desktop Chromium plus a mobile user agent alone.
+
+Validation:
+
+- MP-020/V1:
+
+Follow-up Tasks:
+
+- MP-020/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/fingerprint-implementation-matrix.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+
+Related Commits:
+
+- pending
+
+### MP-021 Establish fingerprint runtime script carrier baseline
+
+Status: Proposed
+
+Primary Module: Browser Carriers
+
+Affected Modules:
+
+- Browser Carriers
+- Browser Bridge
+- Fingerprint Core
+- Runtime Adapter
+- Diagnostics Center
+
+Source:
+
+- Current engine plan requires hook and inject carriers for browser-observable JavaScript surfaces.
+
+Goal:
+
+Define and implement the first safe runtime script carrier boundary for page and context propagation without turning runtime script helpers into product schema.
+
+Acceptance:
+
+- MP-021/A1: Runtime script carrier consumes Browser Bridge requirements only.
+- MP-021/A2: Supported hook/inject surfaces are grouped by Bridge group and diagnostics expectation.
+- MP-021/A3: Context coverage for page, iframe, worker, shared worker, service worker, or worklet is explicit and evidence-gated.
+- MP-021/A4: Runtime script output avoids secrets and exposes only browser-observable non-sensitive values.
+
+Discoveries:
+
+- MP-021/D1:
+
+Iterations:
+
+- MP-021/I1:
+
+Risks:
+
+- MP-021/R1: Runtime scripts can silently become a second fingerprint schema if they introduce fields not owned by Fingerprint Core.
+
+Validation:
+
+- MP-021/V1:
+
+Follow-up Tasks:
+
+- MP-021/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/fingerprint-implementation-matrix.md`
+- `docs/engineering/chromium-bridge-architecture.md`
+
+Related Commits:
+
+- pending
+
+### MP-022 Establish Chromium patchset governance and verification
+
+Status: Proposed
+
+Primary Module: Browser Carriers
+
+Affected Modules:
+
+- Browser Carriers
+- Browser Bridge
+- Runtime Adapter
+- Diagnostics Center
+
+Source:
+
+- Current engine plan requires native patch carriers only behind Bridge group ownership and diagnostics evidence.
+
+Goal:
+
+Define patchset structure, version targeting, apply/export/verify workflow, and runtime evidence gates for Chromium-native carrier work.
+
+Acceptance:
+
+- MP-022/A1: Patch carriers require Fingerprint Core ownership, Browser Bridge group, Runtime Adapter impact, Diagnostics evidence, and reopen condition.
+- MP-022/A2: Patchset files are version-scoped and do not live inside product schema modules.
+- MP-022/A3: Verification commands distinguish local unit tests, Chromium build checks, and runtime browser evidence.
+- MP-022/A4: Missing Chromium source/build artifacts are recorded as concrete unverified facts, not vague blockers.
+
+Discoveries:
+
+- MP-022/D1:
+
+Iterations:
+
+- MP-022/I1:
+
+Risks:
+
+- MP-022/R1: Native patch work can dominate the architecture unless every patch is tied to a current product field and diagnostics gate.
+
+Validation:
+
+- MP-022/V1:
+
+Follow-up Tasks:
+
+- MP-022/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/chromium-bridge-architecture.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+
+Related Commits:
+
+- pending
+
+### MP-023 Establish Local Management API baseline
+
+Status: Proposed
+
+Primary Module: Automation API
+
+Affected Modules:
+
+- Automation API
+- Profile Core
+- Fingerprint Core
+- Browser Storage
+- Proxy Core
+- Runtime Settings
+- Diagnostics Center
+- Persistence Infrastructure
+
+Source:
+
+- Current architecture requires a local API used by Desktop UI, SDKs, and agents through the same profile-driven product path.
+
+Goal:
+
+Define the local Management API boundary for durable resources, structured errors, auth scopes, idempotency, and audit-ready operations.
+
+Acceptance:
+
+- MP-023/A1: Management API exposes bounded profile, fingerprint/template, browser storage, proxy, runtime settings, diagnostics, launch log, and audit resources.
+- MP-023/A2: API contracts preserve module ownership and do not expose Browser Carrier shortcuts as product actions.
+- MP-023/A3: Error model, request ID, token scope, idempotency, and compatibility metadata are defined.
+- MP-023/A4: Desktop UI and Automation API share the same module behavior instead of duplicated business logic.
+
+Discoveries:
+
+- MP-023/D1:
+
+Iterations:
+
+- MP-023/I1:
+
+Risks:
+
+- MP-023/R1: Local API can become a bypass around product modules if endpoint convenience outruns module contracts.
+
+Validation:
+
+- MP-023/V1:
+
+Follow-up Tasks:
+
+- MP-023/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/01-architecture-overview.md`
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/03-development-rules.md`
+
+Related Commits:
+
+- pending
+
+### MP-024 Establish Desktop UI foundation
+
+Status: Proposed
+
+Primary Module: Desktop UI
+
+Affected Modules:
+
+- Desktop UI
+- Automation API
+- Profile Core
+- Diagnostics Center
+
+Source:
+
+- Current product requires a desktop operator workflow while keeping UI rendering separate from product logic.
+
+Goal:
+
+Define and implement the first Desktop UI foundation for profile, proxy, settings, diagnostics, and status workflows through API projections only.
+
+Acceptance:
+
+- MP-024/A1: Desktop UI renders view models or API projections without owning business logic.
+- MP-024/A2: User-facing text is prepared for localization infrastructure.
+- MP-024/A3: Profile create/edit/start/stop/diagnose flows use product APIs or module boundaries.
+- MP-024/A4: Diagnostics view renders evidence reports without owning analysis rules.
+
+Discoveries:
+
+- MP-024/D1:
+
+Iterations:
+
+- MP-024/I1:
+
+Risks:
+
+- MP-024/R1: Desktop UI can accidentally become the schema if forms drive product fields instead of rendering product contracts.
+
+Validation:
+
+- MP-024/V1:
+
+Follow-up Tasks:
+
+- MP-024/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+
+Related Commits:
+
+- pending
+
+### MP-025 Establish audit and launch log model
+
+Status: Proposed
+
+Primary Module: Diagnostics Center
+
+Affected Modules:
+
+- Diagnostics Center
+- Profile Core
+- Runtime Adapter
+- Automation API
+- Persistence Infrastructure
+
+Source:
+
+- Current architecture requires traceable operations, launch lifecycle records, and safe redaction.
+
+Goal:
+
+Define audit events and launch logs as evidence inputs that support diagnostics, API, and UI traceability without logging secrets.
+
+Acceptance:
+
+- MP-025/A1: Audit events record actor, category, action, resource references, risk level, redacted payload, and timestamp.
+- MP-025/A2: Launch logs record profile ID, runtime session, status, timings, process metadata, and failure summaries.
+- MP-025/A3: Logs do not store proxy passwords, cookies, tokens, typed text, raw CDP payloads, or other secrets.
+- MP-025/A4: Diagnostics Center can consume logs as evidence inputs without treating logs as diagnostics reports.
+
+Discoveries:
+
+- MP-025/D1:
+
+Iterations:
+
+- MP-025/I1:
+
+Risks:
+
+- MP-025/R1: Logs can be mistaken for diagnostics evidence unless they are clearly labeled as inputs.
+
+Validation:
+
+- MP-025/V1:
+
+Follow-up Tasks:
+
+- MP-025/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+
+Related Commits:
+
+- pending
+
+### MP-026 Establish Browser Control API
+
+Status: Proposed
+
+Primary Module: Automation API
+
+Affected Modules:
+
+- Automation API
+- Profile Core
+- Runtime Adapter
+- Diagnostics Center
+- Desktop UI
+
+Source:
+
+- Current architecture requires bounded active-browser actions for running MaskPilot Profiles.
+
+Goal:
+
+Define Browser Control API actions for running profile sessions without exposing raw CDP or external browser launch paths.
+
+Acceptance:
+
+- MP-026/A1: Browser Control attaches only to running MaskPilot profile sessions.
+- MP-026/A2: Actions are bounded and schema-defined, such as page listing, page state, screenshot, navigate, wait, click, type, JSON-value evaluation, and downloads metadata.
+- MP-026/A3: Browser Control writes audit events without storing typed text, secrets, or raw evaluation contents.
+- MP-026/A4: Browser Control preserves Profile, Runtime Settings, Browser Bridge, Browser Carriers, proxy, Browser Storage, and Diagnostics boundaries.
+
+Discoveries:
+
+- MP-026/D1:
+
+Iterations:
+
+- MP-026/I1:
+
+Risks:
+
+- MP-026/R1: Browser Control can become raw CDP exposure if action schemas are not bounded.
+
+Validation:
+
+- MP-026/V1:
+
+Follow-up Tasks:
+
+- MP-026/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+
+Related Commits:
+
+- pending
+
+### MP-027 Establish Agent Tool API
+
+Status: Proposed
+
+Primary Module: Automation API
+
+Affected Modules:
+
+- Automation API
+- Profile Core
+- Browser Bridge
+- Runtime Adapter
+- Diagnostics Center
+
+Source:
+
+- Current architecture requires AI Agent-safe actions over product boundaries.
+
+Goal:
+
+Define an Agent Tool API manifest and bounded run contract that wraps Management API, Browser Control API, and Diagnostics without exposing raw browser control primitives.
+
+Acceptance:
+
+- MP-027/A1: Agent tools have explicit names, input schemas, risk levels, required scopes, and output summaries.
+- MP-027/A2: Agent tools create, select, start, inspect, capture, act, and diagnose through product modules only.
+- MP-027/A3: Agent actions write audit events and avoid storing sensitive page input or raw browser protocol payloads.
+- MP-027/A4: Agent Tool API does not expose raw CDP, arbitrary script execution, or external Chrome launch as stable product actions.
+
+Discoveries:
+
+- MP-027/D1:
+
+Iterations:
+
+- MP-027/I1:
+
+Risks:
+
+- MP-027/R1: Agent convenience can bypass architecture unless every tool maps to a product boundary and permission scope.
+
+Validation:
+
+- MP-027/V1:
+
+Follow-up Tasks:
+
+- MP-027/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+
+Related Commits:
+
+- pending
+
+### MP-028 Establish SDK and contract examples
+
+Status: Proposed
+
+Primary Module: Automation API
+
+Affected Modules:
+
+- Automation API
+- Desktop UI
+- Diagnostics Center
+
+Source:
+
+- Current architecture requires developer-facing contracts for second-party development without bypassing local product APIs.
+
+Goal:
+
+Define SDK contract examples for Management API, Browser Control API, Agent Tool API, diagnostics, errors, scopes, and idempotency.
+
+Acceptance:
+
+- MP-028/A1: SDK contracts mirror public API namespace, schema version, error model, scopes, and compatibility policy.
+- MP-028/A2: SDK examples use MaskPilot Profile paths and do not launch external Chrome.
+- MP-028/A3: Contract tests exercise representative profile lifecycle, browser control, agent tool, and diagnostics paths.
+- MP-028/A4: SDK artifacts do not become a separate source of product truth from Automation API contracts.
+
+Discoveries:
+
+- MP-028/D1:
+
+Iterations:
+
+- MP-028/I1:
+
+Risks:
+
+- MP-028/R1: SDKs can freeze unstable API behavior if contract versioning and compatibility policy are weak.
+
+Validation:
+
+- MP-028/V1:
+
+Follow-up Tasks:
+
+- MP-028/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
 
 Related Commits:
 
