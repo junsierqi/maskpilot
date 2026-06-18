@@ -468,7 +468,7 @@ Related Commits:
 
 ### MP-007 Establish Profile Core minimum model
 
-Status: Proposed
+Status: Done
 
 Primary Module: Profile Core
 
@@ -498,11 +498,15 @@ Acceptance:
 
 Discoveries:
 
-- MP-007/D1:
+- MP-007/D1: Profile Core can define stable references to other product modules without importing those modules or duplicating their internal data.
+- MP-007/D2: Launch should start as a ProfileLaunchIntent product request. Browser Bridge and Runtime Adapter can consume later boundaries, but Profile Core must not own ExecutionPlan or runtime side effects.
+- MP-007/D3: The current test runner executes `.test.ts` files as runtime tests under Node, so TypeScript-only contract tests should not use the `.test.ts` suffix until a TS runtime/build path exists.
 
 Iterations:
 
-- MP-007/I1:
+- MP-007/I1: Added Profile, ProfileReferences, ProfileLifecycleStatus, CRUD input, repository port, validation error, lifecycle helpers, and launch intent contract.
+- MP-007/I2: Added a TypeScript contract file for Profile Core API shape.
+- MP-007/I3: Added a runtime boundary test that prevents Profile Core from importing execution or diagnostics modules and from owning ExecutionPlan or carrier details.
 
 Risks:
 
@@ -510,11 +514,13 @@ Risks:
 
 Validation:
 
-- MP-007/V1:
+- MP-007/V1: Passed. `npm test` completed successfully.
+- MP-007/V2: Passed. TypeScript contract validates Profile references, lifecycle helpers, CRUD repository boundary, and launch intent shape.
+- MP-007/V3: Passed. Runtime boundary test confirms Profile Core does not import Browser Bridge, Browser Carriers, Runtime Adapter, or Diagnostics Center.
 
 Follow-up Tasks:
 
-- MP-007/F1:
+- MP-007/F1: Future Persistence Infrastructure work should provide concrete repository adapters without moving Profile Core lifecycle semantics into `src/persistence/`.
 
 Related Architecture Docs:
 
@@ -524,7 +530,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(profile): establish minimum profile model MP-007`
 
 ### MP-008 Establish Fingerprint Core minimum schema
 
