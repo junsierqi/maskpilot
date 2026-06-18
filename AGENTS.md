@@ -130,6 +130,7 @@ Before editing files:
 Before closing a task:
 
 - Validate the acceptance criteria.
+- If validation, review, or user feedback exposes a repeatable process failure, fix the root governance rule in `AGENTS.md`, `CONTRIBUTING.md`, `docs/engineering/03-development-rules.md`, or `docs/engineering/04-testing-and-acceptance.md` before closing the task. Do not only patch the immediate symptom.
 - Do not mark a task Done unless validation passed or every unverified item has a concrete reason.
 - Update `roadmap-and-backlog.md` for tracked tasks before committing the task implementation.
 - Do not commit a completed tracked task while its backlog entry still says `In Progress`, `pending`, or lacks validation results.
@@ -148,6 +149,7 @@ Stop and ask or report before continuing when:
 - A feature would bypass Profile Core, Fingerprint Core, Browser Bridge, or Diagnostics Center.
 - A fingerprint change lacks schema, Browser Bridge, Browser Carriers, or diagnostics ownership.
 - Required governance files are missing and the task is not about creating them.
+- A repeated agent or contributor mistake is found but the durable governance rule that would prevent it is unclear or missing.
 - The work seems to require a new engineering document, new task ledger, new workflow document, or new top-level concept.
 - The work seems to require changing the meaning or ownership of an existing engineering document.
 

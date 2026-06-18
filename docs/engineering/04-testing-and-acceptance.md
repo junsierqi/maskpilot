@@ -193,6 +193,15 @@ When validation fails:
 - Report unrelated failures without hiding them.
 - Report blockers clearly when they cannot be fixed in the current task.
 
+When validation reveals a repeatable process failure:
+
+- Identify the missing or weak governance rule.
+- Update the authoritative governance document before closing the task.
+- Add or update automated validation when practical.
+- Record the discovery, iteration, validation result, residual risk, and related commit in `roadmap-and-backlog.md`.
+
+Automated tests are enforcement. They are not a replacement for the documented rule that future humans and AI agents must read.
+
 ## Fingerprint Acceptance Standard
 
 Fingerprint-related work must show:

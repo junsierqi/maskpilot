@@ -151,6 +151,10 @@ Affected Modules:
 - Governance
 - all product modules as discovered
 
+Source:
+
+- Maintainer asked for the next todo list and whether prioritized tasks should be generated before feature work.
+
 Goal:
 
 Review task ideas and record still-relevant work in this backlog using `MP-000` IDs, current module names, current acceptance standards, and current architecture vocabulary.
@@ -212,6 +216,10 @@ Affected Modules:
 - Automation API
 - Desktop UI
 
+Source:
+
+- Maintainer asked to preserve fingerprint architecture records in the new documentation model.
+
 Goal:
 
 Record fingerprint design knowledge in the new documentation model without terminology drift or using the backlog as a capability matrix.
@@ -247,6 +255,10 @@ Validation:
 - MP-003/V1: Passed. Capability coverage is recorded in `fingerprint-implementation-matrix.md`.
 - MP-003/V2: Passed. Browser Bridge and Browser Carriers summaries are recorded in `chromium-bridge-architecture.md`.
 
+Follow-up Tasks:
+
+- none
+
 Related Architecture Docs:
 
 - `docs/engineering/fingerprint-implementation-matrix.md`
@@ -278,6 +290,10 @@ Affected Modules:
 - Diagnostics Center
 - Desktop UI
 - Persistence Infrastructure
+
+Source:
+
+- Maintainer asked to start running the new project from the clean engineering skeleton.
 
 Goal:
 
@@ -335,6 +351,10 @@ Affected Modules:
 
 - Governance
 
+Source:
+
+- Maintainer reported that a completed task had not been marked Done in the backlog before commit.
+
 Goal:
 
 Prevent completed implementation commits from landing while their backlog entries still show stale status, pending commit notes, or missing validation results.
@@ -383,7 +403,7 @@ Related Commits:
 
 ### MP-006 Strengthen backlog structure validation
 
-Status: Ready
+Status: Done
 
 Primary Module: Governance
 
@@ -406,14 +426,20 @@ Acceptance:
 - MP-006/A3: Backlog tests verify every task status is one of the documented status values.
 - MP-006/A4: Backlog tests verify Done tasks contain passed validation and concrete related commit records.
 - MP-006/A5: Validation failures point to the task ID and missing or invalid section.
+- MP-006/A6: Governance docs require root-cause governance updates when validation or review exposes a repeatable process failure.
 
 Discoveries:
 
-- MP-006/D1:
+- MP-006/D1: Existing tests protected Done-task closeout, but did not enforce full task block structure or allowed status values.
+- MP-006/D2: Several completed tasks were valid in intent but did not yet include every template section, so structure validation had to normalize existing records first.
+- MP-006/D3: A structural test alone is not enough. Future agents also need an explicit governance rule that process failures must be fixed at the root documentation level.
 
 Iterations:
 
-- MP-006/I1:
+- MP-006/I1: Added required-section, status-value, task-ID, and acceptance-ID checks to the backlog test.
+- MP-006/I2: Preserved the existing Done-task closeout checks for passed validation and concrete related commit records.
+- MP-006/I3: Normalized existing task records so all current tasks follow the task template.
+- MP-006/I4: Added root-cause governance failure handling rules to agent, contributor, development, and testing documentation.
 
 Risks:
 
@@ -421,22 +447,24 @@ Risks:
 
 Validation:
 
-- MP-006/V1:
+- MP-006/V1: Passed. `npm test` validates task IDs, required sections, allowed statuses, acceptance IDs, Done-task validation evidence, and Done-task related commit records.
+- MP-006/V2: Passed. `npm test` validates that authoritative governance docs contain root-cause process failure handling rules.
 
 Follow-up Tasks:
 
-- MP-006/F1:
+- none
 
 Related Architecture Docs:
 
 - `AGENTS.md`
 - `CONTRIBUTING.md`
 - `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
 - `docs/engineering/roadmap-and-backlog.md`
 
 Related Commits:
 
-- pending
+- `test: strengthen backlog structure validation MP-006`
 
 ### MP-007 Establish Profile Core minimum model
 

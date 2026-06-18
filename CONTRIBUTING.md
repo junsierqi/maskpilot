@@ -161,6 +161,8 @@ Every contribution must validate the defined acceptance criteria.
 
 Do not mark a task Done unless validation passed or every unverified item has a concrete reason.
 
+If validation, review, or maintainer feedback exposes a repeatable process failure, update the root governance rule in `AGENTS.md`, `CONTRIBUTING.md`, `docs/engineering/03-development-rules.md`, or `docs/engineering/04-testing-and-acceptance.md` before closing the task. Do not only patch the immediate symptom.
+
 Prefer automated tests. If automated tests are not available, use the closest practical validation:
 
 - Typecheck.
@@ -192,6 +194,7 @@ Before committing:
 - Review the diff.
 - Confirm validation results.
 - Update the relevant task entry in `roadmap-and-backlog.md`.
+- Confirm that repeatable process failures discovered during the task are fixed in the authoritative governance docs, not only in the local implementation.
 - Do not commit a completed tracked task while its backlog entry still says `In Progress`, `pending`, or lacks validation results.
 - Update `fingerprint-implementation-matrix.md` when fingerprint implementation schemes changed.
 - Update `chromium-bridge-architecture.md` when Browser Bridge or Browser Carriers rules changed.

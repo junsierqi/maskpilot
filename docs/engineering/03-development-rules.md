@@ -32,6 +32,7 @@ Localized user documentation must live under `docs/user/<locale>`.
 - No imported unapproved terminology or implementation shortcut without architecture classification.
 - No tracked task without `roadmap-and-backlog.md` status and validation updates.
 - No completed tracked task commit while its backlog entry still says `In Progress`, `pending`, or lacks validation results.
+- No repeatable process failure may be closed by fixing only the immediate symptom. If the failure could recur in a later human or AI session, update the root governance rule in `AGENTS.md`, `CONTRIBUTING.md`, this document, or `04-testing-and-acceptance.md`.
 - No fingerprint implementation scheme change without `fingerprint-implementation-matrix.md` updates.
 - No Browser Bridge or Browser Carriers design change without `chromium-bridge-architecture.md` updates.
 - No engineering document creation, split, merge, rename, deletion or responsibility change unless the maintainer explicitly asks for that documentation-structure change in the current task.
@@ -221,3 +222,14 @@ Engineering documents should be split by purpose:
 - The task ledger in `roadmap-and-backlog.md`, listed last in the documentation index.
 
 Changing this documentation structure is itself a Governance task. The maintainer must explicitly ask for the documentation-structure change before files are added, removed, split, merged, renamed or repurposed. After confirmation, record the task in `roadmap-and-backlog.md`.
+
+## Governance Failure Handling
+
+When a task reveals a repeatable process failure, the fix order is:
+
+1. Identify the repeatable rule that was missing, ambiguous, or too weak.
+2. Update the authoritative governance document that owns that rule.
+3. Add or update automated validation when practical.
+4. Update `roadmap-and-backlog.md` with the discovery, iteration, validation result, residual risk, and related commit.
+
+Do not treat tests as the only source of governance truth. Tests enforce rules; the docs define the rules future humans and AI agents must follow.
