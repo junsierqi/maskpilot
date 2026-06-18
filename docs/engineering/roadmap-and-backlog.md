@@ -142,7 +142,7 @@ Related Commits:
 
 ### MP-002 Normalize task ideas into the clean task ledger
 
-Status: Proposed
+Status: Done
 
 Primary Module: Governance
 
@@ -162,13 +162,39 @@ Acceptance:
 - MP-002/A3: No P0/P1, D1/D2, row, phase, or sprint label becomes a global task ID.
 - MP-002/A4: Ideas must be classified by module and acceptance criteria before becoming tasks.
 
+Discoveries:
+
+- MP-002/D1: The next development step should be a backlog normalization pass before feature implementation, otherwise implementation work can outrun task traceability.
+- MP-002/D2: Governance hardening should stay ahead of feature work because later Profile, Fingerprint, Browser Bridge, Browser Carriers, Diagnostics, and Automation tasks depend on consistent task records.
+
+Iterations:
+
+- MP-002/I1: Recorded the next prioritized tasks as `MP-006` through `MP-012`.
+- MP-002/I2: Kept `MP-006` as Ready and later feature tasks as Proposed so validation hardening is completed before product module implementation.
+
+Risks:
+
+- MP-002/R1: The new task list is intentionally high-level. Each task must refine implementation details inside its own task entry before code changes begin.
+
 Validation:
 
-- MP-002/V1: Compare task coverage against maintainer-approved source material for the migration task.
+- MP-002/V1: Passed. Current next-step work is recorded as `MP-006` through `MP-012` using current module names, acceptance criteria, and backlog status values.
+
+Follow-up Tasks:
+
+- MP-002/F1: Start with `MP-006` before implementing product modules.
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `CONTRIBUTING.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
 
 Related Commits:
 
-- none yet
+- `docs: normalize next backlog tasks MP-002`
 
 ### MP-003 Rebuild fingerprint architecture records
 
@@ -354,3 +380,420 @@ Related Commits:
 
 - `test: enforce backlog closeout MP-005`
 - `test: tighten backlog closeout validation MP-005`
+
+### MP-006 Strengthen backlog structure validation
+
+Status: Ready
+
+Primary Module: Governance
+
+Affected Modules:
+
+- Governance
+
+Source:
+
+- Maintainer asked whether future tasks will always be traceable from entry through completion, testing, acceptance, and commits.
+
+Goal:
+
+Add automated validation that protects the task ledger structure before feature development grows the backlog.
+
+Acceptance:
+
+- MP-006/A1: Backlog tests verify every task has required sections.
+- MP-006/A2: Backlog tests verify every task ID uses `MP-000`.
+- MP-006/A3: Backlog tests verify every task status is one of the documented status values.
+- MP-006/A4: Backlog tests verify Done tasks contain passed validation and concrete related commit records.
+- MP-006/A5: Validation failures point to the task ID and missing or invalid section.
+
+Discoveries:
+
+- MP-006/D1:
+
+Iterations:
+
+- MP-006/I1:
+
+Risks:
+
+- MP-006/R1: Over-strict validation can make legitimate planning tasks hard to record. Tests should enforce structure without forcing implementation-level detail before discovery.
+
+Validation:
+
+- MP-006/V1:
+
+Follow-up Tasks:
+
+- MP-006/F1:
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `CONTRIBUTING.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- pending
+
+### MP-007 Establish Profile Core minimum model
+
+Status: Proposed
+
+Primary Module: Profile Core
+
+Affected Modules:
+
+- Profile Core
+- Fingerprint Core
+- Browser Storage
+- Proxy Core
+- Runtime Settings
+- Persistence Infrastructure
+
+Source:
+
+- Architecture rule: Profile Core is the launch and management entry point.
+
+Goal:
+
+Define the minimum Profile Core model and API boundary so profile-driven development can start without letting browser execution mechanisms shape product data.
+
+Acceptance:
+
+- MP-007/A1: Profile data model owns references to Fingerprint, Browser Storage, Proxy, and Runtime Settings.
+- MP-007/A2: Profile lifecycle states are defined without mixing runtime diagnostics or carrier details into Profile Core.
+- MP-007/A3: Profile create, read, update, delete, and launch-intent boundaries are represented in code or contract tests.
+- MP-007/A4: Persistence ownership is explicit and does not move product semantics into `src/persistence/`.
+
+Discoveries:
+
+- MP-007/D1:
+
+Iterations:
+
+- MP-007/I1:
+
+Risks:
+
+- MP-007/R1: Adding too much launch behavior to Profile Core can blur the boundary with Runtime Adapter and Browser Bridge.
+
+Validation:
+
+- MP-007/V1:
+
+Follow-up Tasks:
+
+- MP-007/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/01-architecture-overview.md`
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/03-development-rules.md`
+
+Related Commits:
+
+- pending
+
+### MP-008 Establish Fingerprint Core minimum schema
+
+Status: Proposed
+
+Primary Module: Fingerprint Core
+
+Affected Modules:
+
+- Fingerprint Core
+- Profile Core
+- Browser Bridge
+- Diagnostics Center
+- Persistence Infrastructure
+
+Source:
+
+- Architecture rule: Fingerprint Core owns fingerprint data and must remain profile-driven.
+
+Goal:
+
+Define the minimum fingerprint schema, validation model, and update path that can support future add, edit, delete, and diagnostics workflows.
+
+Acceptance:
+
+- MP-008/A1: Fingerprint schema separates product-level fingerprint data from Browser Carrier execution details.
+- MP-008/A2: Fingerprint records are attachable to Profile Core without duplicating profile lifecycle data.
+- MP-008/A3: Schema supports future field-level additions without changing carrier contracts first.
+- MP-008/A4: Fingerprint validation errors are structured and testable.
+- MP-008/A5: Fingerprint implementation scheme updates are reflected in `fingerprint-implementation-matrix.md` when needed.
+
+Discoveries:
+
+- MP-008/D1:
+
+Iterations:
+
+- MP-008/I1:
+
+Risks:
+
+- MP-008/R1: Naming drift can reintroduce top-level concepts such as Identity or Surface. Schema names must stay within approved architecture vocabulary.
+
+Validation:
+
+- MP-008/V1:
+
+Follow-up Tasks:
+
+- MP-008/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/fingerprint-implementation-matrix.md`
+- `docs/engineering/01-architecture-overview.md`
+- `docs/engineering/02-module-boundaries.md`
+
+Related Commits:
+
+- pending
+
+### MP-009 Establish Browser Bridge minimum contract
+
+Status: Proposed
+
+Primary Module: Browser Bridge
+
+Affected Modules:
+
+- Browser Bridge
+- Fingerprint Core
+- Browser Storage
+- Proxy Core
+- Runtime Settings
+- Browser Carriers
+- Diagnostics Center
+
+Source:
+
+- Architecture rule: Browser Bridge owns the browser boundary, mapping, orchestration, carrier selection, and ExecutionPlan output.
+
+Goal:
+
+Create the minimum Browser Bridge contract that converts profile-driven product configuration into an ExecutionPlan without implementing carrier mechanisms inside Browser Bridge.
+
+Acceptance:
+
+- MP-009/A1: Browser Bridge input contract accepts Profile-owned configuration through explicit module boundaries.
+- MP-009/A2: ExecutionPlan output records selected carrier requirements without exposing product data ownership to Browser Carriers.
+- MP-009/A3: Browser Bridge validation rejects unsupported or conflicting carrier requirements.
+- MP-009/A4: Browser Bridge and Browser Carriers rules are updated in `chromium-bridge-architecture.md` when design details change.
+
+Discoveries:
+
+- MP-009/D1:
+
+Iterations:
+
+- MP-009/I1:
+
+Risks:
+
+- MP-009/R1: Defining ExecutionPlan too early as a product model would weaken the Browser Bridge boundary.
+
+Validation:
+
+- MP-009/V1:
+
+Follow-up Tasks:
+
+- MP-009/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/chromium-bridge-architecture.md`
+- `docs/engineering/01-architecture-overview.md`
+- `docs/engineering/02-module-boundaries.md`
+
+Related Commits:
+
+- pending
+
+### MP-010 Establish Browser Carriers minimum interfaces
+
+Status: Proposed
+
+Primary Module: Browser Carriers
+
+Affected Modules:
+
+- Browser Carriers
+- Browser Bridge
+- Runtime Adapter
+- Diagnostics Center
+
+Source:
+
+- Architecture rule: Browser Carriers implement patch, hook, inject, CDP, args, and proxy mechanisms selected by Browser Bridge.
+
+Goal:
+
+Define minimum Browser Carrier interfaces for execution mechanisms while keeping carrier behavior dependent on Browser Bridge planning.
+
+Acceptance:
+
+- MP-010/A1: Carrier interfaces are grouped by mechanism without becoming product-level modules.
+- MP-010/A2: Carrier implementations cannot accept raw Fingerprint Core data directly.
+- MP-010/A3: Carrier results produce diagnostics evidence hooks or structured execution output.
+- MP-010/A4: Carrier names may appear in ExecutionPlan and diagnostics only, not as product schema ownership.
+
+Discoveries:
+
+- MP-010/D1:
+
+Iterations:
+
+- MP-010/I1:
+
+Risks:
+
+- MP-010/R1: Carrier interfaces can accidentally become the real fingerprint schema if Browser Bridge input and output contracts are too loose.
+
+Validation:
+
+- MP-010/V1:
+
+Follow-up Tasks:
+
+- MP-010/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/chromium-bridge-architecture.md`
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/03-development-rules.md`
+
+Related Commits:
+
+- pending
+
+### MP-011 Establish Diagnostics Center acceptance model
+
+Status: Proposed
+
+Primary Module: Diagnostics Center
+
+Affected Modules:
+
+- Diagnostics Center
+- Fingerprint Core
+- Browser Bridge
+- Browser Carriers
+- Runtime Adapter
+- Automation API
+- Desktop UI
+
+Source:
+
+- Architecture rule: Diagnostics Center owns evidence and acceptance.
+
+Goal:
+
+Define the minimum diagnostics model that can record runtime evidence for fingerprint behavior, Browser Bridge planning, carrier execution, and UI/API status reporting.
+
+Acceptance:
+
+- MP-011/A1: Diagnostics records separate planned configuration, executed carrier behavior, observed browser evidence, and acceptance result.
+- MP-011/A2: Diagnostics can represent pending, passed, failed, partial, and unverified evidence states.
+- MP-011/A3: Diagnostics data can be rendered by Desktop UI without UI owning analysis rules.
+- MP-011/A4: Automation API can read diagnostics through bounded contracts without bypassing product modules.
+
+Discoveries:
+
+- MP-011/D1:
+
+Iterations:
+
+- MP-011/I1:
+
+Risks:
+
+- MP-011/R1: Diagnostics can become a second product state store if it starts owning Profile or Fingerprint data instead of evidence.
+
+Validation:
+
+- MP-011/V1:
+
+Follow-up Tasks:
+
+- MP-011/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/01-architecture-overview.md`
+- `docs/engineering/02-module-boundaries.md`
+
+Related Commits:
+
+- pending
+
+### MP-012 Establish Automation API minimum boundary
+
+Status: Proposed
+
+Primary Module: Automation API
+
+Affected Modules:
+
+- Automation API
+- Profile Core
+- Fingerprint Core
+- Browser Bridge
+- Diagnostics Center
+- Desktop UI
+
+Source:
+
+- Maintainer identified secondary development and AI Agent usage as a development priority.
+
+Goal:
+
+Define the minimum Automation API boundary for external development and AI Agent usage without allowing API shortcuts around Profile Core, Fingerprint Core, Browser Bridge, or Diagnostics Center.
+
+Acceptance:
+
+- MP-012/A1: Automation API exposes bounded operations for profile, fingerprint, launch, and diagnostics workflows.
+- MP-012/A2: Automation API contracts do not expose carrier implementation shortcuts as product actions.
+- MP-012/A3: Automation API calls are auditable and schema-defined.
+- MP-012/A4: Desktop UI and Automation API share product behavior through the same module boundaries rather than duplicated business logic.
+
+Discoveries:
+
+- MP-012/D1:
+
+Iterations:
+
+- MP-012/I1:
+
+Risks:
+
+- MP-012/R1: Agent convenience methods can bypass architecture unless contracts explicitly route through product modules.
+
+Validation:
+
+- MP-012/V1:
+
+Follow-up Tasks:
+
+- MP-012/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/01-architecture-overview.md`
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/03-development-rules.md`
+
+Related Commits:
+
+- pending
