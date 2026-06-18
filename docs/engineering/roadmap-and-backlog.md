@@ -534,7 +534,7 @@ Related Commits:
 
 ### MP-008 Establish Fingerprint Core minimum schema
 
-Status: Proposed
+Status: Done
 
 Primary Module: Fingerprint Core
 
@@ -564,11 +564,16 @@ Acceptance:
 
 Discoveries:
 
-- MP-008/D1:
+- MP-008/D1: Fingerprint Core can define product-level schema groups without importing Browser Bridge, Browser Carriers, Runtime Adapter, or Diagnostics Center.
+- MP-008/D2: The minimum schema should start with coherent groups: browser, locale, display, hardware, graphics, and media.
+- MP-008/D3: Field definitions need to record default behavior, validation, migration strategy, coherence rules, and diagnostic expectations so future fields can be added without carrier-driven schema drift.
 
 Iterations:
 
-- MP-008/I1:
+- MP-008/I1: Added Fingerprint, FingerprintSchema, grouped schema types, field definitions, repository port, validation issue model, lifecycle helpers, and CRUD helpers.
+- MP-008/I2: Added a TypeScript contract file for Fingerprint Core schema and repository shape.
+- MP-008/I3: Added runtime boundary tests that prevent Fingerprint Core from importing execution modules or modeling execution mechanisms.
+- MP-008/I4: Updated `fingerprint-implementation-matrix.md` with the minimum schema baseline.
 
 Risks:
 
@@ -576,11 +581,14 @@ Risks:
 
 Validation:
 
-- MP-008/V1:
+- MP-008/V1: Passed. `npm test` completed successfully.
+- MP-008/V2: Passed. TypeScript contract validates Fingerprint schema, field definitions, repository boundary, lifecycle helpers, and structured validation issues.
+- MP-008/V3: Passed. Runtime boundary test confirms Fingerprint Core does not import Browser Bridge, Browser Carriers, or Runtime Adapter.
+- MP-008/V4: Passed. Runtime boundary test confirms Fingerprint Core does not model ExecutionPlan or execution mechanisms.
 
 Follow-up Tasks:
 
-- MP-008/F1:
+- MP-008/F1: MP-009 should consume Fingerprint Core schema through Browser Bridge input contracts without changing Fingerprint Core ownership.
 
 Related Architecture Docs:
 
@@ -590,7 +598,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(fingerprint): establish minimum schema MP-008`
 
 ### MP-009 Establish Browser Bridge minimum contract
 

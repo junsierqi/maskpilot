@@ -17,6 +17,23 @@ It is not the task ledger. Task status, iterations, validation runs, risk update
 
 Carrier mechanisms must not become product-level data models. A fingerprint field is justified by product data and diagnostics, not by the existence of an easy hook or patch.
 
+## Minimum Schema Baseline
+
+Fingerprint Core starts with schema version `1`.
+
+The minimum product schema groups are:
+
+- `browser`: browser family, major version, user agent, and Client Hints platform expectation.
+- `locale`: locale, language list, and timezone.
+- `display`: screen width, screen height, and device scale factor.
+- `hardware`: hardware concurrency, device memory, and platform string.
+- `graphics`: WebGL vendor, WebGL renderer, and optional canvas noise seed.
+- `media`: plugin, PDF viewer, and media device capability toggles.
+
+These groups are product-level fingerprint data. They must not contain Browser Carrier mechanism names, Browser Bridge execution output, runtime process state, diagnostics evidence, profile lifecycle state, Browser Storage data, or proxy account configuration.
+
+New fields must follow the record format below and define schema key, type, default behavior, validation, migration strategy, coherence rules, diagnostics expectations, Bridge group, runtime impact, acceptance rule, and reopen condition.
+
 ## Capability Matrix
 
 | Capability | Owner | Observable Category | Bridge Group | Carrier Strategy | Diagnostics / Acceptance | Gap / Reopen Condition |
