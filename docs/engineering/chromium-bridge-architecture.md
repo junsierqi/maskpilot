@@ -64,6 +64,24 @@ Browser Bridge validation must reject:
 - Proxy requirements without Proxy Core input.
 - Diagnostic-only requirements when policy forbids them.
 
+## Minimum Browser Carriers Contract
+
+Browser Carriers consume `CarrierRequirement` records produced by Browser Bridge.
+
+The minimum Browser Carriers interface contains:
+
+- Carrier executor kind.
+- Carrier execution context with plan ID, profile ID, target browser, and optional runtime session ID.
+- Carrier execution result with requirement ID, carrier category, status, Bridge group, owning product input, source path, diagnostics payload, and optional error.
+- Carrier diagnostics payload with observable, evidence source, expected value, and optional actual value.
+- Carrier executor registry keyed by carrier category.
+
+Browser Carriers may return `applied`, `skipped`, `failed`, or `unsupported`.
+
+Browser Carriers must not accept raw Fingerprint Core, Profile Core, Browser Storage, Proxy Core, or Runtime Settings data directly. They must consume Browser Bridge requirements only.
+
+Browser Carriers must not create an `ExecutionPlan`, select Bridge groups, validate product coherence, or become a public product API. Those responsibilities remain in Browser Bridge, product modules, Automation API, and Diagnostics Center.
+
 ## Carrier Taxonomy
 
 - Patch: source or binary-level browser changes maintained as patchsets.

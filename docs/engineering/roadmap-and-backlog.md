@@ -672,7 +672,7 @@ Related Commits:
 
 ### MP-010 Establish Browser Carriers minimum interfaces
 
-Status: Proposed
+Status: Done
 
 Primary Module: Browser Carriers
 
@@ -700,11 +700,17 @@ Acceptance:
 
 Discoveries:
 
-- MP-010/D1:
+- MP-010/D1: Browser Carriers can depend on Browser Bridge `CarrierRequirement` records without importing product data modules directly.
+- MP-010/D2: Carrier execution results should preserve Bridge group, owner, source path, expected value, observable, and evidence source so Diagnostics Center can consume structured evidence later.
+- MP-010/D3: Unsupported carrier categories should produce structured `unsupported` results instead of allowing ad hoc execution paths.
 
 Iterations:
 
-- MP-010/I1:
+- MP-010/I1: Added CarrierExecutionContext, CarrierExecutionResult, CarrierDiagnosticPayload, CarrierExecutor, CarrierExecutorRegistry, and CarrierExecutionError.
+- MP-010/I2: Added registry creation, single requirement execution, batch requirement execution, and result creation helpers.
+- MP-010/I3: Added a TypeScript contract file proving Browser Carriers consume Browser Bridge requirements.
+- MP-010/I4: Added runtime boundary tests preventing direct product data imports and ExecutionPlan creation.
+- MP-010/I5: Updated `chromium-bridge-architecture.md` with the minimum Browser Carriers contract.
 
 Risks:
 
@@ -712,11 +718,14 @@ Risks:
 
 Validation:
 
-- MP-010/V1:
+- MP-010/V1: Passed. `npm test` completed successfully.
+- MP-010/V2: Passed. TypeScript contract validates carrier executor, registry, execution context, and execution result shapes.
+- MP-010/V3: Passed. Runtime boundary test confirms Browser Carriers do not import Fingerprint Core, Profile Core, Browser Storage, Proxy Core, or Runtime Settings.
+- MP-010/V4: Passed. Runtime boundary test confirms Browser Carriers consume `CarrierRequirement` and do not create ExecutionPlan or own Browser Bridge input.
 
 Follow-up Tasks:
 
-- MP-010/F1:
+- MP-010/F1: MP-011 should define Diagnostics Center records that can consume CarrierExecutionResult without making Diagnostics own product configuration.
 
 Related Architecture Docs:
 
@@ -726,7 +735,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(carriers): establish execution interfaces MP-010`
 
 ### MP-011 Establish Diagnostics Center acceptance model
 
