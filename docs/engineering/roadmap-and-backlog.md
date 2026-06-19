@@ -3012,7 +3012,7 @@ Related Commits:
 
 ### MP-046 Expand fingerprint schema for executable surface intent
 
-Status: Proposed
+Status: Done
 
 Primary Module: Fingerprint Core
 
@@ -3041,23 +3041,31 @@ Acceptance:
 
 Discoveries:
 
-- MP-046/D1:
+- MP-046/D1: Expanded surface intent can fit in Fingerprint Core without introducing carrier mechanism fields into `FingerprintSchema`.
+- MP-046/D2: Font/text is no longer only a future closure record because `schema.fontText` now owns expected font families and ClientRects policy.
+- MP-046/D3: New surface intent fields need explicit default and migration behavior because old fingerprints should merge into a complete schema without a data migration step in the current in-memory baseline.
 
 Iterations:
 
-- MP-046/I1:
+- MP-046/I1: Added surface intent types for visibility, noise, WebGPU, WebRTC, port guard, media devices, speech voices, permissions, high-signal APIs, and ClientRects.
+- MP-046/I2: Expanded `FingerprintSchema` with `fontText`, `network`, and `capabilities` groups, and added additional graphics and media policy fields.
+- MP-046/I3: Updated default schemas, desktop catalog schemas, merge behavior, validation, and field definitions for the new surface intent fields.
+- MP-046/I4: Updated the Fingerprint Implementation Matrix with the expanded schema baseline and surface intent migration defaults.
+- MP-046/I5: Added contract and boundary tests for defaults, overrides, validation, and no carrier-mechanism fields in `FingerprintSchema`.
 
 Risks:
 
 - MP-046/R1: Adding too many fields at once can make the schema broad but unverified.
+- MP-046/R2: These fields are product intent only. Browser Bridge, Browser Carriers, Runtime Adapter, and Diagnostics Center still need later tasks before the expanded intent can be accepted as browser behavior.
 
 Validation:
 
-- MP-046/V1:
+- MP-046/V1: Passed. `npm test` validates expanded fingerprint surface intent groups, defaults, overrides, validation, migration documentation, catalog compatibility, schema boundary rules, no carrier-mechanism fields in `FingerprintSchema`, and existing repository tests.
 
 Follow-up Tasks:
 
-- MP-046/F1:
+- MP-046/F1: MP-047 should map expanded surface intent into Browser Bridge requirements without adding executor behavior.
+- MP-046/F2: MP-049 should add browser observation probes before any expanded surface intent is marked accepted.
 
 Related Architecture Docs:
 
@@ -3065,7 +3073,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(fingerprint): expand surface intent schema MP-046`
 
 ### MP-047 Expand Browser Bridge surface mapping
 

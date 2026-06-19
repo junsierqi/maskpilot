@@ -56,11 +56,44 @@ const generated = generateFingerprintFromDeviceProfile({
   },
   now: new Date("2026-01-05T00:00:00.000Z")
 });
+const surfaceIntent = createFingerprint({
+  id: "fingerprint-3",
+  name: "Surface Intent",
+  schema: {
+    graphics: {
+      canvasNoise: "off",
+      audioNoise: "stable",
+      webgpu: "report-only"
+    },
+    fontText: {
+      expectedFamilies: ["Arial", "Segoe UI"],
+      clientRects: "stable-noise"
+    },
+    media: {
+      plugins: "hidden",
+      pdfViewer: "hidden",
+      mediaDevices: "metadata",
+      speechVoices: "custom",
+      highSignalApis: "hidden"
+    },
+    network: {
+      webRtc: "block",
+      portGuard: "block-localhost",
+      portAllowlist: [80, 443]
+    },
+    capabilities: {
+      permissions: [{ name: "geolocation", state: "denied", origin: "https://example.test" }]
+    }
+  },
+  now: new Date("2026-01-06T00:00:00.000Z")
+});
 
 const fingerprintContract: Fingerprint = archived;
 const generatedContract: Fingerprint = generated;
+const surfaceIntentContract: Fingerprint = surfaceIntent;
 const schemaContract: FingerprintSchema = fingerprintContract.schema;
 const generatedSchemaContract: FingerprintSchema = generatedContract.schema;
+const surfaceIntentSchemaContract: FingerprintSchema = surfaceIntentContract.schema;
 
 fingerprintFieldDefinitions satisfies readonly {
   readonly key: string;
@@ -73,6 +106,9 @@ fingerprintFieldDefinitions satisfies readonly {
 
 schemaContract.locale.languages satisfies readonly string[];
 generatedSchemaContract.graphics.canvasNoiseSeed satisfies string | undefined;
+surfaceIntentSchemaContract.fontText.expectedFamilies satisfies readonly string[];
+surfaceIntentSchemaContract.network.portAllowlist satisfies readonly number[];
+surfaceIntentSchemaContract.capabilities.permissions satisfies readonly { readonly name: string; readonly state: string; readonly origin?: string }[];
 validateFingerprint(fingerprintContract) satisfies readonly { readonly path: string; readonly message: string }[];
 deviceProfileCatalog satisfies readonly DeviceProfileCatalogEntry[];
 availableDeviceProfileCatalogEntries() satisfies readonly DeviceProfileCatalogEntry[];

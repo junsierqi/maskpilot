@@ -27,8 +27,11 @@ The minimum product schema groups are:
 - `locale`: locale, language list, and timezone.
 - `display`: screen width, screen height, and device scale factor.
 - `hardware`: hardware concurrency, device memory, and platform string.
-- `graphics`: WebGL vendor, WebGL renderer, and optional canvas noise seed.
-- `media`: plugin, PDF viewer, and media device capability toggles.
+- `graphics`: WebGL vendor, WebGL renderer, canvas/audio noise policy, WebGPU policy, and optional canvas noise seed.
+- `fontText`: expected font families and ClientRects policy.
+- `media`: plugin, PDF viewer, media device, speech voice, and high-signal API policy.
+- `network`: WebRTC policy, local port guard policy, and port allowlist.
+- `capabilities`: permission expectations owned by the fingerprint profile.
 
 These groups are product-level fingerprint data. They must not contain Browser Carrier mechanism names, Browser Bridge execution output, runtime process state, diagnostics evidence, profile lifecycle state, Browser Storage data, or proxy account configuration.
 
@@ -96,11 +99,26 @@ Fingerprint Core exposes a surface closure registry for the current desktop scop
 | `locale.time` | Locale, languages, timezone, geolocation permission intent | `schema.locale` | Locale/Time Bridge | patch, hook, CDP, args | partial | Reopen when Intl, Date, permission, or header observations diverge from the profile. |
 | `display.hardware` | Screen, viewport, DPR, CPU, memory | `schema.display`, `schema.hardware` | Config Bridge | hook, CDP, args | partial | Reopen when headful window manager behavior or worker hardware observations diverge. |
 | `graphics.rendering` | WebGL, WebGPU, canvas, audio | `schema.graphics` | Graphics Bridge | patch, hook, diagnostic-only | partial | Reopen when new graphics paths bypass runtime hooks or native patch evidence is missing for a promised behavior. |
-| `font-text.metrics` | Fonts, fallback, text metrics, ClientRects | future `schema.fontText` | Font/Text Bridge | patch, hook, diagnostic-only | planned | Reopen when OS fallback or layout engine evidence contradicts configured expectations. |
+| `font-text.metrics` | Fonts, fallback, text metrics, ClientRects | `schema.fontText` | Font/Text Bridge | patch, hook, diagnostic-only | partial | Reopen when OS fallback or layout engine evidence contradicts configured expectations. |
 | `media.capabilities` | Plugins, PDF viewer, media devices, speech, permissions, high-signal APIs | `schema.media` | Capability Bridge | hook, CDP, diagnostic-only | partial | Reopen when real-device passthrough or hidden policy behavior diverges from diagnostics. |
 | `network.identity` | WebRTC, proxy consistency, HTTP/TLS/DNS evidence | Diagnostic-only until endpoint-backed evidence justifies enforcement | Network Identity Bridge | args, proxy, hook, diagnostic-only | diagnostic-only | Reopen only when endpoint evidence proves a browser-owned leak that proxy-layer controls cannot solve. |
 | `context.propagation` | Iframe, worker, shared worker, service worker, worklet propagation | Diagnostic-only for evidence-gated contexts | Context Propagation Bridge | patch, inject, hook, diagnostic-only | partial | Reopen when a browser context observes values that differ from the main page expectation. |
 | `automation.indicators` | Automation indicators and controlled browser actions | Diagnostic-only until product runtime path is concrete | Capability Bridge | args, inject, hook, diagnostic-only | diagnostic-only | Reopen when product runtime diagnostics detect an automation side channel not explained by the current adapter. |
+
+### Surface Intent Migration
+
+Schema version `1` keeps the original baseline groups and adds optional surface intent with defaults during merge:
+
+- `graphics.canvasNoise`: defaults to `stable`.
+- `graphics.audioNoise`: defaults to `off`.
+- `graphics.webgpu`: defaults to `disabled`.
+- `fontText.expectedFamilies`: defaults from the selected device profile catalog entry.
+- `fontText.clientRects`: defaults to `native`.
+- `media.plugins`, `media.pdfViewer`, `media.mediaDevices`, `media.speechVoices`, and `media.highSignalApis`: default to conservative real-mode desktop behavior unless a profile overrides them.
+- `network.webRtc`: defaults to `default`.
+- `network.portGuard`: defaults to `off`.
+- `network.portAllowlist`: defaults to an empty list.
+- `capabilities.permissions`: defaults to an empty list.
 
 ## Record Format For New Capabilities
 

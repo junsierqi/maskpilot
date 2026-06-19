@@ -19,6 +19,16 @@ export type FingerprintSurfaceId =
   | "automation.indicators";
 export type FingerprintSurfaceAcceptanceState = "closed" | "partial" | "diagnostic-only" | "config-only" | "planned" | "deferred";
 export type FingerprintSurfaceCarrierStrategy = "patch" | "hook" | "inject" | "cdp" | "args" | "proxy" | "config-only" | "diagnostic-only";
+export type VisibilityPolicy = "real" | "hidden";
+export type NoisePolicy = "off" | "stable";
+export type WebGpuPolicy = "disabled" | "report-only";
+export type WebRtcPolicy = "default" | "block" | "relay-only";
+export type PortGuardPolicy = "off" | "block-localhost";
+export type MediaDevicesPolicy = "real" | "empty" | "metadata";
+export type SpeechVoicesPolicy = "real" | "empty" | "custom";
+export type PermissionPolicyState = "default" | "granted" | "denied" | "prompt";
+export type HighSignalApiPolicy = "real" | "hidden" | "diagnostic-only";
+export type ClientRectsPolicy = "native" | "stable-noise" | "diagnostic-only";
 
 export interface BrowserVersionProfile {
   readonly browserFamily: "chromium";
@@ -49,12 +59,41 @@ export interface GraphicsProfile {
   readonly webglVendor: string;
   readonly webglRenderer: string;
   readonly canvasNoiseSeed?: string;
+  readonly canvasNoise: NoisePolicy;
+  readonly audioNoise: NoisePolicy;
+  readonly webgpu: WebGpuPolicy;
 }
 
 export interface MediaProfile {
   readonly pluginsEnabled: boolean;
   readonly pdfViewerEnabled: boolean;
   readonly mediaDevicesEnabled: boolean;
+  readonly plugins: VisibilityPolicy;
+  readonly pdfViewer: VisibilityPolicy;
+  readonly mediaDevices: MediaDevicesPolicy;
+  readonly speechVoices: SpeechVoicesPolicy;
+  readonly highSignalApis: HighSignalApiPolicy;
+}
+
+export interface FontTextProfile {
+  readonly expectedFamilies: readonly string[];
+  readonly clientRects: ClientRectsPolicy;
+}
+
+export interface NetworkProfile {
+  readonly webRtc: WebRtcPolicy;
+  readonly portGuard: PortGuardPolicy;
+  readonly portAllowlist: readonly number[];
+}
+
+export interface PermissionProfile {
+  readonly name: string;
+  readonly state: PermissionPolicyState;
+  readonly origin?: string;
+}
+
+export interface CapabilityProfile {
+  readonly permissions: readonly PermissionProfile[];
 }
 
 export interface FingerprintSchema {
@@ -63,7 +102,10 @@ export interface FingerprintSchema {
   readonly display: DisplayProfile;
   readonly hardware: HardwareProfile;
   readonly graphics: GraphicsProfile;
+  readonly fontText: FontTextProfile;
   readonly media: MediaProfile;
+  readonly network: NetworkProfile;
+  readonly capabilities: CapabilityProfile;
 }
 
 export interface DeviceProfileCatalogEntry {
@@ -202,6 +244,96 @@ export const fingerprintFieldDefinitions: readonly FingerprintFieldDefinition[] 
     migrationStrategy: "Preserve explicit value unless the selected platform template changes.",
     coherenceRules: ["graphics.webglVendor", "hardware.platform", "browser.browserFamily"],
     diagnosticExpectations: ["WebGL renderer", "WebGL vendor"]
+  },
+  {
+    key: "graphics.canvasNoise",
+    type: "string",
+    defaultBehavior: "Use stable profile-scoped noise for desktop templates unless disabled by an explicit override.",
+    validation: "Must be off or stable.",
+    migrationStrategy: "Default old fingerprints to stable and preserve explicit values.",
+    coherenceRules: ["graphics.canvasNoiseSeed", "browser.majorVersion"],
+    diagnosticExpectations: ["canvas readback hash", "canvas encoding hash"]
+  },
+  {
+    key: "graphics.audioNoise",
+    type: "string",
+    defaultBehavior: "Use off by default until audio evidence requires profile-scoped perturbation.",
+    validation: "Must be off or stable.",
+    migrationStrategy: "Default old fingerprints to off and preserve explicit values.",
+    coherenceRules: ["browser.majorVersion", "hardware.platform"],
+    diagnosticExpectations: ["OfflineAudioContext hash"]
+  },
+  {
+    key: "graphics.webgpu",
+    type: "string",
+    defaultBehavior: "Use disabled for conservative desktop templates.",
+    validation: "Must be disabled or report-only.",
+    migrationStrategy: "Default old fingerprints to disabled and preserve explicit values.",
+    coherenceRules: ["graphics.webglRenderer", "hardware.platform"],
+    diagnosticExpectations: ["WebGPU API presence", "adapter availability"]
+  },
+  {
+    key: "fontText.expectedFamilies",
+    type: "string-list",
+    defaultBehavior: "Use OS-coherent desktop template families.",
+    validation: "Must contain non-empty font family names.",
+    migrationStrategy: "Default old fingerprints from the selected device catalog entry.",
+    coherenceRules: ["hardware.platform", "locale.locale"],
+    diagnosticExpectations: ["font availability", "fallback sample", "text metrics"]
+  },
+  {
+    key: "fontText.clientRects",
+    type: "string",
+    defaultBehavior: "Use native layout metrics unless an explicit stable-noise policy is selected.",
+    validation: "Must be native, stable-noise, or diagnostic-only.",
+    migrationStrategy: "Default old fingerprints to native and preserve explicit values.",
+    coherenceRules: ["display.deviceScaleFactor", "fontText.expectedFamilies"],
+    diagnosticExpectations: ["Element DOMRect", "Range DOMRect"]
+  },
+  {
+    key: "media.mediaDevices",
+    type: "string",
+    defaultBehavior: "Use real device enumeration for desktop templates.",
+    validation: "Must be real, empty, or metadata.",
+    migrationStrategy: "Default old fingerprints from mediaDevicesEnabled and preserve explicit values.",
+    coherenceRules: ["media.highSignalApis", "capabilities.permissions"],
+    diagnosticExpectations: ["enumerateDevices shape", "permission state"]
+  },
+  {
+    key: "media.highSignalApis",
+    type: "string",
+    defaultBehavior: "Use real unless the profile explicitly hides high-signal optional APIs.",
+    validation: "Must be real, hidden, or diagnostic-only.",
+    migrationStrategy: "Default old fingerprints to real and preserve explicit values.",
+    coherenceRules: ["media.mediaDevices", "media.plugins", "media.pdfViewer"],
+    diagnosticExpectations: ["API presence", "hidden policy result"]
+  },
+  {
+    key: "network.webRtc",
+    type: "string",
+    defaultBehavior: "Use default network behavior unless the profile selects block or relay-only.",
+    validation: "Must be default, block, or relay-only.",
+    migrationStrategy: "Default old fingerprints to default and preserve explicit values.",
+    coherenceRules: ["network.portGuard"],
+    diagnosticExpectations: ["ICE candidate types", "local address exposure"]
+  },
+  {
+    key: "network.portGuard",
+    type: "string",
+    defaultBehavior: "Use off unless local port scan protection is explicitly selected.",
+    validation: "Must be off or block-localhost.",
+    migrationStrategy: "Default old fingerprints to off and preserve explicit values.",
+    coherenceRules: ["network.portAllowlist"],
+    diagnosticExpectations: ["local port probe behavior", "allowlist behavior"]
+  },
+  {
+    key: "capabilities.permissions",
+    type: "object",
+    defaultBehavior: "Use an empty list until a profile explicitly owns permission expectations.",
+    validation: "Each permission needs a name and a default, granted, denied, or prompt state.",
+    migrationStrategy: "Default old fingerprints to an empty permission list.",
+    coherenceRules: ["locale.timezone", "media.mediaDevices"],
+    diagnosticExpectations: ["permissions API state", "browser prompt behavior"]
   }
 ];
 
@@ -258,12 +390,12 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     id: "font-text.metrics",
     label: "Fonts, fallback, text metrics, ClientRects",
     observableCategory: "font / layout",
-    schemaPath: "future schema.fontText",
+    schemaPath: "schema.fontText",
     bridgeGroup: "Font/Text Bridge",
     carrierStrategy: ["patch", "hook", "diagnostic-only"],
     runtimeImpact: "Runtime Adapter must preserve installed-font reality and text metrics probe context.",
     diagnosticsExpectations: ["font availability", "fallback samples", "text metrics", "Element DOMRect", "Range DOMRect"],
-    acceptanceState: "planned",
+    acceptanceState: "partial",
     reopenCondition: "Reopen when OS fallback or layout engine evidence contradicts configured expectations."
   }),
   surfaceClosure({
@@ -384,12 +516,32 @@ const defaultSchema: FingerprintSchema = {
   },
   graphics: {
     webglVendor: "Google Inc.",
-    webglRenderer: "ANGLE"
+    webglRenderer: "ANGLE",
+    canvasNoise: "stable",
+    audioNoise: "off",
+    webgpu: "disabled"
+  },
+  fontText: {
+    expectedFamilies: ["Arial", "Calibri", "Consolas", "Segoe UI", "Times New Roman"],
+    clientRects: "native"
   },
   media: {
     pluginsEnabled: true,
     pdfViewerEnabled: true,
-    mediaDevicesEnabled: true
+    mediaDevicesEnabled: true,
+    plugins: "real",
+    pdfViewer: "real",
+    mediaDevices: "real",
+    speechVoices: "real",
+    highSignalApis: "real"
+  },
+  network: {
+    webRtc: "default",
+    portGuard: "off",
+    portAllowlist: []
+  },
+  capabilities: {
+    permissions: []
   }
 };
 
@@ -420,12 +572,32 @@ const desktopMacosChromeUsSchema: FingerprintSchema = {
   },
   graphics: {
     webglVendor: "Google Inc. (Apple)",
-    webglRenderer: "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)"
+    webglRenderer: "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)",
+    canvasNoise: "stable",
+    audioNoise: "off",
+    webgpu: "disabled"
+  },
+  fontText: {
+    expectedFamilies: ["Arial", "Helvetica", "Menlo", "SF Pro Text", "Times"],
+    clientRects: "native"
   },
   media: {
     pluginsEnabled: true,
     pdfViewerEnabled: true,
-    mediaDevicesEnabled: true
+    mediaDevicesEnabled: true,
+    plugins: "real",
+    pdfViewer: "real",
+    mediaDevices: "real",
+    speechVoices: "real",
+    highSignalApis: "real"
+  },
+  network: {
+    webRtc: "default",
+    portGuard: "off",
+    portAllowlist: []
+  },
+  capabilities: {
+    permissions: []
   }
 };
 
@@ -454,12 +626,32 @@ const desktopLinuxChromeUsSchema: FingerprintSchema = {
   },
   graphics: {
     webglVendor: "Google Inc. (Intel)",
-    webglRenderer: "ANGLE (Intel, Mesa Intel(R) UHD Graphics, OpenGL)"
+    webglRenderer: "ANGLE (Intel, Mesa Intel(R) UHD Graphics, OpenGL)",
+    canvasNoise: "stable",
+    audioNoise: "off",
+    webgpu: "disabled"
+  },
+  fontText: {
+    expectedFamilies: ["Arial", "DejaVu Sans", "Liberation Sans", "Noto Sans", "Ubuntu"],
+    clientRects: "native"
   },
   media: {
     pluginsEnabled: true,
     pdfViewerEnabled: true,
-    mediaDevicesEnabled: true
+    mediaDevicesEnabled: true,
+    plugins: "real",
+    pdfViewer: "real",
+    mediaDevices: "real",
+    speechVoices: "real",
+    highSignalApis: "real"
+  },
+  network: {
+    webRtc: "default",
+    portGuard: "off",
+    portAllowlist: []
+  },
+  capabilities: {
+    permissions: []
   }
 };
 
@@ -654,6 +846,31 @@ export function validateFingerprint(fingerprint: Fingerprint): readonly Fingerpr
   requireText(issues, "schema.hardware.platform", fingerprint.schema.hardware.platform);
   requireText(issues, "schema.graphics.webglVendor", fingerprint.schema.graphics.webglVendor);
   requireText(issues, "schema.graphics.webglRenderer", fingerprint.schema.graphics.webglRenderer);
+  requireOneOf(issues, "schema.graphics.canvasNoise", fingerprint.schema.graphics.canvasNoise, ["off", "stable"]);
+  requireOneOf(issues, "schema.graphics.audioNoise", fingerprint.schema.graphics.audioNoise, ["off", "stable"]);
+  requireOneOf(issues, "schema.graphics.webgpu", fingerprint.schema.graphics.webgpu, ["disabled", "report-only"]);
+  requireStringList(issues, "schema.fontText.expectedFamilies", fingerprint.schema.fontText.expectedFamilies);
+  requireOneOf(issues, "schema.fontText.clientRects", fingerprint.schema.fontText.clientRects, ["native", "stable-noise", "diagnostic-only"]);
+  requireOneOf(issues, "schema.media.plugins", fingerprint.schema.media.plugins, ["real", "hidden"]);
+  requireOneOf(issues, "schema.media.pdfViewer", fingerprint.schema.media.pdfViewer, ["real", "hidden"]);
+  requireOneOf(issues, "schema.media.mediaDevices", fingerprint.schema.media.mediaDevices, ["real", "empty", "metadata"]);
+  requireOneOf(issues, "schema.media.speechVoices", fingerprint.schema.media.speechVoices, ["real", "empty", "custom"]);
+  requireOneOf(issues, "schema.media.highSignalApis", fingerprint.schema.media.highSignalApis, ["real", "hidden", "diagnostic-only"]);
+  requireOneOf(issues, "schema.network.webRtc", fingerprint.schema.network.webRtc, ["default", "block", "relay-only"]);
+  requireOneOf(issues, "schema.network.portGuard", fingerprint.schema.network.portGuard, ["off", "block-localhost"]);
+  for (const port of fingerprint.schema.network.portAllowlist) {
+    if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+      issues.push({ path: "schema.network.portAllowlist", message: "ports must be integers from 1 through 65535" });
+      break;
+    }
+  }
+  for (const permission of fingerprint.schema.capabilities.permissions) {
+    requireText(issues, "schema.capabilities.permissions.name", permission.name);
+    requireOneOf(issues, "schema.capabilities.permissions.state", permission.state, ["default", "granted", "denied", "prompt"]);
+    if (permission.origin !== undefined && !permission.origin.trim()) {
+      issues.push({ path: "schema.capabilities.permissions.origin", message: "origin must be non-empty when provided" });
+    }
+  }
 
   return issues;
 }
@@ -676,7 +893,22 @@ function mergeFingerprintSchema(
     display: { ...base.display, ...override.display },
     hardware: { ...base.hardware, ...override.hardware },
     graphics: { ...base.graphics, ...override.graphics },
-    media: { ...base.media, ...override.media }
+    fontText: {
+      ...base.fontText,
+      ...override.fontText,
+      expectedFamilies: override.fontText?.expectedFamilies ?? base.fontText.expectedFamilies
+    },
+    media: { ...base.media, ...override.media },
+    network: {
+      ...base.network,
+      ...override.network,
+      portAllowlist: override.network?.portAllowlist ?? base.network.portAllowlist
+    },
+    capabilities: {
+      ...base.capabilities,
+      ...override.capabilities,
+      permissions: override.capabilities?.permissions ?? base.capabilities.permissions
+    }
   };
 }
 
@@ -693,7 +925,11 @@ function stableCatalogSchema(
     graphics: {
       ...schema.graphics,
       canvasNoiseSeed: `canvas-${stableNumber(seed, 100000, 999999)}`
-    }
+    },
+    fontText: schema.fontText,
+    media: schema.media,
+    network: schema.network,
+    capabilities: schema.capabilities
   };
 }
 
