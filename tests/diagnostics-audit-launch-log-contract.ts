@@ -4,11 +4,13 @@ import {
   completeLaunchLog,
   createAuditEvent,
   createLaunchLog,
+  createRuntimeEventEvidence,
   toDiagnosticViewModel,
   toOperationalEvidence,
   type AuditEventRecord,
   type LaunchLogRecord,
-  type OperationalEvidenceRecord
+  type OperationalEvidenceRecord,
+  type RuntimeEventEvidenceRecord
 } from "../src/diagnostics-center/index.js";
 
 const now = new Date("2026-01-01T00:00:00.000Z");
@@ -59,7 +61,23 @@ const launchLog = completeLaunchLog(
 
 launchLog satisfies LaunchLogRecord;
 
-const operationalEvidence = toOperationalEvidence([auditEvent], [launchLog]);
+const runtimeEvent = createRuntimeEventEvidence({
+  id: "runtime-event-1",
+  runtimeSessionId: "runtime-1",
+  profileId: "profile-1",
+  planId: "plan-1",
+  kind: "launch-failed",
+  severity: "error",
+  message: "typed text leaked in event",
+  data: {
+    rawCdpPayload: { token: "token-1" }
+  },
+  createdAt: now
+});
+
+runtimeEvent satisfies RuntimeEventEvidenceRecord;
+
+const operationalEvidence = toOperationalEvidence([auditEvent], [launchLog], [runtimeEvent]);
 
 operationalEvidence satisfies readonly OperationalEvidenceRecord[];
 
@@ -67,6 +85,7 @@ const report = buildDiagnosticReport({
   plan,
   auditEvents: [auditEvent],
   launchLogs: [launchLog],
+  runtimeEvents: [runtimeEvent],
   createdAt: now
 });
 

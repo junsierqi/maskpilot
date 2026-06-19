@@ -19,12 +19,13 @@ export type AuditCategory =
   | "audit"
   | "runtime";
 export type LaunchLogStatus = "starting" | "running" | "stopped" | "failed" | "crashed" | "timeout";
-export type OperationalEvidenceKind = "audit-event" | "launch-log";
+export type OperationalEvidenceKind = "audit-event" | "launch-log" | "runtime-event";
 
 export interface DiagnosticReportInput {
   readonly plan: ExecutionPlan;
   readonly carrierResults?: readonly CarrierExecutionResult[];
   readonly observations?: readonly BrowserObservation[];
+  readonly runtimeEvents?: readonly RuntimeEventEvidenceRecord[];
   readonly auditEvents?: readonly AuditEventRecord[];
   readonly launchLogs?: readonly LaunchLogRecord[];
   readonly createdAt?: Date;
@@ -118,6 +119,18 @@ export interface LaunchLogRecord {
   readonly process: RuntimeProcessSummary;
   readonly failure?: LaunchFailureSummary;
   readonly redactedFields: readonly string[];
+}
+
+export interface RuntimeEventEvidenceRecord {
+  readonly id: string;
+  readonly runtimeSessionId: string;
+  readonly profileId: string;
+  readonly planId: string;
+  readonly kind: string;
+  readonly severity: "info" | "warning" | "error";
+  readonly message: string;
+  readonly data: RedactedPayload;
+  readonly createdAt: Date;
 }
 
 export interface OperationalEvidenceRecord {
@@ -223,6 +236,7 @@ export function createDiagnosticsRunner(input: {
         plan: request.plan,
         carrierResults: collected?.carrierResults ?? request.carrierResults,
         observations: collected?.observations ?? request.observations,
+        runtimeEvents: collected?.runtimeEvents ?? request.runtimeEvents,
         auditEvents: collected?.auditEvents ?? request.auditEvents,
         launchLogs: collected?.launchLogs ?? request.launchLogs,
         createdAt: request.createdAt
@@ -246,8 +260,8 @@ export function buildDiagnosticReport(input: DiagnosticReportInput): DiagnosticR
   const plannedConfiguration = input.plan.requirements.map(toPlannedConfigurationEvidence);
   const carrierEvidence = (input.carrierResults ?? []).map(toCarrierEvidenceRecord);
   const observedEvidence = input.observations ?? [];
-  const operationalEvidence = toOperationalEvidence(input.auditEvents ?? [], input.launchLogs ?? []);
-  const acceptance = summarizeAcceptance(plannedConfiguration, carrierEvidence, observedEvidence);
+  const operationalEvidence = toOperationalEvidence(input.auditEvents ?? [], input.launchLogs ?? [], input.runtimeEvents ?? []);
+  const acceptance = summarizeAcceptance(plannedConfiguration, carrierEvidence, observedEvidence, operationalEvidence);
   const createdAt = input.createdAt ?? new Date();
 
   return {
@@ -392,9 +406,34 @@ export function completeLaunchLog(log: LaunchLogRecord, input: {
   };
 }
 
+export function createRuntimeEventEvidence(input: {
+  readonly id: string;
+  readonly runtimeSessionId: string;
+  readonly profileId: string;
+  readonly planId: string;
+  readonly kind: string;
+  readonly severity: RuntimeEventEvidenceRecord["severity"];
+  readonly message: string;
+  readonly data?: Readonly<Record<string, unknown>>;
+  readonly createdAt?: Date;
+}): RuntimeEventEvidenceRecord {
+  return {
+    id: input.id,
+    runtimeSessionId: input.runtimeSessionId,
+    profileId: input.profileId,
+    planId: input.planId,
+    kind: input.kind,
+    severity: input.severity,
+    message: containsSensitiveText(input.message) ? "[REDACTED]" : input.message,
+    data: redactOperationalPayload(input.data ?? {}),
+    createdAt: input.createdAt ?? new Date()
+  };
+}
+
 export function toOperationalEvidence(
   auditEvents: readonly AuditEventRecord[],
-  launchLogs: readonly LaunchLogRecord[]
+  launchLogs: readonly LaunchLogRecord[],
+  runtimeEvents: readonly RuntimeEventEvidenceRecord[] = []
 ): readonly OperationalEvidenceRecord[] {
   return [
     ...auditEvents.map((event) => ({
@@ -414,6 +453,15 @@ export function toOperationalEvidence(
       evidenceSource: "Diagnostics Center launch log input",
       message: log.failure ? `${log.status}: ${log.failure.reason}` : log.status,
       redactedFields: log.redactedFields
+    })),
+    ...runtimeEvents.map((event) => ({
+      kind: "runtime-event" as const,
+      id: event.id,
+      profileId: event.profileId,
+      status: runtimeSeverityToEvidenceStatus(event.severity),
+      evidenceSource: "Diagnostics Center runtime event input",
+      message: `${event.kind}: ${event.message}`,
+      redactedFields: event.data.redactedFields
     }))
   ];
 }
@@ -421,21 +469,27 @@ export function toOperationalEvidence(
 export function summarizeAcceptance(
   plannedConfiguration: readonly PlannedConfigurationEvidence[],
   carrierEvidence: readonly CarrierEvidenceRecord[],
-  observedEvidence: readonly BrowserObservation[]
+  observedEvidence: readonly BrowserObservation[],
+  operationalEvidence: readonly OperationalEvidenceRecord[] = []
 ): DiagnosticAcceptance {
-  const evidenceStatuses: DiagnosticEvidenceStatus[] = [
-    ...carrierEvidence.map((item) => item.status),
-    ...observedEvidence.map((item) => item.status)
+  const statuses: DiagnosticEvidenceStatus[] = [
+    ...plannedConfiguration.map((planned) =>
+      summarizeRequirementAcceptance(
+        carrierEvidence.filter((item) => item.requirementId === planned.requirementId),
+        observedEvidence.filter((item) => item.requirementId === planned.requirementId)
+      )
+    ),
+    ...observedEvidence.filter((item) => !item.requirementId).map((item) => item.status),
+    ...operationalEvidence.map((item) => item.status).filter((status) => status !== "passed" && status !== "pending")
   ];
-  const statuses: DiagnosticEvidenceStatus[] =
-    evidenceStatuses.length > 0 ? evidenceStatuses : plannedConfiguration.map(() => "pending" as const);
+  const acceptanceStatuses: readonly DiagnosticEvidenceStatus[] = statuses.length > 0 ? statuses : ["pending"];
 
   const summary = {
-    passed: countStatus(statuses, "passed"),
-    failed: countStatus(statuses, "failed"),
-    pending: countStatus(statuses, "pending"),
-    partial: countStatus(statuses, "partial"),
-    unverified: countStatus(statuses, "unverified")
+    passed: countStatus(acceptanceStatuses, "passed"),
+    failed: countStatus(acceptanceStatuses, "failed"),
+    pending: countStatus(acceptanceStatuses, "pending"),
+    partial: countStatus(acceptanceStatuses, "partial"),
+    unverified: countStatus(acceptanceStatuses, "unverified")
   };
 
   return {
@@ -473,8 +527,8 @@ function toCarrierEvidenceRecord(result: CarrierExecutionResult): CarrierEvidenc
 }
 
 function carrierStatusToDiagnosticStatus(status: CarrierExecutionResult["status"]): DiagnosticEvidenceStatus {
-  if (status === "applied") return "passed";
   if (status === "failed") return "failed";
+  if (status === "applied") return "partial";
   if (status === "skipped") return "partial";
   return "unverified";
 }
@@ -482,6 +536,29 @@ function carrierStatusToDiagnosticStatus(status: CarrierExecutionResult["status"
 function launchLogStatusToEvidenceStatus(status: LaunchLogStatus): DiagnosticEvidenceStatus {
   if (status === "running" || status === "stopped") return "passed";
   if (status === "failed" || status === "crashed" || status === "timeout") return "failed";
+  return "pending";
+}
+
+function runtimeSeverityToEvidenceStatus(severity: RuntimeEventEvidenceRecord["severity"]): DiagnosticEvidenceStatus {
+  if (severity === "error") return "failed";
+  if (severity === "warning") return "partial";
+  return "passed";
+}
+
+function summarizeRequirementAcceptance(
+  carrierEvidence: readonly CarrierEvidenceRecord[],
+  observedEvidence: readonly BrowserObservation[]
+): DiagnosticEvidenceStatus {
+  if (observedEvidence.some((item) => item.status === "failed")) return "failed";
+  if (observedEvidence.some((item) => item.status === "partial")) return "partial";
+  if (observedEvidence.some((item) => item.status === "unverified")) return "unverified";
+  if (observedEvidence.some((item) => item.status === "pending")) return "pending";
+  if (observedEvidence.length > 0 && observedEvidence.every((item) => item.status === "passed")) return "passed";
+
+  if (carrierEvidence.some((item) => item.status === "failed")) return "failed";
+  if (carrierEvidence.some((item) => item.status === "partial")) return "partial";
+  if (carrierEvidence.some((item) => item.status === "unverified")) return "unverified";
+
   return "pending";
 }
 

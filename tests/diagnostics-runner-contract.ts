@@ -2,6 +2,7 @@ import { createExecutionPlan, type ExecutionPlan } from "../src/browser-bridge/i
 import { createCarrierResult, type CarrierExecutionResult } from "../src/browser-carriers/index.js";
 import {
   buildDiagnosticReport,
+  createRuntimeEventEvidence,
   createDiagnosticsRunner,
   createInMemoryDiagnosticReportRepository,
   summarizeAcceptance,
@@ -52,7 +53,23 @@ const runner = createDiagnosticsRunner({
   repository: createInMemoryDiagnosticReportRepository(),
   evidenceProvider: {
     async collect() {
-      return { carrierResults, observations };
+      return {
+        carrierResults,
+        observations,
+        runtimeEvents: [
+          createRuntimeEventEvidence({
+            id: "runtime-event-1",
+            runtimeSessionId: "runtime-session-1",
+            profileId: plan.profileId,
+            planId: plan.id,
+            kind: "launch-ready",
+            severity: "info",
+            message: "ready",
+            data: { token: "secret" },
+            createdAt: now
+          })
+        ]
+      };
     }
   }
 });
@@ -77,8 +94,9 @@ summarizeAcceptance(plan.requirements.map((item) => ({
   expectedValue: item.expectedValue,
   observable: item.diagnostic.observable,
   evidenceSource: item.diagnostic.evidenceSource
-})), [], []).status satisfies DiagnosticEvidenceStatus;
+})), [], [], []).status satisfies DiagnosticEvidenceStatus;
 
+buildDiagnosticReport({ plan, carrierResults, createdAt: now }).acceptance.status satisfies DiagnosticEvidenceStatus;
 buildDiagnosticReport({ plan, observations: [{ ...observations[0], status: "failed" }], createdAt: now }).acceptance.status satisfies DiagnosticEvidenceStatus;
 buildDiagnosticReport({ plan, observations: [{ ...observations[0], status: "partial" }], createdAt: now }).acceptance.status satisfies DiagnosticEvidenceStatus;
 buildDiagnosticReport({ plan, observations: [{ ...observations[0], status: "unverified" }], createdAt: now }).acceptance.status satisfies DiagnosticEvidenceStatus;

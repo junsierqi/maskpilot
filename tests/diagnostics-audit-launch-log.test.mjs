@@ -44,6 +44,7 @@ test("audit and launch logs keep secrets redacted", () => {
 });
 
 test("logs remain diagnostics inputs and not acceptance proof", () => {
-  assert.equal(diagnosticsSource.includes("summarizeAcceptance(plannedConfiguration, carrierEvidence, observedEvidence)"), true);
+  assert.equal(diagnosticsSource.includes("summarizeAcceptance(plannedConfiguration, carrierEvidence, observedEvidence, operationalEvidence)"), true);
+  assert.equal(diagnosticsSource.includes("status !== \"passed\" && status !== \"pending\""), true);
   assert.equal(diagnosticsSource.includes("operationalEvidence = toOperationalEvidence"), true);
 });

@@ -2752,7 +2752,7 @@ Related Commits:
 
 ### MP-042 Integrate runtime evidence with diagnostics
 
-Status: Proposed
+Status: Done
 
 Primary Module: Diagnostics Center
 
@@ -2782,23 +2782,31 @@ Acceptance:
 
 Discoveries:
 
-- MP-042/D1:
+- MP-042/D1: Diagnostics already separated planned, carrier, observed, and operational evidence, but carrier `applied` results were still able to count as passed acceptance without browser observation.
+- MP-042/D2: Runtime events can be represented as Diagnostics Center evidence records without importing Runtime Adapter implementation types.
+- MP-042/D3: Successful launch logs, audit events, and runtime events are operational context, not proof. Only operational failures, warnings, or unverified states should degrade acceptance.
 
 Iterations:
 
-- MP-042/I1:
+- MP-042/I1: Added runtime event evidence input and operational evidence mapping for runtime events.
+- MP-042/I2: Changed carrier `applied` results to partial diagnostic evidence until browser-observed evidence passes.
+- MP-042/I3: Reworked acceptance summarization to evaluate each planned requirement against observed evidence first, carrier evidence second, and operational risk separately.
+- MP-042/I4: Added an empty-evidence guard so reports without planned or observed evidence remain pending instead of passing by default.
+- MP-042/I5: Extended diagnostics contracts and boundary tests for runtime events, launch failures, carrier-only partial acceptance, planned-only pending acceptance, pass/fail/partial/unverified outcomes, and redaction.
 
 Risks:
 
 - MP-042/R1: Diagnostics can overstate runtime success if carrier results are treated as browser observations.
+- MP-042/R2: Runtime events are normalized by Diagnostics Center shape rather than importing Runtime Adapter types, so future composition must map Runtime Adapter events into this evidence shape carefully.
 
 Validation:
 
-- MP-042/V1:
+- MP-042/V1: Passed. `npm test` validates runtime event evidence, separated planned/carrier/observed/operational sections, pass/fail/partial/pending/unverified acceptance, launch failure degradation, carrier-only partial acceptance, planned-only pending acceptance, empty-evidence pending guard, redaction, module boundaries, and existing repository tests.
 
 Follow-up Tasks:
 
-- MP-042/F1:
+- MP-042/F1: Future composition should map Runtime Adapter session events into `RuntimeEventEvidenceRecord` without exposing Runtime Adapter internals to Diagnostics Center callers.
+- MP-042/F2: Browser-observed probes should be added before Diagnostics Center marks fingerprint behavior passed for real browser sessions.
 
 Related Architecture Docs:
 
@@ -2807,7 +2815,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(diagnostics): integrate runtime evidence MP-042`
 
 ### MP-043 Establish runnable Desktop UI artifact
 

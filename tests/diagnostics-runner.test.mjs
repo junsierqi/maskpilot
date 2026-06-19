@@ -28,6 +28,8 @@ test("diagnostics runner preserves evidence sections", () => {
     "carrierEvidence",
     "observedEvidence",
     "operationalEvidence",
+    "runtimeEvents",
+    "runtime-event",
     "acceptance",
     "sections"
   ];
@@ -38,6 +40,18 @@ test("diagnostics runner preserves evidence sections", () => {
 });
 
 test("planned configuration alone cannot pass acceptance", () => {
-  assert.equal(source.includes("evidenceStatuses.length > 0 ? evidenceStatuses : plannedConfiguration.map(() => \"pending\" as const)"), true);
+  assert.equal(source.includes("statuses.length > 0 ? statuses : [\"pending\"]"), true);
+  assert.equal(source.includes("return \"pending\""), true);
   assert.equal(source.includes("if (summary.pending > 0) return \"pending\""), true);
+});
+
+test("carrier evidence alone cannot pass browser acceptance", () => {
+  assert.equal(source.includes("if (status === \"applied\") return \"partial\""), true);
+  assert.equal(source.includes("observedEvidence.length > 0 && observedEvidence.every((item) => item.status === \"passed\")"), true);
+});
+
+test("runtime failures can degrade acceptance without making logs proof", () => {
+  assert.equal(source.includes("createRuntimeEventEvidence"), true);
+  assert.equal(source.includes("runtimeSeverityToEvidenceStatus"), true);
+  assert.equal(source.includes("status !== \"passed\" && status !== \"pending\""), true);
 });
