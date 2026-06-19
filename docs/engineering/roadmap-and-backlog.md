@@ -3712,3 +3712,86 @@ Related Architecture Docs:
 Related Commits:
 
 - `build(chromium): verify patched chromium 122 MP-055`
+
+### MP-056 Restore desktop Electron product launch path
+
+Status: Done
+
+Primary Module: Runtime Adapter
+
+Affected Modules:
+
+- Desktop UI
+- Automation API
+- Profile Core
+- Browser Bridge
+- Browser Carriers
+- Runtime Adapter
+- Diagnostics Center
+
+Source:
+
+- Maintainer asked to restore `npm run desktop:electron` as the product desktop start command.
+- MP-055 verified and packaged the MaskPilot-owned Chromium build.
+
+Goal:
+
+Make the desktop command start Electron, start the Local API sidecar, render the Desktop UI, and launch packaged MaskPilot Chromium through the product module chain:
+
+`Desktop UI -> Automation API / Local API -> Profile Core -> Browser Bridge -> Browser Carriers -> Runtime Adapter -> packaged MaskPilot Chromium`.
+
+Acceptance:
+
+- MP-056/A1: `npm run desktop:electron` exists and starts the Electron shell with the Desktop UI artifact.
+- MP-056/A2: The Electron shell starts a Local API sidecar and exposes only connection metadata to the renderer.
+- MP-056/A3: `npm run local-api:start` starts a local HTTP service and prints connection metadata without hardcoded developer paths.
+- MP-056/A4: Profile launch from Local API reaches Profile Core, Browser Bridge, Browser Carriers, Runtime Adapter, and the packaged MaskPilot Chromium executable.
+- MP-056/A5: Runtime Adapter launches the packaged product Chromium with profile user data isolation, remote debugging port, and a runtime config path supplied through runtime settings or local runtime configuration.
+- MP-056/A6: Desktop UI remains render-only and consumes Automation API projections and bounded actions.
+- MP-056/A7: Validation covers typecheck, repository tests, Local API startup, and a product launch/shutdown smoke path when the packaged Chromium executable is present.
+
+Discoveries:
+
+- MP-056/D1: Current `createMaskPilotApplication` already composes Profile Core, Browser Bridge, Browser Carriers, Runtime Adapter, and Diagnostics Center, but its Runtime Adapter uses a stub session.
+- MP-056/D2: Current Local Automation API launch and stop routes return accepted responses instead of calling Profile Core lifecycle methods.
+- MP-056/D3: The previous Chromium package script copied only `chrome.exe` on Windows, so the packaged executable could not start because runtime DLL, PAK, locale, and resource files were missing.
+
+Iterations:
+
+- MP-056/I1: Inspect current Desktop UI, Automation API, application composition, Runtime Adapter, and packaged Chromium configuration before editing.
+- MP-056/I2: Added a real Chromium process Runtime Adapter that consumes launch request paths and args without importing Profile Core, Fingerprint Core, Runtime Settings, or Browser Carriers internals beyond the existing execution contract.
+- MP-056/I3: Added a Local API sidecar that seeds a default profile, writes MaskPilot runtime config JSON from Fingerprint Core schema through the application composition layer, and routes launch/stop through Profile Core.
+- MP-056/I4: Added Electron main/preload shell and connected Desktop UI fetches to preload-provided Local API connection metadata.
+- MP-056/I5: Updated Chromium package scripts so packaged runtime output includes required executable resources, not only `chrome.exe`.
+
+Risks:
+
+- MP-056/R1: Full visual UI acceptance still needs a screenshot review pass after the desktop UI evolves beyond the current artifact.
+- MP-056/R2: Browser Control API actions still return an unavailable placeholder from the Local API sidecar until bounded runtime control is implemented.
+- MP-056/R3: Packaged Chromium resource allowlists may need adjustment for future Chromium major versions or platform-specific runtime dependencies.
+
+Validation:
+
+- MP-056/V1: Passed. `npm install` completed after one shell timeout retry and installed Electron/tsx with no vulnerabilities.
+- MP-056/V2: Passed. `npm test` completed successfully with 140 passing tests.
+- MP-056/V3: Passed. `npm run chromium:package` produced a packaged Windows runtime with executable resources under `browser/chromium/dist/win64-dev`.
+- MP-056/V4: Passed. Direct Node spawn of `browser/chromium/dist/win64-dev/chrome.exe` succeeded after package script resource copying was fixed.
+- MP-056/V5: Passed. Local API smoke started the sidecar, listed one profile, launched `profile-1`, reported runtime status `running`, stopped it, and used the packaged Chromium executable.
+- MP-056/V6: Passed. `npm run desktop:electron` smoke kept the Electron process running for 14 seconds with empty stderr, then the validation script cleaned up the process tree.
+
+Follow-up Tasks:
+
+- MP-056/F1: Implement bounded Browser Control API runtime actions over the active MaskPilot Chromium session.
+- MP-056/F2: Add visual screenshot validation for the Electron-rendered Desktop UI.
+- MP-056/F3: Add platform-specific packaged Chromium dependency verification for future Chromium major-version package outputs.
+
+Related Architecture Docs:
+
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/chromium-bridge-architecture.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `feat(desktop): restore electron product launch path MP-056`

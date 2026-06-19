@@ -104,3 +104,18 @@ test("chromium scripts and config examples are migrated without committed local 
   assert.match(readText("config", "chromium", "README.md"), /chromium-paths.local.json/);
   assert.match(readText(".gitignore"), /config\/chromium\/chromium-paths\.local\.json/);
 });
+
+test("chromium package scripts copy runtime assets, not only the executable", () => {
+  const powershellPackage = readText("scripts", "chromium", "package-chromium.ps1");
+  const shellPackage = readText("scripts", "chromium", "package-chromium.sh");
+
+  for (const source of [powershellPackage, shellPackage]) {
+    assert.match(source, /locales/);
+    assert.match(source, /resources/);
+    assert.match(source, /MEIPreload/);
+    assert.match(source, /\*\.pak/);
+  }
+
+  assert.match(powershellPackage, /\*\.dll/);
+  assert.match(shellPackage, /\*\.dll/);
+});

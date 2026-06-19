@@ -48,6 +48,7 @@ import {
   createRuntimeSettings,
   toRuntimeSettingsBridgeInput,
   type RuntimeSettings,
+  type RuntimePathPolicy,
   type RuntimeSettingsRepository
 } from "../runtime-settings/index.js";
 
@@ -57,6 +58,7 @@ export interface MaskPilotApplication {
   readonly proxies: ProxyManagementService;
   readonly diagnostics: DiagnosticsRunner;
   readonly runtime: RuntimeExecutionBridge;
+  readonly listProfiles: () => Promise<readonly Profile[]>;
   readonly seedProfileResources: (input: SeedProfileResourcesInput) => Promise<SeedProfileResourcesResult>;
   readonly diagnosticsForProfile: (profileId: string) => Promise<readonly DiagnosticApiProjection[]>;
   readonly operations: {
@@ -84,6 +86,14 @@ export interface SeedProfileResourcesResult {
 
 export function createMaskPilotApplication(input: {
   readonly now?: () => Date;
+  readonly runtimeAdapter?: RuntimeAdapter;
+  readonly runtimePaths?: Partial<RuntimePathPolicy> & { readonly runtimeConfigRoot?: string };
+  readonly runtimeLaunchArgs?: readonly string[];
+  readonly writeRuntimeConfig?: (input: {
+    readonly profileId: string;
+    readonly fingerprint: Fingerprint;
+    readonly runtimeSettings: RuntimeSettings;
+  }) => Promise<string | undefined>;
 } = {}): MaskPilotApplication {
   const now = input.now ?? (() => new Date());
   const profilesRepository = createInMemoryProfileRepository();
@@ -106,7 +116,7 @@ export function createMaskPilotApplication(input: {
   });
   const runtimeSessions = createInMemoryRuntimeSessionRepository();
   const runtime = createRuntimeExecutionBridge({
-    adapter: createComposedRuntimeAdapter(runtimeSessions),
+    adapter: input.runtimeAdapter ?? createComposedRuntimeAdapter(runtimeSessions),
     carrierRegistry: createCarrierExecutorRegistry([
       createRuntimeScriptCarrierExecutor("hook"),
       createRuntimeScriptCarrierExecutor("inject")
@@ -122,6 +132,12 @@ export function createMaskPilotApplication(input: {
       const fingerprint = await requireFingerprint(fingerprintsRepository, intent.references.fingerprintId);
       const runtimeSettings = await requireRuntimeSettings(runtimeSettingsRepository, intent.references.runtimeSettingsId);
       const proxy = await proxyRepository.read(intent.references.proxyId);
+      const runtimeSettingsBridgeInput = toRuntimeSettingsBridgeInput(runtimeSettings);
+      const runtimeConfigPath = await input.writeRuntimeConfig?.({
+        profileId: intent.profileId,
+        fingerprint,
+        runtimeSettings
+      });
       const plan = createExecutionPlan({
         profileId: intent.profileId,
         fingerprint: {
@@ -133,13 +149,17 @@ export function createMaskPilotApplication(input: {
           id: intent.references.browserStorageId
         },
         proxy: proxy ? toProxyBridgeInput(proxy) : undefined,
-        runtimeSettings: toRuntimeSettingsBridgeInput(runtimeSettings),
+        runtimeSettings: runtimeSettingsBridgeInput,
         requestedAt: intent.requestedAt
       });
       const launch = await runtime.launch({
         sessionId: `${intent.profileId}:runtime:${intent.requestedAt.toISOString()}`,
         plan,
         adapterKind: "chromium",
+        executablePath: runtimeSettings.paths.productExecutablePath ?? runtimeSettings.paths.executablePath,
+        userDataDir: `${runtimeSettings.paths.userDataRoot}/${intent.profileId}`,
+        runtimeConfigPath,
+        launchArgs: [...runtimeSettingsBridgeInput.filteredArgs, ...(input.runtimeLaunchArgs ?? [])],
         requestedAt: intent.requestedAt
       });
 
@@ -210,8 +230,12 @@ export function createMaskPilotApplication(input: {
       id: seed.runtimeSettingsId,
       profileId: seed.profileId,
       paths: {
-        userDataRoot: "runtime/profiles",
-        downloadRoot: "runtime/downloads"
+        userDataRoot: input.runtimePaths?.userDataRoot ?? "runtime/profiles",
+        downloadRoot: input.runtimePaths?.downloadRoot ?? "runtime/downloads",
+        chromiumSourceRoot: input.runtimePaths?.chromiumSourceRoot,
+        chromiumBuildOutputRoot: input.runtimePaths?.chromiumBuildOutputRoot,
+        productExecutablePath: input.runtimePaths?.productExecutablePath,
+        executablePath: input.runtimePaths?.executablePath
       },
       now: createdAt
     });
@@ -251,6 +275,7 @@ export function createMaskPilotApplication(input: {
     proxies,
     diagnostics,
     runtime,
+    listProfiles: () => Promise.resolve().then(() => listProfiles(profilesRepository)),
     seedProfileResources,
     diagnosticsForProfile: (profileId) => diagnostics.listByProfile(profileId),
     operations: {
@@ -307,8 +332,11 @@ function createInMemoryProfileRepository(): ProfileRepository {
     },
     async delete(id) {
       profiles.delete(id);
+    },
+    async list() {
+      return Array.from(profiles.values());
     }
-  };
+  } as ProfileRepository & { readonly list: () => Promise<readonly Profile[]> };
 }
 
 function createInMemoryFingerprintRepository(): FingerprintRepository {
@@ -350,6 +378,15 @@ function createInMemoryRuntimeSettingsRepository(): RuntimeSettingsRepository {
       return undefined;
     }
   };
+}
+
+async function listProfiles(repository: ProfileRepository): Promise<readonly Profile[]> {
+  const typedRepository = repository as ProfileRepository & { readonly list?: () => Promise<readonly Profile[]> };
+  if (typedRepository.list) {
+    return typedRepository.list();
+  }
+
+  return [];
 }
 
 async function requireProfile(repository: ProfileRepository, id: string): Promise<Profile> {

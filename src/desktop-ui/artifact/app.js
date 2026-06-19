@@ -279,11 +279,13 @@
   }
 
   async function requestJson(endpoint, options) {
-    const response = await fetch(endpoint, {
+    const connection = getLocalApiConnection();
+    const response = await fetch(resolveApiEndpoint(endpoint, connection), {
       ...options,
       headers: {
         Accept: "application/json",
-        [model.api.requestIdHeader]: `ui-${Date.now()}`
+        [model.api.requestIdHeader]: `ui-${Date.now()}`,
+        ...(connection?.token ? { [model.api.tokenHeader]: connection.token } : {})
       }
     });
 
@@ -292,6 +294,18 @@
     }
 
     return response.status === 204 ? {} : response.json();
+  }
+
+  function getLocalApiConnection() {
+    return window.maskPilotDesktop?.getConnection?.();
+  }
+
+  function resolveApiEndpoint(endpoint, connection) {
+    if (!connection?.url || /^https?:\/\//u.test(endpoint)) {
+      return endpoint;
+    }
+
+    return `${connection.url}${endpoint.startsWith("/") ? "" : "/"}${endpoint}`;
   }
 
   function normalizeProjectionRows(payload) {

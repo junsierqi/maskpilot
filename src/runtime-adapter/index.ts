@@ -1,3 +1,7 @@
+import { spawn, type ChildProcess } from "node:child_process";
+import { access, mkdir } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
+import { createServer } from "node:net";
 import type { ExecutionPlan } from "../browser-bridge/index.js";
 import {
   executeCarrierRequirements,
@@ -21,6 +25,10 @@ export interface RuntimeLaunchRequest {
   readonly plan: ExecutionPlan;
   readonly adapterKind: RuntimeAdapterKind;
   readonly executablePath?: string;
+  readonly userDataDir?: string;
+  readonly runtimeConfigPath?: string;
+  readonly launchArgs?: readonly string[];
+  readonly startupUrl?: string;
   readonly cdpPort?: number;
   readonly requestedAt: Date;
 }
@@ -139,6 +147,104 @@ export function createInMemoryRuntimeSessionRepository(): RuntimeSessionReposito
   };
 }
 
+export function createChromiumProcessRuntimeAdapter(input: {
+  readonly sessions?: RuntimeSessionRepository;
+  readonly defaultExecutablePath?: string;
+  readonly defaultUserDataRoot?: string;
+  readonly defaultStartupUrl?: string;
+  readonly extraLaunchArgs?: readonly string[];
+}): RuntimeAdapter {
+  const processes = new Map<RuntimeSessionId, ChildProcess>();
+  const knownSessions = new Map<RuntimeSessionId, RuntimeSession>();
+
+  return {
+    kind: "chromium",
+    async launch(request) {
+      const executablePath = resolveRequiredPath(request.executablePath ?? input.defaultExecutablePath, "executablePath");
+      const userDataDir = resolve(request.userDataDir ?? join(input.defaultUserDataRoot ?? "runtime/profiles", request.plan.profileId));
+      const cdpPort = request.cdpPort ?? await getAvailablePort();
+      const runtimeConfigPath = request.runtimeConfigPath ? resolve(request.runtimeConfigPath) : undefined;
+
+      await access(executablePath);
+      await mkdir(userDataDir, { recursive: true });
+      if (runtimeConfigPath) {
+        await mkdir(dirname(runtimeConfigPath), { recursive: true });
+        await access(runtimeConfigPath);
+      }
+
+      const args = buildChromiumLaunchArgs({
+        profileId: request.plan.profileId,
+        userDataDir,
+        cdpPort,
+        runtimeConfigPath,
+        startupUrl: request.startupUrl ?? input.defaultStartupUrl ?? "about:blank",
+        extraArgs: [...(input.extraLaunchArgs ?? []), ...(request.launchArgs ?? [])]
+      });
+      const child = spawn(executablePath, args, {
+        detached: false,
+        stdio: "ignore",
+        windowsHide: false
+      });
+
+      const session = createRuntimeSession({
+        request: {
+          ...request,
+          cdpPort
+        },
+        processId: child.pid,
+        cdpEndpoint: `http://127.0.0.1:${cdpPort}`
+      });
+
+      knownSessions.set(request.sessionId, session);
+      processes.set(request.sessionId, child);
+      child.once("exit", () => {
+        processes.delete(request.sessionId);
+      });
+
+      return session;
+    },
+    async shutdown(sessionId, requestedAt) {
+      const session = await input.sessions?.read(sessionId) ?? knownSessions.get(sessionId);
+      if (!session) {
+        throw new RuntimeAdapterError("Runtime session was not found.", [`session not found: ${sessionId}`]);
+      }
+      const child = processes.get(sessionId);
+      if (child && !child.killed) {
+        child.kill();
+      }
+      processes.delete(sessionId);
+      const stopped = stopRuntimeSession(session, requestedAt);
+      knownSessions.set(sessionId, stopped);
+      return stopped;
+    },
+    async status(sessionId) {
+      const session = await input.sessions?.read(sessionId) ?? knownSessions.get(sessionId);
+      if (!session) return undefined;
+
+      if (session.status !== "running" && session.status !== "starting") {
+        return session;
+      }
+
+      const child = processes.get(sessionId);
+      if (child && child.exitCode === null && child.signalCode === null) {
+        knownSessions.set(sessionId, session);
+        return session;
+      }
+
+      const failed = failRuntimeSession(session, {
+        reason: "crash",
+        message: "MaskPilot Chromium process is no longer running.",
+        code: "MP_RUNTIME_PROCESS_EXITED"
+      });
+      knownSessions.set(sessionId, failed);
+      return failed;
+    },
+    async attachCdp(session, requestedAt) {
+      return attachRuntimeCdp(session, requestedAt);
+    }
+  };
+}
+
 export function createRuntimeExecutionBridge(input: {
   readonly adapter: RuntimeAdapter;
   readonly carrierRegistry: CarrierExecutorRegistry;
@@ -242,6 +348,27 @@ export function createRuntimeSession(input: {
     startedAt: input.request.requestedAt,
     updatedAt: input.request.requestedAt
   };
+}
+
+export function buildChromiumLaunchArgs(input: {
+  readonly profileId: string;
+  readonly userDataDir: string;
+  readonly cdpPort: number;
+  readonly runtimeConfigPath?: string;
+  readonly startupUrl: string;
+  readonly extraArgs?: readonly string[];
+}): readonly string[] {
+  return [
+    `--user-data-dir=${input.userDataDir}`,
+    `--remote-debugging-port=${input.cdpPort}`,
+    `--maskpilot-profile-id=${input.profileId}`,
+    ...(input.runtimeConfigPath ? [`--maskpilot-runtime-config=${input.runtimeConfigPath}`] : []),
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-background-networking",
+    ...(input.extraArgs ?? []),
+    input.startupUrl
+  ];
 }
 
 export async function applyExecutionPlanWithCarriers(input: {
@@ -454,6 +581,38 @@ function redactValue(value: unknown, path: readonly string[], redactedFields: st
 
 function isSensitiveRuntimeField(field: string): boolean {
   return /password|credential|token|cookie|secret|typedText|rawCdpPayload|userDataDir|cdpEndpoint|value/iu.test(field);
+}
+
+function resolveRequiredPath(value: string | undefined, field: string): string {
+  if (!value?.trim()) {
+    throw new RuntimeAdapterError("Runtime Adapter cannot launch without a required local path.", [`${field} is required`]);
+  }
+
+  return resolve(value);
+}
+
+async function getAvailablePort(): Promise<number> {
+  return new Promise((resolvePort, rejectPort) => {
+    const server = createServer();
+    server.on("error", rejectPort);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const port = typeof address === "object" && address ? address.port : undefined;
+      server.close((error) => {
+        if (error) {
+          rejectPort(error);
+          return;
+        }
+
+        if (!port) {
+          rejectPort(new RuntimeAdapterError("Runtime Adapter could not allocate a CDP port.", ["cdpPort allocation failed"]));
+          return;
+        }
+
+        resolvePort(port);
+      });
+    });
+  });
 }
 
 export class RuntimeAdapterError extends Error {

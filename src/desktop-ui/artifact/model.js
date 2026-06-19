@@ -6,7 +6,7 @@ window.MaskPilotDesktopModel = {
   api: {
     namespace: "/v1",
     requestIdHeader: "X-MaskPilot-Request-Id",
-    tokenHeader: "Authorization",
+    tokenHeader: "X-MaskPilot-Token",
     source: "Automation API",
     timeoutMs: 5000
   },

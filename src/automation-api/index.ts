@@ -290,6 +290,8 @@ export interface AutomationProfilePort {
     readonly proxyId: string;
     readonly runtimeSettingsId: string;
   }) => Promise<Profile>;
+  readonly launchProfile?: (profileId: string) => Promise<unknown>;
+  readonly stopProfile?: (profileId: string) => Promise<unknown>;
 }
 
 export interface AutomationProxyPort {
@@ -1050,7 +1052,13 @@ function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRout
     return {
       operationId: "profile.launch",
       requiredScopes: ["management:write", "launch:run"],
-      handle: async (_options, _request, responseHeaders) => ok(202, responseHeaders, { profileId: profileLaunch.profileId, status: "accepted" })
+      handle: async (options, _request, responseHeaders) => ok(202, responseHeaders, {
+        profileId: profileLaunch.profileId,
+        profile: options.profilePort.launchProfile
+          ? await options.profilePort.launchProfile(profileLaunch.profileId)
+          : undefined,
+        status: options.profilePort.launchProfile ? "running" : "accepted"
+      })
     };
   }
 
@@ -1059,7 +1067,13 @@ function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRout
     return {
       operationId: "profile.stop",
       requiredScopes: ["management:write", "launch:run"],
-      handle: async (_options, _request, responseHeaders) => ok(202, responseHeaders, { profileId: profileStop.profileId, status: "accepted" })
+      handle: async (options, _request, responseHeaders) => ok(202, responseHeaders, {
+        profileId: profileStop.profileId,
+        profile: options.profilePort.stopProfile
+          ? await options.profilePort.stopProfile(profileStop.profileId)
+          : undefined,
+        status: options.profilePort.stopProfile ? "stopped" : "accepted"
+      })
     };
   }
 

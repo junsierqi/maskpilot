@@ -18,12 +18,19 @@ case "$target_os" in
   linux)
     source_binary="$build_dir/chrome"
     target_dir="$dist_dir/linux-dev"
-    ensure_dir "$target_dir"
     if [[ ! -f "$source_binary" ]]; then
       echo "Chrome binary not found: $source_binary" >&2
       exit 1
     fi
+    rm -rf "$target_dir"
+    ensure_dir "$target_dir"
     cp "$source_binary" "$target_dir/chrome"
+    find "$build_dir" -maxdepth 1 -type f \( -name "*.so" -o -name "*.pak" -o -name "*.bin" -o -name "*.dat" -o -name "*.json" \) -exec cp {} "$target_dir/" \;
+    for runtime_dir in locales resources MEIPreload angledata; do
+      if [[ -d "$build_dir/$runtime_dir" ]]; then
+        cp -R "$build_dir/$runtime_dir" "$target_dir/$runtime_dir"
+      fi
+    done
     ;;
   mac)
     source_app="$build_dir/Chromium.app"
@@ -39,12 +46,19 @@ case "$target_os" in
   win)
     source_binary="$build_dir/chrome.exe"
     target_dir="$dist_dir/win64-dev"
-    ensure_dir "$target_dir"
     if [[ ! -f "$source_binary" ]]; then
       echo "chrome.exe not found: $source_binary" >&2
       exit 1
     fi
+    rm -rf "$target_dir"
+    ensure_dir "$target_dir"
     cp "$source_binary" "$target_dir/chrome.exe"
+    find "$build_dir" -maxdepth 1 -type f \( -name "*.dll" -o -name "*.pak" -o -name "*.bin" -o -name "*.dat" -o -name "*.json" -o -name "*.manifest" \) -exec cp {} "$target_dir/" \;
+    for runtime_dir in locales resources MEIPreload angledata; do
+      if [[ -d "$build_dir/$runtime_dir" ]]; then
+        cp -R "$build_dir/$runtime_dir" "$target_dir/$runtime_dir"
+      fi
+    done
     ;;
   *)
     echo "Unsupported targetOs: $target_os" >&2
@@ -53,4 +67,3 @@ case "$target_os" in
 esac
 
 echo "Packaged Chromium to $target_dir"
-

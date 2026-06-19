@@ -2,6 +2,7 @@ node_modules/
 dist/
 coverage/
 artifacts/
+runtime/
 *.log
 *.tsbuildinfo
 config/chromium/chromium-paths.local.json

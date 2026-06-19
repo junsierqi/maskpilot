@@ -23,10 +23,22 @@ switch ($config.targetOs) {
     if (!(Test-Path -LiteralPath $sourceBinary)) {
       throw "chrome.exe not found: $sourceBinary. Build Chromium first."
     }
-    if (!(Test-Path -LiteralPath $targetDir)) {
-      New-Item -ItemType Directory -Path $targetDir | Out-Null
+    if (Test-Path -LiteralPath $targetDir) {
+      Remove-Item -LiteralPath $targetDir -Recurse -Force
     }
+    New-Item -ItemType Directory -Path $targetDir | Out-Null
     Copy-Item -LiteralPath $sourceBinary -Destination (Join-Path $targetDir "chrome.exe") -Force
+    foreach ($pattern in @("*.dll", "*.pak", "*.bin", "*.dat", "*.json", "*.manifest")) {
+      Get-ChildItem -LiteralPath $config.buildDir -Filter $pattern -File | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $targetDir $_.Name) -Force
+      }
+    }
+    foreach ($directoryName in @("locales", "resources", "MEIPreload", "angledata")) {
+      $sourceDirectory = Join-Path $config.buildDir $directoryName
+      if (Test-Path -LiteralPath $sourceDirectory) {
+        Copy-Item -LiteralPath $sourceDirectory -Destination (Join-Path $targetDir $directoryName) -Recurse -Force
+      }
+    }
   }
   "linux" {
     $sourceBinary = Join-Path $config.buildDir "chrome"
@@ -34,10 +46,22 @@ switch ($config.targetOs) {
     if (!(Test-Path -LiteralPath $sourceBinary)) {
       throw "chrome binary not found: $sourceBinary. Build Chromium first."
     }
-    if (!(Test-Path -LiteralPath $targetDir)) {
-      New-Item -ItemType Directory -Path $targetDir | Out-Null
+    if (Test-Path -LiteralPath $targetDir) {
+      Remove-Item -LiteralPath $targetDir -Recurse -Force
     }
+    New-Item -ItemType Directory -Path $targetDir | Out-Null
     Copy-Item -LiteralPath $sourceBinary -Destination (Join-Path $targetDir "chrome") -Force
+    foreach ($pattern in @("*.so", "*.pak", "*.bin", "*.dat", "*.json")) {
+      Get-ChildItem -LiteralPath $config.buildDir -Filter $pattern -File | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $targetDir $_.Name) -Force
+      }
+    }
+    foreach ($directoryName in @("locales", "resources", "MEIPreload", "angledata")) {
+      $sourceDirectory = Join-Path $config.buildDir $directoryName
+      if (Test-Path -LiteralPath $sourceDirectory) {
+        Copy-Item -LiteralPath $sourceDirectory -Destination (Join-Path $targetDir $directoryName) -Recurse -Force
+      }
+    }
   }
   "mac" {
     $sourceApp = Join-Path $config.buildDir "Chromium.app"

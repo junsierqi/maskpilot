@@ -6,6 +6,8 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run typecheck && node --test",
+    "local-api:start": "npm run typecheck && node --import tsx scripts/local-api/start-local-api.ts",
+    "desktop:electron": "npm run typecheck && electron apps/desktop/src/electron-main.js",
     "chromium:paths": "powershell -ExecutionPolicy Bypass -File scripts/chromium/resolve-paths.ps1",
     "chromium:fetch": "powershell -ExecutionPolicy Bypass -File scripts/chromium/fetch-chromium.ps1",
     "chromium:sync": "powershell -ExecutionPolicy Bypass -File scripts/chromium/sync-chromium.ps1",
@@ -25,6 +27,8 @@
   },
   "devDependencies": {
     "@types/node": "^20.14.0",
+    "electron": "^42.4.0",
+    "tsx": "^4.20.0",
     "typescript": "^5.5.0"
   }
 }
