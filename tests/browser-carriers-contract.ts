@@ -1,11 +1,16 @@
 import { createExecutionPlan } from "../src/browser-bridge/index.js";
 import {
+  buildFingerprintRuntimeScriptManifest,
   createCarrierExecutorRegistry,
   createCarrierResult,
+  createRuntimeScriptCarrierExecutor,
+  createRuntimeScriptPayload,
   executeCarrierRequirements,
   type CarrierExecutionContext,
   type CarrierExecutionResult,
-  type CarrierExecutor
+  type CarrierExecutor,
+  type RuntimeScriptManifest,
+  type RuntimeScriptPayload
 } from "../src/browser-carriers/index.js";
 import { createFingerprint } from "../src/fingerprint-core/index.js";
 
@@ -44,7 +49,9 @@ const hookExecutor: CarrierExecutor = {
     })
 };
 
-const registry = createCarrierExecutorRegistry([hookExecutor]);
+const registry = createCarrierExecutorRegistry([createRuntimeScriptCarrierExecutor("inject"), hookExecutor]);
 const results = await executeCarrierRequirements(registry, plan.requirements, context);
 
 results satisfies readonly CarrierExecutionResult[];
+buildFingerprintRuntimeScriptManifest() satisfies RuntimeScriptManifest;
+createRuntimeScriptPayload(plan.requirements[0]) satisfies RuntimeScriptPayload;

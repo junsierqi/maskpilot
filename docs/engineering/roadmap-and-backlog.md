@@ -1391,7 +1391,7 @@ Related Commits:
 
 ### MP-021 Establish fingerprint runtime script carrier baseline
 
-Status: Proposed
+Status: Done
 
 Primary Module: Browser Carriers
 
@@ -1420,11 +1420,15 @@ Acceptance:
 
 Discoveries:
 
-- MP-021/D1:
+- MP-021/D1: Runtime script behavior belongs in Browser Carriers and must consume Browser Bridge requirements only; it must not introduce a second fingerprint schema.
+- MP-021/D2: Page and iframe coverage can be declared as baseline surfaces, while worker, shared worker, service worker, and worklet coverage must remain evidence-gated until browser observations prove propagation.
 
 Iterations:
 
-- MP-021/I1:
+- MP-021/I1: Added a fingerprint runtime script manifest with supported hook/inject carrier kinds, Bridge-grouped surfaces, context coverage, evidence gates, and output policy.
+- MP-021/I2: Added runtime script payload generation from CarrierRequirement records with sensitive value redaction.
+- MP-021/I3: Added hook/inject runtime script carrier executor factories that emit carrier results without reading product modules or defining product schema.
+- MP-021/I4: Updated `docs/engineering/chromium-bridge-architecture.md` with the runtime script carrier baseline and evidence requirements.
 
 Risks:
 
@@ -1432,11 +1436,12 @@ Risks:
 
 Validation:
 
-- MP-021/V1:
+- MP-021/V1: Passed. `npm test` validates runtime script carrier contracts, context coverage, sensitive output redaction, Browser Carriers boundary rules, backlog closeout rules, and existing tests.
 
 Follow-up Tasks:
 
-- MP-021/F1:
+- MP-021/F1: Runtime Adapter work should install hook/inject runtime script payloads into concrete browser contexts and report per-context evidence.
+- MP-021/F2: Diagnostics Center work should compare runtime script carrier results with page, iframe, worker, shared worker, service worker, and worklet observations before marking acceptance passed.
 
 Related Architecture Docs:
 
@@ -1445,7 +1450,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(carriers): establish runtime script baseline MP-021`
 
 ### MP-022 Establish Chromium patchset governance and verification
 

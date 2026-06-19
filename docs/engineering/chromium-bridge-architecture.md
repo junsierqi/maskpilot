@@ -166,6 +166,37 @@ Current planned inject areas:
 
 Inject carriers must be ordered before page code can observe target values.
 
+### Runtime Script Carrier Baseline
+
+The fingerprint runtime script carrier is a Browser Carriers capability. It consumes Browser Bridge `CarrierRequirement` records only.
+
+Supported carrier kinds:
+
+- Hook.
+- Inject.
+
+Supported baseline surfaces:
+
+- Identity Bridge: `navigator.userAgent`, `navigator.userAgentData`.
+- Locale/Time Bridge: `navigator.languages`, `Intl.DateTimeFormat`.
+- Config Bridge: `screen`.
+- Graphics Bridge: `webgl`.
+- Capability Bridge: `plugins`, `mediaDevices`.
+- Context Propagation Bridge: runtime propagation markers.
+
+Context coverage classification:
+
+- Page: supported for all baseline surfaces.
+- Iframe: supported for all baseline surfaces.
+- Worker: evidence-gated.
+- Shared worker: evidence-gated.
+- Service worker: evidence-gated.
+- Worklet: evidence-gated.
+
+Runtime script carrier output must contain browser-observable values only. It must redact password, token, secret, and cookie-like fields before emitting carrier results or diagnostics payloads.
+
+Runtime script carrier results are not final acceptance evidence. Diagnostics Center must still compare carrier results with browser observations before marking behavior passed.
+
 ### CDP Carriers
 
 CDP carriers are runtime controls, not stable product data.
