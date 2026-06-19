@@ -7,7 +7,27 @@ export type BrowserStorageId = string;
 export type ProxyId = string;
 export type RuntimeSettingsId = string;
 
-export type ProfileLifecycleStatus = "draft" | "ready" | "archived";
+export type ProfileLifecycleStatus =
+  | "created"
+  | "ready"
+  | "starting"
+  | "running"
+  | "stopping"
+  | "stopped"
+  | "failed"
+  | "crashed"
+  | "archived";
+export type ProfileWorkflowModule =
+  | "Profile Core"
+  | "Fingerprint Core"
+  | "Browser Storage"
+  | "Proxy Core"
+  | "Runtime Settings"
+  | "Browser Bridge"
+  | "Browser Carriers"
+  | "Runtime Adapter"
+  | "Diagnostics Center";
+export type ProfileOperationKind = "create" | "launch" | "stop" | "failure";
 
 export interface ProfileReferences {
   readonly workspaceId?: WorkspaceId;
@@ -45,6 +65,25 @@ export interface ProfileLaunchIntent {
   readonly profileId: ProfileId;
   readonly requestedAt: Date;
   readonly references: ProfileReferences;
+  readonly route: readonly ProfileWorkflowModule[];
+}
+
+export interface ProfileStopIntent {
+  readonly profileId: ProfileId;
+  readonly requestedAt: Date;
+  readonly route: readonly ProfileWorkflowModule[];
+}
+
+export interface ProfileOperationRecord {
+  readonly id: string;
+  readonly profileId: ProfileId;
+  readonly kind: ProfileOperationKind;
+  readonly status: ProfileLifecycleStatus;
+  readonly createdAt: Date;
+  readonly message?: string;
+  readonly errorCode?: string;
+  readonly redactedFields: readonly string[];
+  readonly route: readonly ProfileWorkflowModule[];
 }
 
 export interface ProfileRepository {
@@ -69,7 +108,7 @@ export function createProfile(input: CreateProfileInput): Profile {
   const profile: Profile = {
     id: input.id,
     name: input.name.trim(),
-    status: input.status ?? "draft",
+    status: input.status ?? "created",
     references: input.references,
     createdAt: now,
     updatedAt: now
@@ -105,15 +144,73 @@ export function markProfileReady(profile: Profile, now = new Date()): Profile {
   return updateProfile(profile, { status: "ready", now });
 }
 
+export function markProfileStarting(profile: Profile, now = new Date()): Profile {
+  return updateProfile(profile, { status: "starting", now });
+}
+
+export function markProfileRunning(profile: Profile, now = new Date()): Profile {
+  return updateProfile(profile, { status: "running", now });
+}
+
+export function markProfileStopping(profile: Profile, now = new Date()): Profile {
+  return updateProfile(profile, { status: "stopping", now });
+}
+
+export function markProfileStopped(profile: Profile, now = new Date()): Profile {
+  return updateProfile(profile, { status: "stopped", now });
+}
+
+export function markProfileFailed(profile: Profile, now = new Date()): Profile {
+  return updateProfile(profile, { status: "failed", now });
+}
+
+export function markProfileCrashed(profile: Profile, now = new Date()): Profile {
+  return updateProfile(profile, { status: "crashed", now });
+}
+
 export function createProfileLaunchIntent(profile: Profile, requestedAt = new Date()): ProfileLaunchIntent {
-  if (profile.status !== "ready") {
-    throw new ProfileValidationError("Profile is not ready to launch.", ["status must be ready before launch"]);
+  if (profile.status !== "ready" && profile.status !== "stopped") {
+    throw new ProfileValidationError("Profile is not ready to launch.", ["status must be ready or stopped before launch"]);
   }
 
   return {
     profileId: profile.id,
     requestedAt,
-    references: profile.references
+    references: profile.references,
+    route: launchWorkflowRoute()
+  };
+}
+
+export function createProfileStopIntent(profile: Profile, requestedAt = new Date()): ProfileStopIntent {
+  if (profile.status !== "running" && profile.status !== "starting") {
+    throw new ProfileValidationError("Profile is not active.", ["status must be starting or running before stop"]);
+  }
+
+  return {
+    profileId: profile.id,
+    requestedAt,
+    route: stopWorkflowRoute()
+  };
+}
+
+export function createProfileOperationRecord(input: {
+  readonly id: string;
+  readonly profile: Profile;
+  readonly kind: ProfileOperationKind;
+  readonly message?: string;
+  readonly errorCode?: string;
+  readonly now?: Date;
+}): ProfileOperationRecord {
+  return {
+    id: input.id,
+    profileId: input.profile.id,
+    kind: input.kind,
+    status: input.profile.status,
+    createdAt: input.now ?? new Date(),
+    message: input.message,
+    errorCode: input.errorCode,
+    redactedFields: ["references.proxyId", "message"],
+    route: operationRoute(input.kind)
   };
 }
 
@@ -164,6 +261,46 @@ function required(field: string, value: string | undefined): string | undefined 
 }
 
 function allowedStatus(status: string): string | undefined {
-  const allowed: readonly ProfileLifecycleStatus[] = ["draft", "ready", "archived"];
+  const allowed: readonly ProfileLifecycleStatus[] = [
+    "created",
+    "ready",
+    "starting",
+    "running",
+    "stopping",
+    "stopped",
+    "failed",
+    "crashed",
+    "archived"
+  ];
   return allowed.includes(status as ProfileLifecycleStatus) ? undefined : "status is invalid";
+}
+
+function launchWorkflowRoute(): readonly ProfileWorkflowModule[] {
+  return [
+    "Profile Core",
+    "Fingerprint Core",
+    "Browser Storage",
+    "Proxy Core",
+    "Runtime Settings",
+    "Browser Bridge",
+    "Browser Carriers",
+    "Runtime Adapter",
+    "Diagnostics Center"
+  ];
+}
+
+function stopWorkflowRoute(): readonly ProfileWorkflowModule[] {
+  return ["Profile Core", "Runtime Adapter", "Diagnostics Center"];
+}
+
+function operationRoute(kind: ProfileOperationKind): readonly ProfileWorkflowModule[] {
+  if (kind === "create") {
+    return ["Profile Core", "Fingerprint Core", "Browser Storage", "Proxy Core", "Runtime Settings"];
+  }
+
+  if (kind === "stop" || kind === "failure") {
+    return stopWorkflowRoute();
+  }
+
+  return launchWorkflowRoute();
 }

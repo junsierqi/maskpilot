@@ -1261,7 +1261,7 @@ Related Commits:
 
 ### MP-019 Establish profile orchestration service
 
-Status: Proposed
+Status: Done
 
 Primary Module: Profile Core
 
@@ -1294,11 +1294,14 @@ Acceptance:
 
 Discoveries:
 
-- MP-019/D1:
+- MP-019/D1: Profile orchestration fits inside Profile Core only if it remains an intent and lifecycle boundary; Browser Bridge, Browser Carriers, Runtime Adapter, and Diagnostics Center must still own their concrete work.
+- MP-019/D2: The existing test setup runs `.mjs` tests as JavaScript and `.ts` contract files through typecheck, so runtime `.mjs` tests must not import TypeScript source files directly.
 
 Iterations:
 
-- MP-019/I1:
+- MP-019/I1: Expanded Profile lifecycle from the initial subset to created, ready, starting, running, stopping, stopped, failed, crashed, and archived.
+- MP-019/I2: Added Profile launch and stop intents, explicit workflow route labels, operation records, failure context, and redacted fields for launch log style records.
+- MP-019/I3: Added orchestration boundary tests while preserving the existing Profile Core rule that it does not import execution or diagnostics modules and does not own ExecutionPlan.
 
 Risks:
 
@@ -1306,11 +1309,12 @@ Risks:
 
 Validation:
 
-- MP-019/V1:
+- MP-019/V1: Passed. `npm test` validates Profile orchestration lifecycle, module route labels, redacted operation records, Profile Core boundary rules, backlog closeout rules, and existing tests.
 
 Follow-up Tasks:
 
-- MP-019/F1:
+- MP-019/F1: A later service implementation should connect Profile launch intent to Browser Bridge and Runtime Adapter through explicit application-layer composition.
+- MP-019/F2: Launch log persistence should store Profile operation records without leaking proxy references, runtime paths, tokens, or browser storage secrets.
 
 Related Architecture Docs:
 
@@ -1319,7 +1323,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(profile): establish orchestration boundary MP-019`
 
 ### MP-020 Establish device profile catalog and template generation
 
