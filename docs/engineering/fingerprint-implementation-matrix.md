@@ -63,6 +63,29 @@ New fields must follow the record format below and define schema key, type, defa
 | Automation indicators | Runtime Adapter / Diagnostics Center | automation | Capability Bridge | Args, inject, hook, diagnostics | webdriver, automation side-channel checks, warning status | Reopen when diagnostics detect new automation leakage |
 | High-signal APIs | Fingerprint Core / Diagnostics Center | capability | Capability Bridge | Hook, policy, diagnostic-only | API presence, allowed/blocked policy, evidence status | Reopen when an API becomes controllable with evidence |
 
+## Device Profile Catalog
+
+Fingerprint Core owns the device profile catalog used to generate coherent defaults.
+
+Current available catalog entries:
+
+- `desktop_windows_chrome_us`
+- `desktop_macos_chrome_us`
+- `desktop_linux_chrome_us`
+
+Future gated catalog entries:
+
+- `future_android_chrome`
+- `future_ios_webkit`
+
+Catalog generation rules:
+
+- Generation must be stable for the same profile ID, catalog entry ID, and optional salt.
+- Explicit overrides may replace generated defaults.
+- Generated defaults must keep OS, browser major version, Client Hints platform, locale, timezone, display, hardware, graphics, media, and diagnostics expectations coherent.
+- Mobile families must stay future-gated until runtime behavior, viewport, DPR, touch, sensors, media behavior, and diagnostics evidence are designed and validated.
+- A catalog entry is not complete unless Browser Bridge mapping, Browser Carriers execution or diagnostic-only handling, Runtime Adapter impact, and Diagnostics Center evidence are defined.
+
 ## Record Format For New Capabilities
 
 New capability records must include:

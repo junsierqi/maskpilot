@@ -1327,7 +1327,7 @@ Related Commits:
 
 ### MP-020 Establish device profile catalog and template generation
 
-Status: Proposed
+Status: Done
 
 Primary Module: Fingerprint Core
 
@@ -1356,11 +1356,15 @@ Acceptance:
 
 Discoveries:
 
-- MP-020/D1:
+- MP-020/D1: Device profile catalog belongs in Fingerprint Core as coherent data defaults and diagnostics expectations, while execution readiness still depends on Browser Bridge, Browser Carriers, Runtime Adapter, and Diagnostics Center.
+- MP-020/D2: Mobile families must remain future-gated because a mobile user agent alone does not prove viewport, DPR, touch, sensors, media, or engine behavior.
 
 Iterations:
 
-- MP-020/I1:
+- MP-020/I1: Added available desktop catalog entries for Windows, macOS, and Linux Chromium profiles with coherent browser, locale, display, hardware, graphics, media, and diagnostics expectation data.
+- MP-020/I2: Added future-gated Android and iOS catalog entries with explicit gates instead of exposing them as available product presets.
+- MP-020/I3: Added stable generation by profile ID, catalog entry ID, and optional salt, with explicit override support for selected schema fields.
+- MP-020/I4: Updated `docs/engineering/fingerprint-implementation-matrix.md` with device profile catalog entries and generation rules.
 
 Risks:
 
@@ -1368,11 +1372,13 @@ Risks:
 
 Validation:
 
-- MP-020/V1:
+- MP-020/V1: Passed. `npm test` validates device catalog entries, mobile gating, stable generation hooks, override support, Fingerprint Core boundary rules, backlog closeout rules, and existing tests.
 
 Follow-up Tasks:
 
-- MP-020/F1:
+- MP-020/F1: Browser Bridge work should map catalog-generated schema fields without treating catalog IDs as execution mechanisms.
+- MP-020/F2: Diagnostics Center work should expose catalog expectations in reports without making future mobile families appear supported.
+- MP-020/F3: Mobile families require separate runtime and diagnostics design before becoming available catalog entries.
 
 Related Architecture Docs:
 
@@ -1381,7 +1387,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(fingerprint): establish device catalog MP-020`
 
 ### MP-021 Establish fingerprint runtime script carrier baseline
 

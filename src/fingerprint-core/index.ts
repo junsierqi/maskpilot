@@ -4,6 +4,9 @@ export type FingerprintId = string;
 export type FingerprintTemplateId = string;
 export type FingerprintStatus = "draft" | "ready" | "archived";
 export type FingerprintFieldType = "string" | "number" | "boolean" | "string-list" | "object";
+export type DeviceFamily = "desktop" | "android" | "ios";
+export type DeviceProfileAvailability = "available" | "future";
+export type DeviceProfileOs = "Windows" | "macOS" | "Linux" | "Android" | "iOS";
 
 export interface BrowserVersionProfile {
   readonly browserFamily: "chromium";
@@ -51,6 +54,18 @@ export interface FingerprintSchema {
   readonly media: MediaProfile;
 }
 
+export interface DeviceProfileCatalogEntry {
+  readonly id: FingerprintTemplateId;
+  readonly label: string;
+  readonly availability: DeviceProfileAvailability;
+  readonly deviceFamily: DeviceFamily;
+  readonly os: DeviceProfileOs;
+  readonly browserMajorVersion?: number;
+  readonly schema?: FingerprintSchema;
+  readonly diagnosticExpectations: readonly string[];
+  readonly gates: readonly string[];
+}
+
 export interface Fingerprint {
   readonly id: FingerprintId;
   readonly name: string;
@@ -68,6 +83,16 @@ export interface CreateFingerprintInput {
   readonly schema?: PartialFingerprintSchema;
   readonly templateId?: FingerprintTemplateId;
   readonly status?: FingerprintStatus;
+  readonly now?: Date;
+}
+
+export interface GenerateFingerprintFromDeviceProfileInput {
+  readonly id: FingerprintId;
+  readonly name: string;
+  readonly profileId: string;
+  readonly catalogEntryId: FingerprintTemplateId;
+  readonly schema?: PartialFingerprintSchema;
+  readonly salt?: string;
   readonly now?: Date;
 }
 
@@ -188,6 +213,130 @@ const defaultSchema: FingerprintSchema = {
   }
 };
 
+const desktopWindowsChromeUsSchema: FingerprintSchema = defaultSchema;
+
+const desktopMacosChromeUsSchema: FingerprintSchema = {
+  browser: {
+    browserFamily: "chromium",
+    majorVersion: 126,
+    userAgent:
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    clientHintsPlatform: "macOS"
+  },
+  locale: {
+    locale: "en-US",
+    languages: ["en-US", "en"],
+    timezone: "America/Los_Angeles"
+  },
+  display: {
+    width: 1512,
+    height: 982,
+    deviceScaleFactor: 2
+  },
+  hardware: {
+    concurrency: 8,
+    deviceMemory: 16,
+    platform: "MacIntel"
+  },
+  graphics: {
+    webglVendor: "Google Inc. (Apple)",
+    webglRenderer: "ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)"
+  },
+  media: {
+    pluginsEnabled: true,
+    pdfViewerEnabled: true,
+    mediaDevicesEnabled: true
+  }
+};
+
+const desktopLinuxChromeUsSchema: FingerprintSchema = {
+  browser: {
+    browserFamily: "chromium",
+    majorVersion: 126,
+    userAgent:
+      "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    clientHintsPlatform: "Linux"
+  },
+  locale: {
+    locale: "en-US",
+    languages: ["en-US", "en"],
+    timezone: "America/Chicago"
+  },
+  display: {
+    width: 1920,
+    height: 1080,
+    deviceScaleFactor: 1
+  },
+  hardware: {
+    concurrency: 8,
+    deviceMemory: 8,
+    platform: "Linux x86_64"
+  },
+  graphics: {
+    webglVendor: "Google Inc. (Intel)",
+    webglRenderer: "ANGLE (Intel, Mesa Intel(R) UHD Graphics, OpenGL)"
+  },
+  media: {
+    pluginsEnabled: true,
+    pdfViewerEnabled: true,
+    mediaDevicesEnabled: true
+  }
+};
+
+export const deviceProfileCatalog: readonly DeviceProfileCatalogEntry[] = [
+  {
+    id: "desktop_windows_chrome_us",
+    label: "Windows Chrome desktop US",
+    availability: "available",
+    deviceFamily: "desktop",
+    os: "Windows",
+    browserMajorVersion: desktopWindowsChromeUsSchema.browser.majorVersion,
+    schema: desktopWindowsChromeUsSchema,
+    diagnosticExpectations: ["userAgent", "clientHints", "locale", "screen", "hardware", "webgl", "fonts", "media"],
+    gates: []
+  },
+  {
+    id: "desktop_macos_chrome_us",
+    label: "macOS Chrome desktop US",
+    availability: "available",
+    deviceFamily: "desktop",
+    os: "macOS",
+    browserMajorVersion: desktopMacosChromeUsSchema.browser.majorVersion,
+    schema: desktopMacosChromeUsSchema,
+    diagnosticExpectations: ["userAgent", "clientHints", "locale", "screen", "hardware", "webgl", "fonts", "media"],
+    gates: []
+  },
+  {
+    id: "desktop_linux_chrome_us",
+    label: "Linux Chrome desktop US",
+    availability: "available",
+    deviceFamily: "desktop",
+    os: "Linux",
+    browserMajorVersion: desktopLinuxChromeUsSchema.browser.majorVersion,
+    schema: desktopLinuxChromeUsSchema,
+    diagnosticExpectations: ["userAgent", "clientHints", "locale", "screen", "hardware", "webgl", "fonts", "media"],
+    gates: []
+  },
+  {
+    id: "future_android_chrome",
+    label: "Android Chrome future family",
+    availability: "future",
+    deviceFamily: "android",
+    os: "Android",
+    diagnosticExpectations: ["mobileViewport", "touch", "deviceScaleFactor", "model", "sensors", "media"],
+    gates: ["mobile runtime design", "touch evidence", "sensor evidence", "media behavior evidence"]
+  },
+  {
+    id: "future_ios_webkit",
+    label: "iOS WebKit future family",
+    availability: "future",
+    deviceFamily: "ios",
+    os: "iOS",
+    diagnosticExpectations: ["mobileViewport", "touch", "deviceScaleFactor", "model", "webkitBehavior", "media"],
+    gates: ["webkit runtime design", "touch evidence", "sensor evidence", "media behavior evidence"]
+  }
+];
+
 export function createFingerprint(input: CreateFingerprintInput): Fingerprint {
   const now = input.now ?? new Date();
   const fingerprint: Fingerprint = {
@@ -204,6 +353,40 @@ export function createFingerprint(input: CreateFingerprintInput): Fingerprint {
   assertValidFingerprint(fingerprint);
 
   return fingerprint;
+}
+
+export function generateFingerprintFromDeviceProfile(input: GenerateFingerprintFromDeviceProfileInput): Fingerprint {
+  const entry = findDeviceProfileCatalogEntry(input.catalogEntryId);
+
+  if (!entry) {
+    throw new FingerprintValidationError("Device profile catalog entry does not exist.", [
+      { path: "catalogEntryId", message: "catalog entry must exist" }
+    ]);
+  }
+
+  if (entry.availability !== "available" || !entry.schema) {
+    throw new FingerprintValidationError("Device profile catalog entry is not available.", [
+      { path: "catalogEntryId", message: "future device families require runtime design and diagnostics evidence first" }
+    ]);
+  }
+
+  const schema = mergeFingerprintSchema(stableCatalogSchema(entry, input.profileId, input.salt), input.schema);
+
+  return createFingerprint({
+    id: input.id,
+    name: input.name,
+    templateId: entry.id,
+    schema,
+    now: input.now
+  });
+}
+
+export function availableDeviceProfileCatalogEntries(): readonly DeviceProfileCatalogEntry[] {
+  return deviceProfileCatalog.filter((entry) => entry.availability === "available");
+}
+
+export function findDeviceProfileCatalogEntry(id: FingerprintTemplateId): DeviceProfileCatalogEntry | undefined {
+  return deviceProfileCatalog.find((entry) => entry.id === id);
 }
 
 export function updateFingerprint(fingerprint: Fingerprint, input: UpdateFingerprintInput): Fingerprint {
@@ -315,6 +498,39 @@ function mergeFingerprintSchema(
     graphics: { ...base.graphics, ...override.graphics },
     media: { ...base.media, ...override.media }
   };
+}
+
+function stableCatalogSchema(
+  entry: DeviceProfileCatalogEntry,
+  profileId: string,
+  salt: string | undefined
+): FingerprintSchema {
+  const schema = entry.schema ?? defaultSchema;
+  const seed = `${profileId}:${entry.id}:${salt ?? "default"}`;
+
+  return {
+    ...schema,
+    graphics: {
+      ...schema.graphics,
+      canvasNoiseSeed: `canvas-${stableNumber(seed, 100000, 999999)}`
+    }
+  };
+}
+
+function stableNumber(seed: string, min: number, max: number): number {
+  const range = max - min + 1;
+  return min + (hashString(seed) % range);
+}
+
+function hashString(value: string): number {
+  let hash = 2166136261;
+
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  return hash >>> 0;
 }
 
 function requireText(issues: FingerprintValidationIssue[], path: string, value: string | undefined): void {
