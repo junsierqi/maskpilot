@@ -2878,3 +2878,527 @@ Related Architecture Docs:
 Related Commits:
 
 - `feat(desktop-ui): add runnable static artifact MP-043`
+
+### MP-044 Expand fingerprint-engine implementation backlog
+
+Status: Done
+
+Primary Module: Governance
+
+Affected Modules:
+
+- Fingerprint Core
+- Browser Bridge
+- Browser Carriers
+- Runtime Adapter
+- Diagnostics Center
+- Desktop UI
+- Automation API
+- Persistence Infrastructure
+
+Source:
+
+- The project has completed the initial architecture, composition, Automation API, Diagnostics, Browser Carriers, and Desktop UI artifact baseline. The remaining implementation sequence needs to return to fingerprint-engine closure before broader workflow polish.
+
+Goal:
+
+Add the next implementation tasks in MaskPilot terms so follow-up sessions can continue from fingerprint surface closure through runtime, diagnostics, Chromium patchset, persistence, and UI/API integration without creating side plans.
+
+Acceptance:
+
+- MP-044/A1: Add follow-up tasks using only the `MP-000` task ID format.
+- MP-044/A2: Order tasks by fingerprint correctness and architecture dependency, not UI polish.
+- MP-044/A3: Keep source wording focused on current MaskPilot modules and acceptance criteria, not reference-material history.
+- MP-044/A4: Validate backlog structure after the tasks are added.
+
+Discoveries:
+
+- MP-044/D1: The current backlog had no remaining Proposed or Ready tasks after MP-043, so autonomous continuation required adding the next approved implementation sequence before writing more feature code.
+- MP-044/D2: The next highest-risk gap is not another UI screen; it is the lack of a current surface-by-surface closure chain across Fingerprint Core, Browser Bridge, Browser Carriers, Runtime Adapter, and Diagnostics Center.
+
+Iterations:
+
+- MP-044/I1: Added MP-045 through MP-052 as the next implementation sequence.
+- MP-044/I2: Kept each task scoped to an existing approved module boundary and recorded acceptance criteria before implementation starts.
+
+Risks:
+
+- MP-044/R1: If the backlog becomes too broad, future sessions can drift into workflow polish before the fingerprint engine is verifiable.
+
+Validation:
+
+- MP-044/V1: Passed. `npm test` validates backlog structure, closeout requirements, and existing module boundary tests after adding the next implementation tasks.
+
+Follow-up Tasks:
+
+- MP-044/F1: Start with MP-045 and commit each completed task separately.
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/fingerprint-implementation-matrix.md`
+- `docs/engineering/chromium-bridge-architecture.md`
+
+Related Commits:
+
+- `docs: expand fingerprint engine backlog MP-044`
+
+### MP-045 Reconcile fingerprint surface closure chain
+
+Status: Proposed
+
+Primary Module: Fingerprint Core
+
+Affected Modules:
+
+- Fingerprint Core
+- Browser Bridge
+- Browser Carriers
+- Runtime Adapter
+- Diagnostics Center
+
+Source:
+
+- Fingerprint capabilities are documented at a high level, but the current code does not yet expose a machine-checkable closure chain for each surface: schema source, bridge group, carrier strategy, runtime impact, diagnostics evidence, acceptance state, and reopen condition.
+
+Goal:
+
+Create a current fingerprint surface closure registry that classifies each implemented or planned surface without adding carrier mechanisms or UI controls prematurely.
+
+Acceptance:
+
+- MP-045/A1: Fingerprint Core exposes stable surface records for identity, locale/time, display/hardware, graphics, font/text, media/capability, network identity, context propagation, and automation indicators.
+- MP-045/A2: Each surface records schema path or diagnostic-only reason, Bridge group, carrier strategy, diagnostics expectation, acceptance state, and reopen condition.
+- MP-045/A3: The registry does not contain Browser Carrier implementation code or UI layout state.
+- MP-045/A4: Tests validate required surfaces, allowed acceptance states, no forbidden carrier-owned schema keys, and documentation alignment.
+
+Discoveries:
+
+- MP-045/D1:
+
+Iterations:
+
+- MP-045/I1:
+
+Risks:
+
+- MP-045/R1: A closure registry can become stale if later surface work updates code but not the registry and matrix.
+
+Validation:
+
+- MP-045/V1:
+
+Follow-up Tasks:
+
+- MP-045/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/fingerprint-implementation-matrix.md`
+- `docs/engineering/chromium-bridge-architecture.md`
+
+Related Commits:
+
+- pending
+
+### MP-046 Expand fingerprint schema for executable surface intent
+
+Status: Proposed
+
+Primary Module: Fingerprint Core
+
+Affected Modules:
+
+- Fingerprint Core
+- Browser Bridge
+- Diagnostics Center
+- Automation API
+- Desktop UI
+
+Source:
+
+- The current fingerprint schema covers the minimum baseline, but executable surface intent for canvas, audio, fonts, WebGPU, WebRTC policy, permissions, media devices, speech, ClientRects, high-signal APIs, and port guard is not yet represented as CRUD-friendly product data.
+
+Goal:
+
+Extend Fingerprint Core with surface-oriented schema records and validation for high-risk fingerprint intent while keeping carrier mechanisms out of the product schema.
+
+Acceptance:
+
+- MP-046/A1: Schema includes surface-oriented product intent for graphics, font/text, media/capability, network policy, and context-related fields needed by the current desktop scope.
+- MP-046/A2: Defaults and validation keep coherent device-profile groups together.
+- MP-046/A3: Migration strategy is explicit for new optional fields.
+- MP-046/A4: Tests cover create/update/default/coherence behavior and reject carrier-mechanism schema drift.
+
+Discoveries:
+
+- MP-046/D1:
+
+Iterations:
+
+- MP-046/I1:
+
+Risks:
+
+- MP-046/R1: Adding too many fields at once can make the schema broad but unverified.
+
+Validation:
+
+- MP-046/V1:
+
+Follow-up Tasks:
+
+- MP-046/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/fingerprint-implementation-matrix.md`
+
+Related Commits:
+
+- pending
+
+### MP-047 Expand Browser Bridge surface mapping
+
+Status: Proposed
+
+Primary Module: Browser Bridge
+
+Affected Modules:
+
+- Browser Bridge
+- Fingerprint Core
+- Runtime Settings
+- Proxy Core
+- Browser Carriers
+- Diagnostics Center
+
+Source:
+
+- Browser Bridge currently maps a minimal set of identity, locale, display, graphics, capability, and proxy requirements. Expanded fingerprint surfaces need explicit carrier requirements and diagnostics metadata without Browser Bridge executing carriers.
+
+Goal:
+
+Expand Browser Bridge mapping so the execution plan represents current desktop fingerprint surfaces and their diagnostic-only or config-only classifications.
+
+Acceptance:
+
+- MP-047/A1: ExecutionPlan includes requirements for the expanded surface registry where product intent exists.
+- MP-047/A2: Diagnostic-only, config-only, hook, inject, CDP, args, proxy, and patch carrier categories are selected only through Bridge rules.
+- MP-047/A3: Bridge validation rejects unsupported carrier categories and missing required owner inputs.
+- MP-047/A4: Tests cover surface-to-requirement mapping, carrier selection, diagnostic metadata, and no Browser Carriers imports.
+
+Discoveries:
+
+- MP-047/D1:
+
+Iterations:
+
+- MP-047/I1:
+
+Risks:
+
+- MP-047/R1: Browser Bridge can accidentally become an executor if mapping code starts performing runtime behavior.
+
+Validation:
+
+- MP-047/V1:
+
+Follow-up Tasks:
+
+- MP-047/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/chromium-bridge-architecture.md`
+
+Related Commits:
+
+- pending
+
+### MP-048 Expand runtime script carrier baseline
+
+Status: Proposed
+
+Primary Module: Browser Carriers
+
+Affected Modules:
+
+- Browser Carriers
+- Browser Bridge
+- Runtime Adapter
+- Diagnostics Center
+
+Source:
+
+- Browser Carriers has a default registry and runtime script baseline for selected hook/inject surfaces, but current desktop scope needs more complete hook/inject payload coverage for capability, graphics, font/text, network guard, and context propagation surfaces.
+
+Goal:
+
+Expand the runtime script carrier baseline to produce diagnostics-ready payloads for current desktop hook and inject surfaces without claiming native patch coverage.
+
+Acceptance:
+
+- MP-048/A1: Runtime script manifest covers navigator identity, language/time, screen/DPR, WebGL, WebGPU hide/report, canvas/audio, plugins/PDF, media devices, speech, ClientRects, high-signal APIs, port guard, and worker propagation where applicable.
+- MP-048/A2: Payloads are generated only from Browser Bridge `CarrierRequirement` records.
+- MP-048/A3: Context coverage labels distinguish page, iframe, worker, shared worker, service worker, and worklet/capability-only.
+- MP-048/A4: Tests cover payload generation, redaction, supported/evidence-required/unsupported contexts, and no product module imports.
+
+Discoveries:
+
+- MP-048/D1:
+
+Iterations:
+
+- MP-048/I1:
+
+Risks:
+
+- MP-048/R1: Runtime hook coverage can be mistaken for native browser coverage if context and evidence gates are not explicit.
+
+Validation:
+
+- MP-048/V1:
+
+Follow-up Tasks:
+
+- MP-048/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/chromium-bridge-architecture.md`
+
+Related Commits:
+
+- pending
+
+### MP-049 Add browser observation diagnostics probes
+
+Status: Proposed
+
+Primary Module: Diagnostics Center
+
+Affected Modules:
+
+- Diagnostics Center
+- Browser Bridge
+- Browser Carriers
+- Runtime Adapter
+- Automation API
+
+Source:
+
+- Diagnostics Center can summarize planned, carrier, observed, and operational evidence, but current browser observation inputs are generic and do not yet define the probe set for current desktop fingerprint surfaces.
+
+Goal:
+
+Define diagnostics probe records and report comparison rules for current desktop fingerprint surfaces so browser observations can close or reopen surface acceptance.
+
+Acceptance:
+
+- MP-049/A1: Diagnostics Center defines probe records for identity, Client Hints, language, timezone, screen/DPR, hardware, WebGL/WebGPU, canvas/audio, fonts/text, media/capability, WebRTC/network, workers, and automation indicators.
+- MP-049/A2: Report comparison keeps planned configuration, carrier evidence, observed evidence, and acceptance separate.
+- MP-049/A3: Partial, failed, unverified, diagnostic-only, and unsupported outcomes remain explainable per surface.
+- MP-049/A4: Tests cover pass, mismatch, missing observation, unsupported carrier, diagnostic-only observation, and redaction.
+
+Discoveries:
+
+- MP-049/D1:
+
+Iterations:
+
+- MP-049/I1:
+
+Risks:
+
+- MP-049/R1: Diagnostics can create false confidence if probe definitions are broad but not tied to concrete surface expectations.
+
+Validation:
+
+- MP-049/V1:
+
+Follow-up Tasks:
+
+- MP-049/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/fingerprint-implementation-matrix.md`
+
+Related Commits:
+
+- pending
+
+### MP-050 Establish Chromium patchset artifact baseline
+
+Status: Proposed
+
+Primary Module: Browser Carriers
+
+Affected Modules:
+
+- Browser Carriers
+- Browser Bridge
+- Runtime Adapter
+- Diagnostics Center
+
+Source:
+
+- Browser Carriers defines patchset governance records, but the repository does not yet contain a version-scoped Chromium patchset artifact baseline for native carrier work and verification metadata.
+
+Goal:
+
+Create a version-scoped Chromium patchset artifact baseline that records native carrier intent, verification commands, unverified facts, and upgrade reopen conditions without claiming unavailable build evidence.
+
+Acceptance:
+
+- MP-050/A1: Patchset artifact paths follow the approved version-scoped pattern.
+- MP-050/A2: Patch carrier records identify capability, Fingerprint Core owner, Bridge group, Runtime Adapter impact, diagnostics evidence, verification commands, and reopen condition.
+- MP-050/A3: Missing Chromium source/build/runtime evidence is recorded as explicit unverified facts.
+- MP-050/A4: Tests validate patchset governance metadata and no product module ownership drift.
+
+Discoveries:
+
+- MP-050/D1:
+
+Iterations:
+
+- MP-050/I1:
+
+Risks:
+
+- MP-050/R1: Patchset placeholders can be misread as implemented native behavior if verification status is not explicit.
+
+Validation:
+
+- MP-050/V1:
+
+Follow-up Tasks:
+
+- MP-050/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/chromium-bridge-architecture.md`
+
+Related Commits:
+
+- pending
+
+### MP-051 Establish durable persistence and migration baseline
+
+Status: Proposed
+
+Primary Module: Persistence Infrastructure
+
+Affected Modules:
+
+- Persistence Infrastructure
+- Profile Core
+- Fingerprint Core
+- Browser Storage
+- Proxy Core
+- Runtime Settings
+- Diagnostics Center
+- Automation API
+
+Source:
+
+- Current composition uses in-memory repositories. Product behavior needs durable repositories and migration boundaries without letting Persistence Infrastructure own product semantics.
+
+Goal:
+
+Add a durable persistence baseline and migration contract for profiles, fingerprints, browser storage metadata, proxies, runtime settings, diagnostics reports, launch logs, audit events, and idempotency records.
+
+Acceptance:
+
+- MP-051/A1: Persistence exposes dataset repositories and migration metadata without product validation rules.
+- MP-051/A2: Sensitive fields are classified and redacted in public reads.
+- MP-051/A3: Composition can choose in-memory or durable repositories through ports.
+- MP-051/A4: Tests cover migration metadata, CRUD persistence contracts, redaction, and module boundary restrictions.
+
+Discoveries:
+
+- MP-051/D1:
+
+Iterations:
+
+- MP-051/I1:
+
+Risks:
+
+- MP-051/R1: Persistence can accidentally become the source of product schema truth if repositories validate product behavior instead of storing module-owned records.
+
+Validation:
+
+- MP-051/V1:
+
+Follow-up Tasks:
+
+- MP-051/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/02-module-boundaries.md`
+
+Related Commits:
+
+- pending
+
+### MP-052 Wire Desktop UI artifact to live Automation API projections
+
+Status: Proposed
+
+Primary Module: Desktop UI
+
+Affected Modules:
+
+- Desktop UI
+- Automation API
+
+Source:
+
+- The runnable Desktop UI artifact renders static projection rows. Normal product operation needs a bounded live projection adapter over Automation API routes while keeping Desktop UI free of business logic.
+
+Goal:
+
+Replace static sample rows with a live Automation API projection adapter for supported views, with offline fallback and explicit error state rendering.
+
+Acceptance:
+
+- MP-052/A1: Desktop UI artifact can read profiles, proxies, browser storage, diagnostics, launch logs, audit events, and runtime status through Automation API projection endpoints.
+- MP-052/A2: UI still owns only rendering, selection state, locale switching, and error display.
+- MP-052/A3: User-facing errors are localized.
+- MP-052/A4: Tests or browser validation cover success, offline fallback, loading, error, empty, action button, status poll, and responsive states.
+
+Discoveries:
+
+- MP-052/D1:
+
+Iterations:
+
+- MP-052/I1:
+
+Risks:
+
+- MP-052/R1: Live UI wiring can drift into business logic if it starts validating product schemas or assembling runtime actions locally.
+
+Validation:
+
+- MP-052/V1:
+
+Follow-up Tasks:
+
+- MP-052/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+
+Related Commits:
+
+- pending
