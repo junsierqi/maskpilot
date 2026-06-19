@@ -1,14 +1,18 @@
 import { createExecutionPlan } from "../src/browser-bridge/index.js";
 import {
+  buildChromiumPatchsetGovernance,
   buildFingerprintRuntimeScriptManifest,
   createCarrierExecutorRegistry,
   createCarrierResult,
   createRuntimeScriptCarrierExecutor,
   createRuntimeScriptPayload,
   executeCarrierRequirements,
+  validateChromiumPatchCarrierRecord,
   type CarrierExecutionContext,
   type CarrierExecutionResult,
   type CarrierExecutor,
+  type ChromiumPatchCarrierRecord,
+  type ChromiumPatchsetGovernance,
   type RuntimeScriptManifest,
   type RuntimeScriptPayload
 } from "../src/browser-carriers/index.js";
@@ -55,3 +59,50 @@ const results = await executeCarrierRequirements(registry, plan.requirements, co
 results satisfies readonly CarrierExecutionResult[];
 buildFingerprintRuntimeScriptManifest() satisfies RuntimeScriptManifest;
 createRuntimeScriptPayload(plan.requirements[0]) satisfies RuntimeScriptPayload;
+
+const patchRecord: ChromiumPatchCarrierRecord = {
+  id: "patch-ua-native-126",
+  capability: "User agent and browser version",
+  fingerprintOwner: "Fingerprint Core",
+  bridgeGroup: "Identity Bridge",
+  runtimeAdapterImpact: "Runtime Adapter must launch a Chromium build containing this version-scoped patchset.",
+  diagnosticsEvidence: ["JS UA", "request user agent header", "Client Hints"],
+  reopenCondition: "Reopen when Chromium changes UA or Client Hints native behavior.",
+  target: {
+    browserFamily: "chromium",
+    majorVersion: 126,
+    patchsetPath: "browser/chromium/patchsets/126/"
+  },
+  verification: [
+    {
+      kind: "local-unit",
+      command: "npm test",
+      required: true,
+      status: "passed"
+    },
+    {
+      kind: "chromium-build",
+      command: "autoninja -C out/MaskPilot chrome",
+      required: true,
+      status: "unverified",
+      unverifiedReason: "Chromium source tree is not present in this repository."
+    },
+    {
+      kind: "runtime-evidence",
+      command: "run product browser diagnostics for the patched capability",
+      required: true,
+      status: "unverified",
+      unverifiedReason: "Patched Chromium build artifact is not present."
+    }
+  ],
+  unverifiedFacts: [
+    {
+      id: "chromium-source-missing",
+      fact: "Chromium source tree is not present in this repository.",
+      reason: "Patch build verification requires external Chromium source checkout."
+    }
+  ]
+};
+
+buildChromiumPatchsetGovernance([patchRecord]) satisfies ChromiumPatchsetGovernance;
+validateChromiumPatchCarrierRecord(patchRecord) satisfies readonly string[];

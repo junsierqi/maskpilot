@@ -11,6 +11,48 @@ export type RuntimeScriptContext =
   | "service-worker"
   | "worklet";
 export type RuntimeScriptCoverageStatus = "supported" | "evidence-required" | "unsupported";
+export type ChromiumPatchVerificationKind = "local-unit" | "chromium-build" | "runtime-evidence";
+export type ChromiumPatchVerificationStatus = "passed" | "failed" | "unverified";
+
+export interface ChromiumPatchsetTarget {
+  readonly browserFamily: "chromium";
+  readonly majorVersion: number;
+  readonly patchsetPath: string;
+}
+
+export interface ChromiumPatchVerificationCommand {
+  readonly kind: ChromiumPatchVerificationKind;
+  readonly command: string;
+  readonly required: boolean;
+  readonly status: ChromiumPatchVerificationStatus;
+  readonly unverifiedReason?: string;
+}
+
+export interface ChromiumPatchUnverifiedFact {
+  readonly id: string;
+  readonly fact: string;
+  readonly reason: string;
+}
+
+export interface ChromiumPatchCarrierRecord {
+  readonly id: string;
+  readonly capability: string;
+  readonly fingerprintOwner: "Fingerprint Core";
+  readonly bridgeGroup: string;
+  readonly runtimeAdapterImpact: string;
+  readonly diagnosticsEvidence: readonly string[];
+  readonly reopenCondition: string;
+  readonly target: ChromiumPatchsetTarget;
+  readonly verification: readonly ChromiumPatchVerificationCommand[];
+  readonly unverifiedFacts: readonly ChromiumPatchUnverifiedFact[];
+}
+
+export interface ChromiumPatchsetGovernance {
+  readonly module: "Browser Carriers";
+  readonly carrierKind: "patch";
+  readonly versionScopedPathPattern: "browser/chromium/patchsets/{chromiumMajor}/";
+  readonly records: readonly ChromiumPatchCarrierRecord[];
+}
 
 export interface RuntimeScriptSurface {
   readonly bridgeGroup: string;
@@ -155,6 +197,47 @@ export function createRuntimeScriptCarrierExecutor(kind: "hook" | "inject"): Car
   };
 }
 
+export function buildChromiumPatchsetGovernance(
+  records: readonly ChromiumPatchCarrierRecord[] = []
+): ChromiumPatchsetGovernance {
+  return {
+    module: "Browser Carriers",
+    carrierKind: "patch",
+    versionScopedPathPattern: "browser/chromium/patchsets/{chromiumMajor}/",
+    records
+  };
+}
+
+export function validateChromiumPatchCarrierRecord(record: ChromiumPatchCarrierRecord): readonly string[] {
+  const issues = [
+    requiredText("id", record.id),
+    requiredText("capability", record.capability),
+    record.fingerprintOwner === "Fingerprint Core" ? undefined : "fingerprintOwner must be Fingerprint Core",
+    requiredText("bridgeGroup", record.bridgeGroup),
+    requiredText("runtimeAdapterImpact", record.runtimeAdapterImpact),
+    record.diagnosticsEvidence.length > 0 ? undefined : "diagnosticsEvidence is required",
+    requiredText("reopenCondition", record.reopenCondition),
+    record.target.browserFamily === "chromium" ? undefined : "target.browserFamily must be chromium",
+    Number.isInteger(record.target.majorVersion) && record.target.majorVersion > 0
+      ? undefined
+      : "target.majorVersion must be a positive integer",
+    record.target.patchsetPath.includes(String(record.target.majorVersion))
+      ? undefined
+      : "target.patchsetPath must include the Chromium major version",
+    record.verification.some((item) => item.kind === "local-unit")
+      ? undefined
+      : "local unit verification command is required",
+    record.verification.some((item) => item.kind === "chromium-build")
+      ? undefined
+      : "Chromium build verification command is required",
+    record.verification.some((item) => item.kind === "runtime-evidence")
+      ? undefined
+      : "runtime evidence verification command is required"
+  ].filter((issue): issue is string => issue !== undefined);
+
+  return issues;
+}
+
 export async function executeCarrierRequirement(
   registry: CarrierExecutorRegistry,
   requirement: CarrierRequirement,
@@ -258,4 +341,8 @@ function sanitizeRuntimeScriptValue(value: unknown): unknown {
 function isSensitiveRuntimeScriptKey(key: string): boolean {
   const lower = key.toLowerCase();
   return lower.includes("password") || lower.includes("token") || lower.includes("secret") || lower.includes("cookie");
+}
+
+function requiredText(path: string, value: string): string | undefined {
+  return value.trim() ? undefined : `${path} is required`;
 }

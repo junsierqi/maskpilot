@@ -132,6 +132,22 @@ Patch carriers require:
 - Diagnostics evidence.
 - Reopen condition for Chromium upgrades.
 
+Patchset governance requires:
+
+- Version-scoped patchset path: `browser/chromium/patchsets/{chromiumMajor}/`.
+- One patch carrier record per native capability.
+- Fingerprint Core owner field.
+- Browser Bridge group.
+- Runtime Adapter impact statement.
+- Diagnostics evidence list.
+- Reopen condition.
+- Verification commands separated into local unit tests, Chromium build checks, and runtime browser evidence.
+- Concrete unverified facts when Chromium source, build output, or product browser evidence is missing.
+
+Patchset files must not live in Fingerprint Core, Profile Core, Browser Bridge, Runtime Adapter, Diagnostics Center, Desktop UI, Automation API, or generic Persistence Infrastructure.
+
+Missing Chromium source or build artifacts are not vague blockers. Record them as unverified facts, including which verification command could not run and what artifact is missing.
+
 ### Hook Carriers
 
 Hook carriers are allowed for browser-observable JavaScript behavior when they can run before page observation and can cover relevant contexts.

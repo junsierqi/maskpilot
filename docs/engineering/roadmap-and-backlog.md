@@ -1454,7 +1454,7 @@ Related Commits:
 
 ### MP-022 Establish Chromium patchset governance and verification
 
-Status: Proposed
+Status: Done
 
 Primary Module: Browser Carriers
 
@@ -1482,11 +1482,15 @@ Acceptance:
 
 Discoveries:
 
-- MP-022/D1:
+- MP-022/D1: Patch carriers need a governance record before any native patch file exists, because patch work can otherwise bypass Fingerprint Core ownership and Diagnostics evidence gates.
+- MP-022/D2: Missing Chromium source trees, build outputs, or runtime evidence must be recorded as concrete unverified facts tied to verification commands, not as vague blockers.
 
 Iterations:
 
-- MP-022/I1:
+- MP-022/I1: Added Chromium patchset governance contracts for version-scoped targets, patch carrier records, verification commands, and unverified facts.
+- MP-022/I2: Added validation that each patch carrier record requires Fingerprint Core ownership, Browser Bridge group, Runtime Adapter impact, Diagnostics evidence, reopen condition, version-scoped patchset path, and local/build/runtime verification layers.
+- MP-022/I3: Added tests for patchset governance ownership, version-scoped paths, verification layers, and unverified facts.
+- MP-022/I4: Updated `docs/engineering/chromium-bridge-architecture.md` with patchset governance and verification rules.
 
 Risks:
 
@@ -1494,11 +1498,12 @@ Risks:
 
 Validation:
 
-- MP-022/V1:
+- MP-022/V1: Passed. `npm test` validates patchset governance contracts, verification-layer separation, unverified fact handling, Browser Carriers boundary rules, backlog closeout rules, and existing tests.
 
 Follow-up Tasks:
 
-- MP-022/F1:
+- MP-022/F1: Future native patch work must add version-scoped patch carrier records before adding patch files.
+- MP-022/F2: Concrete Chromium build verification remains unverified until a Chromium source checkout and build output are available.
 
 Related Architecture Docs:
 
@@ -1507,7 +1512,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(carriers): establish patchset governance MP-022`
 
 ### MP-023 Establish Local Management API baseline
 
