@@ -1,5 +1,6 @@
 import {
   buildAgentToolDefinitions,
+  buildAgentToolApiContract,
   buildAutomationApiCapabilities,
   buildBrowserControlApiContract,
   buildLocalManagementApiContract,
@@ -7,6 +8,7 @@ import {
   createAutomationErrorResponse,
   createAutomationAuditRecord,
   type AgentToolDefinition,
+  type AgentToolApiContract,
   type AutomationApiCapabilities,
   type AutomationApiOperation,
   type AutomationAuditRecord,
@@ -18,14 +20,17 @@ import {
 const capabilities = buildAutomationApiCapabilities();
 const operations = buildAutomationApiOperations();
 const agentTools = buildAgentToolDefinitions();
+const agentToolApi = buildAgentToolApiContract();
 const browserControlApi = buildBrowserControlApiContract();
 const localManagementApi = buildLocalManagementApiContract();
 
 capabilities satisfies AutomationApiCapabilities;
 operations satisfies readonly AutomationApiOperation[];
 agentTools satisfies readonly AgentToolDefinition[];
+agentToolApi satisfies AgentToolApiContract;
 browserControlApi satisfies BrowserControlApiContract;
 localManagementApi satisfies LocalManagementApiContract;
+capabilities.agentToolApi satisfies AgentToolApiContract;
 capabilities.browserControlApi satisfies BrowserControlApiContract;
 capabilities.localManagementApi satisfies LocalManagementApiContract;
 

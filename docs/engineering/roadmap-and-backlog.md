@@ -1773,7 +1773,7 @@ Related Commits:
 
 ### MP-027 Establish Agent Tool API
 
-Status: Proposed
+Status: Done
 
 Primary Module: Automation API
 
@@ -1802,23 +1802,28 @@ Acceptance:
 
 Discoveries:
 
-- MP-027/D1:
+- MP-027/D1: Agent Tool API should be a manifest and run contract over Management API, Browser Control API, and Diagnostics, not a new execution path.
+- MP-027/D2: `actOnPage` must expose only bounded browser actions and must not include JSON evaluation or arbitrary script execution by default.
 
 Iterations:
 
-- MP-027/I1:
+- MP-027/I1: Added `AgentToolApiContract` with endpoint, manifest version, raw CDP disabled, arbitrary script disabled, external browser launch disabled, and tool definitions.
+- MP-027/I2: Expanded agent tool definitions with required scopes, wrapped product operations, output summaries, running-profile requirements, and bounded Browser Control action allowlists.
+- MP-027/I3: Added tools for discover, create, select, start, inspect, capture, act, and diagnose workflows.
+- MP-027/I4: Added Agent Tool API contract and boundary tests.
 
 Risks:
 
-- MP-027/R1: Agent convenience can bypass architecture unless every tool maps to a product boundary and permission scope.
+- MP-027/R1: Agent convenience can bypass architecture unless every tool maps to a product boundary and permission scope. Current contract requires `requiredScopes`, `wraps`, and raw-browser restrictions for every tool.
 
 Validation:
 
-- MP-027/V1:
+- MP-027/V1: Passed. `npm test` validates Agent Tool API tool coverage, required scopes, wrapped product operations, output summaries, running-profile requirements, bounded `actOnPage` actions, raw CDP/arbitrary script/external browser restrictions, backlog closeout rules, and existing module boundary tests.
 
 Follow-up Tasks:
 
-- MP-027/F1:
+- MP-027/F1: Future concrete agent runner implementation must create audit events with redacted sensitive inputs for every tool call.
+- MP-027/F2: Any future agent access to JSON-value evaluation needs separate risk gating and must not be added to `actOnPage` silently.
 
 Related Architecture Docs:
 
@@ -1827,7 +1832,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(automation): establish agent tool api MP-027`
 
 ### MP-028 Establish SDK and contract examples
 
