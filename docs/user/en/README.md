@@ -1,5 +1,5 @@
 # MaskPilot User Documentation
 
-User documentation will be added after the product workflows are implemented.
+## Guides
 
-This area is intended for usage guides, installation guides, troubleshooting, and product-oriented documentation.
+- [Chromium build and patch guide](chromium-build-and-patch-guide.md)

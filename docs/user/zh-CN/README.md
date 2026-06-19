@@ -1,5 +1,5 @@
 # MaskPilot 用户文档
 
-用户文档会在产品流程实现后补充。
+## 指南
 
-这里用于存放使用指南、安装说明、问题排查和面向用户的产品文档。
+- [Chromium 编译和 Patch 指南](chromium-build-and-patch-guide.md)

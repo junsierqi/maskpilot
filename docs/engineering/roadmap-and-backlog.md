@@ -3795,3 +3795,71 @@ Related Architecture Docs:
 Related Commits:
 
 - `feat(desktop): restore electron product launch path MP-056`
+
+### MP-057 Add localized Chromium build and patch user guide
+
+Status: Done
+
+Primary Module: Governance
+
+Affected Modules:
+
+- Governance
+- Browser Carriers
+- Runtime Adapter
+- User Documentation
+
+Source:
+
+- Maintainer asked whether the Chromium patch, build, package, runtime, and desktop startup commands are already documented in help documentation.
+- Maintainer confirmed that engineering documentation and comments remain English by default, while user help documentation should exist in English and Chinese for now.
+
+Goal:
+
+Add localized user help for configuring Chromium paths, applying version-scoped patch/hook/inject patchsets, building packaged MaskPilot Chromium, verifying runtime evidence, and starting the desktop UI.
+
+Acceptance:
+
+- MP-057/A1: English user guide documents the Chromium patch/build/package/verify/start workflow.
+- MP-057/A2: Chinese user guide documents the same workflow.
+- MP-057/A3: User documentation indexes link to the new guides.
+- MP-057/A4: The guide preserves official architecture vocabulary: Browser Bridge, Browser Carriers, Runtime Adapter, packaged MaskPilot Chromium, and version-scoped patchsets.
+- MP-057/A5: The guide keeps local Chromium source/build paths as local configuration, not committed defaults.
+- MP-057/A6: Validation confirms docs are linked and repository tests pass.
+
+Discoveries:
+
+- MP-057/D1: Existing user documentation only contains placeholder README files.
+- MP-057/D2: The command sequence exists in scripts and task history, but not as a user-facing guide.
+
+Iterations:
+
+- MP-057/I1: Add localized Chromium build and patch guides under `docs/user/en/` and `docs/user/zh-CN/`.
+- MP-057/I2: Link the localized guides from both user documentation indexes.
+- MP-057/I3: Add tests that protect guide links, required command coverage, architecture vocabulary, and local path rules.
+
+Risks:
+
+- MP-057/R1: Future Chromium major-version workflows may require additional troubleshooting sections as real upgrade conflicts appear.
+
+Validation:
+
+- MP-057/V1: Passed. `npm test` completed successfully with 144 passing tests.
+- MP-057/V2: Passed. User documentation tests confirm both localized indexes link the Chromium guide.
+- MP-057/V3: Passed. User documentation tests confirm both guides include the required Chromium patch/build/package/verify/start workflow.
+- MP-057/V4: Passed. User documentation tests confirm both guides preserve official architecture vocabulary and do not include committed developer-machine paths.
+
+Follow-up Tasks:
+
+- MP-057/F1: Add more troubleshooting examples after the first real Chromium major-version upgrade task records conflict and resolution evidence.
+
+Related Architecture Docs:
+
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/chromium-bridge-architecture.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `docs(user): add chromium build patch guide MP-057`
