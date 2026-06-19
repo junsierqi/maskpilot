@@ -4060,3 +4060,67 @@ Related Architecture Docs:
 Related Commits:
 
 - `feat(desktop): rebuild profile workspace MP-060`
+
+### MP-061 Polish Profile workspace density and actions
+
+Status: Done
+
+Primary Module: Desktop UI
+
+Affected Modules:
+
+- Desktop UI
+
+Source:
+
+- Maintainer reported that the MP-060 Profile workspace still had an unnecessary selected-details area, hid information behind selection, and used unprofessional placeholder action icons.
+
+Goal:
+
+Polish the Profile workspace so profile rows carry the operational information directly, batch selection does not require a separate status strip, and profile actions use icon-only controls with clearer visual affordance.
+
+Acceptance:
+
+- MP-061/A1: Profiles view does not render a separate selected-details panel or selected status strip.
+- MP-061/A2: Profile item rows show profile identity, runtime status, fingerprint, proxy, Browser Storage, Runtime Settings, diagnostics, updated time, and inline actions in the row itself.
+- MP-061/A3: Batch selection remains available through checkboxes and toolbar actions without adding a separate standalone selected area.
+- MP-061/A4: Inline profile actions use icon-only buttons with accessible labels and tooltips, not text placeholder glyphs.
+- MP-061/A5: Desktop UI remains render-only and localized.
+- MP-061/A6: Tests protect the no-selected-panel layout, row-level information density, icon-only action controls, and UI boundary.
+
+Discoveries:
+
+- MP-061/D1: A separate selected-details area is not useful for high-volume profile operation because profile operators need to scan and act from the row itself.
+- MP-061/D2: Placeholder text glyphs such as `>`, `[]`, and `~` are not a professional action icon system.
+
+Iterations:
+
+- MP-061/I1: Remove the selected-details panel from the Profiles workspace and move all important information into each profile row.
+- MP-061/I2: Replace placeholder inline action text with accessible SVG icon controls.
+- MP-061/I3: Add regression tests so a separate selected panel or placeholder action glyphs cannot return silently.
+
+Risks:
+
+- MP-061/R1: Without a committed icon library, the artifact uses small inline SVG icons for the static desktop artifact; a future component system can replace them with a shared icon package.
+
+Validation:
+
+- MP-061/V1: Passed. `npm test` completed successfully with 150 passing tests.
+- MP-061/V2: Passed. Tests confirm Profiles view does not render `profileSelectionBar` or `profileDetail`.
+- MP-061/V3: Passed. Tests confirm Profile rows still carry fingerprint, proxy, Browser Storage, Runtime Settings, and diagnostics projection fields.
+- MP-061/V4: Passed. Tests confirm inline profile actions use icon-only controls with accessible labels and no placeholder `>`, `[]`, or `~` glyphs.
+- MP-061/V5: Passed. `npm run desktop:smoke` emitted `MASKPILOT_DESKTOP_SMOKE_OK`.
+- MP-061/V6: Unverified. Visual screenshot review was not performed in this task because no screenshot capture path is currently wired into the desktop UI validation scripts.
+
+Follow-up Tasks:
+
+- MP-061/F1: Add a desktop screenshot validation path for UI polish tasks so layout and visual regressions are reviewed with image evidence, not only static structure tests.
+
+Related Architecture Docs:
+
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `style(desktop): polish profile workspace actions MP-061`

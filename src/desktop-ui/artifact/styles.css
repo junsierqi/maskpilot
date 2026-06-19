@@ -133,6 +133,18 @@ h1 {
   font-weight: 700;
 }
 
+.navIcon svg,
+.toolIcon svg,
+.iconButton svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 .workspace {
   min-width: 0;
   padding: 18px;
@@ -235,8 +247,7 @@ h1 {
   gap: 10px;
 }
 
-.summaryItem,
-.profileSelectionBar {
+.summaryItem {
   min-height: 48px;
   display: grid;
   align-items: center;
@@ -246,8 +257,7 @@ h1 {
   background: var(--panel);
 }
 
-.summaryItem span,
-.profileSelectionBar {
+.summaryItem span {
   color: var(--muted);
   font-size: 12px;
 }
@@ -267,9 +277,9 @@ h1 {
 
 .profileHeader,
 .profileRow {
-  min-width: 1040px;
+  min-width: 1120px;
   display: grid;
-  grid-template-columns: 34px minmax(170px, 1.2fr) 96px minmax(130px, 1fr) minmax(110px, 0.9fr) minmax(110px, 0.9fr) minmax(120px, 0.9fr) 104px 130px 116px;
+  grid-template-columns: 34px minmax(190px, 1.25fr) 96px minmax(145px, 1fr) minmax(120px, 0.85fr) minmax(126px, 0.85fr) minmax(130px, 0.9fr) 104px 128px 112px;
   gap: 10px;
   align-items: center;
 }
@@ -289,9 +299,13 @@ h1 {
 }
 
 .profileRow {
-  min-height: 62px;
+  min-height: 66px;
   padding: 0 12px;
   border-bottom: 1px solid var(--line);
+}
+
+.profileItem {
+  background: #ffffff;
 }
 
 .profileRow:last-child {
@@ -337,6 +351,14 @@ h1 {
   font-size: 12px;
 }
 
+.profileMeta {
+  min-width: 0;
+  overflow: hidden;
+  color: #344054;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .rowActions {
   display: flex;
   gap: 6px;
@@ -344,8 +366,8 @@ h1 {
 }
 
 .iconButton {
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   display: grid;
   place-items: center;
   border: 1px solid var(--line);
@@ -359,11 +381,8 @@ h1 {
 
 .iconButton:hover {
   border-color: var(--accent);
-}
-
-.profileDetail {
-  min-height: 220px;
-  box-shadow: none;
+  background: #eff6ff;
+  color: var(--accent-strong);
 }
 
 .listPanel,

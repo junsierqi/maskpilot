@@ -2,25 +2,25 @@
   const model = window.MaskPilotDesktopModel;
   const locales = window.MaskPilotDesktopLocales;
   const icons = {
-    profiles: "P",
-    fingerprints: "F",
-    proxies: "N",
-    storage: "S",
-    diagnostics: "D",
-    settings: "G",
-    logs: "L",
-    audit: "A",
-    plus: "+",
-    edit: "E",
-    play: ">",
-    stop: "[]",
-    activity: "~",
-    shield: "OK",
-    upload: "^",
-    download: "v",
-    trash: "X",
-    save: "OK",
-    compare: "<>"
+    profiles: iconSvg("M4 5h16M4 12h16M4 19h16M7 5v14"),
+    fingerprints: iconSvg("M12 3v18M7 7c0-2 2-4 5-4s5 2 5 4v2c0 4-2 7-5 10-3-3-5-6-5-10V7Z"),
+    proxies: iconSvg("M5 12h14M12 5l7 7-7 7"),
+    storage: iconSvg("M4 7c0-2 4-4 8-4s8 2 8 4-4 4-8 4-8-2-8-4Zm0 0v10c0 2 4 4 8 4s8-2 8-4V7"),
+    diagnostics: iconSvg("M4 19h16M7 16l3-7 4 4 3-8"),
+    settings: iconSvg("M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0-5v3m0 12v3M3 12h3m12 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"),
+    logs: iconSvg("M6 4h12v16H6zM9 8h6M9 12h6M9 16h4"),
+    audit: iconSvg("M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6l7-3Zm-3 9 2 2 4-5"),
+    plus: iconSvg("M12 5v14M5 12h14"),
+    edit: iconSvg("M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4"),
+    play: iconSvg("M8 5v14l11-7-11-7Z"),
+    stop: iconSvg("M7 7h10v10H7z"),
+    activity: iconSvg("M4 12h4l2-6 4 12 2-6h4"),
+    shield: iconSvg("M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6l7-3Z"),
+    upload: iconSvg("M12 16V4M7 9l5-5 5 5M5 20h14"),
+    download: iconSvg("M12 4v12M7 11l5 5 5-5M5 20h14"),
+    trash: iconSvg("M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"),
+    save: iconSvg("M5 5h12l2 2v12H5zM8 5v6h8M8 19v-5h8v5"),
+    compare: iconSvg("M7 7h12M7 7l4-4M7 7l4 4M17 17H5M17 17l-4-4M17 17l-4 4")
   };
 
   const state = {
@@ -41,6 +41,10 @@
 
   function icon(name) {
     return icons[name] ?? "?";
+  }
+
+  function iconSvg(path) {
+    return `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${path}"/></svg>`;
   }
 
   function render() {
@@ -104,7 +108,7 @@
     const active = item.id === state.activeView;
     return `
       <button class="navItem" type="button" data-view-target="${item.id}" aria-current="${active ? "page" : "false"}" title="${escapeHtml(t(item.labelKey))}">
-        <span class="navIcon" aria-hidden="true">${escapeHtml(icon(item.icon))}</span>
+        <span class="navIcon" aria-hidden="true">${icon(item.icon)}</span>
         <span>${escapeHtml(t(item.labelKey))}</span>
       </button>
     `;
@@ -116,7 +120,7 @@
     const disabled = action.requiresSelection && (action.batch ? state.selectedIds.length === 0 : !state.selectedId);
     return `
       <button class="toolButton" type="button" data-action="${action.id}" data-endpoint="${escapeHtml(action.endpoint)}" ${disabled ? "disabled" : ""} title="${escapeHtml(t(action.labelKey))}">
-        <span class="toolIcon" aria-hidden="true">${escapeHtml(icon(action.icon))}</span>
+        <span class="toolIcon" aria-hidden="true">${icon(action.icon)}</span>
         <span>${escapeHtml(t(action.labelKey))}</span>
       </button>
     `;
@@ -142,10 +146,10 @@
     `;
   }
 
-  function renderProfileWorkspace(activeView, rows, selectedRow) {
+  function renderProfileWorkspace(activeView, rows) {
     const summary = profileSummary(rows);
     return `
-      <section class="profileWorkspace" data-profile-workspace>
+      <section class="profileWorkspace profileWorkspaceCompact" data-profile-workspace>
         <div class="profileSummary" aria-label="${escapeHtml(t("ui.profile.workspace"))}">
           ${model.profileWorkspace.summary.map((item) => `
             <div class="summaryItem">
@@ -153,9 +157,6 @@
               <strong>${summary[item.id] ?? 0}</strong>
             </div>
           `).join("")}
-        </div>
-        <div class="profileSelectionBar">
-          <span>${state.selectedIds.length > 0 ? `${escapeHtml(t("ui.profile.selected"))}: ${state.selectedIds.length}` : escapeHtml(t("ui.profile.noneSelected"))}</span>
         </div>
         <section class="profileGrid" data-view="${activeView.id}">
           <div class="profileHeader">
@@ -167,9 +168,6 @@
             ${rows.length > 0 ? rows.map(renderProfileRow).join("") : `<p class="empty">${escapeHtml(t(activeView.emptyKey))}</p>`}
           </div>
         </section>
-        <aside class="detailPanel profileDetail">
-          ${renderDetail(activeView, selectedRow)}
-        </aside>
       </section>
     `;
   }
@@ -218,7 +216,7 @@
     const selected = row.id === state.selectedId;
     const checked = state.selectedIds.includes(row.id);
     return `
-      <div class="profileRow" data-row-id="${row.id}" data-selected="${String(selected)}">
+      <div class="profileRow profileItem" data-row-id="${row.id}" data-selected="${String(selected)}">
         <label class="profileCheck" title="${escapeHtml(row.name)}">
           <input type="checkbox" data-profile-select="${row.id}" ${checked ? "checked" : ""}>
         </label>
@@ -227,10 +225,10 @@
           <small>${escapeHtml(row.id)}</small>
         </button>
         <span class="statusPill" data-status="${row.statusKey.split(".").pop()}">${escapeHtml(t(row.statusKey))}</span>
-        <span>${escapeHtml(row.fingerprintName || "")}</span>
-        <span>${escapeHtml(row.proxyName || "")}</span>
-        <span>${escapeHtml(row.browserStorageName || "")}</span>
-        <span>${escapeHtml(row.runtimeName || "")}</span>
+        <span class="profileMeta" title="${escapeHtml(row.fingerprintName || "")}">${escapeHtml(row.fingerprintName || "")}</span>
+        <span class="profileMeta" title="${escapeHtml(row.proxyName || "")}">${escapeHtml(row.proxyName || "")}</span>
+        <span class="profileMeta" title="${escapeHtml(row.browserStorageName || "")}">${escapeHtml(row.browserStorageName || "")}</span>
+        <span class="profileMeta" title="${escapeHtml(row.runtimeName || "")}">${escapeHtml(row.runtimeName || "")}</span>
         <span class="statusPill" data-status="${(row.diagnosticsKey || "ui.status.unverified").split(".").pop()}">${escapeHtml(t(row.diagnosticsKey || "ui.status.unverified"))}</span>
         <span>${escapeHtml(row.updatedAt)}</span>
         <span class="rowActions">
@@ -244,8 +242,8 @@
     const action = model.actions.find((entry) => entry.id === actionId);
     if (!action) return "";
     return `
-      <button class="iconButton" type="button" data-inline-action="${action.id}" data-inline-row="${row.id}" title="${escapeHtml(t(action.labelKey))}">
-        <span aria-hidden="true">${escapeHtml(icon(action.icon))}</span>
+      <button class="iconButton" type="button" data-inline-action="${action.id}" data-inline-row="${row.id}" aria-label="${escapeHtml(t(action.labelKey))}" title="${escapeHtml(t(action.labelKey))}">
+        <span aria-hidden="true">${icon(action.icon)}</span>
       </button>
     `;
   }

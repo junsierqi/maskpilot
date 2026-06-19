@@ -101,7 +101,11 @@ test("desktop profiles view is a multi-profile workspace", () => {
   assert.equal(appSource.includes("state.selectedIds"), true);
   assert.equal(appSource.includes("action.batch"), true);
   assert.equal(appSource.includes("data-inline-action"), true);
+  assert.equal(appSource.includes("profileSelectionBar"), false);
+  assert.equal(appSource.includes("profileDetail"), false);
   assert.equal(css.includes("profileGrid"), true);
+  assert.equal(css.includes("profileSelectionBar"), false);
+  assert.equal(css.includes("profileDetail"), false);
 });
 
 test("desktop profile rows carry bound resource projections", () => {
@@ -115,6 +119,16 @@ test("desktop profile rows carry bound resource projections", () => {
   for (const projectionTerm of ["fingerprintName", "proxyName", "browserStorageName", "runtimeName", "diagnosticsKey"]) {
     assert.equal(appSource.includes(projectionTerm), true, `Renderer must normalize ${projectionTerm}`);
   }
+});
+
+test("desktop profile actions use icon-only controls instead of placeholder glyphs", () => {
+  assert.equal(appSource.includes("iconSvg("), true);
+  assert.equal(appSource.includes("aria-label=\"${escapeHtml(t(action.labelKey))}\""), true);
+  assert.equal(appSource.includes("escapeHtml(icon(action.icon))"), false);
+  assert.equal(appSource.includes("play: \">\""), false);
+  assert.equal(appSource.includes("stop: \"[]\""), false);
+  assert.equal(appSource.includes("activity: \"~\""), false);
+  assert.equal(css.includes(".iconButton svg"), true);
 });
 
 test("desktop ui artifact does not import product modules or own business logic", () => {
