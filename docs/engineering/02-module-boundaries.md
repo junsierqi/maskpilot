@@ -318,8 +318,29 @@ Responsibilities:
 - Migration.
 - Backup and restore.
 - Secrets.
+- Dataset repositories for module-owned records.
+- Repository backend selection.
+- Idempotency record storage.
 
 Persistence Infrastructure stores module-owned data. It does not own module semantics.
+
+Current baseline datasets:
+
+- Profiles.
+- Fingerprints.
+- Browser Storage metadata.
+- Proxies.
+- Runtime Settings.
+- Diagnostic reports.
+- Launch logs.
+- Audit events.
+- Idempotency records.
+
+Current repository backends:
+
+- Memory.
+- File store.
+- SQLite declared as a future backend until an adapter exists.
 
 Expected source path:
 
@@ -331,6 +352,7 @@ Does not own:
 - Fingerprint coherence.
 - Profile lifecycle.
 - UI behavior.
+- Module-specific validation.
 
 Persistence Infrastructure provides persistence, migration, secrets and backup primitives to owning modules.
 

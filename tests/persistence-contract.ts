@@ -1,18 +1,26 @@
 import {
   allPersistenceDatasets,
   buildPersistenceBaseline,
+  createFileStorePersistenceRepository,
+  createPersistenceRepositories,
   redactPersistenceRecord,
   type PersistenceBaseline,
   type PersistenceDataset,
   type PersistenceRecord,
+  type PersistenceRepositoryFactoryInput,
   type PersistenceRepository
 } from "../src/persistence/index.js";
 
 const datasets = allPersistenceDatasets();
 const baseline = buildPersistenceBaseline();
+const factoryInput: PersistenceRepositoryFactoryInput = {
+  backend: "memory"
+};
 
 datasets satisfies readonly PersistenceDataset[];
 baseline satisfies PersistenceBaseline;
+createPersistenceRepositories(factoryInput) satisfies Readonly<Record<PersistenceDataset, PersistenceRepository<Record<string, unknown>>>>;
+createFileStorePersistenceRepository("profiles", "runtime/persistence") satisfies PersistenceRepository<Record<string, unknown>>;
 
 const repository: PersistenceRepository = {
   dataset: "profiles",

@@ -1,3 +1,6 @@
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+
 export const persistenceModule = "Persistence Infrastructure";
 export const PERSISTENCE_SCHEMA_VERSION = 1 as const;
 
@@ -9,7 +12,8 @@ export type PersistenceDataset =
   | "runtimeSettings"
   | "diagnosticReports"
   | "launchLogs"
-  | "auditEvents";
+  | "auditEvents"
+  | "idempotencyRecords";
 
 export type PersistenceBackendKind = "sqlite" | "file-store" | "memory";
 export type PersistenceSecretPolicy = "plain" | "redacted" | "encrypted";
@@ -45,6 +49,12 @@ export interface PersistenceRepository<TData extends Record<string, unknown> = R
   readonly delete: (id: string) => Promise<void>;
   readonly list: (query?: Omit<PersistenceQuery, "dataset">) => Promise<PersistenceQueryResult<TData>>;
   readonly listRedacted: (query?: Omit<PersistenceQuery, "dataset">) => Promise<PersistenceQueryResult<Record<string, unknown>>>;
+}
+
+export interface PersistenceRepositoryFactoryInput {
+  readonly backend: PersistenceBackendKind;
+  readonly fileStoreRoot?: string;
+  readonly rules?: readonly SensitiveFieldRule[];
 }
 
 export interface PersistenceMigrationStep {
@@ -127,7 +137,8 @@ export function allPersistenceDatasets(): readonly PersistenceDataset[] {
     "runtimeSettings",
     "diagnosticReports",
     "launchLogs",
-    "auditEvents"
+    "auditEvents",
+    "idempotencyRecords"
   ];
 }
 
@@ -180,6 +191,18 @@ export function buildSensitiveFieldRules(): readonly SensitiveFieldRule[] {
       path: "payload",
       policy: "redacted",
       reason: "Audit payloads can include sensitive action context."
+    },
+    {
+      dataset: "idempotencyRecords",
+      path: "request.body",
+      policy: "redacted",
+      reason: "Idempotency request records can contain action payloads."
+    },
+    {
+      dataset: "idempotencyRecords",
+      path: "response.body",
+      policy: "redacted",
+      reason: "Idempotency response records can contain product or diagnostics payloads."
     }
   ];
 }
@@ -248,6 +271,84 @@ export function createInMemoryPersistenceRepositories(): Readonly<Record<Persist
   ])) as Readonly<Record<PersistenceDataset, PersistenceRepository<Record<string, unknown>>>>;
 }
 
+export function createFileStorePersistenceRepository<TData extends Record<string, unknown>>(
+  dataset: PersistenceDataset,
+  rootDirectory: string,
+  rules: readonly SensitiveFieldRule[] = buildSensitiveFieldRules()
+): PersistenceRepository<TData> {
+  const filePath = join(rootDirectory, `${dataset}.json`);
+
+  return {
+    dataset,
+    async put(record) {
+      if (record.dataset !== dataset) {
+        throw new Error(`Repository ${dataset} cannot store ${record.dataset}.`);
+      }
+
+      const records = await readFileStoreRecords<TData>(filePath);
+      records.set(record.id, record);
+      await writeFileStoreRecords(filePath, records);
+    },
+    async get(id) {
+      return (await readFileStoreRecords<TData>(filePath)).get(id);
+    },
+    async getRedacted(id) {
+      const record = (await readFileStoreRecords<TData>(filePath)).get(id);
+      return record ? redactPersistenceRecord(record, rules) : undefined;
+    },
+    async delete(id) {
+      const records = await readFileStoreRecords<TData>(filePath);
+      records.delete(id);
+      await writeFileStoreRecords(filePath, records);
+    },
+    async list(query = {}) {
+      return queryRecords(Array.from((await readFileStoreRecords<TData>(filePath)).values()), query);
+    },
+    async listRedacted(query = {}) {
+      const result = queryRecords(Array.from((await readFileStoreRecords<TData>(filePath)).values()), query);
+      return {
+        records: result.records.map((record) => redactPersistenceRecord(record, rules)),
+        nextCursor: result.nextCursor
+      };
+    }
+  };
+}
+
+export async function clearFileStorePersistenceRepository(
+  dataset: PersistenceDataset,
+  rootDirectory: string
+): Promise<void> {
+  await rm(join(rootDirectory, `${dataset}.json`), { force: true });
+}
+
+export function createPersistenceRepositories(
+  input: PersistenceRepositoryFactoryInput
+): Readonly<Record<PersistenceDataset, PersistenceRepository<Record<string, unknown>>>> {
+  const rules = input.rules ?? buildSensitiveFieldRules();
+
+  if (input.backend === "memory") {
+    return Object.fromEntries(allPersistenceDatasets().map((dataset) => [
+      dataset,
+      createInMemoryPersistenceRepository<Record<string, unknown>>(dataset, rules)
+    ])) as Readonly<Record<PersistenceDataset, PersistenceRepository<Record<string, unknown>>>>;
+  }
+
+  if (input.backend === "file-store") {
+    const fileStoreRoot = input.fileStoreRoot;
+
+    if (!fileStoreRoot?.trim()) {
+      throw new Error("fileStoreRoot is required for file-store persistence.");
+    }
+
+    return Object.fromEntries(allPersistenceDatasets().map((dataset) => [
+      dataset,
+      createFileStorePersistenceRepository<Record<string, unknown>>(dataset, fileStoreRoot, rules)
+    ])) as Readonly<Record<PersistenceDataset, PersistenceRepository<Record<string, unknown>>>>;
+  }
+
+  throw new Error("sqlite persistence backend is declared but not implemented in this repository baseline.");
+}
+
 export async function checkRepositoryIntegrity(
   repositories: Readonly<Record<PersistenceDataset, PersistenceRepository<Record<string, unknown>>>>
 ): Promise<readonly PersistenceIntegrityCheck[]> {
@@ -284,6 +385,68 @@ export function redactPersistenceRecord<TData extends Record<string, unknown>>(
 
 function cloneRecord(data: Record<string, unknown>): Record<string, unknown> {
   return JSON.parse(JSON.stringify(data)) as Record<string, unknown>;
+}
+
+async function readFileStoreRecords<TData extends Record<string, unknown>>(
+  filePath: string
+): Promise<Map<string, PersistenceRecord<TData>>> {
+  try {
+    const raw = await readFile(filePath, "utf8");
+    const records = JSON.parse(raw) as readonly SerializedPersistenceRecord<TData>[];
+
+    return new Map(records.map((record) => [record.id, deserializePersistenceRecord(record)]));
+  } catch (error) {
+    if (isFileNotFoundError(error)) {
+      return new Map();
+    }
+
+    throw error;
+  }
+}
+
+async function writeFileStoreRecords<TData extends Record<string, unknown>>(
+  filePath: string,
+  records: ReadonlyMap<string, PersistenceRecord<TData>>
+): Promise<void> {
+  await mkdir(dirname(filePath), { recursive: true });
+  await writeFile(
+    filePath,
+    `${JSON.stringify(Array.from(records.values()).map(serializePersistenceRecord), null, 2)}\n`,
+    "utf8"
+  );
+}
+
+interface SerializedPersistenceRecord<TData extends Record<string, unknown> = Record<string, unknown>> {
+  readonly dataset: PersistenceDataset;
+  readonly id: string;
+  readonly version: number;
+  readonly data: TData;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
+
+function serializePersistenceRecord<TData extends Record<string, unknown>>(
+  record: PersistenceRecord<TData>
+): SerializedPersistenceRecord<TData> {
+  return {
+    ...record,
+    createdAt: record.createdAt.toISOString(),
+    updatedAt: record.updatedAt.toISOString()
+  };
+}
+
+function deserializePersistenceRecord<TData extends Record<string, unknown>>(
+  record: SerializedPersistenceRecord<TData>
+): PersistenceRecord<TData> {
+  return {
+    ...record,
+    createdAt: new Date(record.createdAt),
+    updatedAt: new Date(record.updatedAt)
+  };
+}
+
+function isFileNotFoundError(error: unknown): boolean {
+  return error instanceof Error && "code" in error && (error as NodeJS.ErrnoException).code === "ENOENT";
 }
 
 function queryRecords<TData extends Record<string, unknown>>(

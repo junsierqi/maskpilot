@@ -3341,7 +3341,7 @@ Related Commits:
 
 ### MP-051 Establish durable persistence and migration baseline
 
-Status: Proposed
+Status: Done
 
 Primary Module: Persistence Infrastructure
 
@@ -3373,23 +3373,32 @@ Acceptance:
 
 Discoveries:
 
-- MP-051/D1:
+- MP-051/D1: Persistence already had in-memory repositories and migration metadata, but durable baseline needed a selectable file-store repository adapter.
+- MP-051/D2: `idempotencyRecords` is a required dataset for API and agent workflows and was missing from the baseline dataset list.
+- MP-051/D3: SQLite should remain declared but explicitly unimplemented until a concrete adapter exists, so composition can choose memory or file-store without false claims.
 
 Iterations:
 
-- MP-051/I1:
+- MP-051/I1: Added `idempotencyRecords` to the persistence dataset list, baseline, repository map, and sensitive field rules.
+- MP-051/I2: Added file-store persistence repositories that serialize generic `PersistenceRecord` data per dataset without product validation.
+- MP-051/I3: Added a repository factory that can choose memory or file-store repositories and rejects missing file-store roots.
+- MP-051/I4: Added file-store cleanup and serialization helpers for repository tests and future adapters.
+- MP-051/I5: Updated module boundary documentation with current datasets, repository backend selection, and Persistence non-ownership rules.
+- MP-051/I6: Added contract and boundary tests for durable baseline, backend selection, idempotency redaction, CRUD repository contracts, and module boundary restrictions.
 
 Risks:
 
 - MP-051/R1: Persistence can accidentally become the source of product schema truth if repositories validate product behavior instead of storing module-owned records.
+- MP-051/R2: File-store is a durable baseline only. Production-grade locking, concurrency, encryption, backup, and SQLite migration execution remain follow-up work.
 
 Validation:
 
-- MP-051/V1:
+- MP-051/V1: Passed. `npm test` validates dataset coverage, migration metadata, file-store repository baseline, repository factory backend selection, redacted reads, idempotency redaction, module boundary restrictions, and existing repository tests.
 
 Follow-up Tasks:
 
-- MP-051/F1:
+- MP-051/F1: A later persistence task should add production-grade file locking, encryption integration, backup/restore commands, and SQLite adapter execution.
+- MP-051/F2: Automation API composition should later choose the desired persistence backend through explicit application configuration.
 
 Related Architecture Docs:
 
@@ -3397,7 +3406,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(persistence): add durable repository baseline MP-051`
 
 ### MP-052 Wire Desktop UI artifact to live Automation API projections
 
