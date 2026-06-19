@@ -2620,7 +2620,7 @@ Related Commits:
 
 ### MP-040 Expand Automation API service routes
 
-Status: Proposed
+Status: Done
 
 Primary Module: Automation API
 
@@ -2651,23 +2651,31 @@ Acceptance:
 
 Discoveries:
 
-- MP-040/D1:
+- MP-040/D1: Local Automation API route expansion can stay inside `index.ts` as stable contract and router code if concrete module work is accessed only through local port interfaces.
+- MP-040/D2: Runtime Adapter and Browser Carriers must remain outside Automation API imports. Browser Control and runtime status are exposed through `AutomationRuntimePort`.
+- MP-040/D3: Missing composed ports should return structured `MP_AUTOMATION_UNAVAILABLE` errors instead of falling through to validation failures.
 
 Iterations:
 
-- MP-040/I1:
+- MP-040/I1: Added local service ports for Proxy Core, Browser Storage, Diagnostics Center, Runtime Adapter, launch logs, and audit events.
+- MP-040/I2: Expanded local management endpoints for profile launch/stop/runtime status, proxy list/create/check/bind, browser storage read/import/export/clear, diagnostics read/run, launch logs, audit events, and bounded Browser Control.
+- MP-040/I3: Added path parameter matching, request body helpers, and missing-port unavailable errors while keeping existing scope, request ID, structured error, and idempotency behavior.
+- MP-040/I4: Added contract and boundary tests for expanded ports, routes, shared auth/error/idempotency behavior, and no Runtime Adapter or Browser Carriers imports.
 
 Risks:
 
 - MP-040/R1: API route expansion can become a shortcut around core modules if handlers construct product data directly.
+- MP-040/R2: The expanded service routes use local ports and fake contract tests. Full end-to-end behavior depends on later composition wiring from MP-039 into these route ports.
 
 Validation:
 
-- MP-040/V1:
+- MP-040/V1: Passed. `npm test` validates expanded Automation API port contracts, proxy/storage/diagnostics/runtime/audit route coverage, token scopes, request IDs, structured errors, idempotency path reuse, missing-port unavailable errors, no Runtime Adapter imports, no Browser Carriers imports, no raw CDP/external browser launch shortcuts, backlog closeout rules, and existing module boundary tests.
 
 Follow-up Tasks:
 
-- MP-040/F1:
+- MP-040/F1: Future service composition should bind MP-039 application services into the expanded route ports.
+- MP-040/F2: Browser Control handlers should map Automation API action names to bounded Runtime Adapter control actions without exposing raw CDP.
+- MP-040/F3: Route-level runtime tests should be added when the service has an HTTP wrapper or direct executable route harness.
 
 Related Architecture Docs:
 
@@ -2676,7 +2684,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(automation): expand local service routes MP-040`
 
 ### MP-041 Establish concrete Browser Carriers registry baseline
 

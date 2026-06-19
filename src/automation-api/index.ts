@@ -292,8 +292,42 @@ export interface AutomationProfilePort {
   }) => Promise<Profile>;
 }
 
+export interface AutomationProxyPort {
+  readonly list: () => Promise<unknown>;
+  readonly create: (input: unknown) => Promise<unknown>;
+  readonly check: (proxyId: string, input: unknown) => Promise<unknown>;
+  readonly bindProfile: (profileId: string, proxyId: string) => Promise<unknown>;
+}
+
+export interface AutomationBrowserStoragePort {
+  readonly read: (browserStorageId: string) => Promise<unknown>;
+  readonly importCookies: (browserStorageId: string, input: unknown) => Promise<unknown>;
+  readonly exportCookies: (browserStorageId: string, input: unknown) => Promise<unknown>;
+  readonly clear: (browserStorageId: string, input: unknown) => Promise<unknown>;
+}
+
+export interface AutomationDiagnosticsPort {
+  readonly read: (profileId: string) => Promise<unknown>;
+  readonly run: (profileId: string, input: unknown) => Promise<unknown>;
+}
+
+export interface AutomationRuntimePort {
+  readonly status: (profileId: string) => Promise<unknown>;
+  readonly control: (profileId: string, input: unknown) => Promise<unknown>;
+}
+
+export interface AutomationOperationalEvidencePort {
+  readonly listLaunchLogs: (profileId: string) => Promise<unknown>;
+  readonly listAuditEvents: (profileId: string) => Promise<unknown>;
+}
+
 export interface LocalAutomationServiceOptions {
   readonly profilePort: AutomationProfilePort;
+  readonly proxyPort?: AutomationProxyPort;
+  readonly browserStoragePort?: AutomationBrowserStoragePort;
+  readonly diagnosticsPort?: AutomationDiagnosticsPort;
+  readonly runtimePort?: AutomationRuntimePort;
+  readonly operationalEvidencePort?: AutomationOperationalEvidencePort;
   readonly tokenScopes: Readonly<Record<string, readonly AutomationApiScope[]>>;
   readonly requestIdFactory?: () => string;
 }
@@ -607,15 +641,23 @@ export function buildLocalManagementApiContract(): LocalManagementApiContract {
     endpoints: [
       managementEndpoint("GET", "/profiles", "profiles", "profile.list", ["management:read", "profile:read"], ["Profile Core"], "profile", "profile.list"),
       managementEndpoint("POST", "/profiles", "profiles", "profile.create", ["management:write", "profile:write"], ["Profile Core"], "profile", "profile.create"),
+      managementEndpoint("POST", "/profiles/{profileId}/launch", "profiles", "profile.launch", ["management:write", "launch:run"], ["Profile Core", "Browser Bridge", "Runtime Adapter", "Diagnostics Center"], "launch", "profile.launch"),
       managementEndpoint("POST", "/profiles/{profileId}/stop", "profiles", "profile.stop", ["management:write", "launch:run"], ["Profile Core", "Runtime Adapter", "Diagnostics Center"], "launch", "profile.stop"),
       managementEndpoint("GET", "/fingerprints", "fingerprints", "fingerprint.list", ["management:read", "fingerprint:read"], ["Fingerprint Core"], "fingerprint", "fingerprint.list"),
       managementEndpoint("PATCH", "/fingerprints/{fingerprintId}", "fingerprints", "fingerprint.update", ["management:write", "fingerprint:write"], ["Fingerprint Core"], "fingerprint", "fingerprint.update"),
       managementEndpoint("GET", "/fingerprint-templates", "fingerprintTemplates", "fingerprintTemplate.list", ["management:read", "fingerprint:read"], ["Fingerprint Core"], "fingerprint", "fingerprint_template.list"),
       managementEndpoint("GET", "/browser-storage/{browserStorageId}", "browserStorage", "browserStorage.read", ["management:read"], ["Browser Storage"], "storage", "browser_storage.read"),
+      managementEndpoint("POST", "/browser-storage/{browserStorageId}/import-cookies", "browserStorage", "browserStorage.importCookies", ["management:write"], ["Browser Storage", "Runtime Adapter"], "storage", "browser_storage.import_cookies"),
+      managementEndpoint("POST", "/browser-storage/{browserStorageId}/export-cookies", "browserStorage", "browserStorage.exportCookies", ["management:read"], ["Browser Storage", "Runtime Adapter"], "storage", "browser_storage.export_cookies"),
+      managementEndpoint("POST", "/browser-storage/{browserStorageId}/clear", "browserStorage", "browserStorage.clear", ["management:write"], ["Browser Storage", "Runtime Adapter"], "storage", "browser_storage.clear"),
       managementEndpoint("GET", "/proxies", "proxies", "proxy.list", ["management:read"], ["Proxy Core"], "proxy", "proxy.list"),
       managementEndpoint("POST", "/proxies", "proxies", "proxy.create", ["management:write"], ["Proxy Core"], "proxy", "proxy.create"),
+      managementEndpoint("POST", "/proxies/{proxyId}/check", "proxies", "proxy.check", ["management:write"], ["Proxy Core", "Diagnostics Center"], "proxy", "proxy.check"),
+      managementEndpoint("POST", "/profiles/{profileId}/proxy", "proxies", "profile.proxy.bind", ["management:write"], ["Profile Core", "Proxy Core"], "proxy", "profile.proxy.bind"),
       managementEndpoint("GET", "/runtime-settings", "runtimeSettings", "runtimeSettings.list", ["management:read"], ["Runtime Settings"], "settings", "runtime_settings.list"),
       managementEndpoint("GET", "/profiles/{profileId}/diagnostics", "diagnostics", "diagnostics.read", ["management:read", "diagnostics:read"], ["Diagnostics Center"], "diagnostics", "diagnostics.read"),
+      managementEndpoint("POST", "/profiles/{profileId}/diagnostics", "diagnostics", "diagnostics.run", ["management:write", "diagnostics:run"], ["Profile Core", "Browser Bridge", "Diagnostics Center"], "diagnostics", "diagnostics.run"),
+      managementEndpoint("GET", "/profiles/{profileId}/runtime-status", "profiles", "profile.runtimeStatus", ["management:read"], ["Profile Core", "Runtime Adapter"], "launch", "profile.runtime_status"),
       managementEndpoint("GET", "/profiles/{profileId}/launch-logs", "launchLogs", "launchLog.list", ["management:read"], ["Profile Core", "Persistence Infrastructure"], "launch", "launch_log.list"),
       managementEndpoint("GET", "/profiles/{profileId}/audit-events", "auditEvents", "auditEvent.list", ["management:read"], ["Persistence Infrastructure"], "audit", "audit_event.list")
     ]
@@ -805,6 +847,10 @@ export function createLocalAutomationService(options: LocalAutomationServiceOpti
       try {
         response = await route.handle(options, request, responseHeaders);
       } catch (error) {
+        if (error instanceof AutomationRouteUnavailableError) {
+          return localError("MP_AUTOMATION_UNAVAILABLE", error.message, 503, requestId, responseHeaders);
+        }
+
         return localError(
           "MP_AUTOMATION_VALIDATION_FAILED",
           error instanceof Error ? error.message : "Request validation failed.",
@@ -999,6 +1045,151 @@ function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRout
     };
   }
 
+  const profileLaunch = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}/launch`);
+  if (request.method === "POST" && profileLaunch) {
+    return {
+      operationId: "profile.launch",
+      requiredScopes: ["management:write", "launch:run"],
+      handle: async (_options, _request, responseHeaders) => ok(202, responseHeaders, { profileId: profileLaunch.profileId, status: "accepted" })
+    };
+  }
+
+  const profileStop = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}/stop`);
+  if (request.method === "POST" && profileStop) {
+    return {
+      operationId: "profile.stop",
+      requiredScopes: ["management:write", "launch:run"],
+      handle: async (_options, _request, responseHeaders) => ok(202, responseHeaders, { profileId: profileStop.profileId, status: "accepted" })
+    };
+  }
+
+  const proxyCheck = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/proxies/{proxyId}/check`);
+  if (request.method === "POST" && proxyCheck) {
+    return {
+      operationId: "proxy.check",
+      requiredScopes: ["management:write"],
+      handle: async (options, requestInput, responseHeaders) =>
+        ok(200, responseHeaders, { result: await requirePort(options.proxyPort, "Proxy Core").check(proxyCheck.proxyId, requestInput.body ?? {}) })
+    };
+  }
+
+  const profileProxyBind = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}/proxy`);
+  if (request.method === "POST" && profileProxyBind) {
+    return {
+      operationId: "profile.proxy.bind",
+      requiredScopes: ["management:write"],
+      handle: async (options, requestInput, responseHeaders) => {
+        const proxyId = stringField(bodyRecord(requestInput.body), "proxyId");
+        return ok(200, responseHeaders, { binding: await requirePort(options.proxyPort, "Proxy Core").bindProfile(profileProxyBind.profileId, proxyId) });
+      }
+    };
+  }
+
+  if (request.method === "GET" && request.path === `${AUTOMATION_API_NAMESPACE}/proxies`) {
+    return {
+      operationId: "proxy.list",
+      requiredScopes: ["management:read"],
+      handle: async (options, _request, responseHeaders) => ok(200, responseHeaders, { proxies: await requirePort(options.proxyPort, "Proxy Core").list() })
+    };
+  }
+
+  if (request.method === "POST" && request.path === `${AUTOMATION_API_NAMESPACE}/proxies`) {
+    return {
+      operationId: "proxy.create",
+      requiredScopes: ["management:write"],
+      handle: async (options, requestInput, responseHeaders) => ok(201, responseHeaders, { proxy: await requirePort(options.proxyPort, "Proxy Core").create(requestInput.body ?? {}) })
+    };
+  }
+
+  const browserStorage = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/browser-storage/{browserStorageId}`);
+  if (request.method === "GET" && browserStorage) {
+    return {
+      operationId: "browserStorage.read",
+      requiredScopes: ["management:read"],
+      handle: async (options, _request, responseHeaders) => ok(200, responseHeaders, { browserStorage: await requirePort(options.browserStoragePort, "Browser Storage").read(browserStorage.browserStorageId) })
+    };
+  }
+
+  const browserStorageImport = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/browser-storage/{browserStorageId}/import-cookies`);
+  if (request.method === "POST" && browserStorageImport) {
+    return {
+      operationId: "browserStorage.importCookies",
+      requiredScopes: ["management:write"],
+      handle: async (options, requestInput, responseHeaders) => ok(202, responseHeaders, { result: await requirePort(options.browserStoragePort, "Browser Storage").importCookies(browserStorageImport.browserStorageId, requestInput.body ?? {}) })
+    };
+  }
+
+  const browserStorageExport = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/browser-storage/{browserStorageId}/export-cookies`);
+  if (request.method === "POST" && browserStorageExport) {
+    return {
+      operationId: "browserStorage.exportCookies",
+      requiredScopes: ["management:read"],
+      handle: async (options, requestInput, responseHeaders) => ok(200, responseHeaders, { result: await requirePort(options.browserStoragePort, "Browser Storage").exportCookies(browserStorageExport.browserStorageId, requestInput.body ?? {}) })
+    };
+  }
+
+  const browserStorageClear = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/browser-storage/{browserStorageId}/clear`);
+  if (request.method === "POST" && browserStorageClear) {
+    return {
+      operationId: "browserStorage.clear",
+      requiredScopes: ["management:write"],
+      handle: async (options, requestInput, responseHeaders) => ok(202, responseHeaders, { result: await requirePort(options.browserStoragePort, "Browser Storage").clear(browserStorageClear.browserStorageId, requestInput.body ?? {}) })
+    };
+  }
+
+  const diagnosticsRead = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}/diagnostics`);
+  if (request.method === "GET" && diagnosticsRead) {
+    return {
+      operationId: "diagnostics.read",
+      requiredScopes: ["management:read", "diagnostics:read"],
+      handle: async (options, _request, responseHeaders) => ok(200, responseHeaders, { reports: await requirePort(options.diagnosticsPort, "Diagnostics Center").read(diagnosticsRead.profileId) })
+    };
+  }
+
+  if (request.method === "POST" && diagnosticsRead) {
+    return {
+      operationId: "diagnostics.run",
+      requiredScopes: ["management:write", "diagnostics:run"],
+      handle: async (options, requestInput, responseHeaders) => ok(202, responseHeaders, { report: await requirePort(options.diagnosticsPort, "Diagnostics Center").run(diagnosticsRead.profileId, requestInput.body ?? {}) })
+    };
+  }
+
+  const runtimeStatus = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}/runtime-status`);
+  if (request.method === "GET" && runtimeStatus) {
+    return {
+      operationId: "profile.runtimeStatus",
+      requiredScopes: ["management:read"],
+      handle: async (options, _request, responseHeaders) => ok(200, responseHeaders, { status: await requirePort(options.runtimePort, "Runtime Adapter").status(runtimeStatus.profileId) })
+    };
+  }
+
+  const browserControl = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}/browser-control`);
+  if (request.method === "POST" && browserControl) {
+    return {
+      operationId: "browserControl.run",
+      requiredScopes: ["browser-control:run"],
+      handle: async (options, requestInput, responseHeaders) => ok(200, responseHeaders, { result: await requirePort(options.runtimePort, "Runtime Adapter").control(browserControl.profileId, requestInput.body ?? {}) })
+    };
+  }
+
+  const launchLogs = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}/launch-logs`);
+  if (request.method === "GET" && launchLogs) {
+    return {
+      operationId: "launchLog.list",
+      requiredScopes: ["management:read"],
+      handle: async (options, _request, responseHeaders) => ok(200, responseHeaders, { launchLogs: await requirePort(options.operationalEvidencePort, "Persistence Infrastructure").listLaunchLogs(launchLogs.profileId) })
+    };
+  }
+
+  const auditEvents = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}/audit-events`);
+  if (request.method === "GET" && auditEvents) {
+    return {
+      operationId: "auditEvent.list",
+      requiredScopes: ["management:read"],
+      handle: async (options, _request, responseHeaders) => ok(200, responseHeaders, { auditEvents: await requirePort(options.operationalEvidencePort, "Persistence Infrastructure").listAuditEvents(auditEvents.profileId) })
+    };
+  }
+
   return undefined;
 }
 
@@ -1050,6 +1241,14 @@ function assertProfileCreateBody(body: unknown): Parameters<AutomationProfilePor
   };
 }
 
+function bodyRecord(body: unknown): Record<string, unknown> {
+  if (!body || typeof body !== "object") {
+    throw new Error("Request body must be an object.");
+  }
+
+  return body as Record<string, unknown>;
+}
+
 function stringField(record: Record<string, unknown>, field: string): string {
   const value = record[field];
   if (typeof value !== "string" || !value.trim()) {
@@ -1057,6 +1256,48 @@ function stringField(record: Record<string, unknown>, field: string): string {
   }
 
   return value;
+}
+
+function matchPath(path: string, pattern: string): Readonly<Record<string, string>> | undefined {
+  const pathParts = path.split("/").filter(Boolean);
+  const patternParts = pattern.split("/").filter(Boolean);
+
+  if (pathParts.length !== patternParts.length) {
+    return undefined;
+  }
+
+  const params: Record<string, string> = {};
+
+  for (let index = 0; index < patternParts.length; index += 1) {
+    const patternPart = patternParts[index];
+    const pathPart = pathParts[index];
+
+    if (patternPart.startsWith("{") && patternPart.endsWith("}")) {
+      params[patternPart.slice(1, -1)] = decodeURIComponent(pathPart);
+      continue;
+    }
+
+    if (patternPart !== pathPart) {
+      return undefined;
+    }
+  }
+
+  return params;
+}
+
+function requirePort<T>(port: T | undefined, owner: AutomationModuleRoute): T {
+  if (!port) {
+    throw new AutomationRouteUnavailableError(`${owner} port is not configured for this Automation API route.`);
+  }
+
+  return port;
+}
+
+class AutomationRouteUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AutomationRouteUnavailableError";
+  }
 }
 
 function buildLocalManagementResources(): readonly LocalManagementResourceBoundary[] {
