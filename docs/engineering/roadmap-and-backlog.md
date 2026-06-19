@@ -950,7 +950,7 @@ Related Commits:
 
 ### MP-014 Establish Persistence Infrastructure baseline
 
-Status: Proposed
+Status: Done
 
 Primary Module: Persistence Infrastructure
 
@@ -981,11 +981,13 @@ Acceptance:
 
 Discoveries:
 
-- MP-014/D1:
+- MP-014/D1: Persistence Infrastructure must describe durable datasets and storage primitives without importing product modules or owning lifecycle, coherence, launch, or diagnostics semantics.
+- MP-014/D2: Sensitive data handling needs to be part of the baseline because browser storage, proxy credentials, diagnostics evidence, runtime paths, and audit payloads can contain secrets or local machine details.
 
 Iterations:
 
-- MP-014/I1:
+- MP-014/I1: Added the Persistence Infrastructure baseline with dataset inventory, repository port, migration plan, integrity check records, sensitive-field rules, and redaction helper.
+- MP-014/I2: Added type and boundary tests that enforce dataset coverage and prevent Persistence Infrastructure from importing product modules or owning product actions.
 
 Risks:
 
@@ -993,11 +995,12 @@ Risks:
 
 Validation:
 
-- MP-014/V1:
+- MP-014/V1: Passed. `npm test` validates Persistence Infrastructure contracts, product-boundary rules, required dataset coverage, backlog closeout rules, and existing module boundary tests.
 
 Follow-up Tasks:
 
-- MP-014/F1:
+- MP-014/F1: MP-015 should define Browser Storage product data on top of Persistence Infrastructure without moving cookie or session semantics into `src/persistence/`.
+- MP-014/F2: A later backend implementation task should add concrete SQLite or file-store adapters behind the repository port.
 
 Related Architecture Docs:
 
@@ -1007,7 +1010,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(persistence): establish infrastructure baseline MP-014`
 
 ### MP-015 Establish Browser Storage baseline
 

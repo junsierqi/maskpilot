@@ -1,1 +1,223 @@
 export const persistenceModule = "Persistence Infrastructure";
+export const PERSISTENCE_SCHEMA_VERSION = 1 as const;
+
+export type PersistenceDataset =
+  | "profiles"
+  | "fingerprints"
+  | "browserStorage"
+  | "proxies"
+  | "runtimeSettings"
+  | "diagnosticReports"
+  | "launchLogs"
+  | "auditEvents";
+
+export type PersistenceBackendKind = "sqlite" | "file-store" | "memory";
+export type PersistenceSecretPolicy = "plain" | "redacted" | "encrypted";
+export type MigrationDirection = "up" | "down";
+export type IntegrityCheckStatus = "passed" | "failed" | "unverified";
+
+export interface PersistenceRecord<TData extends Record<string, unknown> = Record<string, unknown>> {
+  readonly dataset: PersistenceDataset;
+  readonly id: string;
+  readonly version: number;
+  readonly data: TData;
+  readonly createdAt: Date;
+  readonly updatedAt: Date;
+}
+
+export interface PersistenceQuery {
+  readonly dataset: PersistenceDataset;
+  readonly profileId?: string;
+  readonly limit?: number;
+  readonly cursor?: string;
+}
+
+export interface PersistenceQueryResult<TData extends Record<string, unknown> = Record<string, unknown>> {
+  readonly records: readonly PersistenceRecord<TData>[];
+  readonly nextCursor?: string;
+}
+
+export interface PersistenceRepository<TData extends Record<string, unknown> = Record<string, unknown>> {
+  readonly dataset: PersistenceDataset;
+  readonly put: (record: PersistenceRecord<TData>) => Promise<void>;
+  readonly get: (id: string) => Promise<PersistenceRecord<TData> | undefined>;
+  readonly delete: (id: string) => Promise<void>;
+  readonly list: (query?: Omit<PersistenceQuery, "dataset">) => Promise<PersistenceQueryResult<TData>>;
+}
+
+export interface PersistenceMigrationStep {
+  readonly id: string;
+  readonly fromVersion: number;
+  readonly toVersion: number;
+  readonly direction: MigrationDirection;
+  readonly datasets: readonly PersistenceDataset[];
+  readonly description: string;
+}
+
+export interface PersistenceMigrationPlan {
+  readonly backend: PersistenceBackendKind;
+  readonly currentVersion: number;
+  readonly targetVersion: number;
+  readonly steps: readonly PersistenceMigrationStep[];
+}
+
+export interface SensitiveFieldRule {
+  readonly dataset: PersistenceDataset;
+  readonly path: string;
+  readonly policy: PersistenceSecretPolicy;
+  readonly reason: string;
+}
+
+export interface PersistenceIntegrityCheck {
+  readonly id: string;
+  readonly dataset: PersistenceDataset;
+  readonly status: IntegrityCheckStatus;
+  readonly message?: string;
+}
+
+export interface PersistenceBaseline {
+  readonly schemaVersion: typeof PERSISTENCE_SCHEMA_VERSION;
+  readonly datasets: readonly PersistenceDataset[];
+  readonly backends: readonly PersistenceBackendKind[];
+  readonly migrationPlan: PersistenceMigrationPlan;
+  readonly sensitiveFields: readonly SensitiveFieldRule[];
+  readonly integrityChecks: readonly PersistenceIntegrityCheck[];
+}
+
+export function buildPersistenceBaseline(): PersistenceBaseline {
+  const datasets = allPersistenceDatasets();
+
+  return {
+    schemaVersion: PERSISTENCE_SCHEMA_VERSION,
+    datasets,
+    backends: ["sqlite", "file-store", "memory"],
+    migrationPlan: {
+      backend: "sqlite",
+      currentVersion: 0,
+      targetVersion: PERSISTENCE_SCHEMA_VERSION,
+      steps: [
+        {
+          id: "persistence-001-create-core-datasets",
+          fromVersion: 0,
+          toVersion: PERSISTENCE_SCHEMA_VERSION,
+          direction: "up",
+          datasets,
+          description: "Create durable records for module-owned data without taking ownership of product rules."
+        }
+      ]
+    },
+    sensitiveFields: buildSensitiveFieldRules(),
+    integrityChecks: datasets.map((dataset) => ({
+      id: `${dataset}.record-shape`,
+      dataset,
+      status: "unverified",
+      message: "Concrete backend checks are implemented by the selected repository adapter."
+    }))
+  };
+}
+
+export function allPersistenceDatasets(): readonly PersistenceDataset[] {
+  return [
+    "profiles",
+    "fingerprints",
+    "browserStorage",
+    "proxies",
+    "runtimeSettings",
+    "diagnosticReports",
+    "launchLogs",
+    "auditEvents"
+  ];
+}
+
+export function buildSensitiveFieldRules(): readonly SensitiveFieldRule[] {
+  return [
+    {
+      dataset: "browserStorage",
+      path: "cookies.value",
+      policy: "encrypted",
+      reason: "Cookie values can contain session credentials."
+    },
+    {
+      dataset: "browserStorage",
+      path: "localStorage",
+      policy: "encrypted",
+      reason: "Browser storage can contain tokens and account data."
+    },
+    {
+      dataset: "proxies",
+      path: "credentials.password",
+      policy: "encrypted",
+      reason: "Proxy credentials are secrets."
+    },
+    {
+      dataset: "runtimeSettings",
+      path: "paths",
+      policy: "redacted",
+      reason: "Runtime paths can expose local machine details."
+    },
+    {
+      dataset: "diagnosticReports",
+      path: "network",
+      policy: "redacted",
+      reason: "Network evidence can expose exit IP and location details."
+    },
+    {
+      dataset: "auditEvents",
+      path: "payload",
+      policy: "redacted",
+      reason: "Audit payloads can include sensitive action context."
+    }
+  ];
+}
+
+export function redactPersistenceRecord<TData extends Record<string, unknown>>(
+  record: PersistenceRecord<TData>,
+  rules: readonly SensitiveFieldRule[] = buildSensitiveFieldRules()
+): PersistenceRecord<Record<string, unknown>> {
+  const data = cloneRecord(record.data);
+
+  for (const rule of rules) {
+    if (rule.dataset === record.dataset && rule.policy !== "plain") {
+      redactPath(data, rule.path);
+    }
+  }
+
+  return {
+    ...record,
+    data
+  };
+}
+
+function cloneRecord(data: Record<string, unknown>): Record<string, unknown> {
+  return JSON.parse(JSON.stringify(data)) as Record<string, unknown>;
+}
+
+function redactPath(data: Record<string, unknown>, path: string): void {
+  const segments = path.split(".");
+  let current: unknown = data;
+
+  for (let index = 0; index < segments.length; index += 1) {
+    const segment = segments[index];
+
+    if (!current || typeof current !== "object") return;
+
+    if (Array.isArray(current)) {
+      for (const item of current) {
+        if (item && typeof item === "object") {
+          redactPath(item as Record<string, unknown>, segments.slice(index).join("."));
+        }
+      }
+      return;
+    }
+
+    const record = current as Record<string, unknown>;
+    if (index === segments.length - 1) {
+      if (segment in record) {
+        record[segment] = "[REDACTED]";
+      }
+      return;
+    }
+
+    current = record[segment];
+  }
+}
