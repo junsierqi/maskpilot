@@ -6,6 +6,8 @@ import {
   buildLocalManagementApiContract,
   buildSdkContractExamples,
   buildAutomationApiOperations,
+  createInMemoryAutomationProfilePort,
+  createLocalAutomationService,
   createAutomationErrorResponse,
   createAutomationAuditRecord,
   type AgentToolDefinition,
@@ -26,6 +28,13 @@ const agentToolApi = buildAgentToolApiContract();
 const browserControlApi = buildBrowserControlApiContract();
 const localManagementApi = buildLocalManagementApiContract();
 const sdkExamples = buildSdkContractExamples();
+const service = createLocalAutomationService({
+  profilePort: createInMemoryAutomationProfilePort(() => new Date("2026-01-01T00:00:00.000Z")),
+  tokenScopes: {
+    token: ["discovery:read", "management:read", "management:write", "profile:read", "profile:write"]
+  },
+  requestIdFactory: () => "request-1"
+});
 
 capabilities satisfies AutomationApiCapabilities;
 operations satisfies readonly AutomationApiOperation[];
@@ -38,6 +47,12 @@ capabilities.agentToolApi satisfies AgentToolApiContract;
 capabilities.browserControlApi satisfies BrowserControlApiContract;
 capabilities.localManagementApi satisfies LocalManagementApiContract;
 capabilities.sdkExamples satisfies readonly SdkContractExample[];
+
+await service.handle({
+  method: "GET",
+  path: "/v1/capabilities",
+  headers: { "x-maskpilot-token": "token" }
+});
 
 const launchOperation = operations.find((operation) => operation.id === "profile.launch");
 

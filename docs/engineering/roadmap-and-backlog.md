@@ -1959,7 +1959,7 @@ Related Commits:
 
 ### MP-030 Establish local Automation API service runtime
 
-Status: Ready
+Status: Done
 
 Primary Module: Automation API
 
@@ -1987,23 +1987,27 @@ Acceptance:
 
 Discoveries:
 
-- MP-030/D1:
+- MP-030/D1: The first service runtime can stay inside Automation API as a request dispatcher over module ports; it does not need an HTTP server to validate routing, scopes, errors, and idempotency.
+- MP-030/D2: Profile creation should route through Profile Core even in an in-memory service port, otherwise Automation API would become a profile model owner.
 
 Iterations:
 
-- MP-030/I1:
+- MP-030/I1: Added local Automation API request/response contracts, service runtime creation, token-scope enforcement, request ID handling, structured error responses, idempotency replay/conflict behavior, and representative `/v1/capabilities` and `/v1/profiles` routes.
+- MP-030/I2: Added an in-memory profile port that creates profiles through Profile Core and keeps Desktop UI independent from service logic.
+- MP-030/I3: Added contract and boundary tests for local service runtime behavior and no execution shortcuts.
 
 Risks:
 
-- MP-030/R1: A service runtime can become a business-logic shortcut if it duplicates Profile Core, Fingerprint Core, Browser Bridge, or Diagnostics rules.
+- MP-030/R1: A service runtime can become a business-logic shortcut if it duplicates Profile Core, Fingerprint Core, Browser Bridge, or Diagnostics rules. Current service routes profile creation through Profile Core and exposes only representative routes.
 
 Validation:
 
-- MP-030/V1:
+- MP-030/V1: Passed. `npm test` validates local Automation API service contracts, Profile Core routing, request ID handling, token scopes, structured errors, idempotency behavior, no Browser Carriers or Runtime Adapter imports, no raw CDP shortcuts, backlog closeout rules, and existing module boundary tests.
 
 Follow-up Tasks:
 
-- MP-030/F1:
+- MP-030/F1: Future HTTP server work should wrap this service runtime instead of duplicating routing, auth, errors, or idempotency.
+- MP-030/F2: Additional Management API routes should be added through module ports as their owning modules gain concrete services.
 
 Related Architecture Docs:
 
@@ -2013,7 +2017,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(automation): establish local service runtime MP-030`
 
 ### MP-031 Establish concrete Persistence repositories
 

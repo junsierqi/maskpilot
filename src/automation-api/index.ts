@@ -1,3 +1,5 @@
+import { createProfile, type Profile } from "../profile-core/index.js";
+
 export const automationApiModule = "Automation API";
 export const AUTOMATION_API_SCHEMA_VERSION = 1 as const;
 export const AUTOMATION_API_NAMESPACE = "/v1" as const;
@@ -263,6 +265,41 @@ export interface SdkContractExample {
   readonly response: unknown;
   readonly notes: readonly string[];
   readonly sourceOfTruth: "Automation API contract";
+}
+
+export interface LocalAutomationRequest {
+  readonly method: AutomationApiMethod;
+  readonly path: string;
+  readonly headers?: Readonly<Record<string, string | undefined>>;
+  readonly body?: unknown;
+}
+
+export interface LocalAutomationResponse {
+  readonly status: number;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: unknown;
+}
+
+export interface AutomationProfilePort {
+  readonly listProfiles: () => Promise<readonly Profile[]>;
+  readonly createProfile: (input: {
+    readonly id: string;
+    readonly name: string;
+    readonly fingerprintId: string;
+    readonly browserStorageId: string;
+    readonly proxyId: string;
+    readonly runtimeSettingsId: string;
+  }) => Promise<Profile>;
+}
+
+export interface LocalAutomationServiceOptions {
+  readonly profilePort: AutomationProfilePort;
+  readonly tokenScopes: Readonly<Record<string, readonly AutomationApiScope[]>>;
+  readonly requestIdFactory?: () => string;
+}
+
+export interface LocalAutomationService {
+  readonly handle: (request: LocalAutomationRequest) => Promise<LocalAutomationResponse>;
 }
 
 export interface AutomationAuditRecord {
@@ -715,6 +752,121 @@ export function buildSdkContractExamples(): readonly SdkContractExample[] {
   ];
 }
 
+export function createLocalAutomationService(options: LocalAutomationServiceOptions): LocalAutomationService {
+  const idempotencyCache = new Map<string, { readonly bodyHash: string; readonly response: LocalAutomationResponse }>();
+  const requestIdFactory = options.requestIdFactory ?? (() => `request_${Date.now()}`);
+
+  return {
+    async handle(request) {
+      const requestId = headerValue(request.headers, "x-maskpilot-request-id") ?? requestIdFactory();
+      const responseHeaders = { "x-maskpilot-request-id": requestId };
+      const route = routeLocalAutomationRequest(request);
+
+      if (!route) {
+        return localError("MP_AUTOMATION_NOT_FOUND", "Route not found.", 404, requestId, responseHeaders);
+      }
+
+      const token = headerValue(request.headers, "x-maskpilot-token");
+      const tokenScopes = token ? options.tokenScopes[token] : undefined;
+
+      if (!token || !tokenScopes) {
+        return localError("MP_AUTOMATION_FORBIDDEN", "Unauthorized.", 401, requestId, responseHeaders);
+      }
+
+      const missingScope = route.requiredScopes.find((scope) => !tokenScopes.includes(scope));
+      if (missingScope) {
+        return localError("MP_AUTOMATION_FORBIDDEN", `Missing required scope: ${missingScope}.`, 403, requestId, responseHeaders);
+      }
+
+      const idempotencyKey = headerValue(request.headers, "idempotency-key");
+      const idempotencyBodyHash = JSON.stringify(request.body ?? null);
+      const cacheKey = idempotencyKey ? `${route.operationId}:${idempotencyKey}` : undefined;
+
+      if (cacheKey) {
+        const cached = idempotencyCache.get(cacheKey);
+        if (cached) {
+          if (cached.bodyHash !== idempotencyBodyHash) {
+            return localError("MP_AUTOMATION_CONFLICT", "Idempotency key was already used with a different request body.", 409, requestId, responseHeaders);
+          }
+
+          return {
+            ...cached.response,
+            headers: {
+              ...cached.response.headers,
+              ...responseHeaders,
+              "x-maskpilot-idempotency-replay": "true"
+            }
+          };
+        }
+      }
+
+      let response: LocalAutomationResponse;
+
+      try {
+        response = await route.handle(options, request, responseHeaders);
+      } catch (error) {
+        return localError(
+          "MP_AUTOMATION_VALIDATION_FAILED",
+          error instanceof Error ? error.message : "Request validation failed.",
+          400,
+          requestId,
+          responseHeaders
+        );
+      }
+
+      if (cacheKey && request.method === "POST" && response.status < 400) {
+        idempotencyCache.set(cacheKey, {
+          bodyHash: idempotencyBodyHash,
+          response: {
+            ...response,
+            headers: {
+              ...response.headers,
+              "x-maskpilot-idempotency-replay": "false"
+            }
+          }
+        });
+
+        return {
+          ...response,
+          headers: {
+            ...response.headers,
+            "x-maskpilot-idempotency-replay": "false"
+          }
+        };
+      }
+
+      return response;
+    }
+  };
+}
+
+export function createInMemoryAutomationProfilePort(now: () => Date = () => new Date()): AutomationProfilePort {
+  const profiles = new Map<string, Profile>();
+
+  return {
+    async listProfiles() {
+      return Array.from(profiles.values());
+    },
+    async createProfile(input) {
+      const profile = createProfile({
+        id: input.id,
+        name: input.name,
+        references: {
+          fingerprintId: input.fingerprintId,
+          browserStorageId: input.browserStorageId,
+          proxyId: input.proxyId,
+          runtimeSettingsId: input.runtimeSettingsId
+        },
+        status: "ready",
+        now: now()
+      });
+
+      profiles.set(profile.id, profile);
+      return profile;
+    }
+  };
+}
+
 export function createAutomationErrorResponse(input: {
   readonly code: AutomationError["code"];
   readonly message: string;
@@ -806,6 +958,105 @@ function sdkExample(input: Omit<SdkContractExample, "namespace" | "schemaVersion
     schemaVersion: AUTOMATION_API_SCHEMA_VERSION,
     sourceOfTruth: "Automation API contract"
   };
+}
+
+type LocalRoute = {
+  readonly operationId: string;
+  readonly requiredScopes: readonly AutomationApiScope[];
+  readonly handle: (
+    options: LocalAutomationServiceOptions,
+    request: LocalAutomationRequest,
+    responseHeaders: Readonly<Record<string, string>>
+  ) => Promise<LocalAutomationResponse>;
+};
+
+function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRoute | undefined {
+  if (request.method === "GET" && request.path === `${AUTOMATION_API_NAMESPACE}/capabilities`) {
+    return {
+      operationId: "capabilities.read",
+      requiredScopes: ["discovery:read"],
+      handle: async (_options, _request, responseHeaders) => ok(200, responseHeaders, { capabilities: buildAutomationApiCapabilities() })
+    };
+  }
+
+  if (request.method === "GET" && request.path === `${AUTOMATION_API_NAMESPACE}/profiles`) {
+    return {
+      operationId: "profile.list",
+      requiredScopes: ["management:read", "profile:read"],
+      handle: async (options, _request, responseHeaders) => ok(200, responseHeaders, { profiles: await options.profilePort.listProfiles() })
+    };
+  }
+
+  if (request.method === "POST" && request.path === `${AUTOMATION_API_NAMESPACE}/profiles`) {
+    return {
+      operationId: "profile.create",
+      requiredScopes: ["management:write", "profile:write"],
+      handle: async (options, requestInput, responseHeaders) => {
+        const body = assertProfileCreateBody(requestInput.body);
+        const profile = await options.profilePort.createProfile(body);
+        return ok(201, responseHeaders, { profile });
+      }
+    };
+  }
+
+  return undefined;
+}
+
+function ok(status: number, headers: Readonly<Record<string, string>>, body: unknown): LocalAutomationResponse {
+  return {
+    status,
+    headers,
+    body
+  };
+}
+
+function localError(
+  code: AutomationError["code"],
+  message: string,
+  status: number,
+  requestId: string,
+  headers: Readonly<Record<string, string>>
+): LocalAutomationResponse {
+  return {
+    status,
+    headers,
+    body: createAutomationErrorResponse({ code, message, status, requestId })
+  };
+}
+
+function headerValue(headers: Readonly<Record<string, string | undefined>> | undefined, name: string): string | undefined {
+  const entry = Object.entries(headers ?? {}).find(([key]) => key.toLowerCase() === name.toLowerCase());
+  return entry?.[1];
+}
+
+function assertProfileCreateBody(body: unknown): Parameters<AutomationProfilePort["createProfile"]>[0] {
+  const profile = body && typeof body === "object" && "profile" in body
+    ? (body as { readonly profile?: unknown }).profile
+    : body;
+
+  if (!profile || typeof profile !== "object") {
+    throw new Error("Profile create request requires a profile object.");
+  }
+
+  const record = profile as Record<string, unknown>;
+
+  return {
+    id: stringField(record, "id"),
+    name: stringField(record, "name"),
+    fingerprintId: stringField(record, "fingerprintId"),
+    browserStorageId: stringField(record, "browserStorageId"),
+    proxyId: stringField(record, "proxyId"),
+    runtimeSettingsId: stringField(record, "runtimeSettingsId")
+  };
+}
+
+function stringField(record: Record<string, unknown>, field: string): string {
+  const value = record[field];
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error(`Profile create request requires ${field}.`);
+  }
+
+  return value;
 }
 
 function buildLocalManagementResources(): readonly LocalManagementResourceBoundary[] {
