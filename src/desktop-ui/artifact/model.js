@@ -1,0 +1,78 @@
+window.MaskPilotDesktopModel = {
+  module: "Desktop UI",
+  source: "automation-api-projections",
+  defaultLocale: "en",
+  supportedLocales: ["en", "zh-CN"],
+  api: {
+    namespace: "/v1",
+    requestIdHeader: "X-MaskPilot-Request-Id",
+    tokenHeader: "Authorization",
+    source: "Automation API"
+  },
+  navigation: [
+    { id: "profiles", labelKey: "ui.views.profiles", resource: "profiles", icon: "profiles" },
+    { id: "fingerprints", labelKey: "ui.views.fingerprints", resource: "fingerprintTemplates", icon: "fingerprints" },
+    { id: "proxies", labelKey: "ui.views.proxies", resource: "proxies", icon: "proxies" },
+    { id: "browserStorage", labelKey: "ui.views.browserStorage", resource: "browserStorage", icon: "storage" },
+    { id: "diagnostics", labelKey: "ui.views.diagnostics", resource: "diagnostics", icon: "diagnostics" },
+    { id: "settings", labelKey: "ui.views.settings", resource: "runtimeSettings", icon: "settings" },
+    { id: "logs", labelKey: "ui.views.logs", resource: "launchLogs", icon: "logs" },
+    { id: "audit", labelKey: "ui.views.audit", resource: "auditEvents", icon: "audit" }
+  ],
+  views: [
+    { id: "profiles", titleKey: "ui.views.profiles", resource: "profiles", actions: ["profile.create", "profile.edit", "profile.start", "profile.stop", "profile.diagnose"], emptyKey: "ui.empty.profiles" },
+    { id: "fingerprints", titleKey: "ui.views.fingerprints", resource: "fingerprintTemplates", actions: [], emptyKey: "ui.empty.fingerprints" },
+    { id: "proxies", titleKey: "ui.views.proxies", resource: "proxies", actions: ["proxy.create", "proxy.check"], emptyKey: "ui.empty.proxies" },
+    { id: "browserStorage", titleKey: "ui.views.browserStorage", resource: "browserStorage", actions: ["browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"], emptyKey: "ui.empty.browserStorage" },
+    { id: "diagnostics", titleKey: "ui.views.diagnostics", resource: "diagnostics", actions: ["diagnostics.export", "diagnostics.compare"], emptyKey: "ui.empty.diagnostics" },
+    { id: "settings", titleKey: "ui.views.settings", resource: "runtimeSettings", actions: ["settings.update"], emptyKey: "ui.empty.settings" },
+    { id: "logs", titleKey: "ui.views.logs", resource: "launchLogs", actions: [], emptyKey: "ui.empty.logs" },
+    { id: "audit", titleKey: "ui.views.audit", resource: "auditEvents", actions: [], emptyKey: "ui.empty.audit" }
+  ],
+  actions: [
+    { id: "profile.create", labelKey: "ui.actions.profile.create", icon: "plus", endpoint: "/v1/profiles", method: "POST", status: "active", requiresSelection: false },
+    { id: "profile.edit", labelKey: "ui.actions.profile.edit", icon: "edit", endpoint: "/v1/fingerprints/{fingerprintId}", method: "PATCH", status: "active", requiresSelection: true },
+    { id: "profile.start", labelKey: "ui.actions.profile.start", icon: "play", endpoint: "/v1/profiles/{profileId}/launch", method: "POST", status: "active", requiresSelection: true },
+    { id: "profile.stop", labelKey: "ui.actions.profile.stop", icon: "stop", endpoint: "/v1/profiles/{profileId}/stop", method: "POST", status: "active", requiresSelection: true },
+    { id: "profile.diagnose", labelKey: "ui.actions.profile.diagnose", icon: "activity", endpoint: "/v1/profiles/{profileId}/diagnostics", method: "POST", status: "active", requiresSelection: true },
+    { id: "proxy.create", labelKey: "ui.actions.proxy.create", icon: "plus", endpoint: "/v1/proxies", method: "POST", status: "active", requiresSelection: false },
+    { id: "proxy.check", labelKey: "ui.actions.proxy.check", icon: "shield", endpoint: "/v1/proxies/{proxyId}/check", method: "POST", status: "active", requiresSelection: true },
+    { id: "browserStorage.importCookies", labelKey: "ui.actions.browserStorage.importCookies", icon: "upload", endpoint: "/v1/browser-storage/{browserStorageId}/import-cookies", method: "POST", status: "active", requiresSelection: true },
+    { id: "browserStorage.exportCookies", labelKey: "ui.actions.browserStorage.exportCookies", icon: "download", endpoint: "/v1/browser-storage/{browserStorageId}/export-cookies", method: "POST", status: "active", requiresSelection: true },
+    { id: "browserStorage.clear", labelKey: "ui.actions.browserStorage.clear", icon: "trash", endpoint: "/v1/browser-storage/{browserStorageId}/clear", method: "POST", status: "active", requiresSelection: true },
+    { id: "settings.update", labelKey: "ui.actions.settings.update", icon: "save", endpoint: "/v1/runtime-settings", method: "PATCH", status: "planned", requiresSelection: false },
+    { id: "diagnostics.export", labelKey: "ui.actions.diagnostics.export", icon: "download", endpoint: "", method: "GET", status: "ui-only", requiresSelection: false },
+    { id: "diagnostics.compare", labelKey: "ui.actions.diagnostics.compare", icon: "compare", endpoint: "", method: "GET", status: "ui-only", requiresSelection: true }
+  ],
+  statusPolls: [
+    { id: "profiles.runtime", labelKey: "ui.statusPolls.profiles.runtime", endpoint: "/v1/profiles/{profileId}/runtime-status", intervalMs: 5000, viewIds: ["profiles", "diagnostics"] },
+    { id: "diagnostics.reports", labelKey: "ui.statusPolls.diagnostics.reports", endpoint: "/v1/profiles/{profileId}/diagnostics", intervalMs: 5000, viewIds: ["diagnostics"] }
+  ],
+  sampleRows: {
+    profiles: [
+      { id: "profile-1", name: "Research Desktop", statusKey: "ui.status.running", detailKey: "ui.sample.profileDetail", updatedAt: "2026-06-18 22:40" },
+      { id: "profile-2", name: "Clean Checkout", statusKey: "ui.status.stopped", detailKey: "ui.sample.profileDetail", updatedAt: "2026-06-18 21:10" }
+    ],
+    fingerprints: [
+      { id: "fingerprint-1", name: "Windows Chrome 126", statusKey: "ui.status.ready", detailKey: "ui.sample.fingerprintDetail", updatedAt: "2026-06-18 20:32" }
+    ],
+    proxies: [
+      { id: "proxy-1", name: "US West HTTP", statusKey: "ui.status.partial", detailKey: "ui.sample.proxyDetail", updatedAt: "2026-06-18 20:45" }
+    ],
+    browserStorage: [
+      { id: "storage-1", name: "Profile Cookies", statusKey: "ui.status.ready", detailKey: "ui.sample.storageDetail", updatedAt: "2026-06-18 19:50" }
+    ],
+    diagnostics: [
+      { id: "diagnostics-1", name: "Runtime Evidence", statusKey: "ui.status.unverified", detailKey: "ui.sample.diagnosticsDetail", updatedAt: "2026-06-18 22:42" }
+    ],
+    settings: [
+      { id: "settings-1", name: "Chromium Headful", statusKey: "ui.status.ready", detailKey: "ui.sample.settingsDetail", updatedAt: "2026-06-18 18:20" }
+    ],
+    logs: [
+      { id: "launch-1", name: "Launch profile-1", statusKey: "ui.status.running", detailKey: "ui.sample.logDetail", updatedAt: "2026-06-18 22:41" }
+    ],
+    audit: [
+      { id: "audit-1", name: "Agent browser-control", statusKey: "ui.status.partial", detailKey: "ui.sample.auditDetail", updatedAt: "2026-06-18 22:43" }
+    ]
+  }
+};

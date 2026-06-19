@@ -2819,7 +2819,7 @@ Related Commits:
 
 ### MP-043 Establish runnable Desktop UI artifact
 
-Status: Proposed
+Status: Done
 
 Primary Module: Desktop UI
 
@@ -2845,23 +2845,30 @@ Acceptance:
 
 Discoveries:
 
-- MP-043/D1:
+- MP-043/D1: A runnable Desktop UI artifact can stay inside `src/desktop-ui/` as static files without introducing a frontend framework or a new top-level module.
+- MP-043/D2: Static file execution should avoid fetch-based model or locale loading so the artifact can open directly from `index.html`.
+- MP-043/D3: User-facing UI labels can remain localized when the renderer consumes `labelKey`, `titleKey`, and `emptyKey` values from a projection model and resolves them through locale resources.
 
 Iterations:
 
-- MP-043/I1:
+- MP-043/I1: Added a static Desktop UI artifact under `src/desktop-ui/artifact/` with `index.html`, `model.js`, `locales.js`, `app.js`, and `styles.css`.
+- MP-043/I2: Implemented navigation, action toolbar, projection table, detail panel, language switcher, diagnostics/logs/audit views, status poll placeholders, and responsive layout.
+- MP-043/I3: Kept UI runtime behavior limited to rendering projection data, selection state, active view state, and locale switching.
+- MP-043/I4: Added artifact tests for static runnability, localization key coverage, workflow/view coverage, module boundary restrictions, action/status-poll inspection targets, and responsive layout markers.
 
 Risks:
 
 - MP-043/R1: A runnable UI can drift into business logic if it serializes schemas or validation rules locally.
+- MP-043/R2: The static artifact uses sample projection rows until live Automation API service integration is available.
 
 Validation:
 
-- MP-043/V1:
+- MP-043/V1: Passed. `npm test` validates direct static artifact structure, Desktop UI projection source, localization resources for supported locales, profile/proxy/storage/diagnostics/settings/logs/audit workflows, action buttons, status poll placeholders, responsive layout markers, no product module imports, no UI-owned business logic, and existing repository tests.
 
 Follow-up Tasks:
 
-- MP-043/F1:
+- MP-043/F1: Future UI integration should replace sample projection rows with bounded Automation API calls without moving product validation into Desktop UI.
+- MP-043/F2: Visual screenshot validation should be added when a browser automation dependency or UI runner is introduced.
 
 Related Architecture Docs:
 
@@ -2870,4 +2877,4 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(desktop-ui): add runnable static artifact MP-043`
