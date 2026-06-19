@@ -1,0 +1,172 @@
+{
+  "module": "Browser Carriers",
+  "carrierKind": "patch",
+  "versionScopedPathPattern": "browser/chromium/patchsets/{chromiumMajor}/",
+  "target": {
+    "browserFamily": "chromium",
+    "majorVersion": 126,
+    "patchsetPath": "browser/chromium/patchsets/126/"
+  },
+  "records": [
+    {
+      "id": "chromium-126-ua-client-hints-native",
+      "capability": "User agent and Client Hints native paths",
+      "fingerprintOwner": "Fingerprint Core",
+      "bridgeGroup": "Identity Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter must launch a Chromium 126 build containing this patchset before native identity behavior can be accepted.",
+      "diagnosticsEvidence": [
+        "navigator.userAgent",
+        "navigator.userAgentData",
+        "request user agent header",
+        "Client Hints request headers"
+      ],
+      "reopenCondition": "Reopen when Chromium 126 identity or Client Hints native behavior changes, or when worker/header observations diverge from the profile.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 126,
+        "patchsetPath": "browser/chromium/patchsets/126/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja -C out/MaskPilot chrome",
+          "required": true,
+          "status": "unverified",
+          "unverifiedReason": "Chromium source tree and build output are not present in this repository."
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run Chromium 126 browser diagnostics for identity and Client Hints",
+          "required": true,
+          "status": "unverified",
+          "unverifiedReason": "Patched Chromium 126 runtime artifact is not present."
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "id": "chromium-source-missing",
+          "fact": "Chromium source tree is not present in this repository.",
+          "reason": "Native patch build verification requires a Chromium source checkout."
+        },
+        {
+          "id": "chromium-build-missing",
+          "fact": "Patched Chromium 126 build output is not present.",
+          "reason": "Runtime Adapter cannot launch or verify native identity behavior without a patched build artifact."
+        }
+      ]
+    },
+    {
+      "id": "chromium-126-webgl-canvas-native",
+      "capability": "WebGL parameters and canvas readback native paths",
+      "fingerprintOwner": "Fingerprint Core",
+      "bridgeGroup": "Graphics Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter must launch a Chromium 126 build containing graphics patches before native graphics behavior can be accepted.",
+      "diagnosticsEvidence": [
+        "WebGL vendor and renderer",
+        "WebGL parameters",
+        "canvas readback hash",
+        "canvas encoding hash"
+      ],
+      "reopenCondition": "Reopen when Chromium 126 graphics, GPU, or canvas encoding paths change or bypass runtime hooks.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 126,
+        "patchsetPath": "browser/chromium/patchsets/126/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja -C out/MaskPilot chrome",
+          "required": true,
+          "status": "unverified",
+          "unverifiedReason": "Chromium source tree and build output are not present in this repository."
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run Chromium 126 browser diagnostics for WebGL and canvas",
+          "required": true,
+          "status": "unverified",
+          "unverifiedReason": "Patched Chromium 126 runtime artifact is not present."
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "id": "chromium-source-missing",
+          "fact": "Chromium source tree is not present in this repository.",
+          "reason": "Native graphics patch verification requires a Chromium source checkout."
+        },
+        {
+          "id": "runtime-evidence-missing",
+          "fact": "Runtime browser evidence for patched graphics paths is not present.",
+          "reason": "Diagnostics Center cannot accept native graphics behavior without browser observations from the patched runtime."
+        }
+      ]
+    },
+    {
+      "id": "chromium-126-font-worker-native",
+      "capability": "Font availability and worker navigator inheritance native paths",
+      "fingerprintOwner": "Fingerprint Core",
+      "bridgeGroup": "Font/Text Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter must launch a Chromium 126 build containing font and worker inheritance patches before native font or worker behavior can be accepted.",
+      "diagnosticsEvidence": [
+        "font availability",
+        "text metrics",
+        "Element DOMRect",
+        "Range DOMRect",
+        "worker navigator sample"
+      ],
+      "reopenCondition": "Reopen when Chromium 126 font fallback, layout metrics, or worker inheritance behavior changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 126,
+        "patchsetPath": "browser/chromium/patchsets/126/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja -C out/MaskPilot chrome",
+          "required": true,
+          "status": "unverified",
+          "unverifiedReason": "Chromium source tree and build output are not present in this repository."
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run Chromium 126 browser diagnostics for fonts, text metrics, and workers",
+          "required": true,
+          "status": "unverified",
+          "unverifiedReason": "Patched Chromium 126 runtime artifact is not present."
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "id": "chromium-source-missing",
+          "fact": "Chromium source tree is not present in this repository.",
+          "reason": "Native font and worker patch verification requires a Chromium source checkout."
+        },
+        {
+          "id": "runtime-evidence-missing",
+          "fact": "Runtime browser evidence for patched font and worker paths is not present.",
+          "reason": "Diagnostics Center cannot accept native font or worker behavior without browser observations from the patched runtime."
+        }
+      ]
+    }
+  ]
+}

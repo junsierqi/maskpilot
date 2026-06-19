@@ -184,6 +184,14 @@ Patchset files must not live in Fingerprint Core, Profile Core, Browser Bridge, 
 
 Missing Chromium source or build artifacts are not vague blockers. Record them as unverified facts, including which verification command could not run and what artifact is missing.
 
+Current patchset artifact baseline:
+
+- Chromium 126 metadata path: `browser/chromium/patchsets/126/patch-carriers.json`.
+- Current native intent records: user agent and Client Hints native paths, WebGL and canvas native paths, font availability and worker navigator inheritance native paths.
+- Local metadata verification can pass through repository tests.
+- Chromium build verification is unverified until a Chromium source checkout and build output are present.
+- Runtime evidence verification is unverified until Runtime Adapter can launch a patched Chromium artifact and Diagnostics Center can observe the relevant browser values.
+
 ### Hook Carriers
 
 Hook carriers are allowed for browser-observable JavaScript behavior when they can run before page observation and can cover relevant contexts.

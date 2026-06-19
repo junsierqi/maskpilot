@@ -3276,7 +3276,7 @@ Related Commits:
 
 ### MP-050 Establish Chromium patchset artifact baseline
 
-Status: Proposed
+Status: Done
 
 Primary Module: Browser Carriers
 
@@ -3304,23 +3304,32 @@ Acceptance:
 
 Discoveries:
 
-- MP-050/D1:
+- MP-050/D1: The repository has patchset governance types, but Chromium native patch work also needs version-scoped artifact metadata outside product modules.
+- MP-050/D2: Chromium source, build output, and runtime evidence are not present in this repository, so native patch records must remain explicitly unverified beyond local metadata tests.
+- MP-050/D3: A small set of Chromium 126 native intent records is enough to anchor the current patch carrier baseline without creating placeholder patch files.
 
 Iterations:
 
-- MP-050/I1:
+- MP-050/I1: Added `browser/chromium/patchsets/126/` as the version-scoped patchset artifact baseline.
+- MP-050/I2: Added Chromium 126 patch carrier metadata for identity and Client Hints native paths, WebGL/canvas native paths, and font/worker native paths.
+- MP-050/I3: Recorded local-unit, Chromium-build, and runtime-evidence verification commands for each patch carrier record.
+- MP-050/I4: Recorded explicit unverified facts for missing Chromium source, missing patched build output, and missing runtime browser evidence.
+- MP-050/I5: Added artifact tests for version-scoped path, ownership fields, verification layers, and unavailable evidence.
+- MP-050/I6: Updated Browser Bridge architecture documentation with the Chromium 126 patchset artifact baseline.
 
 Risks:
 
 - MP-050/R1: Patchset placeholders can be misread as implemented native behavior if verification status is not explicit.
+- MP-050/R2: These artifacts are metadata only. Native Chromium patch files, build verification, Runtime Adapter launch integration, and browser observations remain follow-up work.
 
 Validation:
 
-- MP-050/V1:
+- MP-050/V1: Passed. `npm test` validates Chromium 126 patchset artifact paths, patch carrier ownership metadata, verification layers, explicit unverified facts, Browser Carriers patchset governance, and existing repository tests.
 
 Follow-up Tasks:
 
-- MP-050/F1:
+- MP-050/F1: A later patch implementation task should add actual Chromium patch files under the same version-scoped directory and update each record with build and runtime evidence.
+- MP-050/F2: Runtime Adapter should later support launching a patched Chromium artifact before any patch carrier can be accepted.
 
 Related Architecture Docs:
 
@@ -3328,7 +3337,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(browser-carriers): add chromium patchset baseline MP-050`
 
 ### MP-051 Establish durable persistence and migration baseline
 
