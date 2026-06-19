@@ -4,11 +4,29 @@ import type { CarrierExecutionResult } from "../browser-carriers/index.js";
 export const diagnosticsCenterModule = "Diagnostics Center";
 
 export type DiagnosticEvidenceStatus = "pending" | "passed" | "failed" | "partial" | "unverified";
+export type AuditActor = "local-user" | "sdk" | "agent" | "system";
+export type AuditRisk = "low" | "medium" | "high";
+export type AuditCategory =
+  | "profile"
+  | "fingerprint"
+  | "storage"
+  | "proxy"
+  | "settings"
+  | "launch"
+  | "diagnostics"
+  | "browser-control"
+  | "agent"
+  | "audit"
+  | "runtime";
+export type LaunchLogStatus = "starting" | "running" | "stopped" | "failed" | "crashed" | "timeout";
+export type OperationalEvidenceKind = "audit-event" | "launch-log";
 
 export interface DiagnosticReportInput {
   readonly plan: ExecutionPlan;
   readonly carrierResults?: readonly CarrierExecutionResult[];
   readonly observations?: readonly BrowserObservation[];
+  readonly auditEvents?: readonly AuditEventRecord[];
+  readonly launchLogs?: readonly LaunchLogRecord[];
   readonly createdAt?: Date;
 }
 
@@ -29,7 +47,67 @@ export interface DiagnosticReport {
   readonly plannedConfiguration: readonly PlannedConfigurationEvidence[];
   readonly carrierEvidence: readonly CarrierEvidenceRecord[];
   readonly observedEvidence: readonly BrowserObservation[];
+  readonly operationalEvidence: readonly OperationalEvidenceRecord[];
   readonly acceptance: DiagnosticAcceptance;
+}
+
+export interface AuditResourceReference {
+  readonly module: string;
+  readonly resourceType: string;
+  readonly resourceId: string;
+}
+
+export interface RedactedPayload {
+  readonly data: Readonly<Record<string, unknown>>;
+  readonly redactedFields: readonly string[];
+}
+
+export interface AuditEventRecord {
+  readonly id: string;
+  readonly actor: AuditActor;
+  readonly category: AuditCategory;
+  readonly action: string;
+  readonly resources: readonly AuditResourceReference[];
+  readonly risk: AuditRisk;
+  readonly payload: RedactedPayload;
+  readonly createdAt: Date;
+}
+
+export interface RuntimeProcessSummary {
+  readonly processId?: number;
+  readonly adapterKind?: string;
+  readonly cdpPort?: number;
+}
+
+export interface LaunchFailureSummary {
+  readonly reason: string;
+  readonly code?: string;
+  readonly message: string;
+}
+
+export interface LaunchLogRecord {
+  readonly id: string;
+  readonly profileId: string;
+  readonly runtimeSessionId?: string;
+  readonly planId?: string;
+  readonly status: LaunchLogStatus;
+  readonly startedAt: Date;
+  readonly updatedAt: Date;
+  readonly endedAt?: Date;
+  readonly durationMs?: number;
+  readonly process: RuntimeProcessSummary;
+  readonly failure?: LaunchFailureSummary;
+  readonly redactedFields: readonly string[];
+}
+
+export interface OperationalEvidenceRecord {
+  readonly kind: OperationalEvidenceKind;
+  readonly id: string;
+  readonly profileId?: string;
+  readonly status: DiagnosticEvidenceStatus;
+  readonly evidenceSource: string;
+  readonly message: string;
+  readonly redactedFields: readonly string[];
 }
 
 export interface PlannedConfigurationEvidence {
@@ -86,6 +164,7 @@ export function buildDiagnosticReport(input: DiagnosticReportInput): DiagnosticR
   const plannedConfiguration = input.plan.requirements.map(toPlannedConfigurationEvidence);
   const carrierEvidence = (input.carrierResults ?? []).map(toCarrierEvidenceRecord);
   const observedEvidence = input.observations ?? [];
+  const operationalEvidence = toOperationalEvidence(input.auditEvents ?? [], input.launchLogs ?? []);
   const acceptance = summarizeAcceptance(plannedConfiguration, carrierEvidence, observedEvidence);
   const createdAt = input.createdAt ?? new Date();
 
@@ -97,6 +176,7 @@ export function buildDiagnosticReport(input: DiagnosticReportInput): DiagnosticR
     plannedConfiguration,
     carrierEvidence,
     observedEvidence,
+    operationalEvidence,
     acceptance
   };
 }
@@ -131,9 +211,109 @@ export function toDiagnosticViewModel(report: DiagnosticReport): DiagnosticViewM
         actual: item.actualValue,
         source: item.evidenceSource,
         message: item.message
+      })),
+      ...report.operationalEvidence.map((item) => ({
+        label: item.kind,
+        status: item.status,
+        source: item.evidenceSource,
+        message: item.message
       }))
     ]
   };
+}
+
+export function createAuditEvent(input: {
+  readonly id: string;
+  readonly actor: AuditActor;
+  readonly category: AuditCategory;
+  readonly action: string;
+  readonly resources?: readonly AuditResourceReference[];
+  readonly risk: AuditRisk;
+  readonly payload?: Readonly<Record<string, unknown>>;
+  readonly createdAt?: Date;
+}): AuditEventRecord {
+  return {
+    id: input.id,
+    actor: input.actor,
+    category: input.category,
+    action: input.action,
+    resources: input.resources ?? [],
+    risk: input.risk,
+    payload: redactOperationalPayload(input.payload ?? {}),
+    createdAt: input.createdAt ?? new Date()
+  };
+}
+
+export function createLaunchLog(input: {
+  readonly id: string;
+  readonly profileId: string;
+  readonly runtimeSessionId?: string;
+  readonly planId?: string;
+  readonly status?: LaunchLogStatus;
+  readonly startedAt?: Date;
+  readonly process?: RuntimeProcessSummary;
+}): LaunchLogRecord {
+  const startedAt = input.startedAt ?? new Date();
+
+  return {
+    id: input.id,
+    profileId: input.profileId,
+    runtimeSessionId: input.runtimeSessionId,
+    planId: input.planId,
+    status: input.status ?? "starting",
+    startedAt,
+    updatedAt: startedAt,
+    process: input.process ?? {},
+    redactedFields: []
+  };
+}
+
+export function completeLaunchLog(log: LaunchLogRecord, input: {
+  readonly status: Exclude<LaunchLogStatus, "starting">;
+  readonly endedAt?: Date;
+  readonly process?: RuntimeProcessSummary;
+  readonly failure?: LaunchFailureSummary;
+}): LaunchLogRecord {
+  const endedAt = input.endedAt ?? new Date();
+  const failure = input.failure ? redactLaunchFailure(input.failure) : undefined;
+  const redactedFields = failure?.message === "[REDACTED]" ? ["failure.message"] : [];
+
+  return {
+    ...log,
+    status: input.status,
+    endedAt,
+    updatedAt: endedAt,
+    durationMs: Math.max(0, endedAt.getTime() - log.startedAt.getTime()),
+    process: input.process ?? log.process,
+    failure,
+    redactedFields
+  };
+}
+
+export function toOperationalEvidence(
+  auditEvents: readonly AuditEventRecord[],
+  launchLogs: readonly LaunchLogRecord[]
+): readonly OperationalEvidenceRecord[] {
+  return [
+    ...auditEvents.map((event) => ({
+      kind: "audit-event" as const,
+      id: event.id,
+      profileId: event.resources.find((resource) => resource.resourceType === "profile")?.resourceId,
+      status: event.risk === "high" ? "partial" as const : "passed" as const,
+      evidenceSource: "Diagnostics Center audit input",
+      message: `${event.category}.${event.action}`,
+      redactedFields: event.payload.redactedFields
+    })),
+    ...launchLogs.map((log) => ({
+      kind: "launch-log" as const,
+      id: log.id,
+      profileId: log.profileId,
+      status: launchLogStatusToEvidenceStatus(log.status),
+      evidenceSource: "Diagnostics Center launch log input",
+      message: log.failure ? `${log.status}: ${log.failure.reason}` : log.status,
+      redactedFields: log.redactedFields
+    }))
+  ];
 }
 
 export function summarizeAcceptance(
@@ -195,6 +375,57 @@ function carrierStatusToDiagnosticStatus(status: CarrierExecutionResult["status"
   if (status === "failed") return "failed";
   if (status === "skipped") return "partial";
   return "unverified";
+}
+
+function launchLogStatusToEvidenceStatus(status: LaunchLogStatus): DiagnosticEvidenceStatus {
+  if (status === "running" || status === "stopped") return "passed";
+  if (status === "failed" || status === "crashed" || status === "timeout") return "failed";
+  return "pending";
+}
+
+function redactOperationalPayload(payload: Readonly<Record<string, unknown>>): RedactedPayload {
+  const redactedFields: string[] = [];
+  const data = redactValue(payload, [], redactedFields) as Record<string, unknown>;
+
+  return {
+    data,
+    redactedFields
+  };
+}
+
+function redactValue(value: unknown, path: readonly string[], redactedFields: string[]): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item, index) => redactValue(item, [...path, String(index)], redactedFields));
+  }
+
+  if (!value || typeof value !== "object") {
+    return value;
+  }
+
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, entry]) => {
+    const nextPath = [...path, key];
+    if (isSensitiveField(key)) {
+      redactedFields.push(nextPath.join("."));
+      return [key, "[REDACTED]"];
+    }
+
+    return [key, redactValue(entry, nextPath, redactedFields)];
+  }));
+}
+
+function redactLaunchFailure(failure: LaunchFailureSummary): LaunchFailureSummary {
+  return {
+    ...failure,
+    message: containsSensitiveText(failure.message) ? "[REDACTED]" : failure.message
+  };
+}
+
+function isSensitiveField(field: string): boolean {
+  return /password|credential|token|cookie|secret|typedText|rawCdpPayload|userDataDir|cdpEndpoint/iu.test(field);
+}
+
+function containsSensitiveText(value: string): boolean {
+  return /password|credential|token|cookie|secret|raw cdp|user data dir|typed text/iu.test(value);
 }
 
 function countStatus(statuses: readonly DiagnosticEvidenceStatus[], status: DiagnosticEvidenceStatus): number {

@@ -1647,7 +1647,7 @@ Related Commits:
 
 ### MP-025 Establish audit and launch log model
 
-Status: Proposed
+Status: Done
 
 Primary Module: Diagnostics Center
 
@@ -1676,23 +1676,28 @@ Acceptance:
 
 Discoveries:
 
-- MP-025/D1:
+- MP-025/D1: Audit events and launch logs belong to Diagnostics Center as operational evidence inputs; they must not be counted as browser-observed acceptance proof.
+- MP-025/D2: Redaction has to happen at the log model boundary and at Persistence sensitive-field policy, because failures and audit payloads can carry tokens, cookies, typed text, raw CDP payloads, credentials, or local runtime paths.
 
 Iterations:
 
-- MP-025/I1:
+- MP-025/I1: Added audit event records with actor, category, action, resource references, risk, redacted payload, and timestamp.
+- MP-025/I2: Added launch log records with profile ID, runtime session, plan ID, status, timings, process summary, failure summary, duration, and redacted fields.
+- MP-025/I3: Added operational evidence conversion for audit events and launch logs while keeping acceptance calculation based on planned, carrier, and observed evidence only.
+- MP-025/I4: Added Persistence sensitive-field rules for launch logs and tests for redaction and Diagnostics input separation.
 
 Risks:
 
-- MP-025/R1: Logs can be mistaken for diagnostics evidence unless they are clearly labeled as inputs.
+- MP-025/R1: Logs can be mistaken for diagnostics evidence unless they are clearly labeled as inputs. Current implementation labels them as `operationalEvidence` and keeps them out of acceptance scoring.
 
 Validation:
 
-- MP-025/V1:
+- MP-025/V1: Passed. `npm test` validates audit event and launch log contracts, secret redaction, operational evidence conversion, logs not being acceptance proof, Persistence sensitive-field rules, backlog closeout rules, and existing module boundary tests.
 
 Follow-up Tasks:
 
-- MP-025/F1:
+- MP-025/F1: Future concrete Profile Core, Runtime Adapter, Automation API, and Desktop UI flows should write these records through Persistence without adding a second log schema.
+- MP-025/F2: Browser Control and Agent Tool APIs must reuse the audit event model and keep sensitive action inputs redacted.
 
 Related Architecture Docs:
 
@@ -1701,7 +1706,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(diagnostics): establish audit launch log model MP-025`
 
 ### MP-026 Establish Browser Control API
 

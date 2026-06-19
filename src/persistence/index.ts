@@ -162,6 +162,18 @@ export function buildSensitiveFieldRules(): readonly SensitiveFieldRule[] {
       reason: "Network evidence can expose exit IP and location details."
     },
     {
+      dataset: "launchLogs",
+      path: "runtime",
+      policy: "redacted",
+      reason: "Launch logs can expose runtime paths and local process metadata."
+    },
+    {
+      dataset: "launchLogs",
+      path: "failure.message",
+      policy: "redacted",
+      reason: "Failure messages can contain local paths or secret-bearing command context."
+    },
+    {
       dataset: "auditEvents",
       path: "payload",
       policy: "redacted",
