@@ -2214,7 +2214,7 @@ Related Commits:
 
 ### MP-034 Establish proxy management and check service
 
-Status: Proposed
+Status: Done
 
 Primary Module: Proxy Core
 
@@ -2243,23 +2243,32 @@ Acceptance:
 
 Discoveries:
 
-- MP-034/D1:
+- MP-034/D1: Proxy Core needs a management service over repository, checker, and operation sink ports so Automation API and Profile Core can compose proxy behavior without owning proxy rules.
+- MP-034/D2: Proxy Core can derive route evidence from configuration, but TCP connectivity and exit IP checks need endpoint-backed checker evidence before they are treated as verified.
+- MP-034/D3: Proxy Core bridge input should expose the Browser Bridge-consumable `id`, `mode`, and `endpoint` shape without importing Browser Bridge.
 
 Iterations:
 
-- MP-034/I1:
+- MP-034/I1: Added `ProxyManagementService`, `ProxyCheckerPort`, `ProxyOperationRecord`, operation sink, and in-memory repository helper.
+- MP-034/I2: Added create, update, delete, list, read, bind, unbind, read binding, and check service flows with public redacted proxy output.
+- MP-034/I3: Added default route-evidence check results that remain unverified when endpoint-backed TCP or exit IP evidence is missing.
+- MP-034/I4: Aligned `toProxyBridgeInput` with Browser Bridge proxy input shape while keeping Proxy Core free of Browser Bridge imports.
+- MP-034/I5: Added management contract and boundary tests for service ports, redaction, route evidence, checker-port evidence, and operation records.
 
 Risks:
 
 - MP-034/R1: Proxy checks can be mistaken for full browser network identity diagnostics if evidence labels are weak.
+- MP-034/R2: The current default checker does not open sockets or query public endpoints. Runtime or Automation composition must inject a checker port for verified TCP or exit IP evidence.
 
 Validation:
 
-- MP-034/V1:
+- MP-034/V1: Passed. `npm test` validates proxy schema, redaction, profile binding, route evidence, management service contracts, checker-port behavior, no execution-module imports, no browser-native network patching claims, backlog closeout rules, and existing module boundary tests.
 
 Follow-up Tasks:
 
-- MP-034/F1:
+- MP-034/F1: Future Automation API routes should compose `ProxyManagementService` instead of duplicating proxy validation or redaction.
+- MP-034/F2: Diagnostics runner should consume proxy check results as network evidence and keep unverified endpoint facts separate from browser-observed evidence.
+- MP-034/F3: Runtime Adapter or a dedicated composition layer should provide endpoint-backed TCP and exit IP checker ports when real network checks are enabled.
 
 Related Architecture Docs:
 
@@ -2268,7 +2277,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(proxy): establish management and checks MP-034`
 
 ### MP-035 Establish diagnostics runner integration
 
