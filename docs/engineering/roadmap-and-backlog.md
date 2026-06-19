@@ -2149,7 +2149,7 @@ Related Commits:
 
 ### MP-033 Establish Browser Storage operations
 
-Status: Proposed
+Status: Done
 
 Primary Module: Browser Storage
 
@@ -2178,23 +2178,30 @@ Acceptance:
 
 Discoveries:
 
-- MP-033/D1:
+- MP-033/D1: Live Browser Storage import, export, and clear operations need a runtime port boundary so Browser Storage can request running-profile storage work without importing Runtime Adapter implementation.
+- MP-033/D2: Snapshot listing should redact cookie values by default. Explicit secret export remains a future bounded path instead of the default read behavior.
+- MP-033/D3: Live operations must fail when no runtime port is provided; silently returning completed would weaken running MaskPilot profile session evidence.
 
 Iterations:
 
-- MP-033/I1:
+- MP-033/I1: Added `BrowserStorageRuntimePort`, `BrowserStorageActionResult`, `BrowserStorageService`, and an in-memory repository helper.
+- MP-033/I2: Added service flows for saving references, saving snapshots, listing redacted snapshots, importing live cookies, exporting live cookies into snapshots, and clearing selected storage areas.
+- MP-033/I3: Added redaction for site storage bundles and required live operations to use an active runtime port.
+- MP-033/I4: Added Browser Storage operation contract and boundary tests for runtime-port routing, redaction, snapshot behavior, and forbidden imports.
 
 Risks:
 
 - MP-033/R1: Browser Storage can become a fingerprint shortcut if cookies/session state are mixed into Fingerprint Core.
+- MP-033/R2: The current runtime port is a contract boundary only; concrete Runtime Adapter enforcement of active MaskPilot sessions lands in the runtime execution task.
 
 Validation:
 
-- MP-033/V1:
+- MP-033/V1: Passed. `npm test` validates Browser Storage operation contracts, live runtime-port requirements, redacted cookie and site storage values, no Runtime Adapter implementation imports, no Fingerprint Core imports, backlog closeout rules, and existing module boundary tests.
 
 Follow-up Tasks:
 
-- MP-033/F1:
+- MP-033/F1: Future Automation API routes should expose Browser Storage operations through module ports without duplicating Browser Storage rules.
+- MP-033/F2: Runtime Adapter implementation must enforce active MaskPilot profile sessions for Browser Storage live import, export, and clear requests.
 
 Related Architecture Docs:
 
@@ -2203,7 +2210,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(browser-storage): establish storage operations MP-033`
 
 ### MP-034 Establish proxy management and check service
 

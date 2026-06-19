@@ -114,6 +114,45 @@ export interface BrowserStorageRepository {
   readonly deleteByProfile: (profileId: BrowserStorageProfileId) => Promise<void>;
 }
 
+export interface BrowserStorageRuntimePort {
+  readonly importCookies: (profileId: BrowserStorageProfileId, cookies: readonly BrowserCookie[]) => Promise<void>;
+  readonly exportCookies: (profileId: BrowserStorageProfileId) => Promise<readonly BrowserCookie[]>;
+  readonly clear: (request: BrowserStorageActionPlan) => Promise<BrowserStorageActionResult>;
+}
+
+export interface BrowserStorageActionResult {
+  readonly planId: string;
+  readonly profileId: BrowserStorageProfileId;
+  readonly operation: BrowserStorageOperation;
+  readonly areas: readonly BrowserStorageArea[];
+  readonly status: "completed" | "failed";
+  readonly message?: string;
+}
+
+export interface BrowserStorageService {
+  readonly saveReference: (reference: BrowserStorageReference) => Promise<void>;
+  readonly saveSnapshot: (snapshot: CookieSnapshot) => Promise<CookieSnapshot>;
+  readonly listSnapshots: (profileId: BrowserStorageProfileId, options?: { readonly includeSecrets?: boolean }) => Promise<readonly CookieSnapshot[]>;
+  readonly importCookies: (input: {
+    readonly reference: BrowserStorageReference;
+    readonly cookies: readonly BrowserCookie[];
+    readonly snapshotId?: string;
+    readonly snapshotName?: string;
+    readonly requestedAt?: Date;
+  }) => Promise<BrowserStorageActionResult>;
+  readonly exportCookies: (input: {
+    readonly reference: BrowserStorageReference;
+    readonly snapshotId: string;
+    readonly snapshotName: string;
+    readonly requestedAt?: Date;
+  }) => Promise<CookieSnapshot>;
+  readonly clear: (input: {
+    readonly reference: BrowserStorageReference;
+    readonly areas: readonly BrowserStorageArea[];
+    readonly requestedAt?: Date;
+  }) => Promise<BrowserStorageActionResult>;
+}
+
 export function createBrowserStorageReference(input: {
   readonly id: BrowserStorageId;
   readonly profileId: BrowserStorageProfileId;
@@ -216,6 +255,124 @@ export function redactCookieSnapshot(snapshot: CookieSnapshot): CookieSnapshot {
   };
 }
 
+export function redactSiteStorageBundle(bundle: SiteStorageBundle): SiteStorageBundle {
+  return {
+    ...bundle,
+    localStorage: bundle.localStorage.map((entry) => ({ ...entry, value: "[REDACTED]" })),
+    sessionData: bundle.sessionData.map((entry) => ({ ...entry, value: "[REDACTED]", protection: "redact" }))
+  };
+}
+
+export function createInMemoryBrowserStorageRepository(): BrowserStorageRepository {
+  const references = new Map<BrowserStorageId, BrowserStorageReference>();
+  const snapshots = new Map<string, CookieSnapshot>();
+
+  return {
+    async saveReference(reference) {
+      references.set(reference.id, reference);
+    },
+    async readReference(id) {
+      return references.get(id);
+    },
+    async saveCookieSnapshot(snapshot) {
+      snapshots.set(snapshot.id, snapshot);
+    },
+    async listCookieSnapshots(profileId) {
+      return Array.from(snapshots.values()).filter((snapshot) => snapshot.profileId === profileId);
+    },
+    async deleteByProfile(profileId) {
+      for (const [id, snapshot] of snapshots.entries()) {
+        if (snapshot.profileId === profileId) {
+          snapshots.delete(id);
+        }
+      }
+
+      for (const [id, reference] of references.entries()) {
+        if (reference.profileId === profileId) {
+          references.delete(id);
+        }
+      }
+    }
+  };
+}
+
+export function createBrowserStorageService(input: {
+  readonly repository: BrowserStorageRepository;
+  readonly runtime?: BrowserStorageRuntimePort;
+}): BrowserStorageService {
+  return {
+    async saveReference(reference) {
+      await input.repository.saveReference(reference);
+    },
+    async saveSnapshot(snapshot) {
+      await input.repository.saveCookieSnapshot(snapshot);
+      return snapshot;
+    },
+    async listSnapshots(profileId, options = {}) {
+      const snapshots = await input.repository.listCookieSnapshots(profileId);
+      return options.includeSecrets ? snapshots : snapshots.map(redactCookieSnapshot);
+    },
+    async importCookies(request) {
+      assertBrowserStorageIsolation(request.reference, request.reference.profileId);
+      const runtime = requireRuntime(input.runtime, "import");
+      const plan = createBrowserStorageActionPlan({
+        operation: "import",
+        profileId: request.reference.profileId,
+        browserStorageId: request.reference.id,
+        areas: ["cookies"],
+        requestedAt: request.requestedAt ?? new Date()
+      });
+
+      await runtime.importCookies(request.reference.profileId, request.cookies);
+
+      if (request.snapshotId) {
+        await input.repository.saveCookieSnapshot(createCookieSnapshot({
+          id: request.snapshotId,
+          browserStorageId: request.reference.id,
+          profileId: request.reference.profileId,
+          name: request.snapshotName ?? "Imported cookies",
+          cookies: request.cookies,
+          now: request.requestedAt
+        }));
+      }
+
+      return actionResult(plan, "completed");
+    },
+    async exportCookies(request) {
+      assertBrowserStorageIsolation(request.reference, request.reference.profileId);
+      const runtime = requireRuntime(input.runtime, "export");
+      const cookies = await runtime.exportCookies(request.reference.profileId);
+      const snapshot = createCookieSnapshot({
+        id: request.snapshotId,
+        browserStorageId: request.reference.id,
+        profileId: request.reference.profileId,
+        name: request.snapshotName,
+        cookies,
+        now: request.requestedAt
+      });
+      await input.repository.saveCookieSnapshot(snapshot);
+      return snapshot;
+    },
+    async clear(request) {
+      assertBrowserStorageIsolation(request.reference, request.reference.profileId);
+      const runtime = requireRuntime(input.runtime, "clear");
+      const plan = createBrowserStorageActionPlan({
+        operation: "clear",
+        profileId: request.reference.profileId,
+        browserStorageId: request.reference.id,
+        areas: request.areas,
+        requestedAt: request.requestedAt ?? new Date()
+      });
+
+      if (request.areas.includes("cookies")) {
+        await input.repository.deleteByProfile(request.reference.profileId);
+      }
+
+      return runtime.clear(plan);
+    }
+  };
+}
+
 export function assertBrowserStorageIsolation(reference: BrowserStorageReference, profileId: BrowserStorageProfileId): void {
   if (reference.profileId !== profileId) {
     throw new BrowserStorageError("Browser Storage reference is attached to a different Profile.", [
@@ -242,4 +399,25 @@ function normalizeCookie(cookie: BrowserCookie): BrowserCookie {
     path: cookie.path?.trim(),
     url: cookie.url?.trim()
   };
+}
+
+function actionResult(plan: BrowserStorageActionPlan, status: BrowserStorageActionResult["status"], message?: string): BrowserStorageActionResult {
+  return {
+    planId: plan.id,
+    profileId: plan.profileId,
+    operation: plan.operation,
+    areas: plan.areas,
+    status,
+    message
+  };
+}
+
+function requireRuntime(runtime: BrowserStorageRuntimePort | undefined, operation: BrowserStorageOperation): BrowserStorageRuntimePort {
+  if (!runtime) {
+    throw new BrowserStorageError(`Browser Storage ${operation} operation requires an active runtime port.`, [
+      "live browser storage operations must route through a running MaskPilot profile session"
+    ]);
+  }
+
+  return runtime;
 }
