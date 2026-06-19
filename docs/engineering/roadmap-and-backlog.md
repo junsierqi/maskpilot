@@ -2547,7 +2547,7 @@ Related Commits:
 
 ### MP-039 Establish application composition root
 
-Status: Ready
+Status: Done
 
 Primary Module: Profile Core
 
@@ -2582,23 +2582,32 @@ Acceptance:
 
 Discoveries:
 
-- MP-039/D1:
+- MP-039/D1: The composition root belongs at an application edge under an approved module path, not as a new top-level module. `src/automation-api/composition.ts` keeps the stable Automation API contract separate from composition wiring.
+- MP-039/D2: Profile Core must remain free of Browser Bridge, Browser Carriers, Runtime Adapter, and Diagnostics imports. Composition wires those through `ProfileRuntimePort`.
+- MP-039/D3: Proxy state must use one shared Proxy Repository. A duplicate proxy store would let Bridge input drift from the managed proxy service state.
 
 Iterations:
 
-- MP-039/I1:
+- MP-039/I1: Added `createMaskPilotApplication`, `MaskPilotApplication`, seed resource helpers, in-memory repositories, Profile service, Browser Storage service, Proxy service, Runtime execution bridge, and Diagnostics runner wiring.
+- MP-039/I2: Implemented composed profile launch through Fingerprint Core data, Browser Storage reference, Proxy Core bridge input, Runtime Settings bridge input, Browser Bridge execution plan, Browser Carriers registry, Runtime Adapter execution bridge, and Diagnostics Runner.
+- MP-039/I3: Added composed profile stop and diagnostics listing helpers.
+- MP-039/I4: Added contract and boundary tests for seed, launch, diagnostics, stop, profile-driven references, no Desktop UI import, and no new top-level module concept.
+- MP-039/I5: Reworked proxy composition to use a single shared Proxy Repository for service management and Browser Bridge input.
 
 Risks:
 
 - MP-039/R1: A composition root can become an unofficial product module if it starts owning validation or schema decisions.
+- MP-039/R2: The composition root currently uses in-memory repositories and a simulated Chromium Runtime Adapter. Real process launch, durable storage, and concrete browser control remain follow-up work.
 
 Validation:
 
-- MP-039/V1:
+- MP-039/V1: Passed. `npm test` validates the application composition contract, profile resource seeding, profile launch through composed module ports, diagnostics report creation, profile stop, shared proxy repository behavior, no Desktop UI import, no new top-level module concept, backlog closeout rules, and existing module boundary tests.
 
 Follow-up Tasks:
 
-- MP-039/F1:
+- MP-039/F1: MP-040 should expose the composed services through local Automation API routes.
+- MP-039/F2: MP-041 should replace the minimal carrier registry with a concrete Browser Carriers registry baseline.
+- MP-039/F3: Future persistence work should replace in-memory repositories without moving product rules into Persistence Infrastructure.
 
 Related Architecture Docs:
 
@@ -2607,7 +2616,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(automation): establish application composition MP-039`
 
 ### MP-040 Expand Automation API service routes
 
