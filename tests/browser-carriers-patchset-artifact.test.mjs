@@ -3,16 +3,16 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
-const patchsetDirectory = join(process.cwd(), "browser", "chromium", "patchsets", "126");
+const patchsetDirectory = join(process.cwd(), "browser", "chromium", "patchsets", "chromium-122");
 const patchsetMetadataPath = join(patchsetDirectory, "patch-carriers.json");
 const patchsetMetadata = JSON.parse(readFileSync(patchsetMetadataPath, "utf8"));
 
 test("chromium patchset artifact uses version-scoped path", () => {
   assert.equal(existsSync(join(patchsetDirectory, "README.md")), true);
-  assert.equal(patchsetMetadata.versionScopedPathPattern, "browser/chromium/patchsets/{chromiumMajor}/");
+  assert.equal(patchsetMetadata.versionScopedPathPattern, "browser/chromium/patchsets/chromium-{chromiumMajor}/");
   assert.equal(patchsetMetadata.target.browserFamily, "chromium");
-  assert.equal(patchsetMetadata.target.majorVersion, 126);
-  assert.equal(patchsetMetadata.target.patchsetPath, "browser/chromium/patchsets/126/");
+  assert.equal(patchsetMetadata.target.majorVersion, 122);
+  assert.equal(patchsetMetadata.target.patchsetPath, "browser/chromium/patchsets/chromium-122/");
 });
 
 test("chromium patchset records include required ownership and evidence fields", () => {
@@ -28,7 +28,7 @@ test("chromium patchset records include required ownership and evidence fields",
     assert.equal(typeof record.runtimeAdapterImpact, "string");
     assert.equal(record.diagnosticsEvidence.length > 0, true);
     assert.equal(typeof record.reopenCondition, "string");
-    assert.equal(record.target.patchsetPath, "browser/chromium/patchsets/126/");
+    assert.equal(record.target.patchsetPath, "browser/chromium/patchsets/chromium-122/");
   }
 });
 

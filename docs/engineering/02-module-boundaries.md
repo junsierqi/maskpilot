@@ -128,10 +128,15 @@ Owns launch and runtime configuration.
 Responsibilities:
 
 - Browser version.
+- Chromium source root reference.
+- Chromium build output reference.
+- Product executable path.
 - Runtime path.
 - Launch args policy.
 - Headless and headful mode.
 - Extension policy.
+
+Chromium source roots, build output roots, and product executable paths are local configuration or profile-bound runtime configuration. They must not be hardcoded to a developer machine path in committed code or engineering docs.
 
 Runtime Settings does not own fingerprint data.
 
@@ -194,6 +199,8 @@ Browser Carriers are not a product data model.
 
 Browser Carriers are the implementation carriers for Browser Bridge decisions. They may execute patch, hook, inject, CDP, args, or proxy mechanisms only when Browser Bridge planned that behavior.
 
+Patch, hook, inject, CDP, args, and proxy describe execution mechanisms, not where the implementation lives. Any carrier category may include a Chromium-source implementation when early, native, worker, service worker, or cross-context coverage cannot be achieved reliably from runtime code alone.
+
 Expected source path:
 
 - `src/browser-carriers/`
@@ -223,6 +230,8 @@ Responsibilities:
 - Future Firefox or mobile adapter.
 
 Runtime Adapter executes plans created by Browser Bridge through Browser Carriers.
+
+Runtime Adapter must treat the MaskPilot-owned Chromium build as the product browser runtime. Automation frameworks and system browsers may be used as development or comparison adapters only; they do not satisfy product fingerprint acceptance.
 
 Does not own:
 

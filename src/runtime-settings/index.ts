@@ -11,6 +11,9 @@ export type RuntimeCarrierCategory = "patch" | "hook" | "inject" | "cdp" | "args
 export type RuntimeArgDecision = "allowed" | "blocked";
 
 export interface RuntimePathPolicy {
+  readonly chromiumSourceRoot?: string;
+  readonly chromiumBuildOutputRoot?: string;
+  readonly productExecutablePath?: string;
   readonly executablePath?: string;
   readonly userDataRoot: string;
   readonly downloadRoot: string;
@@ -207,6 +210,10 @@ function assertValidRuntimeSettings(settings: RuntimeSettings): void {
     settings.id.trim() ? undefined : "id is required",
     settings.paths.userDataRoot.trim() ? undefined : "paths.userDataRoot is required",
     settings.paths.downloadRoot.trim() ? undefined : "paths.downloadRoot is required",
+    optionalNonEmptyText("paths.chromiumSourceRoot", settings.paths.chromiumSourceRoot),
+    optionalNonEmptyText("paths.chromiumBuildOutputRoot", settings.paths.chromiumBuildOutputRoot),
+    optionalNonEmptyText("paths.productExecutablePath", settings.paths.productExecutablePath),
+    optionalNonEmptyText("paths.executablePath", settings.paths.executablePath),
     settings.browserMajorVersion === undefined || Number.isInteger(settings.browserMajorVersion)
       ? undefined
       : "browserMajorVersion must be an integer",
@@ -228,4 +235,8 @@ function matchesArgPolicy(arg: string, patterns: readonly string[]): boolean {
 
     return arg === pattern;
   });
+}
+
+function optionalNonEmptyText(path: string, value: string | undefined): string | undefined {
+  return value === undefined || value.trim() ? undefined : `${path} must not be empty when provided`;
 }

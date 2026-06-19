@@ -26,6 +26,9 @@ test("runtime settings owns launch policy without launching browsers", () => {
   const requiredTerms = [
     "BrowserTarget",
     "RuntimePathPolicy",
+    "chromiumSourceRoot",
+    "chromiumBuildOutputRoot",
+    "productExecutablePath",
     "RuntimeLaunchArgsPolicy",
     "RuntimeExtensionPolicy",
     "CertificateErrorPolicy",

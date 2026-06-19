@@ -14,10 +14,13 @@ const now = new Date("2026-01-01T00:00:00.000Z");
 const settings = createRuntimeSettings({
   id: "runtime-settings-1",
   profileId: "profile-1",
-  browserMajorVersion: 126,
+  browserMajorVersion: 122,
   mode: "headless",
   paths: {
-    executablePath: "C:/MaskPilot/chromium/chrome.exe",
+    chromiumSourceRoot: "local/chromium/src",
+    chromiumBuildOutputRoot: "local/chromium/src/out/MaskPilot",
+    productExecutablePath: "local/chromium/dist/chrome",
+    executablePath: "local/chromium/dist/chrome",
     userDataRoot: "C:/MaskPilot/profiles",
     downloadRoot: "C:/MaskPilot/downloads"
   },

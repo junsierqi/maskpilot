@@ -1307,7 +1307,7 @@ function buildLocalManagementResources(): readonly LocalManagementResourceBounda
     resourceBoundary("fingerprintTemplates", "Fingerprint Core", "/fingerprint-templates", "id", "fingerprint:read", undefined, "fingerprints", [], "fingerprint"),
     resourceBoundary("browserStorage", "Browser Storage", "/browser-storage", "id", "management:read", "management:write", "browserStorage", ["cookies.value", "sessionData.value"], "storage"),
     resourceBoundary("proxies", "Proxy Core", "/proxies", "id", "management:read", "management:write", "proxies", ["credentials.password"], "proxy"),
-    resourceBoundary("runtimeSettings", "Runtime Settings", "/runtime-settings", "id", "management:read", "management:write", "runtimeSettings", ["paths.executablePath", "paths.userDataRoot"], "settings"),
+    resourceBoundary("runtimeSettings", "Runtime Settings", "/runtime-settings", "id", "management:read", "management:write", "runtimeSettings", ["paths.chromiumSourceRoot", "paths.chromiumBuildOutputRoot", "paths.productExecutablePath", "paths.executablePath", "paths.userDataRoot"], "settings"),
     resourceBoundary("diagnostics", "Diagnostics Center", "/diagnostics", "id", "diagnostics:read", "diagnostics:run", "diagnosticReports", ["network", "cookies"], "diagnostics"),
     resourceBoundary("launchLogs", "Profile Core", "/launch-logs", "id", "management:read", undefined, "launchLogs", ["runtime.userDataDir"], "launch"),
     resourceBoundary("auditEvents", "Persistence Infrastructure", "/audit-events", "id", "management:read", undefined, "auditEvents", ["payload"], "audit")

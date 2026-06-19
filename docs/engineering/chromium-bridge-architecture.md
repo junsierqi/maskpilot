@@ -29,6 +29,10 @@ Runtime Adapter applies the execution plan to concrete Chromium launch, automati
 
 Diagnostics Center proves expected values against observed browser evidence.
 
+MaskPilot product runtime is a MaskPilot-owned Chromium build produced from source with MaskPilot Browser Carriers. System Chrome, third-party Chromium, Playwright bundled browsers, Puppeteer bundled browsers, or downloaded browser binaries may support development diagnostics and adapter tests, but they cannot satisfy product fingerprint acceptance.
+
+Chromium source roots, build output roots, and packaged product executable paths are local configuration. They must not be hardcoded into committed code or engineering docs.
+
 ## Minimum Bridge Contract
 
 Browser Bridge accepts profile-owned product inputs through explicit module boundaries:
@@ -88,8 +92,8 @@ Browser Carriers must not create an `ExecutionPlan`, select Bridge groups, valid
 ## Carrier Taxonomy
 
 - Patch: source or binary-level browser changes maintained as patchsets.
-- Hook: runtime interception inside browser-observable JavaScript or native paths.
-- Inject: script or context installation before page code can observe values.
+- Hook: runtime or Chromium-source interception inside browser-observable JavaScript or native paths.
+- Inject: runtime or Chromium-source script/context installation before page code can observe values.
 - CDP: Chrome DevTools Protocol controls used as runtime commands.
 - Args: Chromium launch arguments and feature flags.
 - Proxy: network exit and proxy behavior beyond JavaScript fingerprint fields.
@@ -152,6 +156,8 @@ Current desktop mapping:
 
 Patch carriers are allowed when runtime hooks cannot reliably cover early, native, worker, or encoding paths.
 
+Patch is not the only carrier category that can touch Chromium source. Hook and inject carriers can also be implemented inside Chromium source when the required coverage must happen before runtime script installation, inside Blink/V8/content/browser code, or across workers, service workers, isolated worlds, and native encoding paths. The carrier category describes the execution mechanism; the implementation location can be runtime-level, Chromium-source-level, or both.
+
 Current planned patch areas:
 
 - User agent and Client Hints native paths.
@@ -168,9 +174,9 @@ Patch carriers require:
 - Diagnostics evidence.
 - Reopen condition for Chromium upgrades.
 
-Patchset governance requires:
+Chromium-source carrier governance requires:
 
-- Version-scoped patchset path: `browser/chromium/patchsets/{chromiumMajor}/`.
+- Version-scoped patchset path: `browser/chromium/patchsets/chromium-{chromiumMajor}/`.
 - One patch carrier record per native capability.
 - Fingerprint Core owner field.
 - Browser Bridge group.
@@ -184,13 +190,31 @@ Patchset files must not live in Fingerprint Core, Profile Core, Browser Bridge, 
 
 Missing Chromium source or build artifacts are not vague blockers. Record them as unverified facts, including which verification command could not run and what artifact is missing.
 
-Current patchset artifact baseline:
+Chromium version policy:
 
-- Chromium 126 metadata path: `browser/chromium/patchsets/126/patch-carriers.json`.
-- Current native intent records: user agent and Client Hints native paths, WebGL and canvas native paths, font availability and worker navigator inheritance native paths.
+- MaskPilot supports multiple Chromium major versions through version-scoped patchset directories.
+- The currently known local verified baseline is Chromium 122, represented by `browser/chromium/patchsets/chromium-122/patch-carriers.json`.
+- Chromium 122 is not a permanent product lock. New Chromium major versions must get their own patchset directory, migration notes, build evidence, and diagnostics evidence.
 - Local metadata verification can pass through repository tests.
-- Chromium build verification is unverified until a Chromium source checkout and build output are present.
-- Runtime evidence verification is unverified until Runtime Adapter can launch a patched Chromium artifact and Diagnostics Center can observe the relevant browser values.
+- Chromium build verification is unverified for any version until the configured Chromium source checkout and build output are available.
+- Runtime evidence verification is unverified for any version until Runtime Adapter can launch the MaskPilot Chromium product executable and Diagnostics Center can observe the relevant browser values.
+
+Local Chromium path policy:
+
+- The repository may store example path templates, patchsets, overlay files, scripts, metadata, and package output rules.
+- The Chromium source checkout should normally live outside the MaskPilot repository.
+- Developer-specific values such as source root, build output root, depot tools root, and product executable path must be supplied by local configuration or Runtime Settings.
+- Committed code and engineering docs must not rely on a developer machine absolute path.
+- A local path may be mentioned in task validation only as local evidence, never as a portable architecture rule.
+
+Chromium upgrade rule:
+
+- Create a new patchset directory for the target Chromium major version.
+- Restore `maskpilot::` helper boundaries first, then restore Chromium call sites.
+- Keep Chromium native behavior as fallback.
+- Keep each source-level carrier file focused on one purpose.
+- Prefix new Chromium switches and build targets with `maskpilot`.
+- Record apply, build, runtime, diagnostics, conflict, and remaining issue evidence under the parent backlog task.
 
 ### Hook Carriers
 

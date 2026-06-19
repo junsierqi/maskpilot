@@ -25,6 +25,8 @@ Localized user documentation must live under `docs/user/<locale>`.
 - No carrier behavior without Browser Bridge planning.
 - No carrier mechanism may shape the fingerprint data model.
 - No carrier mechanism may bypass Browser Bridge.
+- No product fingerprint acceptance on system Chrome, third-party Chromium, Playwright bundled browsers, Puppeteer bundled browsers, or downloaded browser binaries. Product acceptance requires the MaskPilot-owned Chromium build path.
+- No hardcoded Chromium source root, build output root, or product executable path in committed code or engineering docs.
 - No Automation API shortcut may bypass Profile Core, Fingerprint Core, or Browser Bridge.
 - No new top-level concept without ownership review.
 - No completion claim without validation or explicit unverified status.
@@ -143,6 +145,8 @@ Carrier categories:
 - Args.
 - Proxy.
 
+Carrier categories do not define where code is implemented. Patch, hook, inject, CDP, args, and proxy may each be runtime-level or Chromium-source-level work depending on the required browser coverage. When early, native, worker, service worker, isolated-world, or cross-context behavior cannot be proven from runtime code, the carrier implementation must move into the MaskPilot-owned Chromium source/build path or remain unaccepted.
+
 Carrier names may appear in execution plans, diagnostics evidence, and runtime logs. They must not become product-level data models.
 
 Adding a carrier behavior requires:
@@ -153,6 +157,14 @@ Adding a carrier behavior requires:
 - Diagnostics evidence.
 - Test or validation path.
 - Backlog task update.
+
+Chromium-source carrier work also requires:
+
+- Version-scoped patchset artifact under `browser/chromium/patchsets/chromium-{chromiumMajor}/`.
+- Local Chromium source root supplied through local configuration or Runtime Settings, not a committed absolute path.
+- Build output evidence from the MaskPilot Chromium build.
+- Runtime evidence from the MaskPilot Chromium product executable.
+- Reopen condition for Chromium upgrades.
 
 Source directories under `src/` should follow official module names in kebab-case unless a shorter approved path is documented in module boundaries.
 
@@ -181,6 +193,7 @@ Automation may expose:
 Automation must not:
 
 - Launch non-MaskPilot browsers as the product path.
+- Treat automation framework bundled browsers as accepted product runtime evidence.
 - Expose raw CDP as a stable public contract without a separate approved decision.
 - Bypass Profile Core, Fingerprint Core, Browser Bridge or Diagnostics Center.
 - Hide security or audit risks.

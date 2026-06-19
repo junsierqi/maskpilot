@@ -21,7 +21,7 @@ test("patchset governance requires ownership, bridge, runtime, diagnostics, and 
 });
 
 test("patchset governance requires version-scoped patchset paths", () => {
-  assert.equal(source.includes("browser/chromium/patchsets/{chromiumMajor}/"), true);
+  assert.equal(source.includes("browser/chromium/patchsets/chromium-{chromiumMajor}/"), true);
   assert.equal(source.includes("target.patchsetPath must include the Chromium major version"), true);
 });
 

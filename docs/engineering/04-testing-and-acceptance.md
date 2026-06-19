@@ -66,6 +66,9 @@ Validate:
 Validate:
 
 - Browser version selection.
+- Chromium source root reference validation.
+- Chromium build output reference validation.
+- Product executable path validation.
 - Runtime path validation.
 - Launch args allowlist and denylist.
 - Extension policy.
@@ -92,12 +95,15 @@ Validate:
 - Args carrier behavior.
 - Proxy carrier behavior.
 - Carrier evidence emission.
+- Whether a carrier is runtime-level, Chromium-source-level, or both.
+- Version-scoped Chromium patchset artifacts when source-level behavior is required.
 
 ### Runtime Adapter
 
 Validate:
 
-- Browser launch.
+- MaskPilot-owned Chromium product browser launch.
+- Local source/build path discovery when Chromium-source validation is required.
 - Runtime discovery.
 - CDP attach.
 - Automation framework attach.
@@ -222,6 +228,8 @@ Fingerprint-related work must show:
 - Diagnostics Center evidence plan.
 - UI or Automation API exposure only after the previous items are clear.
 - Regression tests or the closest practical validation.
+
+Product fingerprint acceptance requires browser observations from a MaskPilot-owned Chromium build produced from source with the relevant Browser Carrier implementations. System Chrome, third-party Chromium, Playwright bundled browsers, Puppeteer bundled browsers, or downloaded browser binaries can support development diagnostics, but they cannot make a fingerprint behavior accepted.
 
 UI presence alone does not complete fingerprint behavior.
 

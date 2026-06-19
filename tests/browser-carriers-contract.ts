@@ -71,7 +71,7 @@ buildFingerprintRuntimeScriptManifest() satisfies RuntimeScriptManifest;
 createRuntimeScriptPayload(plan.requirements[0]) satisfies RuntimeScriptPayload;
 
 const patchRecord: ChromiumPatchCarrierRecord = {
-  id: "patch-ua-native-126",
+  id: "patch-ua-native-122",
   capability: "User agent and browser version",
   fingerprintOwner: "Fingerprint Core",
   bridgeGroup: "Identity Bridge",
@@ -80,8 +80,8 @@ const patchRecord: ChromiumPatchCarrierRecord = {
   reopenCondition: "Reopen when Chromium changes UA or Client Hints native behavior.",
   target: {
     browserFamily: "chromium",
-    majorVersion: 126,
-    patchsetPath: "browser/chromium/patchsets/126/"
+    majorVersion: 122,
+    patchsetPath: "browser/chromium/patchsets/chromium-122/"
   },
   verification: [
     {

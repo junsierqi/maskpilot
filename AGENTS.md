@@ -79,6 +79,9 @@ For multi-session or exploratory work, keep the same `MP-000` task and record di
 - Browser Bridge owns the browser boundary, bridge contract, mapping, and orchestration from product configuration to browser execution.
 - ExecutionPlan is a Browser Bridge output artifact, not the definition of Browser Bridge itself.
 - Browser Carriers are the implementation carriers selected by Browser Bridge.
+- MaskPilot product runtime is a MaskPilot-owned Chromium build produced from source with MaskPilot Browser Carriers. System Chrome, third-party Chromium, Playwright bundled browsers, Puppeteer bundled browsers, or downloaded browser binaries may be development aids only; they cannot satisfy product fingerprint acceptance.
+- Chromium source roots, build output roots, and product executable paths are local configuration. Do not hardcode developer machine paths in committed code or engineering docs.
+- Patch, hook, inject, CDP, args, and proxy are carrier mechanisms. Any carrier may have a Chromium-source implementation when early, native, worker, service worker, or cross-context coverage requires it.
 - Browser Carriers must not bypass Browser Bridge or shape Fingerprint Core data.
 - Runtime Adapter owns concrete runtime integration.
 - Diagnostics Center owns evidence and acceptance.

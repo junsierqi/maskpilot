@@ -3473,3 +3473,149 @@ Related Architecture Docs:
 Related Commits:
 
 - `feat(desktop-ui): wire live projection adapter MP-052`
+
+### MP-053 Clarify MaskPilot-owned Chromium build architecture
+
+Status: Done
+
+Primary Module: Governance
+
+Affected Modules:
+
+- Governance
+- Runtime Settings
+- Browser Bridge
+- Browser Carriers
+- Runtime Adapter
+- Diagnostics Center
+
+Source:
+
+- Maintainer clarified that MaskPilot must build and launch its own Chromium browser from source, not treat third-party or framework-provided browser binaries as the product runtime.
+- Maintainer clarified that local Chromium 122 is only a previously verified baseline, not a permanent product lock, and future Chromium major versions must be supported through version-scoped migration and verification.
+- Maintainer clarified that patch is not the only carrier category that may touch Chromium source; hook and inject carriers may also require Chromium-source implementation when runtime-only coverage is insufficient.
+
+Goal:
+
+Make the MaskPilot-owned Chromium source/build/product-runtime path explicit in governance, architecture, Browser Bridge/Carriers design, Runtime Settings boundaries, patchset artifacts, and automated validation without hardcoding developer machine paths or locking the project to Chromium 122.
+
+Acceptance:
+
+- MP-053/A1: Governance and architecture docs state that product fingerprint acceptance requires a MaskPilot-owned Chromium build produced from source.
+- MP-053/A2: Governance and acceptance docs reject system Chrome, third-party Chromium, Playwright bundled browsers, Puppeteer bundled browsers, and downloaded browser binaries as product fingerprint acceptance evidence.
+- MP-053/A3: Runtime Settings owns local Chromium source root, build output root, and product executable references without hardcoded developer machine paths.
+- MP-053/A4: Browser Bridge/Carriers docs state that patch, hook, inject, CDP, args, and proxy are carrier mechanisms, and that hook or inject carriers may also require Chromium-source implementation.
+- MP-053/A5: Patchset artifacts use a version-scoped multi-version pattern and record Chromium 122 only as the current verified baseline, not as a permanent product lock.
+- MP-053/A6: Automated tests enforce the owned Chromium build rule, local path rule, carrier/source distinction, and version-scoped patchset baseline.
+
+Discoveries:
+
+- MP-053/D1: The previous architecture allowed future agents to treat Runtime Adapter, Playwright, Puppeteer, or system Chrome as the product browser path because the MaskPilot-owned Chromium build requirement was not explicit enough.
+- MP-053/D2: The previous patchset artifact baseline used Chromium 126 metadata, which conflicted with the local verified Chromium 122 source baseline and could be misread as a product version lock.
+- MP-053/D3: The old project recorded a Chromium 122 patch queue and upgrade playbook showing that patchsets are version-scoped migration artifacts and future Chromium major versions need separate apply, build, runtime, and diagnostics evidence.
+- MP-053/D4: Source-level implementation is not limited to patch carriers. Hook and inject carriers may also need Chromium-source implementation for early, native, worker, service worker, isolated-world, or cross-context coverage.
+
+Iterations:
+
+- MP-053/I1: Updated `AGENTS.md`, `CONTRIBUTING.md`, and core engineering docs with the MaskPilot-owned Chromium build rule and non-product browser rejection.
+- MP-053/I2: Updated Runtime Settings boundaries and contract fields for local Chromium source root, build output root, and product executable references.
+- MP-053/I3: Updated Browser Bridge/Carriers architecture to distinguish carrier mechanisms from implementation location and to define multi-version Chromium patchset policy.
+- MP-053/I4: Replaced the misleading Chromium 126 patchset artifact baseline with a Chromium 122 current-baseline artifact using the multi-version `chromium-{major}` path pattern.
+- MP-053/I5: Added governance tests for product runtime ownership, local path rules, carrier/source distinction, and version-scoped patchset policy.
+
+Risks:
+
+- MP-053/R1: Chromium source patch files and scripts from the previous implementation are not migrated yet. They require a follow-up task with apply, build, runtime, and diagnostics evidence.
+- MP-053/R2: Runtime Adapter still needs a concrete product-launch adapter for the MaskPilot Chromium executable before runtime evidence can pass.
+- MP-053/R3: Chromium 122 evidence from the previous implementation is informative but not accepted for the clean repository until migrated patches are applied and verified through the new task ledger.
+
+Validation:
+
+- MP-053/V1: Passed. `npm test` validates the MaskPilot-owned Chromium product runtime rule, rejection of non-product browser binaries for fingerprint acceptance, Runtime Settings Chromium path ownership, carrier mechanism versus source implementation distinction, version-scoped `chromium-{major}` patchset policy, and the Chromium 122 current-baseline artifact.
+
+Follow-up Tasks:
+
+- MP-053/F1: Add a follow-up task to migrate the previous Chromium 122 patch queue, overlay files, local path examples, build scripts, package scripts, and runtime verification scripts into the new module and governance structure.
+- MP-053/F2: Add a later task to implement Runtime Adapter launch support for the MaskPilot Chromium product executable and collect Diagnostics Center runtime evidence.
+- MP-053/F3: Add a later task to define the Chromium major-version upgrade workflow as executable scripts and validation records.
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `CONTRIBUTING.md`
+- `docs/engineering/00-project-charter.md`
+- `docs/engineering/01-architecture-overview.md`
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/chromium-bridge-architecture.md`
+
+Related Commits:
+
+- `docs(architecture): clarify owned chromium build MP-053`
+
+### MP-054 Migrate Chromium 122 source carrier assets
+
+Status: Ready
+
+Primary Module: Browser Carriers
+
+Affected Modules:
+
+- Browser Carriers
+- Browser Bridge
+- Runtime Settings
+- Runtime Adapter
+- Diagnostics Center
+- Governance
+
+Source:
+
+- MP-053 clarified that MaskPilot product runtime is a MaskPilot-owned Chromium build produced from source.
+- The previous implementation contains a Chromium 122 patch queue, overlay component, local path examples, build scripts, package scripts, and runtime verification scripts that must be migrated into the clean repository under the current architecture and documentation rules.
+
+Goal:
+
+Migrate the Chromium 122 source carrier assets into the new repository without hardcoding developer machine paths, without turning reference history into public product history, and without claiming runtime acceptance before apply, build, launch, and diagnostics evidence exists.
+
+Acceptance:
+
+- MP-054/A1: Chromium 122 patch files and series are migrated under `browser/chromium/patchsets/chromium-122/`.
+- MP-054/A2: MaskPilot Chromium overlay files are migrated under the approved browser Chromium workspace path and remain focused on `maskpilot::` helper boundaries.
+- MP-054/A3: Cross-platform local path examples and Chromium scripts are migrated without committed developer-specific absolute paths.
+- MP-054/A4: Patch metadata records are updated to reference migrated patch files and source-level carrier coverage.
+- MP-054/A5: Validation includes repository tests, patch apply check against the configured Chromium 122 source tree when available, Chromium build command evidence when available, and explicit unverified reasons for any unavailable local source/build/runtime evidence.
+- MP-054/A6: No migrated asset introduces a new top-level product module, bypasses Browser Bridge, or turns carrier mechanisms into Fingerprint Core data.
+
+Discoveries:
+
+- MP-054/D1: pending
+
+Iterations:
+
+- MP-054/I1: pending
+
+Risks:
+
+- MP-054/R1: Local Chromium source path and toolchain availability vary by developer machine, so path discovery and build validation must remain configurable.
+- MP-054/R2: Patch files may not apply cleanly if the local Chromium 122 tree differs from the previously verified checkout.
+- MP-054/R3: Passing patch apply or Chromium build checks does not complete fingerprint acceptance without Runtime Adapter launch and Diagnostics Center browser observations.
+
+Validation:
+
+- MP-054/V1: pending
+
+Follow-up Tasks:
+
+- MP-054/F1: After migration, add Runtime Adapter support for launching the MaskPilot Chromium product executable and collecting Diagnostics Center observations.
+- MP-054/F2: After Chromium 122 migration is stable, define and test the first newer Chromium major-version migration.
+
+Related Architecture Docs:
+
+- `docs/engineering/chromium-bridge-architecture.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- pending

@@ -128,6 +128,10 @@ Do not create alias directories such as `carrier-layer/`, `carrier/`, `carriers/
 - Keep changes scoped to the task.
 - Prefer existing architecture, naming, tools, and test patterns.
 - Do not introduce new frameworks or broad abstractions unless required.
+- Treat MaskPilot product runtime as a MaskPilot-owned Chromium build produced from source with MaskPilot Browser Carriers.
+- Do not use system Chrome, third-party Chromium, Playwright bundled browsers, Puppeteer bundled browsers, or downloaded browser binaries as product fingerprint acceptance evidence.
+- Keep Chromium source roots, build output roots, and product executable paths in local configuration or runtime settings; do not hardcode developer machine paths in committed code or engineering docs.
+- Treat patch, hook, inject, CDP, args, and proxy as carrier mechanisms. Any carrier may require a Chromium-source implementation when early, native, worker, service worker, or cross-context coverage requires it.
 - Do not let UI own business logic.
 - Do not let carrier mechanisms shape the fingerprint data model.
 - Treat Browser Carriers as the implementation carriers selected by Browser Bridge, not as an independent product path.

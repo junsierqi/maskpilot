@@ -51,7 +51,7 @@ export interface ChromiumPatchCarrierRecord {
 export interface ChromiumPatchsetGovernance {
   readonly module: "Browser Carriers";
   readonly carrierKind: "patch";
-  readonly versionScopedPathPattern: "browser/chromium/patchsets/{chromiumMajor}/";
+  readonly versionScopedPathPattern: "browser/chromium/patchsets/chromium-{chromiumMajor}/";
   readonly records: readonly ChromiumPatchCarrierRecord[];
 }
 
@@ -257,7 +257,7 @@ export function buildChromiumPatchsetGovernance(
   return {
     module: "Browser Carriers",
     carrierKind: "patch",
-    versionScopedPathPattern: "browser/chromium/patchsets/{chromiumMajor}/",
+    versionScopedPathPattern: "browser/chromium/patchsets/chromium-{chromiumMajor}/",
     records
   };
 }

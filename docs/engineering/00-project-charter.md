@@ -6,11 +6,14 @@ MaskPilot is a local-first, profile-driven fingerprint browser platform for cont
 
 The project goal is not to collect unrelated tricks. The goal is to build a maintainable system where fingerprint data, browser execution, browser storage data, automation, diagnostics, and UI are separated by clear ownership.
 
+MaskPilot is also a browser distribution project. The product runtime is a MaskPilot-owned Chromium build produced from source with MaskPilot Browser Carriers. System Chrome, third-party Chromium, Playwright bundled browsers, Puppeteer bundled browsers, and downloaded browser binaries may be used for development diagnostics, but they are not the accepted product runtime for fingerprint behavior.
+
 ## Product Direction
 
 MaskPilot should support:
 
 - Profile-based browser identity management.
+- MaskPilot-owned Chromium source build, patchset management, build output packaging, and runtime launch.
 - Coherent fingerprint configuration and validation.
 - Isolated Browser Storage, including cookies and local browser data.
 - Proxy and network exit configuration.
@@ -87,7 +90,8 @@ These names are stable architecture vocabulary. New work must classify itself un
 - Browser Bridge is the browser boundary and bridge contract. It translates profile-owned configuration into browser execution through Browser Carriers.
 - Browser Carriers are the implementation carriers selected by Browser Bridge. They execute mechanisms and do not own product data.
 - Browser Carriers must not bypass Browser Bridge, reverse-drive Fingerprint Core schema, or become a product-level control model.
-- Runtime Adapter integrates concrete runtimes and automation frameworks.
+- Patch, hook, inject, CDP, args, and proxy are carrier mechanisms. Any carrier may have a Chromium-source implementation when early, native, worker, service worker, or cross-context coverage requires it.
+- Runtime Adapter integrates concrete runtimes and automation frameworks, but product fingerprint acceptance requires the MaskPilot-owned Chromium build path.
 - Diagnostics Center is the acceptance gate, not just a log viewer.
 - Desktop UI renders projections. It does not own business logic.
 - Automation API must not bypass Profile Core, Fingerprint Core, or Browser Bridge.

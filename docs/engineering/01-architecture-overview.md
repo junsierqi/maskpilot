@@ -42,6 +42,9 @@ MaskPilot
 │
 ├─ Runtime Settings
 │  ├─ Browser Version
+│  ├─ Chromium Source Root
+│  ├─ Chromium Build Output
+│  ├─ Product Executable Path
 │  ├─ Runtime Path
 │  ├─ Launch Args Policy
 │  ├─ Headless / Headful
@@ -60,6 +63,13 @@ MaskPilot
 │  ├─ CDP Carrier
 │  ├─ Args Carrier
 │  └─ Proxy Carrier
+│
+├─ MaskPilot Chromium
+│  ├─ Chromium Source Checkout
+│  ├─ Version-Scoped Patchsets
+│  ├─ Carrier Source Implementations
+│  ├─ Build Output
+│  └─ Packaged Product Browser
 │
 ├─ Runtime Adapter
 │  ├─ Chromium Adapter
@@ -127,10 +137,13 @@ Browser Bridge
 Browser Carriers
   |
   v
+MaskPilot Chromium Source / Build / Product Browser
+  |
+  v
 Runtime Adapter
   |
   v
-Browser Process
+MaskPilot Chromium Process
   |
   v
 Diagnostics Center
@@ -149,10 +162,13 @@ Browser Bridge
   bridges profile-owned configuration into browser execution through mapping, orchestration and carrier selection
 
 Browser Carriers
-  implement the Browser Bridge plan through patch, hook, inject, CDP, args or proxy mechanisms
+  implement the Browser Bridge plan through patch, hook, inject, CDP, args or proxy mechanisms; any carrier may require Chromium-source implementation when runtime-only coverage is insufficient
+
+MaskPilot Chromium
+  is the product browser runtime built from source with MaskPilot carrier implementations
 
 Runtime Adapter
-  applies the plan to a concrete browser runtime or automation framework
+  launches or attaches to the MaskPilot-owned Chromium build and may use automation frameworks as integration aids
 
 Diagnostics Center
   proves expected behavior, reports actual evidence and records gaps
@@ -173,6 +189,8 @@ Browser Carriers are the implementation carriers selected by Browser Bridge. The
 Runtime Adapter performs concrete launch, attach, injection, and runtime integration.
 
 Diagnostics Center verifies whether the expected identity and runtime state are true in the browser.
+
+System Chrome, third-party Chromium, Playwright bundled browsers, Puppeteer bundled browsers, or downloaded browser binaries are not product fingerprint acceptance targets. They may be used only for development diagnostics, adapter tests, or comparison runs.
 
 ## Profile Composition
 
@@ -214,7 +232,7 @@ Carrier Selection
 Runtime Adapter Application
   |
   v
-Browser Evidence
+MaskPilot Chromium Evidence
   |
   v
 Diagnostics Report
@@ -335,3 +353,4 @@ Infrastructure modules such as Persistence Infrastructure may be used by product
 - Do not treat diagnostic-only observations as completed product behavior.
 - Do not add a new top-level module for a UI grouping or implementation detail.
 - Do not let Automation API launch or control a non-MaskPilot browser path that bypasses MaskPilot Profile behavior.
+- Do not accept third-party or system browser evidence as product fingerprint acceptance.
