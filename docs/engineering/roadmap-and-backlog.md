@@ -2084,7 +2084,7 @@ Related Commits:
 
 ### MP-032 Establish profile application service
 
-Status: Proposed
+Status: Done
 
 Primary Module: Profile Core
 
@@ -2117,23 +2117,26 @@ Acceptance:
 
 Discoveries:
 
-- MP-032/D1:
+- MP-032/D1: Profile application service can coordinate lifecycle through repository, runtime, and operation sink ports without importing Browser Bridge, Runtime Adapter, Browser Carriers, or Diagnostics Center implementations.
+- MP-032/D2: Operation records provide audit/launch-log-ready coordination inside Profile Core while concrete persistence and diagnostics interpretation remain outside the module.
 
 Iterations:
 
-- MP-032/I1:
+- MP-032/I1: Added Profile application service, runtime port, operation sink, create/read/update/delete, launch, stop, and status reconciliation methods.
+- MP-032/I2: Added tests for lifecycle orchestration ports, module boundary preservation, launch/stop flows, operation records, and status reconciliation.
 
 Risks:
 
-- MP-032/R1: Profile service orchestration can blur ownership if it starts validating fingerprint schema, carrier behavior, or diagnostics acceptance directly.
+- MP-032/R1: Profile service orchestration can blur ownership if it starts validating fingerprint schema, carrier behavior, or diagnostics acceptance directly. Current service uses ports and does not import execution or diagnostics modules.
 
 Validation:
 
-- MP-032/V1:
+- MP-032/V1: Passed. `npm test` validates Profile application service contracts, lifecycle transitions, operation recording, status reconciliation, no forbidden implementation imports, no ExecutionPlan ownership, backlog closeout rules, and existing module boundary tests.
 
 Follow-up Tasks:
 
-- MP-032/F1:
+- MP-032/F1: Future composition should connect the service ports to Persistence, Browser Bridge, Runtime Adapter, and Diagnostics without moving their rules into Profile Core.
+- MP-032/F2: Audit event and launch log persistence should consume operation records through an external composition layer.
 
 Related Architecture Docs:
 
@@ -2142,7 +2145,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(profile): establish application service MP-032`
 
 ### MP-033 Establish Browser Storage operations
 

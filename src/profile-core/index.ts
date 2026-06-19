@@ -93,6 +93,33 @@ export interface ProfileRepository {
   readonly delete: (id: ProfileId) => Promise<void>;
 }
 
+export interface ProfileOperationSink {
+  readonly record: (operation: ProfileOperationRecord) => Promise<void>;
+}
+
+export interface ProfileRuntimePort {
+  readonly launch: (intent: ProfileLaunchIntent) => Promise<{ readonly status: "running" | "failed"; readonly message?: string; readonly errorCode?: string }>;
+  readonly stop: (intent: ProfileStopIntent) => Promise<{ readonly status: "stopped" | "failed"; readonly message?: string; readonly errorCode?: string }>;
+  readonly status: (profileId: ProfileId) => Promise<ProfileLifecycleStatus | undefined>;
+}
+
+export interface ProfileApplicationService {
+  readonly create: (input: CreateProfileInput) => Promise<Profile>;
+  readonly read: (id: ProfileId) => Promise<Profile | undefined>;
+  readonly update: (id: ProfileId, input: UpdateProfileInput) => Promise<Profile>;
+  readonly delete: (id: ProfileId) => Promise<void>;
+  readonly launch: (id: ProfileId, requestedAt?: Date) => Promise<Profile>;
+  readonly stop: (id: ProfileId, requestedAt?: Date) => Promise<Profile>;
+  readonly reconcileStatus: (id: ProfileId, checkedAt?: Date) => Promise<Profile | undefined>;
+}
+
+export interface ProfileApplicationServiceOptions {
+  readonly profiles: ProfileRepository;
+  readonly runtime?: ProfileRuntimePort;
+  readonly operations?: ProfileOperationSink;
+  readonly operationId?: (kind: ProfileOperationKind, profileId: ProfileId, now: Date) => string;
+}
+
 export class ProfileValidationError extends Error {
   constructor(
     message: string,
@@ -238,6 +265,100 @@ export async function updateProfileRecord(
 
 export async function deleteProfileRecord(repository: ProfileRepository, profileId: ProfileId): Promise<void> {
   await repository.delete(profileId);
+}
+
+export function createProfileApplicationService(options: ProfileApplicationServiceOptions): ProfileApplicationService {
+  const operationId = options.operationId ?? ((kind, profileId, now) => `${profileId}:${kind}:${now.toISOString()}`);
+
+  async function record(profile: Profile, kind: ProfileOperationKind, now: Date, message?: string, errorCode?: string): Promise<void> {
+    await options.operations?.record(createProfileOperationRecord({
+      id: operationId(kind, profile.id, now),
+      profile,
+      kind,
+      message,
+      errorCode,
+      now
+    }));
+  }
+
+  async function requireProfile(id: ProfileId): Promise<Profile> {
+    const profile = await options.profiles.read(id);
+
+    if (!profile) {
+      throw new ProfileValidationError("Profile does not exist.", ["profile must exist"]);
+    }
+
+    return profile;
+  }
+
+  return {
+    async create(input) {
+      const profile = await createProfileRecord(options.profiles, input);
+      await record(profile, "create", input.now ?? profile.createdAt);
+      return profile;
+    },
+    async read(id) {
+      return options.profiles.read(id);
+    },
+    async update(id, input) {
+      return updateProfileRecord(options.profiles, id, input);
+    },
+    async delete(id) {
+      await deleteProfileRecord(options.profiles, id);
+    },
+    async launch(id, requestedAt = new Date()) {
+      const profile = await requireProfile(id);
+      const intent = createProfileLaunchIntent(profile, requestedAt);
+      const starting = markProfileStarting(profile, requestedAt);
+      await options.profiles.update(starting);
+      await record(starting, "launch", requestedAt, "Profile launch requested.");
+      const result = await options.runtime?.launch(intent);
+
+      if (result?.status === "failed") {
+        const failed = markProfileFailed(starting, requestedAt);
+        await options.profiles.update(failed);
+        await record(failed, "failure", requestedAt, result.message, result.errorCode);
+        return failed;
+      }
+
+      const running = markProfileRunning(starting, requestedAt);
+      await options.profiles.update(running);
+      await record(running, "launch", requestedAt, result?.message);
+      return running;
+    },
+    async stop(id, requestedAt = new Date()) {
+      const profile = await requireProfile(id);
+      const intent = createProfileStopIntent(profile, requestedAt);
+      const stopping = markProfileStopping(profile, requestedAt);
+      await options.profiles.update(stopping);
+      await record(stopping, "stop", requestedAt, "Profile stop requested.");
+      const result = await options.runtime?.stop(intent);
+
+      if (result?.status === "failed") {
+        const failed = markProfileFailed(stopping, requestedAt);
+        await options.profiles.update(failed);
+        await record(failed, "failure", requestedAt, result.message, result.errorCode);
+        return failed;
+      }
+
+      const stopped = markProfileStopped(stopping, requestedAt);
+      await options.profiles.update(stopped);
+      await record(stopped, "stop", requestedAt, result?.message);
+      return stopped;
+    },
+    async reconcileStatus(id, checkedAt = new Date()) {
+      const profile = await options.profiles.read(id);
+      const status = await options.runtime?.status(id);
+
+      if (!profile || !status || profile.status === status) {
+        return profile;
+      }
+
+      const updated = updateProfile(profile, { status, now: checkedAt });
+      await options.profiles.update(updated);
+      return updated;
+    }
+  };
 }
 
 export function assertValidProfile(profile: Profile): void {
