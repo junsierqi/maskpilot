@@ -2,7 +2,10 @@ import { createExecutionPlan } from "../src/browser-bridge/index.js";
 import { createCarrierResult, type CarrierExecutionResult } from "../src/browser-carriers/index.js";
 import {
   buildDiagnosticReport,
+  buildBrowserObservationProbes,
+  createBrowserObservation,
   type BrowserObservation,
+  type BrowserObservationProbe,
   type DiagnosticReport,
   type DiagnosticViewModel,
   toDiagnosticViewModel
@@ -40,6 +43,19 @@ const carrierResults: readonly CarrierExecutionResult[] = [
     actualValue: firstRequirement.expectedValue
   })
 ];
+const probes = buildBrowserObservationProbes(plan);
+const firstProbe = probes[0];
+
+if (!firstProbe) {
+  throw new Error("expected at least one probe");
+}
+
+const generatedObservation = createBrowserObservation(firstProbe, {
+  actualValue: firstProbe.expectedValue
+});
+
+probes satisfies readonly BrowserObservationProbe[];
+generatedObservation satisfies BrowserObservation;
 
 const observations: readonly BrowserObservation[] = [
   {

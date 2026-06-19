@@ -3209,7 +3209,7 @@ Related Commits:
 
 ### MP-049 Add browser observation diagnostics probes
 
-Status: Proposed
+Status: Done
 
 Primary Module: Diagnostics Center
 
@@ -3238,23 +3238,32 @@ Acceptance:
 
 Discoveries:
 
-- MP-049/D1:
+- MP-049/D1: Diagnostics Center can derive browser observation probes from Browser Bridge requirements without importing product configuration modules.
+- MP-049/D2: Explicit probe categories are needed so current desktop fingerprint evidence remains explainable across identity, Client Hints, language, timezone, screen/DPR, hardware, graphics, canvas/audio, font/text, media, network, workers, and automation surfaces.
+- MP-049/D3: Browser observations need comparison metadata because passed, failed, missing, unsupported, diagnostic-only, and explicit-status observations have different acceptance meanings.
 
 Iterations:
 
-- MP-049/I1:
+- MP-049/I1: Added browser observation probe records, probe categories, observation comparisons, and probe generation from `ExecutionPlan`.
+- MP-049/I2: Added `createBrowserObservation` to compare expected and actual browser values, classify match, mismatch, missing, diagnostic-only, unsupported, or provided observations, and redact diagnostic values.
+- MP-049/I3: Updated diagnostic report construction to normalize observed evidence while preserving planned configuration, carrier evidence, observed evidence, and operational evidence sections.
+- MP-049/I4: Updated Diagnostic View Model rows to include expected values for observed evidence when available.
+- MP-049/I5: Added Diagnostics Center tests for probe records, category coverage, comparison outcomes, evidence section separation, and no product-module ownership drift.
+- MP-049/I6: Updated the Fingerprint Implementation Matrix with the diagnostics evidence baseline and acceptance meaning.
 
 Risks:
 
 - MP-049/R1: Diagnostics can create false confidence if probe definitions are broad but not tied to concrete surface expectations.
+- MP-049/R2: Probe definitions are now present, but real browser collection still needs Runtime Adapter and Automation API wiring before observations can be gathered automatically.
 
 Validation:
 
-- MP-049/V1:
+- MP-049/V1: Passed. `npm test` validates browser observation probe records, current desktop probe categories, comparison outcomes, redaction, evidence section separation, acceptance rules, no product-module imports in Diagnostics Center, and existing repository tests.
 
 Follow-up Tasks:
 
-- MP-049/F1:
+- MP-049/F1: A later Runtime Adapter task should collect real browser observations for the probe records.
+- MP-049/F2: A later Automation API task should expose diagnostics probe runs through bounded profile diagnostics APIs.
 
 Related Architecture Docs:
 
@@ -3263,7 +3272,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(diagnostics): add browser observation probes MP-049`
 
 ### MP-050 Establish Chromium patchset artifact baseline
 

@@ -136,6 +136,34 @@ New capability records must include:
 - Acceptance rule.
 - Gap or reopen condition.
 
+## Diagnostics Evidence Baseline
+
+Diagnostics Center proves fingerprint behavior by comparing planned configuration, carrier evidence, observed browser evidence, and operational evidence as separate sections.
+
+Current browser observation probe categories:
+
+- `identity`: user agent, platform, and navigator identity.
+- `client-hints`: Client Hints browser observations.
+- `language`: navigator language observations.
+- `timezone`: Intl and Date timezone observations.
+- `screen-dpr`: screen, viewport, and DPR observations.
+- `hardware`: CPU and memory browser observations.
+- `webgl-webgpu`: WebGL and WebGPU observations.
+- `canvas-audio`: canvas and OfflineAudioContext observations.
+- `fonts-text`: font, text metrics, ClientRects, and DOMRect observations.
+- `media-capability`: plugins, PDF viewer, media devices, speech, permissions, and high-signal API observations.
+- `webrtc-network`: WebRTC and local network guard observations.
+- `workers`: iframe, worker, shared worker, service worker, and worklet propagation observations.
+- `automation`: automation indicator observations.
+
+Acceptance rules:
+
+- Planned configuration alone is pending.
+- Carrier evidence alone is partial, unverified, or failed, never final browser acceptance.
+- Observed evidence can pass, fail, become unverified, or remain partial per requirement.
+- Diagnostic-only and config-only requirements still need observed evidence or an explicit unverified reason before they are explainable.
+- Operational evidence can degrade acceptance but does not replace browser observations.
+
 ## Fingerprint Task Flow
 
 Any change that adds, changes, or removes browser-observable fingerprint behavior must follow this order:

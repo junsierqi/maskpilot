@@ -4,6 +4,23 @@ import type { CarrierExecutionResult } from "../browser-carriers/index.js";
 export const diagnosticsCenterModule = "Diagnostics Center";
 
 export type DiagnosticEvidenceStatus = "pending" | "passed" | "failed" | "partial" | "unverified";
+export type DiagnosticProbeCategory =
+  | "identity"
+  | "client-hints"
+  | "language"
+  | "timezone"
+  | "screen-dpr"
+  | "hardware"
+  | "webgl-webgpu"
+  | "canvas-audio"
+  | "fonts-text"
+  | "media-capability"
+  | "webrtc-network"
+  | "workers"
+  | "automation"
+  | "proxy"
+  | "runtime";
+export type BrowserObservationComparison = "match" | "mismatch" | "missing" | "diagnostic-only" | "unsupported" | "provided";
 export type AuditActor = "local-user" | "sdk" | "agent" | "system";
 export type AuditRisk = "low" | "medium" | "high";
 export type AuditCategory =
@@ -53,11 +70,27 @@ export interface DiagnosticsRunner {
 
 export interface BrowserObservation {
   readonly requirementId?: string;
+  readonly bridgeGroup?: string;
+  readonly category?: DiagnosticProbeCategory;
   readonly observable: string;
   readonly evidenceSource: string;
+  readonly expectedValue?: unknown;
   readonly actualValue?: unknown;
   readonly status: DiagnosticEvidenceStatus;
+  readonly comparison?: BrowserObservationComparison;
   readonly message?: string;
+}
+
+export interface BrowserObservationProbe {
+  readonly id: string;
+  readonly requirementId: string;
+  readonly bridgeGroup: string;
+  readonly category: DiagnosticProbeCategory;
+  readonly carrierKind: string;
+  readonly observable: string;
+  readonly evidenceSource: string;
+  readonly expectedValue: unknown;
+  readonly required: boolean;
 }
 
 export interface DiagnosticReport {
@@ -259,7 +292,7 @@ export function createDiagnosticsRunner(input: {
 export function buildDiagnosticReport(input: DiagnosticReportInput): DiagnosticReport {
   const plannedConfiguration = input.plan.requirements.map(toPlannedConfigurationEvidence);
   const carrierEvidence = (input.carrierResults ?? []).map(toCarrierEvidenceRecord);
-  const observedEvidence = input.observations ?? [];
+  const observedEvidence = normalizeBrowserObservations(input.observations ?? [], buildBrowserObservationProbes(input.plan));
   const operationalEvidence = toOperationalEvidence(input.auditEvents ?? [], input.launchLogs ?? [], input.runtimeEvents ?? []);
   const acceptance = summarizeAcceptance(plannedConfiguration, carrierEvidence, observedEvidence, operationalEvidence);
   const createdAt = input.createdAt ?? new Date();
@@ -274,6 +307,47 @@ export function buildDiagnosticReport(input: DiagnosticReportInput): DiagnosticR
     observedEvidence,
     operationalEvidence,
     acceptance
+  };
+}
+
+export function buildBrowserObservationProbes(plan: ExecutionPlan): readonly BrowserObservationProbe[] {
+  return plan.requirements.map((requirement) => ({
+    id: `probe:${requirement.id}`,
+    requirementId: requirement.id,
+    bridgeGroup: requirement.bridgeGroup,
+    category: classifyProbeCategory(requirement),
+    carrierKind: requirement.kind,
+    observable: requirement.diagnostic.observable,
+    evidenceSource: requirement.diagnostic.evidenceSource,
+    expectedValue: sanitizeDiagnosticValue(requirement.expectedValue),
+    required: requirement.kind !== "config-only"
+  }));
+}
+
+export function createBrowserObservation(
+  probe: BrowserObservationProbe,
+  input: {
+    readonly actualValue?: unknown;
+    readonly status?: DiagnosticEvidenceStatus;
+    readonly evidenceSource?: string;
+    readonly message?: string;
+  } = {}
+): BrowserObservation {
+  const actualValue = input.actualValue === undefined ? undefined : sanitizeDiagnosticValue(input.actualValue);
+  const comparison = compareProbeObservation(probe, actualValue, input.status);
+  const status = input.status ?? comparisonStatus(comparison);
+
+  return {
+    requirementId: probe.requirementId,
+    bridgeGroup: probe.bridgeGroup,
+    category: probe.category,
+    observable: probe.observable,
+    evidenceSource: input.evidenceSource ?? probe.evidenceSource,
+    expectedValue: probe.expectedValue,
+    actualValue,
+    status,
+    comparison,
+    message: input.message ?? defaultObservationMessage(comparison)
   };
 }
 
@@ -324,6 +398,7 @@ export function toDiagnosticViewModel(report: DiagnosticReport): DiagnosticViewM
         requirementId: item.requirementId,
         label: item.observable,
         status: item.status,
+        expected: item.expectedValue,
         actual: item.actualValue,
         source: item.evidenceSource,
         message: item.message
@@ -526,6 +601,101 @@ function toCarrierEvidenceRecord(result: CarrierExecutionResult): CarrierEvidenc
   };
 }
 
+function normalizeBrowserObservations(
+  observations: readonly BrowserObservation[],
+  probes: readonly BrowserObservationProbe[]
+): readonly BrowserObservation[] {
+  return observations.map((observation) => {
+    const probe = observation.requirementId
+      ? probes.find((item) => item.requirementId === observation.requirementId)
+      : probes.find((item) => item.observable === observation.observable);
+
+    if (!probe) {
+      return {
+        ...observation,
+        actualValue: observation.actualValue === undefined ? undefined : sanitizeDiagnosticValue(observation.actualValue),
+        expectedValue: observation.expectedValue === undefined ? undefined : sanitizeDiagnosticValue(observation.expectedValue),
+        comparison: observation.comparison ?? "provided"
+      };
+    }
+
+    if (observation.status) {
+      return {
+        ...createBrowserObservation(probe, {
+          actualValue: observation.actualValue,
+          status: observation.status,
+          evidenceSource: observation.evidenceSource,
+          message: observation.message
+        }),
+        expectedValue: observation.expectedValue === undefined ? probe.expectedValue : sanitizeDiagnosticValue(observation.expectedValue)
+      };
+    }
+
+    return createBrowserObservation(probe, {
+      actualValue: observation.actualValue,
+      evidenceSource: observation.evidenceSource,
+      message: observation.message
+    });
+  });
+}
+
+function classifyProbeCategory(requirement: CarrierRequirement): DiagnosticProbeCategory {
+  if (requirement.id.includes("clientHints")) return "client-hints";
+  if (requirement.id.startsWith("identity.")) return "identity";
+  if (requirement.id === "locale.languages") return "language";
+  if (requirement.id === "locale.timezone") return "timezone";
+  if (requirement.id.startsWith("display.")) return "screen-dpr";
+  if (requirement.id.startsWith("hardware.")) return "hardware";
+  if (requirement.id === "graphics.webgl" || requirement.id === "graphics.webgpu") return "webgl-webgpu";
+  if (requirement.id === "graphics.canvasNoise" || requirement.id === "graphics.audioNoise") return "canvas-audio";
+  if (requirement.id.startsWith("fontText.")) return "fonts-text";
+  if (requirement.id.startsWith("media.") || requirement.id.startsWith("capabilities.")) return "media-capability";
+  if (requirement.id.startsWith("network.proxy")) return "proxy";
+  if (requirement.id.startsWith("network.")) return "webrtc-network";
+  if (requirement.id.startsWith("context.")) return "workers";
+  if (requirement.id.startsWith("automation.")) return "automation";
+  return "runtime";
+}
+
+function compareProbeObservation(
+  probe: BrowserObservationProbe,
+  actualValue: unknown,
+  explicitStatus: DiagnosticEvidenceStatus | undefined
+): BrowserObservationComparison {
+  if (explicitStatus) {
+    if (explicitStatus === "unverified") return "unsupported";
+    return "provided";
+  }
+
+  if (actualValue === undefined) return "missing";
+  if (deepEqual(probe.expectedValue, actualValue)) {
+    return probe.carrierKind === "diagnostic-only" ? "diagnostic-only" : "match";
+  }
+
+  return "mismatch";
+}
+
+function comparisonStatus(comparison: BrowserObservationComparison): DiagnosticEvidenceStatus {
+  if (comparison === "match" || comparison === "diagnostic-only") return "passed";
+  if (comparison === "mismatch") return "failed";
+  if (comparison === "unsupported") return "unverified";
+  if (comparison === "missing") return "unverified";
+  return "partial";
+}
+
+function defaultObservationMessage(comparison: BrowserObservationComparison): string {
+  if (comparison === "match") return "Observed browser value matches the planned configuration.";
+  if (comparison === "diagnostic-only") return "Diagnostic-only observation matches the planned value.";
+  if (comparison === "mismatch") return "Observed browser value does not match the planned configuration.";
+  if (comparison === "unsupported") return "Browser observation is unverified or unsupported.";
+  if (comparison === "missing") return "Browser observation is missing an actual value.";
+  return "Browser observation was provided with an explicit status.";
+}
+
+function deepEqual(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
 function carrierStatusToDiagnosticStatus(status: CarrierExecutionResult["status"]): DiagnosticEvidenceStatus {
   if (status === "failed") return "failed";
   if (status === "applied") return "partial";
@@ -570,6 +740,10 @@ function redactOperationalPayload(payload: Readonly<Record<string, unknown>>): R
     data,
     redactedFields
   };
+}
+
+function sanitizeDiagnosticValue(value: unknown): unknown {
+  return redactValue(value, [], []) as unknown;
 }
 
 function redactValue(value: unknown, path: readonly string[], redactedFields: string[]): unknown {

@@ -2,7 +2,9 @@ import { createExecutionPlan, type ExecutionPlan } from "../src/browser-bridge/i
 import { createCarrierResult, type CarrierExecutionResult } from "../src/browser-carriers/index.js";
 import {
   buildDiagnosticReport,
+  buildBrowserObservationProbes,
   createRuntimeEventEvidence,
+  createBrowserObservation,
   createDiagnosticsRunner,
   createInMemoryDiagnosticReportRepository,
   summarizeAcceptance,
@@ -40,14 +42,12 @@ if (!requirement) {
 const carrierResults: readonly CarrierExecutionResult[] = [
   createCarrierResult(requirement, "applied", { actualValue: requirement.expectedValue })
 ];
+const probes = buildBrowserObservationProbes(plan);
 const observations: readonly BrowserObservation[] = [
-  {
-    requirementId: requirement.id,
-    observable: requirement.diagnostic.observable,
-    evidenceSource: "browser probe",
+  createBrowserObservation(probes[0], {
     actualValue: requirement.expectedValue,
-    status: "passed"
-  }
+    evidenceSource: "browser probe"
+  })
 ];
 const runner = createDiagnosticsRunner({
   repository: createInMemoryDiagnosticReportRepository(),
