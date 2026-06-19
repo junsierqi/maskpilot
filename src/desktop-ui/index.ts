@@ -11,7 +11,8 @@ export type DesktopViewId =
   | "browserStorage"
   | "diagnostics"
   | "settings"
-  | "logs";
+  | "logs"
+  | "audit";
 
 export type DesktopActionId =
   | "profile.create"
@@ -90,6 +91,29 @@ export interface DesktopUiModel {
   readonly requiredTextKeys: readonly string[];
 }
 
+export interface DesktopShellRenderInput {
+  readonly model?: DesktopUiModel;
+  readonly locale?: DesktopLocale;
+  readonly activeView?: DesktopViewId;
+}
+
+export interface DesktopShellDocument {
+  readonly html: string;
+  readonly locale: DesktopLocale;
+  readonly activeView: DesktopViewId;
+  readonly textKeys: readonly string[];
+  readonly apiNamespace: string;
+  readonly dataBindings: readonly DesktopDataBinding[];
+}
+
+export interface DesktopDataBinding {
+  readonly viewId: DesktopViewId;
+  readonly resource?: LocalManagementResourceId;
+  readonly endpointPath?: string;
+  readonly actionIds: readonly DesktopActionId[];
+  readonly pollIds: readonly DesktopStatusPollId[];
+}
+
 export function buildDesktopUiModel(capabilities: AutomationApiCapabilities = buildAutomationApiCapabilities()): DesktopUiModel {
   const api: DesktopApiProjection = {
     namespace: capabilities.namespace,
@@ -111,7 +135,36 @@ export function buildDesktopUiModel(capabilities: AutomationApiCapabilities = bu
     views,
     actions,
     statusPolls: buildStatusPolls(capabilities),
-    requiredTextKeys: collectTextKeys(views, actions)
+    requiredTextKeys: collectTextKeys(views, actions, buildStatusPolls(capabilities))
+  };
+}
+
+export function renderDesktopShell(input: DesktopShellRenderInput = {}): DesktopShellDocument {
+  const model = input.model ?? buildDesktopUiModel();
+  const locale = input.locale ?? model.defaultLocale;
+  const activeView = input.activeView ?? "profiles";
+  const dataBindings = model.views.map((viewModel) => ({
+    viewId: viewModel.id,
+    resource: viewModel.resource,
+    endpointPath: viewModel.resource ? resourceEndpoint(model, viewModel.resource) : undefined,
+    actionIds: viewModel.actions,
+    pollIds: model.statusPolls.filter((poll) => poll.viewIds.includes(viewModel.id)).map((poll) => poll.id)
+  }));
+
+  return {
+    html: [
+      `<main data-module="${model.module}" data-source="${model.source}" data-locale="${locale}">`,
+      `<nav data-region="navigation">${model.navigation.map(renderNavigationItem).join("")}</nav>`,
+      `<section data-region="toolbar">${model.actions.map(renderActionButton).join("")}</section>`,
+      `<section data-region="views">${model.views.map((viewModel) => renderView(viewModel, activeView)).join("")}</section>`,
+      `<section data-region="status-polls">${model.statusPolls.map(renderStatusPoll).join("")}</section>`,
+      "</main>"
+    ].join(""),
+    locale,
+    activeView,
+    textKeys: model.requiredTextKeys,
+    apiNamespace: model.api.namespace,
+    dataBindings
   };
 }
 
@@ -123,7 +176,8 @@ function buildDesktopViews(): readonly DesktopViewModel[] {
     view("browserStorage", "ui.views.browserStorage", "browserStorage", ["browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"]),
     view("diagnostics", "ui.views.diagnostics", "diagnostics", ["diagnostics.export", "diagnostics.compare"]),
     view("settings", "ui.views.settings", "runtimeSettings", ["settings.update"]),
-    view("logs", "ui.views.logs", "launchLogs", [])
+    view("logs", "ui.views.logs", "launchLogs", []),
+    view("audit", "ui.views.audit", "auditEvents", [])
   ];
 }
 
@@ -218,9 +272,47 @@ function text(key: string): DesktopTextRef {
   return { key };
 }
 
-function collectTextKeys(views: readonly DesktopViewModel[], actions: readonly DesktopActionProjection[]): readonly string[] {
+function collectTextKeys(
+  views: readonly DesktopViewModel[],
+  actions: readonly DesktopActionProjection[],
+  statusPolls: readonly DesktopStatusPoll[]
+): readonly string[] {
   return Array.from(new Set([
     ...views.flatMap((viewModel) => [viewModel.title.key, viewModel.emptyState.key]),
-    ...actions.map((entry) => entry.label.key)
+    ...actions.map((entry) => entry.label.key),
+    ...statusPolls.map((entry) => `ui.statusPolls.${entry.id}`)
   ])).sort();
+}
+
+function renderNavigationItem(item: DesktopNavigationItem): string {
+  return `<button type="button" data-view-target="${item.id}" data-i18n="${item.label.key}" data-resource="${item.resource ?? ""}"></button>`;
+}
+
+function renderActionButton(actionProjection: DesktopActionProjection): string {
+  return [
+    `<button type="button" data-action="${actionProjection.id}" data-icon="${actionProjection.icon}"`,
+    ` data-i18n="${actionProjection.label.key}" data-operation="${actionProjection.operationId ?? ""}"`,
+    ` data-endpoint="${actionProjection.endpointPath ?? ""}" data-requires-selection="${String(actionProjection.requiresSelection)}"></button>`
+  ].join("");
+}
+
+function renderView(viewModel: DesktopViewModel, activeView: DesktopViewId): string {
+  const active = viewModel.id === activeView;
+
+  return [
+    `<section data-view="${viewModel.id}" data-resource="${viewModel.resource ?? ""}" data-active="${String(active)}"`,
+    ` data-data-source="${viewModel.dataSource}" data-i18n-title="${viewModel.title.key}" data-i18n-empty="${viewModel.emptyState.key}">`,
+    `<div data-slot="summary"></div>`,
+    `<div data-slot="table"></div>`,
+    `<div data-slot="detail"></div>`,
+    "</section>"
+  ].join("");
+}
+
+function renderStatusPoll(poll: DesktopStatusPoll): string {
+  return `<div data-status-poll="${poll.id}" data-interval-ms="${poll.intervalMs}" data-endpoint="${poll.endpointPath}" data-i18n="ui.statusPolls.${poll.id}"></div>`;
+}
+
+function resourceEndpoint(model: DesktopUiModel, resource: LocalManagementResourceId): string | undefined {
+  return model.actions.find((actionProjection) => actionProjection.resource === resource && actionProjection.endpointPath)?.endpointPath;
 }

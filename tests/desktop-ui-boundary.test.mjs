@@ -38,6 +38,7 @@ test("desktop ui defines profile, proxy, settings, storage, diagnostics, and sta
     "settings.update",
     "diagnostics.export",
     "diagnostics.compare",
+    "auditEvents",
     "profiles.runtime",
     "diagnostics.reports"
   ];
@@ -49,9 +50,12 @@ test("desktop ui defines profile, proxy, settings, storage, diagnostics, and sta
 
 test("desktop ui uses localization keys instead of committed user-facing labels", () => {
   assert.equal(source.includes("requiredTextKeys"), true, "Desktop UI must expose required text keys");
+  assert.equal(source.includes("renderDesktopShell"), true, "Desktop UI must expose a renderer shell");
+  assert.equal(source.includes("data-i18n"), true, "Desktop UI shell must render i18n references");
   assert.equal(source.includes("ui.actions.profile.create"), true, "Desktop UI must use localization keys");
   assert.equal(source.includes("label: \"Create profile\""), false, "Desktop UI must not hardcode user-facing action labels");
   assert.equal(source.includes("title: \"Diagnostics\""), false, "Desktop UI must not hardcode user-facing view labels");
+  assert.equal(source.includes(">Profiles<"), false, "Desktop UI shell must not render hardcoded view labels");
 });
 
 test("desktop ui is rendering and projection state, not business logic", () => {
@@ -71,4 +75,5 @@ test("desktop ui is rendering and projection state, not business logic", () => {
 
   assert.equal(source.includes("source: \"automation-api-projections\""), true, "Desktop UI must declare projection source");
   assert.equal(source.includes("dataSource: \"api-projection\""), true, "Desktop UI views must use API projections");
+  assert.equal(source.includes("dataBindings"), true, "Desktop UI shell must expose API projection bindings");
 });

@@ -2418,7 +2418,7 @@ Related Commits:
 
 ### MP-037 Establish Desktop UI renderer shell
 
-Status: Proposed
+Status: Done
 
 Primary Module: Desktop UI
 
@@ -2445,23 +2445,31 @@ Acceptance:
 
 Discoveries:
 
-- MP-037/D1:
+- MP-037/D1: Desktop UI already had an API projection model, but needed a renderer shell that binds navigation, actions, views, status polls, and data slots without owning product logic.
+- MP-037/D2: Audit events need a first-class UI view alongside launch logs so Diagnostics, logs, and audit are not collapsed into one display concept.
+- MP-037/D3: This task can validate renderer structure through contract tests. Visual screenshots should wait until a concrete browser/Electron app runtime exists.
 
 Iterations:
 
-- MP-037/I1:
+- MP-037/I1: Added `DesktopShellRenderInput`, `DesktopShellDocument`, `DesktopDataBinding`, and `renderDesktopShell`.
+- MP-037/I2: Added audit view support through the Automation API `auditEvents` resource projection.
+- MP-037/I3: Rendered navigation, toolbar actions, view slots, status polls, i18n references, and API data bindings using projection metadata only.
+- MP-037/I4: Added contract and boundary tests for shell rendering, localization keys, audit/diagnostics bindings, no hardcoded user-facing labels, and no business module imports.
 
 Risks:
 
 - MP-037/R1: UI forms can accidentally become schema owners if field definitions diverge from product contracts.
+- MP-037/R2: The current shell is a structural renderer, not a full visual Electron or browser app. Screenshot validation remains unverified until a concrete UI runtime exists.
 
 Validation:
 
-- MP-037/V1:
+- MP-037/V1: Passed. `npm test` validates Desktop UI projection contracts, renderer shell output, audit view binding, localization-key rendering, API projection data bindings, status poll wiring, no forbidden business-module imports, no hardcoded user-facing labels, backlog closeout rules, and existing module boundary tests.
+- MP-037/V2: Unverified. Screenshot validation was not run because this task does not introduce a concrete browser or Electron runtime.
 
 Follow-up Tasks:
 
-- MP-037/F1:
+- MP-037/F1: Future concrete Electron or web UI should consume `renderDesktopShell` or the same projection model and add visual/screenshot tests.
+- MP-037/F2: UI forms for profile, fingerprint, proxy, storage, settings, diagnostics, logs, and audit should continue to derive fields from Automation API projections instead of local schema copies.
 
 Related Architecture Docs:
 
@@ -2470,4 +2478,4 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(desktop-ui): establish renderer shell MP-037`
