@@ -13,7 +13,8 @@ export type RuntimeSessionId = string;
 export type RuntimeSessionStatus = "starting" | "running" | "stopping" | "stopped" | "failed" | "crashed" | "timeout";
 export type RuntimeStopReason = "normal-stop" | "failed-start" | "crash" | "timeout";
 export type RuntimeAdapterKind = "chromium" | "playwright" | "puppeteer" | "desktop";
-export type RuntimeEventKind = "launch-started" | "launch-failed" | "launch-ready" | "carrier-results" | "stopped" | "crashed" | "timeout";
+export type RuntimeEventKind = "launch-started" | "launch-failed" | "launch-ready" | "carrier-results" | "control-action" | "stopped" | "crashed" | "timeout";
+export type RuntimeControlActionKind = "navigate" | "reload" | "click" | "type" | "screenshot" | "page-state" | "downloads";
 
 export interface RuntimeLaunchRequest {
   readonly sessionId: RuntimeSessionId;
@@ -65,6 +66,39 @@ export interface RuntimeEvent {
   readonly data?: Record<string, unknown>;
 }
 
+export interface RuntimeSessionRepository {
+  readonly save: (session: RuntimeSession) => Promise<void>;
+  readonly read: (sessionId: RuntimeSessionId) => Promise<RuntimeSession | undefined>;
+  readonly listByProfile: (profileId: string) => Promise<readonly RuntimeSession[]>;
+}
+
+export interface RuntimeEventSink {
+  readonly record: (event: RuntimeEvent) => Promise<void>;
+}
+
+export interface RuntimeControlRequest {
+  readonly sessionId: RuntimeSessionId;
+  readonly profileId: string;
+  readonly action: RuntimeControlActionKind;
+  readonly target?: string;
+  readonly value?: unknown;
+  readonly requestedAt: Date;
+}
+
+export interface RuntimeControlResult {
+  readonly sessionId: RuntimeSessionId;
+  readonly profileId: string;
+  readonly action: RuntimeControlActionKind;
+  readonly status: "completed" | "failed";
+  readonly data?: Record<string, unknown>;
+  readonly redactedFields: readonly string[];
+  readonly message?: string;
+}
+
+export interface RuntimeControlPort {
+  readonly execute: (session: RuntimeSession, request: RuntimeControlRequest) => Promise<RuntimeControlResult>;
+}
+
 export interface RuntimeCdpAttachment {
   readonly sessionId: RuntimeSessionId;
   readonly cdpEndpoint: string;
@@ -79,6 +113,114 @@ export interface RuntimeAdapter {
   readonly shutdown: (sessionId: RuntimeSessionId, requestedAt: Date) => Promise<RuntimeSession>;
   readonly status: (sessionId: RuntimeSessionId) => Promise<RuntimeSession | undefined>;
   readonly attachCdp: (session: RuntimeSession, requestedAt: Date) => Promise<RuntimeCdpAttachment>;
+}
+
+export interface RuntimeExecutionBridge {
+  readonly launch: (request: RuntimeLaunchRequest) => Promise<RuntimeLaunchResult>;
+  readonly shutdown: (sessionId: RuntimeSessionId, requestedAt: Date) => Promise<RuntimeSession>;
+  readonly status: (sessionId: RuntimeSessionId) => Promise<RuntimeSession | undefined>;
+  readonly control: (request: RuntimeControlRequest) => Promise<RuntimeControlResult>;
+  readonly listByProfile: (profileId: string) => Promise<readonly RuntimeSession[]>;
+}
+
+export function createInMemoryRuntimeSessionRepository(): RuntimeSessionRepository {
+  const sessions = new Map<RuntimeSessionId, RuntimeSession>();
+
+  return {
+    async save(session) {
+      sessions.set(session.id, session);
+    },
+    async read(sessionId) {
+      return sessions.get(sessionId);
+    },
+    async listByProfile(profileId) {
+      return Array.from(sessions.values()).filter((session) => session.profileId === profileId);
+    }
+  };
+}
+
+export function createRuntimeExecutionBridge(input: {
+  readonly adapter: RuntimeAdapter;
+  readonly carrierRegistry: CarrierExecutorRegistry;
+  readonly sessions: RuntimeSessionRepository;
+  readonly control?: RuntimeControlPort;
+  readonly events?: RuntimeEventSink;
+}): RuntimeExecutionBridge {
+  return {
+    async launch(request) {
+      const launchStarted = runtimeEventFromRequest(request, "launch-started", "info", "MaskPilot runtime launch started.");
+      await input.events?.record(launchStarted);
+      const launched = await input.adapter.launch(request);
+      assertRuntimeSessionMatchesRequest(launched, request);
+      await input.sessions.save(launched);
+
+      const result = await applyExecutionPlanWithCarriers({
+        session: launched,
+        plan: request.plan,
+        registry: input.carrierRegistry
+      });
+      await input.sessions.save(result.session);
+
+      for (const event of result.events) {
+        await input.events?.record(event);
+      }
+
+      await input.events?.record(runtimeEvent(
+        result.session,
+        result.session.status === "running" ? "launch-ready" : "launch-failed",
+        result.session.status === "running" ? "info" : "error",
+        result.session.status === "running" ? "MaskPilot runtime launch is ready." : "MaskPilot runtime launch failed."
+      ));
+
+      return {
+        ...result,
+        events: [launchStarted, ...result.events]
+      };
+    },
+    async shutdown(sessionId, requestedAt) {
+      const current = await requireRuntimeSession(input.sessions, sessionId);
+      const stopped = await input.adapter.shutdown(sessionId, requestedAt);
+      assertRuntimeSessionMatchesCurrent(stopped, current);
+      await input.sessions.save(stopped);
+      await input.events?.record(runtimeEvent(stopped, "stopped", "info", "MaskPilot runtime session stopped.", undefined, requestedAt));
+      return stopped;
+    },
+    async status(sessionId) {
+      const stored = await input.sessions.read(sessionId);
+      const live = await input.adapter.status(sessionId);
+      if (live) {
+        await input.sessions.save(live);
+        return live;
+      }
+
+      return stored;
+    },
+    async control(request) {
+      const session = await requireRunningRuntimeSession(input.sessions, request);
+      if (!input.control) {
+        return {
+          sessionId: request.sessionId,
+          profileId: request.profileId,
+          action: request.action,
+          status: "failed",
+          redactedFields: [],
+          message: "Runtime control port is not configured."
+        };
+      }
+
+      const result = await input.control.execute(session, request);
+      const sanitized = redactRuntimeControlResult(result);
+      await input.events?.record(runtimeEvent(session, "control-action", sanitized.status === "completed" ? "info" : "warning", `Runtime control ${request.action} completed.`, {
+        action: request.action,
+        target: request.target,
+        value: request.value
+      }, request.requestedAt));
+      return sanitized;
+    },
+    async listByProfile(profileId) {
+      return input.sessions.listByProfile(profileId);
+    }
+  };
 }
 
 export function createRuntimeSession(input: {
@@ -173,6 +315,8 @@ export function runtimeEvent(
   data?: Record<string, unknown>,
   now = new Date()
 ): RuntimeEvent {
+  const redactedData = data ? redactRecord(data) : undefined;
+
   return {
     id: `${session.id}:${kind}:${now.toISOString()}`,
     sessionId: session.id,
@@ -182,7 +326,7 @@ export function runtimeEvent(
     createdAt: now,
     severity,
     message,
-    data
+    data: redactedData?.data
   };
 }
 
@@ -203,4 +347,121 @@ export function attachRuntimeCdp(session: RuntimeSession, requestedAt = new Date
     attachedAt: requestedAt,
     status: "attached"
   };
+}
+
+function runtimeEventFromRequest(
+  request: RuntimeLaunchRequest,
+  kind: RuntimeEventKind,
+  severity: RuntimeEvent["severity"],
+  message: string
+): RuntimeEvent {
+  return {
+    id: `${request.sessionId}:${kind}:${request.requestedAt.toISOString()}`,
+    sessionId: request.sessionId,
+    profileId: request.plan.profileId,
+    planId: request.plan.id,
+    kind,
+    createdAt: request.requestedAt,
+    severity,
+    message
+  };
+}
+
+function assertRuntimeSessionMatchesRequest(session: RuntimeSession, request: RuntimeLaunchRequest): void {
+  if (session.id !== request.sessionId || session.profileId !== request.plan.profileId || session.planId !== request.plan.id) {
+    throw new RuntimeAdapterError("Runtime adapter returned a session outside the requested MaskPilot launch boundary.", [
+      "session id, profile id, and plan id must match the launch request"
+    ]);
+  }
+}
+
+function assertRuntimeSessionMatchesCurrent(session: RuntimeSession, current: RuntimeSession): void {
+  if (session.id !== current.id || session.profileId !== current.profileId || session.planId !== current.planId) {
+    throw new RuntimeAdapterError("Runtime adapter returned a session outside the tracked MaskPilot session boundary.", [
+      "session id, profile id, and plan id must match the tracked session"
+    ]);
+  }
+}
+
+async function requireRuntimeSession(repository: RuntimeSessionRepository, sessionId: RuntimeSessionId): Promise<RuntimeSession> {
+  const session = await repository.read(sessionId);
+  if (!session) {
+    throw new RuntimeAdapterError("Runtime session was not found.", [`session not found: ${sessionId}`]);
+  }
+
+  return session;
+}
+
+async function requireRunningRuntimeSession(
+  repository: RuntimeSessionRepository,
+  request: RuntimeControlRequest
+): Promise<RuntimeSession> {
+  const session = await requireRuntimeSession(repository, request.sessionId);
+  if (session.profileId !== request.profileId) {
+    throw new RuntimeAdapterError("Runtime control request is attached to a different profile.", [
+      "runtime control profileId must match the active session"
+    ]);
+  }
+
+  if (session.status !== "running") {
+    throw new RuntimeAdapterError("Runtime control requires a running MaskPilot profile session.", [
+      `session status is ${session.status}`
+    ]);
+  }
+
+  return session;
+}
+
+function redactRuntimeControlResult(result: RuntimeControlResult): RuntimeControlResult {
+  const redacted = result.data ? redactRecord(result.data) : { data: undefined, redactedFields: [] };
+
+  return {
+    ...result,
+    data: redacted.data,
+    redactedFields: [...result.redactedFields, ...redacted.redactedFields]
+  };
+}
+
+function redactRecord(data: Record<string, unknown>): { readonly data: Record<string, unknown>; readonly redactedFields: readonly string[] } {
+  const redactedFields: string[] = [];
+  const redacted = redactValue(data, [], redactedFields) as Record<string, unknown>;
+
+  return {
+    data: redacted,
+    redactedFields
+  };
+}
+
+function redactValue(value: unknown, path: readonly string[], redactedFields: string[]): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item, index) => redactValue(item, [...path, String(index)], redactedFields));
+  }
+
+  if (!value || typeof value !== "object") {
+    return value;
+  }
+
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([key, entry]) => {
+    const nextPath = [...path, key];
+    if (isSensitiveRuntimeField(key)) {
+      redactedFields.push(nextPath.join("."));
+      return [key, "[REDACTED]"];
+    }
+
+    return [key, redactValue(entry, nextPath, redactedFields)];
+  }));
+}
+
+function isSensitiveRuntimeField(field: string): boolean {
+  return /password|credential|token|cookie|secret|typedText|rawCdpPayload|userDataDir|cdpEndpoint|value/iu.test(field);
+}
+
+export class RuntimeAdapterError extends Error {
+  constructor(
+    message: string,
+    readonly issues: readonly string[]
+  ) {
+    super(message);
+    this.name = "RuntimeAdapterError";
+  }
 }

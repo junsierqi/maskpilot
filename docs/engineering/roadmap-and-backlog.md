@@ -2350,7 +2350,7 @@ Related Commits:
 
 ### MP-036 Establish concrete Runtime Adapter execution bridge
 
-Status: Proposed
+Status: Done
 
 Primary Module: Runtime Adapter
 
@@ -2380,23 +2380,32 @@ Acceptance:
 
 Discoveries:
 
-- MP-036/D1:
+- MP-036/D1: Runtime Adapter needs a composition boundary that accepts only `ExecutionPlan` plus Browser Carrier registry output, not raw product configuration.
+- MP-036/D2: Bounded Browser Control must be guarded by active MaskPilot session state and matching profile ID before any runtime control port is invoked.
+- MP-036/D3: Runtime events and control outputs can contain typed text, cookies, tokens, endpoints, or raw protocol payloads, so the runtime boundary needs built-in redaction.
 
 Iterations:
 
-- MP-036/I1:
+- MP-036/I1: Added `RuntimeExecutionBridge`, runtime session repository, event sink, bounded control request/result, control port, and in-memory session repository.
+- MP-036/I2: Added launch orchestration that records launch events, calls the concrete adapter, validates the returned session boundary, applies Browser Carrier requirements, saves session status, and emits diagnostics-ready events.
+- MP-036/I3: Added shutdown, status reconciliation, profile session listing, and bounded control execution guarded by running session and profile matching.
+- MP-036/I4: Added runtime event and control result redaction for sensitive runtime data.
+- MP-036/I5: Added execution bridge contract and boundary tests for launch, shutdown, status, active-session Browser Control, bounded actions, redaction, and no raw CDP control exposure.
 
 Risks:
 
 - MP-036/R1: Runtime Adapter can bypass Browser Bridge if it accepts product configuration directly instead of ExecutionPlan and carrier outputs.
+- MP-036/R2: The current concrete bridge is a composition contract and in-memory session repository. Real Chromium process launch and Browser Control drivers still need adapter implementation.
 
 Validation:
 
-- MP-036/V1:
+- MP-036/V1: Passed. `npm test` validates Runtime Adapter execution bridge contracts, session repository behavior, launch through ExecutionPlan and Browser Carriers, shutdown/status/control boundaries, active running profile session checks, bounded control actions, sensitive event/control redaction, no product module imports, no product planning ownership, backlog closeout rules, and existing module boundary tests.
 
 Follow-up Tasks:
 
-- MP-036/F1:
+- MP-036/F1: Future concrete Chromium adapter should implement process launch, shutdown, status, CDP attach, and Browser Control ports behind `RuntimeExecutionBridge`.
+- MP-036/F2: Automation API Browser Control routes should call bounded Runtime Adapter control actions and keep raw CDP out of the stable public contract.
+- MP-036/F3: Diagnostics runner should consume Runtime Adapter events and carrier results as evidence inputs.
 
 Related Architecture Docs:
 
@@ -2405,7 +2414,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(runtime): establish execution bridge MP-036`
 
 ### MP-037 Establish Desktop UI renderer shell
 
