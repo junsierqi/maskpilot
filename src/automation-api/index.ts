@@ -43,6 +43,17 @@ export type LocalManagementResourceId =
   | "launchLogs"
   | "auditEvents";
 
+export type BrowserControlActionName =
+  | "listPages"
+  | "pageState"
+  | "screenshot"
+  | "navigate"
+  | "waitForSelector"
+  | "click"
+  | "type"
+  | "evaluateJson"
+  | "listDownloads";
+
 export interface JsonObjectSchema {
   readonly type: "object";
   readonly required?: readonly string[];
@@ -111,6 +122,7 @@ export interface AutomationApiCapabilities {
   readonly operations: readonly AutomationApiOperation[];
   readonly agentTools: readonly AgentToolDefinition[];
   readonly localManagementApi: LocalManagementApiContract;
+  readonly browserControlApi: BrowserControlApiContract;
 }
 
 export type AgentToolName =
@@ -194,6 +206,26 @@ export interface LocalManagementApiContract {
   }[];
 }
 
+export interface BrowserControlActionDefinition {
+  readonly name: BrowserControlActionName;
+  readonly operationId: string;
+  readonly risk: AutomationApiRisk;
+  readonly requiresRunningProfile: true;
+  readonly inputSchema: JsonObjectSchema;
+  readonly outputSchema: JsonObjectSchema;
+  readonly audit: AutomationAuditPolicy;
+}
+
+export interface BrowserControlApiContract {
+  readonly endpoint: `${typeof AUTOMATION_API_NAMESPACE}/profiles/{profileId}/browser-control`;
+  readonly attachment: "running-maskpilot-profile";
+  readonly rawCdpAllowed: false;
+  readonly externalBrowserAttachmentAllowed: false;
+  readonly arbitraryScriptAllowed: false;
+  readonly routeThrough: readonly AutomationModuleRoute[];
+  readonly actions: readonly BrowserControlActionDefinition[];
+}
+
 export interface AutomationAuditRecord {
   readonly id: string;
   readonly operationId: string;
@@ -253,7 +285,8 @@ export function buildAutomationApiCapabilities(): AutomationApiCapabilities {
     },
     operations,
     agentTools: buildAgentToolDefinitions(),
-    localManagementApi: buildLocalManagementApiContract()
+    localManagementApi: buildLocalManagementApiContract(),
+    browserControlApi: buildBrowserControlApiContract()
   };
 }
 
@@ -363,14 +396,28 @@ export function buildAutomationApiOperations(): readonly AutomationApiOperation[
       id: "browserControl.pageState",
       surface: "browser-control",
       method: "POST",
-      path: `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}/browser-control/page-state`,
+      path: `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}/browser-control`,
       scopes: ["browser-control:run"],
       risk: "low",
-      routeThrough: ["Profile Core", "Browser Bridge", "Diagnostics Center"],
-      requestSchema: objectSchema({ profileId: stringSchema() }),
-      responseSchema: objectSchema({ pageState: objectSchema({ url: stringSchema(), title: stringSchema() }) }),
+      routeThrough: ["Profile Core", "Runtime Adapter", "Diagnostics Center"],
+      requestSchema: objectSchema({ action: literalSchema("pageState") }),
+      responseSchema: objectSchema({ pageState: objectSchema({ url: stringSchema(), title: stringSchema(), readyState: stringSchema() }) }),
       audit: auditPolicy("browser-control", "browser_control.page_state", [])
-    })
+    }),
+    ...buildBrowserControlApiContract().actions
+      .filter((actionDefinition) => actionDefinition.name !== "pageState")
+      .map((actionDefinition) => operation({
+        id: actionDefinition.operationId,
+        surface: "browser-control",
+        method: "POST",
+        path: `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}/browser-control`,
+        scopes: ["browser-control:run"],
+        risk: actionDefinition.risk,
+        routeThrough: ["Profile Core", "Runtime Adapter", "Diagnostics Center"],
+        requestSchema: actionDefinition.inputSchema,
+        responseSchema: actionDefinition.outputSchema,
+        audit: actionDefinition.audit
+      }))
   ];
 }
 
@@ -457,6 +504,28 @@ export function buildLocalManagementApiContract(): LocalManagementApiContract {
   };
 }
 
+export function buildBrowserControlApiContract(): BrowserControlApiContract {
+  return {
+    endpoint: `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}/browser-control`,
+    attachment: "running-maskpilot-profile",
+    rawCdpAllowed: false,
+    externalBrowserAttachmentAllowed: false,
+    arbitraryScriptAllowed: false,
+    routeThrough: ["Profile Core", "Runtime Adapter", "Diagnostics Center"],
+    actions: [
+      browserControlAction("listPages", "browserControl.listPages", "low", objectSchema({ action: literalSchema("listPages") }), objectSchema({ pages: arraySchema(objectSchema({ id: stringSchema(), url: stringSchema(), title: stringSchema() })) }), []),
+      browserControlAction("pageState", "browserControl.pageState", "low", objectSchema({ action: literalSchema("pageState") }), objectSchema({ pageState: objectSchema({ url: stringSchema(), title: stringSchema(), readyState: stringSchema() }) }), []),
+      browserControlAction("screenshot", "browserControl.screenshot", "medium", objectSchema({ action: literalSchema("screenshot"), fullPage: booleanSchema() }), objectSchema({ screenshot: objectSchema({ mimeType: stringSchema(), encoding: stringSchema() }) }), []),
+      browserControlAction("navigate", "browserControl.navigate", "medium", objectSchema({ action: literalSchema("navigate"), url: stringSchema("HTTP or HTTPS URL only.") }), objectSchema({ navigation: objectSchema({ url: stringSchema(), status: stringSchema() }) }), []),
+      browserControlAction("waitForSelector", "browserControl.waitForSelector", "low", objectSchema({ action: literalSchema("waitForSelector"), selector: stringSchema(), timeoutMs: numberSchema() }), objectSchema({ wait: objectSchema({ selector: stringSchema(), found: booleanSchema() }) }), []),
+      browserControlAction("click", "browserControl.click", "medium", objectSchema({ action: literalSchema("click"), selector: stringSchema() }), objectSchema({ input: objectSchema({ selector: stringSchema() }) }), []),
+      browserControlAction("type", "browserControl.type", "high", objectSchema({ action: literalSchema("type"), selector: stringSchema(), text: stringSchema() }), objectSchema({ input: objectSchema({ selector: stringSchema() }) }), ["input.text", "text", "typedText"]),
+      browserControlAction("evaluateJson", "browserControl.evaluateJson", "high", objectSchema({ action: literalSchema("evaluateJson"), expression: stringSchema("Read-only expression that must return a JSON-serializable value.") }), objectSchema({ evaluation: objectSchema({ type: stringSchema() }) }), ["expression", "evaluation.value", "rawEvaluation"]),
+      browserControlAction("listDownloads", "browserControl.listDownloads", "low", objectSchema({ action: literalSchema("listDownloads") }), objectSchema({ downloads: arraySchema(objectSchema({ name: stringSchema(), size: numberSchema() })) }), [])
+    ]
+  };
+}
+
 export function createAutomationErrorResponse(input: {
   readonly code: AutomationError["code"];
   readonly message: string;
@@ -511,6 +580,25 @@ function auditPolicy(
     action,
     required: true,
     redactFields
+  };
+}
+
+function browserControlAction(
+  name: BrowserControlActionName,
+  operationId: string,
+  risk: AutomationApiRisk,
+  inputSchema: JsonObjectSchema,
+  outputSchema: JsonObjectSchema,
+  redactFields: readonly string[]
+): BrowserControlActionDefinition {
+  return {
+    name,
+    operationId,
+    risk,
+    requiresRunningProfile: true,
+    inputSchema,
+    outputSchema,
+    audit: auditPolicy("browser-control", `browser_control.${name}`, redactFields)
   };
 }
 
@@ -597,10 +685,14 @@ function numberSchema(description?: string): JsonSchema {
   return { type: "number", description };
 }
 
+function booleanSchema(description?: string): JsonSchema {
+  return { type: "boolean", description };
+}
+
 function arraySchema(items: JsonSchema): JsonSchema {
   return { type: "array", items };
 }
 
-function literalSchema(value: AgentToolName): JsonSchema {
+function literalSchema(value: string): JsonSchema {
   return { type: "string", enum: [value] };
 }

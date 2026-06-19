@@ -1710,7 +1710,7 @@ Related Commits:
 
 ### MP-026 Establish Browser Control API
 
-Status: Proposed
+Status: Done
 
 Primary Module: Automation API
 
@@ -1739,23 +1739,28 @@ Acceptance:
 
 Discoveries:
 
-- MP-026/D1:
+- MP-026/D1: Browser Control belongs inside Automation API as bounded action definitions for running MaskPilot profile sessions, not as raw CDP or external browser attachment.
+- MP-026/D2: JSON-value evaluation must be a named high-risk action with redacted expression/output fields; arbitrary script execution remains outside the stable contract.
 
 Iterations:
 
-- MP-026/I1:
+- MP-026/I1: Added `BrowserControlApiContract` with running-profile attachment, raw CDP disabled, external browser attachment disabled, arbitrary script disabled, route-through modules, and bounded action definitions.
+- MP-026/I2: Added schema-defined actions for list pages, page state, screenshot, navigate, wait for selector, click, type, JSON-value evaluation, and downloads metadata.
+- MP-026/I3: Added audit redaction for typed text, expression input, raw evaluation, and evaluation values.
+- MP-026/I4: Added Browser Control contract and boundary tests.
 
 Risks:
 
-- MP-026/R1: Browser Control can become raw CDP exposure if action schemas are not bounded.
+- MP-026/R1: Browser Control can become raw CDP exposure if action schemas are not bounded. Current tests enforce `rawCdpAllowed: false`, no external browser attachment, and no raw CDP command contract.
 
 Validation:
 
-- MP-026/V1:
+- MP-026/V1: Passed. `npm test` validates Browser Control action coverage, running-profile attachment, raw CDP and external browser restrictions, sensitive audit redaction, product module routing, Automation API contract types, backlog closeout rules, and existing module boundary tests.
 
 Follow-up Tasks:
 
-- MP-026/F1:
+- MP-026/F1: Future Runtime Adapter implementation must execute these actions only against active MaskPilot profile sessions.
+- MP-026/F2: Agent Tool API must wrap Browser Control through these bounded actions and must not expose `evaluateJson` as a general act-on-page tool without separate risk gating.
 
 Related Architecture Docs:
 
@@ -1764,7 +1769,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(automation): establish browser control api MP-026`
 
 ### MP-027 Establish Agent Tool API
 

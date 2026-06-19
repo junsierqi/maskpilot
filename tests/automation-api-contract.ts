@@ -1,6 +1,7 @@
 import {
   buildAgentToolDefinitions,
   buildAutomationApiCapabilities,
+  buildBrowserControlApiContract,
   buildLocalManagementApiContract,
   buildAutomationApiOperations,
   createAutomationErrorResponse,
@@ -10,18 +11,22 @@ import {
   type AutomationApiOperation,
   type AutomationAuditRecord,
   type AutomationErrorResponse,
+  type BrowserControlApiContract,
   type LocalManagementApiContract
 } from "../src/automation-api/index.js";
 
 const capabilities = buildAutomationApiCapabilities();
 const operations = buildAutomationApiOperations();
 const agentTools = buildAgentToolDefinitions();
+const browserControlApi = buildBrowserControlApiContract();
 const localManagementApi = buildLocalManagementApiContract();
 
 capabilities satisfies AutomationApiCapabilities;
 operations satisfies readonly AutomationApiOperation[];
 agentTools satisfies readonly AgentToolDefinition[];
+browserControlApi satisfies BrowserControlApiContract;
 localManagementApi satisfies LocalManagementApiContract;
+capabilities.browserControlApi satisfies BrowserControlApiContract;
 capabilities.localManagementApi satisfies LocalManagementApiContract;
 
 const launchOperation = operations.find((operation) => operation.id === "profile.launch");
