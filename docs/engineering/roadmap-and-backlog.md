@@ -3863,3 +3863,67 @@ Related Architecture Docs:
 Related Commits:
 
 - `docs(user): add chromium build patch guide MP-057`
+
+### MP-058 Clarify Electron desktop dependency bootstrap
+
+Status: Done
+
+Primary Module: Desktop UI
+
+Affected Modules:
+
+- Desktop UI
+- User Documentation
+- Governance
+
+Source:
+
+- Maintainer reported that running `npm run desktop:electron` can trigger an Electron download and asked whether this is expected and whether the flow needs optimization.
+
+Goal:
+
+Make the Electron desktop shell dependency bootstrap explicit, documented, and validated so first-time setup does not look like an unexpected product Chromium download.
+
+Acceptance:
+
+- MP-058/A1: Desktop scripts include an explicit Electron binary install command.
+- MP-058/A2: `npm run desktop:electron` performs a preflight check and gives actionable guidance if the Electron binary is missing.
+- MP-058/A3: User documentation explains that Electron is a development desktop shell dependency and may be downloaded during first setup, separate from packaged MaskPilot Chromium.
+- MP-058/A4: Tests cover the desktop dependency preflight and documentation references.
+
+Discoveries:
+
+- MP-058/D1: The `electron` npm package is present, but `node_modules/electron/dist/electron.exe` may be missing if Electron install scripts are skipped or still downloading.
+- MP-058/D2: The existing user guide documents `desktop:electron` but does not explain first-time Electron binary download or recovery commands.
+
+Iterations:
+
+- MP-058/I1: Add Electron desktop dependency preflight and localized user documentation updates.
+- MP-058/I2: Add `desktop:install-electron` and `desktop:verify-electron` scripts.
+- MP-058/I3: Update `desktop:electron` to run the Electron binary preflight before starting the desktop shell.
+- MP-058/I4: Add tests for the preflight script, package scripts, and localized guide wording.
+
+Risks:
+
+- MP-058/R1: Electron package download behavior depends on npm install script policy and network availability.
+
+Validation:
+
+- MP-058/V1: Passed. `npm run desktop:verify-electron` failed with the expected actionable message in an environment where the Electron package exists but the binary is missing.
+- MP-058/V2: Passed. `npm test` completed successfully with 146 passing tests.
+- MP-058/V3: Passed. Tests confirm `desktop:electron` runs `desktop:verify-electron` before Electron startup.
+- MP-058/V4: Passed. Tests confirm user guides distinguish Electron desktop shell download from packaged MaskPilot Chromium.
+
+Follow-up Tasks:
+
+- none
+
+Related Architecture Docs:
+
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `chore(desktop): clarify electron bootstrap MP-058`

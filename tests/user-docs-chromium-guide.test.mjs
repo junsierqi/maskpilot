@@ -23,12 +23,21 @@ test("Chromium user guides document the required product runtime workflow", () =
       "npm run chromium:build",
       "npm run chromium:package",
       "npm run chromium:verify-runtime",
+      "npm run desktop:install-electron",
+      "npm run desktop:verify-electron",
       "npm run desktop:electron",
       "browser/chromium/patchsets/chromium-{major}/",
       "config/chromium/chromium-paths.local.json"
     ]) {
       assert.equal(source.includes(required), true, `guide must document ${required}`);
     }
+  }
+});
+
+test("Chromium user guides distinguish Electron shell download from product Chromium", () => {
+  for (const source of [englishGuide, chineseGuide]) {
+    assert.equal(source.includes("Electron"), true);
+    assert.equal(source.includes("packaged MaskPilot Chromium"), true);
   }
 });
 

@@ -103,6 +103,25 @@ Meaning:
 - `chromium:verify-runtime`: launches the built MaskPilot Chromium and checks runtime evidence.
 - `desktop:electron`: starts the desktop app and Local API with packaged MaskPilot Chromium.
 
+## Desktop Shell Dependency
+
+`npm run desktop:electron` uses Electron as the desktop shell. Electron is an npm development dependency and can download its own desktop shell binary during first setup.
+
+This Electron binary is not the product browser runtime and is not product fingerprint acceptance evidence. Product fingerprint acceptance still requires packaged MaskPilot Chromium from the Chromium build workflow.
+
+If the Electron package exists but the binary is missing, run:
+
+```powershell
+npm run desktop:install-electron
+npm run desktop:verify-electron
+```
+
+Then start the desktop app:
+
+```powershell
+npm run desktop:electron
+```
+
 To apply a patchset without changing `chromium-paths.local.json`:
 
 ```powershell

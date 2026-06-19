@@ -103,6 +103,25 @@ npm run desktop:electron
 - `chromium:verify-runtime`：启动 MaskPilot Chromium 并检查运行时证据。
 - `desktop:electron`：启动桌面应用和 Local API，并使用 packaged MaskPilot Chromium。
 
+## 桌面壳依赖
+
+`npm run desktop:electron` 使用 Electron 作为桌面壳。Electron 是 npm 开发依赖，首次配置时可能会下载自己的桌面壳二进制。
+
+这个 Electron 二进制不是产品浏览器运行时，也不是产品指纹验收依据。产品指纹验收仍然必须使用 Chromium 编译流程产出的 packaged MaskPilot Chromium。
+
+如果 Electron 包已经存在，但二进制还没有下载完成，运行：
+
+```powershell
+npm run desktop:install-electron
+npm run desktop:verify-electron
+```
+
+然后启动桌面应用：
+
+```powershell
+npm run desktop:electron
+```
+
 如果不想修改 `chromium-paths.local.json` 里的 `patchDir`，可以直接指定 patchset：
 
 ```powershell

@@ -42,6 +42,16 @@ npm run typecheck
 npm test
 ```
 
+Desktop development commands:
+
+```text
+npm run desktop:install-electron
+npm run desktop:verify-electron
+npm run desktop:electron
+```
+
+The Electron binary is a development dependency for the desktop shell. It may download during first setup. This is separate from packaged MaskPilot Chromium, which is built and packaged through the Chromium workflow.
+
 Source directories must use the approved module paths under `src/`. See [Module Boundaries](docs/engineering/02-module-boundaries.md) and [Development Rules](docs/engineering/03-development-rules.md).
 
 ## Language Policy

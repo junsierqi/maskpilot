@@ -5,6 +5,7 @@ import test from "node:test";
 
 const packageJson = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8"));
 const localApiSource = readFileSync(join(process.cwd(), "scripts", "local-api", "start-local-api.ts"), "utf8");
+const electronVerifySource = readFileSync(join(process.cwd(), "scripts", "desktop", "verify-electron.mjs"), "utf8");
 const electronMainSource = readFileSync(join(process.cwd(), "apps", "desktop", "src", "electron-main.js"), "utf8");
 const electronPreloadSource = readFileSync(join(process.cwd(), "apps", "desktop", "src", "electron-preload.cjs"), "utf8");
 const desktopAppSource = readFileSync(join(process.cwd(), "src", "desktop-ui", "artifact", "app.js"), "utf8");
@@ -13,9 +14,18 @@ const gitignoreSource = readFileSync(join(process.cwd(), ".gitignore"), "utf8");
 
 test("desktop product commands exist", () => {
   assert.equal(packageJson.scripts["local-api:start"], "npm run typecheck && node --import tsx scripts/local-api/start-local-api.ts");
-  assert.equal(packageJson.scripts["desktop:electron"], "npm run typecheck && electron apps/desktop/src/electron-main.js");
+  assert.equal(packageJson.scripts["desktop:install-electron"], "node node_modules/electron/install.js");
+  assert.equal(packageJson.scripts["desktop:verify-electron"], "node scripts/desktop/verify-electron.mjs");
+  assert.equal(packageJson.scripts["desktop:electron"], "npm run typecheck && npm run desktop:verify-electron && electron apps/desktop/src/electron-main.js");
   assert.equal(Boolean(packageJson.devDependencies.electron), true);
   assert.equal(Boolean(packageJson.devDependencies.tsx), true);
+});
+
+test("desktop electron startup has an explicit binary preflight", () => {
+  assert.equal(electronVerifySource.includes("Electron desktop shell binary is missing."), true);
+  assert.equal(electronVerifySource.includes("npm run desktop:install-electron"), true);
+  assert.equal(electronVerifySource.includes("packaged MaskPilot Chromium"), true);
+  assert.equal(electronVerifySource.includes("node_modules\", \"electron\""), true);
 });
 
 test("electron shell starts Local API sidecar and exposes only connection metadata", () => {
