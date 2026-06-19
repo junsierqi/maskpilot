@@ -2281,7 +2281,7 @@ Related Commits:
 
 ### MP-035 Establish diagnostics runner integration
 
-Status: Proposed
+Status: Done
 
 Primary Module: Diagnostics Center
 
@@ -2312,23 +2312,32 @@ Acceptance:
 
 Discoveries:
 
-- MP-035/D1:
+- MP-035/D1: Diagnostics Center already had report construction, but needed a runner boundary that persists reports and returns API-ready projections.
+- MP-035/D2: Planned configuration must stay an input section only. Acceptance remains pending until carrier or observed evidence exists.
+- MP-035/D3: Evidence collection should be injectable through a provider port so Diagnostics Center does not create profiles, fingerprints, execution plans, or runtime actions.
 
 Iterations:
 
-- MP-035/I1:
+- MP-035/I1: Added `DiagnosticRunRequest`, `DiagnosticReportRepository`, `DiagnosticsEvidenceProvider`, `DiagnosticsRunner`, and `DiagnosticApiProjection`.
+- MP-035/I2: Added an in-memory diagnostic report repository and `createDiagnosticsRunner` to build, persist, read, and list reports by profile.
+- MP-035/I3: Added `toDiagnosticApiProjection` so API layers can expose report status, section counts, acceptance, and rows without owning diagnostics rules.
+- MP-035/I4: Added runner contract and boundary tests for persistent reports, section separation, API projections, and planned-only pending acceptance.
+- MP-035/I5: Corrected contract assertions to validate the `DiagnosticEvidenceStatus` union instead of over-narrowing runtime acceptance values to literals.
 
 Risks:
 
 - MP-035/R1: Diagnostics can become a display-only feature if observed evidence and carrier evidence are not kept separate.
+- MP-035/R2: The runner persists reports through a repository port only. Concrete Persistence and Automation API wiring still need composition work.
 
 Validation:
 
-- MP-035/V1:
+- MP-035/V1: Passed. `npm test` validates diagnostics runner contracts, persistent report repository behavior, API projections, planned/carrier/observed/operational section separation, planned-only pending acceptance, pass/fail/partial/unverified acceptance paths, redaction, backlog closeout rules, and existing module boundary tests.
 
 Follow-up Tasks:
 
-- MP-035/F1:
+- MP-035/F1: Future Automation API implementation should call `DiagnosticsRunner` for diagnostics read/run instead of building report projections itself.
+- MP-035/F2: Persistence composition should provide a concrete `DiagnosticReportRepository` adapter matching the runner port.
+- MP-035/F3: Runtime Adapter and Browser Carriers should provide carrier and observed evidence through `DiagnosticsEvidenceProvider`.
 
 Related Architecture Docs:
 
@@ -2337,7 +2346,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(diagnostics): establish runner integration MP-035`
 
 ### MP-036 Establish concrete Runtime Adapter execution bridge
 

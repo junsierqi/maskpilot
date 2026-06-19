@@ -30,6 +30,26 @@ export interface DiagnosticReportInput {
   readonly createdAt?: Date;
 }
 
+export interface DiagnosticRunRequest extends DiagnosticReportInput {
+  readonly requestedBy?: AuditActor;
+}
+
+export interface DiagnosticReportRepository {
+  readonly save: (report: DiagnosticReport) => Promise<void>;
+  readonly read: (id: string) => Promise<DiagnosticReport | undefined>;
+  readonly listByProfile: (profileId: string) => Promise<readonly DiagnosticReport[]>;
+}
+
+export interface DiagnosticsEvidenceProvider {
+  readonly collect: (request: DiagnosticRunRequest) => Promise<Omit<DiagnosticReportInput, "plan" | "createdAt">>;
+}
+
+export interface DiagnosticsRunner {
+  readonly run: (request: DiagnosticRunRequest) => Promise<DiagnosticReport>;
+  readonly read: (id: string) => Promise<DiagnosticApiProjection | undefined>;
+  readonly listByProfile: (profileId: string) => Promise<readonly DiagnosticApiProjection[]>;
+}
+
 export interface BrowserObservation {
   readonly requirementId?: string;
   readonly observable: string;
@@ -160,6 +180,68 @@ export interface DiagnosticViewRow {
   readonly message?: string;
 }
 
+export interface DiagnosticApiProjection {
+  readonly reportId: string;
+  readonly profileId: string;
+  readonly planId: string;
+  readonly createdAt: string;
+  readonly status: DiagnosticEvidenceStatus;
+  readonly sections: {
+    readonly planned: number;
+    readonly carrier: number;
+    readonly observed: number;
+    readonly operational: number;
+  };
+  readonly acceptance: DiagnosticAcceptance;
+  readonly rows: readonly DiagnosticViewRow[];
+}
+
+export function createInMemoryDiagnosticReportRepository(): DiagnosticReportRepository {
+  const reports = new Map<string, DiagnosticReport>();
+
+  return {
+    async save(report) {
+      reports.set(report.id, report);
+    },
+    async read(id) {
+      return reports.get(id);
+    },
+    async listByProfile(profileId) {
+      return Array.from(reports.values()).filter((report) => report.profileId === profileId);
+    }
+  };
+}
+
+export function createDiagnosticsRunner(input: {
+  readonly repository: DiagnosticReportRepository;
+  readonly evidenceProvider?: DiagnosticsEvidenceProvider;
+}): DiagnosticsRunner {
+  return {
+    async run(request) {
+      const collected = await input.evidenceProvider?.collect(request);
+      const report = buildDiagnosticReport({
+        plan: request.plan,
+        carrierResults: collected?.carrierResults ?? request.carrierResults,
+        observations: collected?.observations ?? request.observations,
+        auditEvents: collected?.auditEvents ?? request.auditEvents,
+        launchLogs: collected?.launchLogs ?? request.launchLogs,
+        createdAt: request.createdAt
+      });
+
+      await input.repository.save(report);
+      return report;
+    },
+    async read(id) {
+      const report = await input.repository.read(id);
+      return report ? toDiagnosticApiProjection(report) : undefined;
+    },
+    async listByProfile(profileId) {
+      const reports = await input.repository.listByProfile(profileId);
+      return reports.map(toDiagnosticApiProjection);
+    }
+  };
+}
+
 export function buildDiagnosticReport(input: DiagnosticReportInput): DiagnosticReport {
   const plannedConfiguration = input.plan.requirements.map(toPlannedConfigurationEvidence);
   const carrierEvidence = (input.carrierResults ?? []).map(toCarrierEvidenceRecord);
@@ -178,6 +260,26 @@ export function buildDiagnosticReport(input: DiagnosticReportInput): DiagnosticR
     observedEvidence,
     operationalEvidence,
     acceptance
+  };
+}
+
+export function toDiagnosticApiProjection(report: DiagnosticReport): DiagnosticApiProjection {
+  const viewModel = toDiagnosticViewModel(report);
+
+  return {
+    reportId: report.id,
+    profileId: report.profileId,
+    planId: report.planId,
+    createdAt: report.createdAt.toISOString(),
+    status: report.acceptance.status,
+    sections: {
+      planned: report.plannedConfiguration.length,
+      carrier: report.carrierEvidence.length,
+      observed: report.observedEvidence.length,
+      operational: report.operationalEvidence.length
+    },
+    acceptance: report.acceptance,
+    rows: viewModel.rows
   };
 }
 
