@@ -1075,7 +1075,7 @@ Related Commits:
 
 ### MP-016 Establish Proxy Core baseline
 
-Status: Proposed
+Status: Done
 
 Primary Module: Proxy Core
 
@@ -1105,11 +1105,13 @@ Acceptance:
 
 Discoveries:
 
-- MP-016/D1:
+- MP-016/D1: Proxy Core should use network exit and route evidence language, not broader identity terminology, so it does not overclaim what proxy configuration proves.
+- MP-016/D2: TCP connectivity, exit IP, route evidence, and external facts need separate result types because some facts require endpoint-backed evidence and may be unavailable locally.
 
 Iterations:
 
-- MP-016/I1:
+- MP-016/I1: Added Proxy Core schema for HTTP, HTTPS, SOCKS5, credentials, geo hints, public redaction, Profile binding, Bridge input projection, route evidence, WebRTC policy expectation, and unverified external facts.
+- MP-016/I2: Added type and boundary tests that cover proxy schema, public redaction, binding, checks, and prevention of execution-module imports or browser-native network patching claims.
 
 Risks:
 
@@ -1117,11 +1119,13 @@ Risks:
 
 Validation:
 
-- MP-016/V1:
+- MP-016/V1: Passed. `npm test` validates Proxy Core contracts, redaction, Profile binding, network evidence separation, module boundary rules, backlog closeout rules, and existing tests.
 
 Follow-up Tasks:
 
-- MP-016/F1:
+- MP-016/F1: Browser Bridge work should consume `ProxyBridgeInput` only and keep proxy execution decisions in the Bridge plan.
+- MP-016/F2: Diagnostics Center work should store TCP, exit IP, route evidence, and external facts as separate network evidence records.
+- MP-016/F3: Runtime or infrastructure work should implement concrete proxy checks without moving network execution into Proxy Core.
 
 Related Architecture Docs:
 
@@ -1130,7 +1134,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(proxy): establish core baseline MP-016`
 
 ### MP-017 Establish Runtime Settings baseline
 
