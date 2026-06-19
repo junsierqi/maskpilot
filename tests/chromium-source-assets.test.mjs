@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+
+const repoRoot = process.cwd();
+const patchsetRoot = join(repoRoot, "browser", "chromium", "patchsets", "chromium-122");
+const metadata = JSON.parse(readFileSync(join(patchsetRoot, "patch-carriers.json"), "utf8"));
+
+function readText(...pathParts) {
+  return readFileSync(join(repoRoot, ...pathParts), "utf8");
+}
+
+test("chromium 122 patch queue is migrated with an ordered series", () => {
+  const series = readText("browser", "chromium", "patchsets", "chromium-122", "series")
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const patchFiles = readdirSync(patchsetRoot).filter((name) => name.endsWith(".patch")).sort();
+
+  assert.equal(series.length, 11);
+  assert.deepEqual(series, patchFiles);
+  assert.equal(series[0], "0001-maskpilot-components-runtime-config.patch");
+  assert.equal(series.at(-1), "0011-maskpilot-font-allowlist-native.patch");
+});
+
+test("chromium patch metadata references every migrated patch file exactly once", () => {
+  const series = readText("browser", "chromium", "patchsets", "chromium-122", "series")
+    .split(/\r?\n/u)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const referenced = metadata.records.flatMap((record) => record.patchFiles ?? []).sort();
+
+  assert.deepEqual(referenced, [...series].sort());
+  assert.equal(metadata.versionPolicy.isPermanentProductLock, false);
+
+  for (const record of metadata.records) {
+    assert.equal(record.sourceImplementationLevel, "chromium-source");
+    assert.ok(record.patchFiles.length > 0, `${record.id} must reference patch files`);
+  }
+});
+
+test("chromium overlay component is migrated and preserves maskpilot helper boundary", () => {
+  const overlayRoot = join(repoRoot, "browser", "chromium", "overlay", "components", "maskpilot");
+  const expectedFiles = ["BUILD.gn", "README.md", "runtime_config.cc", "runtime_config.h", "switches.cc", "switches.h"];
+
+  for (const file of expectedFiles) {
+    assert.equal(existsSync(join(overlayRoot, file)), true, `missing overlay file ${file}`);
+  }
+
+  const readme = readText("browser", "chromium", "overlay", "components", "maskpilot", "README.md");
+  const runtimeConfig = readText("browser", "chromium", "overlay", "components", "maskpilot", "runtime_config.cc");
+
+  assert.match(readme, /maskpilot::/);
+  assert.match(runtimeConfig, /namespace maskpilot/);
+  assert.match(runtimeConfig, /kMaskPilotRuntimeConfig/);
+});
+
+test("chromium scripts and config examples are migrated without committed local paths", () => {
+  const requiredScripts = [
+    "apply-patches.ps1",
+    "build-chromium.ps1",
+    "export-patches.ps1",
+    "fetch-chromium.ps1",
+    "package-chromium.ps1",
+    "resolve-paths.ps1",
+    "sync-chromium.ps1",
+    "verify-patches.ps1",
+    "verify-runtime.ps1",
+    "verify-runtime.mjs",
+    "apply-patches.sh",
+    "build-chromium.sh",
+    "export-patches.sh",
+    "fetch-chromium.sh",
+    "package-chromium.sh",
+    "resolve-paths.sh",
+    "sync-chromium.sh"
+  ];
+
+  for (const script of requiredScripts) {
+    assert.equal(existsSync(join(repoRoot, "scripts", "chromium", script)), true, `missing Chromium script ${script}`);
+  }
+
+  const scannedFiles = [
+    "config/chromium/README.md",
+    "config/chromium/chromium-paths.windows.example.json",
+    "config/chromium/chromium-paths.linux.example.json",
+    "config/chromium/chromium-paths.macos.example.json",
+    "browser/chromium/README.md",
+    "browser/chromium/patchsets/chromium-122/README.md"
+  ];
+  const combined = scannedFiles.map((path) => readText(...path.split("/"))).join("\n");
+  const forbiddenSnippets = [
+    "D:/code/",
+    "C:/chromium.org/",
+    "/home/YOUR_USER/",
+    "/Users/YOUR_USER/"
+  ];
+
+  for (const snippet of forbiddenSnippets) {
+    assert.equal(combined.includes(snippet), false, `committed Chromium docs/examples must not include ${snippet}`);
+  }
+
+  assert.match(readText("config", "chromium", "README.md"), /chromium-paths.local.json/);
+  assert.match(readText(".gitignore"), /config\/chromium\/chromium-paths\.local\.json/);
+});

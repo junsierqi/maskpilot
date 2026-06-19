@@ -1,0 +1,32 @@
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+index 0811d62fd215d..0cc6e0be693ec 100644
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -2058,6 +2058,7 @@ static_library("browser") {
+     "//chrome/browser/media/router",
+     "//chrome/browser/media/router:media_router_feature",
+     "//chrome/browser/media/router/discovery/access_code:access_code_cast_feature",
++    "//components/maskpilot",
+     "//chrome/browser/metrics:expired_histograms_array",
+     "//chrome/browser/metrics/structured",
+     "//chrome/browser/metrics/variations:chrome_ui_string_overrider_factory",
+diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
+index b5859c06d56e9..4ef2c71c336eb 100644
+--- a/chrome/browser/chrome_browser_main.cc
++++ b/chrome/browser/chrome_browser_main.cc
+@@ -72,6 +72,7 @@
+ #include "chrome/browser/media/router/chrome_media_router_factory.h"
+ #include "chrome/browser/media/webrtc/media_capture_devices_dispatcher.h"
+ #include "chrome/browser/media/webrtc/webrtc_log_util.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "chrome/browser/metrics/chrome_feature_list_creator.h"
+ #include "chrome/browser/metrics/chrome_metrics_service_accessor.h"
+ #include "chrome/browser/metrics/expired_histograms_array.h"
+@@ -764,6 +765,7 @@ DLLEXPORT void __cdecl RelaunchChromeBrowserWithNewCommandLineIfNeeded() {
+ 
+ int ChromeBrowserMainParts::PreEarlyInitialization() {
+   TRACE_EVENT0("startup", "ChromeBrowserMainParts::PreEarlyInitialization");
++  maskpilot::LogRuntimeConfigMarker();
+   for (auto& chrome_extra_part : chrome_extra_parts_)
+     chrome_extra_part->PreEarlyInitialization();
+ 

@@ -12,7 +12,7 @@ export type RuntimeScriptContext =
   | "worklet"
   | "capability-only";
 export type RuntimeScriptCoverageStatus = "supported" | "evidence-required" | "unsupported";
-export type ChromiumPatchVerificationKind = "local-unit" | "chromium-build" | "runtime-evidence";
+export type ChromiumPatchVerificationKind = "local-unit" | "patch-apply" | "chromium-build" | "runtime-evidence";
 export type ChromiumPatchVerificationStatus = "passed" | "failed" | "unverified";
 
 export interface ChromiumPatchsetTarget {
@@ -40,6 +40,8 @@ export interface ChromiumPatchCarrierRecord {
   readonly capability: string;
   readonly fingerprintOwner: "Fingerprint Core";
   readonly bridgeGroup: string;
+  readonly sourceImplementationLevel?: "runtime" | "chromium-source" | "runtime-and-chromium-source";
+  readonly patchFiles?: readonly string[];
   readonly runtimeAdapterImpact: string;
   readonly diagnosticsEvidence: readonly string[];
   readonly reopenCondition: string;
@@ -281,6 +283,9 @@ export function validateChromiumPatchCarrierRecord(record: ChromiumPatchCarrierR
     record.verification.some((item) => item.kind === "local-unit")
       ? undefined
       : "local unit verification command is required",
+    record.verification.some((item) => item.kind === "patch-apply")
+      ? undefined
+      : "patch apply verification command is required",
     record.verification.some((item) => item.kind === "chromium-build")
       ? undefined
       : "Chromium build verification command is required",

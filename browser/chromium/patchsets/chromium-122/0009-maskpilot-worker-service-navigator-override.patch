@@ -1,0 +1,320 @@
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index 1e05da19cde51..1f5d74944788c 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -40,6 +40,12 @@ CanvasNoiseConfig& CanvasNoiseConfig::operator=(
+     const CanvasNoiseConfig& other) = default;
+ CanvasNoiseConfig::~CanvasNoiseConfig() = default;
+ 
++HardwareConfig::HardwareConfig() = default;
++HardwareConfig::HardwareConfig(const HardwareConfig& other) = default;
++HardwareConfig& HardwareConfig::operator=(const HardwareConfig& other) =
++    default;
++HardwareConfig::~HardwareConfig() = default;
++
+ RuntimeConfig::RuntimeConfig() = default;
+ RuntimeConfig::RuntimeConfig(const RuntimeConfig& other) = default;
+ RuntimeConfig& RuntimeConfig::operator=(const RuntimeConfig& other) = default;
+@@ -135,6 +141,27 @@ void LoadClientHints(const base::Value::Dict& fingerprint,
+   }
+ }
+ 
++void LoadHardware(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
++  const base::Value::Dict* hardware = fingerprint.FindDict("hardware");
++  if (!hardware) {
++    return;
++  }
++
++  absl::optional<int> cpu_cores = hardware->FindInt("cpuCores");
++  absl::optional<int> memory_gb = hardware->FindInt("memoryGb");
++  if (!cpu_cores.has_value() && !memory_gb.has_value()) {
++    return;
++  }
++
++  config->hardware.present = true;
++  if (cpu_cores.has_value()) {
++    config->hardware.cpu_cores = std::max(1, cpu_cores.value());
++  }
++  if (memory_gb.has_value()) {
++    config->hardware.memory_gb = std::max(1, memory_gb.value());
++  }
++}
++
+ void LoadWebGl(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+   const base::Value::Dict* webgl = fingerprint.FindDict("webgl");
+   if (!webgl) {
+@@ -214,6 +241,13 @@ void LoadRendererConfigSwitch(const base::CommandLine* command_line,
+ 
+   LoadWebGl(*fingerprint, config);
+   LoadCanvas(*fingerprint, config);
++  if (const std::string* user_agent = fingerprint->FindString("userAgent");
++      user_agent && !user_agent->empty()) {
++    config->user_agent = *user_agent;
++  }
++  LoadClientHints(*fingerprint, config);
++  LoadLocale(*fingerprint, config);
++  LoadHardware(*fingerprint, config);
+ }
+ 
+ RuntimeConfig LoadRuntimeConfig() {
+@@ -265,6 +299,7 @@ RuntimeConfig LoadRuntimeConfig() {
+   }
+   LoadClientHints(*fingerprint, &config);
+   LoadLocale(*fingerprint, &config);
++  LoadHardware(*fingerprint, &config);
+   LoadCanvas(*fingerprint, &config);
+   LoadWebGl(*fingerprint, &config);
+ 
+@@ -323,6 +358,25 @@ absl::optional<std::string> GetTimezoneOverride() {
+   return config.locale_timezone;
+ }
+ 
++absl::optional<std::string> GetNavigatorPlatformOverride() {
++  const RuntimeConfig& config = GetRuntimeConfig();
++  if (config.client_hints.platform.empty()) {
++    return absl::nullopt;
++  }
++  if (config.client_hints.platform == "Windows") {
++    return std::string("Win32");
++  }
++  return config.client_hints.platform;
++}
++
++absl::optional<HardwareConfig> GetHardwareConfig() {
++  const RuntimeConfig& config = GetRuntimeConfig();
++  if (!config.hardware.present) {
++    return absl::nullopt;
++  }
++  return config.hardware;
++}
++
+ absl::optional<CanvasNoiseConfig> GetCanvasNoiseConfig() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   if (!config.canvas_noise.present || config.canvas_noise.noise_amplitude <= 0) {
+@@ -346,11 +400,45 @@ absl::optional<WebGlParameterOverride> GetWebGlParameterOverride(
+ std::string GetRendererConfigSwitchValue() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   if (config.webgl_parameter_overrides.empty() &&
+-      !config.canvas_noise.present) {
++      !config.canvas_noise.present && config.user_agent.empty() &&
++      config.locale_language.empty() && config.locale_languages.empty() &&
++      config.locale_timezone.empty() && !config.hardware.present &&
++      !config.client_hints.present) {
+     return std::string();
+   }
+ 
+   base::Value::Dict fingerprint;
++  if (!config.user_agent.empty()) {
++    fingerprint.Set("userAgent", config.user_agent);
++  }
++  if (config.client_hints.present) {
++    base::Value::Dict client_hints;
++    client_hints.Set("platform", config.client_hints.platform);
++    fingerprint.Set("clientHints", std::move(client_hints));
++  }
++  if (!config.locale_language.empty() || !config.locale_languages.empty() ||
++      !config.locale_timezone.empty()) {
++    base::Value::Dict locale;
++    locale.Set("language", config.locale_language);
++    locale.Set("timezone", config.locale_timezone);
++    base::Value::List languages;
++    for (const std::string& language : config.locale_languages) {
++      languages.Append(language);
++    }
++    locale.Set("languages", std::move(languages));
++    fingerprint.Set("locale", std::move(locale));
++  }
++  if (config.hardware.present) {
++    base::Value::Dict hardware;
++    if (config.hardware.cpu_cores > 0) {
++      hardware.Set("cpuCores", config.hardware.cpu_cores);
++    }
++    if (config.hardware.memory_gb > 0) {
++      hardware.Set("memoryGb", config.hardware.memory_gb);
++    }
++    fingerprint.Set("hardware", std::move(hardware));
++  }
++
+   if (!config.webgl_parameter_overrides.empty()) {
+     base::Value::Dict expected_parameters;
+     for (const WebGlParameterOverride& override :
+@@ -407,6 +495,7 @@ void LogRuntimeConfigMarker() {
+             << " client_hints_override=" << config.client_hints.present
+             << " locale_override=" << !config.locale_languages.empty()
+             << " timezone_override=" << !config.locale_timezone.empty()
++            << " hardware_override=" << config.hardware.present
+             << " canvas_noise=" << config.canvas_noise.present
+             << " webgl_parameter_overrides="
+             << config.webgl_parameter_overrides.size();
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+index ff2244c0b5433..7b153cb8751fd 100644
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -69,6 +69,17 @@ struct CanvasNoiseConfig {
+   int noise_amplitude = 0;
+ };
+ 
++struct HardwareConfig {
++  HardwareConfig();
++  HardwareConfig(const HardwareConfig& other);
++  HardwareConfig& operator=(const HardwareConfig& other);
++  ~HardwareConfig();
++
++  bool present = false;
++  int cpu_cores = 0;
++  int memory_gb = 0;
++};
++
+ struct RuntimeConfig {
+   RuntimeConfig();
+   RuntimeConfig(const RuntimeConfig& other);
+@@ -84,6 +95,7 @@ struct RuntimeConfig {
+   std::string locale_language;
+   std::vector<std::string> locale_languages;
+   std::string locale_timezone;
++  HardwareConfig hardware;
+   CanvasNoiseConfig canvas_noise;
+   std::vector<WebGlParameterOverride> webgl_parameter_overrides;
+ };
+@@ -95,6 +107,8 @@ absl::optional<UserAgentClientHintsConfig> GetUserAgentClientHintsOverride();
+ absl::optional<std::string> GetLocaleLanguageOverride();
+ absl::optional<std::string> GetAcceptLanguagesOverride();
+ absl::optional<std::string> GetTimezoneOverride();
++absl::optional<std::string> GetNavigatorPlatformOverride();
++absl::optional<HardwareConfig> GetHardwareConfig();
+ absl::optional<CanvasNoiseConfig> GetCanvasNoiseConfig();
+ absl::optional<WebGlParameterOverride> GetWebGlParameterOverride(
+     const std::string& name);
+diff --git a/third_party/blink/renderer/core/BUILD.gn b/third_party/blink/renderer/core/BUILD.gn
+index d6a3fe5c93ab4..9b28b578bea8d 100644
+--- a/third_party/blink/renderer/core/BUILD.gn
++++ b/third_party/blink/renderer/core/BUILD.gn
+@@ -351,6 +351,7 @@ component("core") {
+     "//build:chromeos_buildflags",
+     "//components/attribution_reporting",
+     "//components/attribution_reporting:mojom_blink",
++    "//components/maskpilot",
+     "//components/paint_preview/common",
+     "//components/performance_manager/public/mojom:mojom_blink",
+     "//components/shared_highlighting/core/common",
+diff --git a/third_party/blink/renderer/core/execution_context/navigator_base.cc b/third_party/blink/renderer/core/execution_context/navigator_base.cc
+index 64bdfb1a106da..f8fc032cba9da 100644
+--- a/third_party/blink/renderer/core/execution_context/navigator_base.cc
++++ b/third_party/blink/renderer/core/execution_context/navigator_base.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "base/feature_list.h"
+ #include "build/build_config.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "third_party/blink/public/common/features.h"
+ #include "third_party/blink/renderer/core/execution_context/execution_context.h"
+ #include "third_party/blink/renderer/core/frame/navigator_concurrent_hardware.h"
+@@ -46,11 +47,21 @@ NavigatorBase::NavigatorBase(ExecutionContext* context)
+     : NavigatorLanguage(context), ExecutionContextClient(context) {}
+ 
+ String NavigatorBase::userAgent() const {
++  if (absl::optional<std::string> user_agent =
++          maskpilot::GetUserAgentOverride()) {
++    return String(user_agent->c_str());
++  }
++
+   ExecutionContext* execution_context = GetExecutionContext();
+   return execution_context ? execution_context->UserAgent() : String();
+ }
+ 
+ String NavigatorBase::platform() const {
++  if (absl::optional<std::string> platform =
++          maskpilot::GetNavigatorPlatformOverride()) {
++    return String(platform->c_str());
++  }
++
+   ExecutionContext* execution_context = GetExecutionContext();
+ 
+ #if BUILDFLAG(IS_ANDROID)
+@@ -80,6 +91,12 @@ void NavigatorBase::Trace(Visitor* visitor) const {
+ }
+ 
+ unsigned int NavigatorBase::hardwareConcurrency() const {
++  if (absl::optional<maskpilot::HardwareConfig> hardware =
++          maskpilot::GetHardwareConfig();
++      hardware.has_value() && hardware->cpu_cores > 0) {
++    return static_cast<unsigned int>(hardware->cpu_cores);
++  }
++
+   unsigned int hardware_concurrency =
+       NavigatorConcurrentHardware::hardwareConcurrency();
+ 
+diff --git a/third_party/blink/renderer/core/frame/navigator_device_memory.cc b/third_party/blink/renderer/core/frame/navigator_device_memory.cc
+index 2876aad29853b..8dda89b011af2 100644
+--- a/third_party/blink/renderer/core/frame/navigator_device_memory.cc
++++ b/third_party/blink/renderer/core/frame/navigator_device_memory.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "third_party/blink/renderer/core/frame/navigator_device_memory.h"
+ 
++#include "components/maskpilot/runtime_config.h"
+ #include "third_party/blink/public/common/device_memory/approximated_device_memory.h"
+ #include "third_party/blink/public/common/privacy_budget/identifiability_metric_builder.h"
+ #include "third_party/blink/public/common/privacy_budget/identifiability_metrics.h"
+@@ -14,6 +15,12 @@
+ namespace blink {
+ 
+ float NavigatorDeviceMemory::deviceMemory() const {
++  if (absl::optional<maskpilot::HardwareConfig> hardware =
++          maskpilot::GetHardwareConfig();
++      hardware.has_value() && hardware->memory_gb > 0) {
++    return static_cast<float>(hardware->memory_gb);
++  }
++
+   return ApproximatedDeviceMemory::GetApproximatedDeviceMemory();
+ }
+ 
+diff --git a/third_party/blink/renderer/core/frame/navigator_language.cc b/third_party/blink/renderer/core/frame/navigator_language.cc
+index 36018e4422a61..238ff900febeb 100644
+--- a/third_party/blink/renderer/core/frame/navigator_language.cc
++++ b/third_party/blink/renderer/core/frame/navigator_language.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "third_party/blink/renderer/core/frame/navigator_language.h"
+ 
++#include "components/maskpilot/runtime_config.h"
+ #include "services/network/public/cpp/features.h"
+ #include "third_party/blink/renderer/core/frame/web_feature.h"
+ #include "third_party/blink/renderer/core/probe/core_probes.h"
+@@ -59,19 +60,24 @@ void NavigatorLanguage::SetLanguagesForTesting(const String& languages) {
+ 
+ void NavigatorLanguage::EnsureUpdatedLanguage() {
+   if (languages_dirty_) {
+-    String accept_languages_override;
+-    probe::ApplyAcceptLanguageOverride(execution_context_,
+-                                       &accept_languages_override);
+-
+-    if (!accept_languages_override.IsNull()) {
+-      languages_ = ParseAndSanitize(accept_languages_override);
++    if (absl::optional<std::string> accept_languages =
++            maskpilot::GetAcceptLanguagesOverride()) {
++      languages_ = ParseAndSanitize(String(accept_languages->c_str()));
+     } else {
+-      languages_ = ParseAndSanitize(GetAcceptLanguages());
+-      if (RuntimeEnabledFeatures::ReduceAcceptLanguageEnabled(
+-              execution_context_)) {
+-        languages_ = Vector<String>({languages_.front()});
+-        UseCounter::Count(execution_context_,
+-                          WebFeature::kReduceAcceptLanguage);
++      String accept_languages_override;
++      probe::ApplyAcceptLanguageOverride(execution_context_,
++                                         &accept_languages_override);
++
++      if (!accept_languages_override.IsNull()) {
++        languages_ = ParseAndSanitize(accept_languages_override);
++      } else {
++        languages_ = ParseAndSanitize(GetAcceptLanguages());
++        if (RuntimeEnabledFeatures::ReduceAcceptLanguageEnabled(
++                execution_context_)) {
++          languages_ = Vector<String>({languages_.front()});
++          UseCounter::Count(execution_context_,
++                            WebFeature::kReduceAcceptLanguage);
++        }
+       }
+     }
+ 

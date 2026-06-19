@@ -5,7 +5,23 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "npm run typecheck && node --test"
+    "test": "npm run typecheck && node --test",
+    "chromium:paths": "powershell -ExecutionPolicy Bypass -File scripts/chromium/resolve-paths.ps1",
+    "chromium:fetch": "powershell -ExecutionPolicy Bypass -File scripts/chromium/fetch-chromium.ps1",
+    "chromium:sync": "powershell -ExecutionPolicy Bypass -File scripts/chromium/sync-chromium.ps1",
+    "chromium:apply-patches": "powershell -ExecutionPolicy Bypass -File scripts/chromium/apply-patches.ps1",
+    "chromium:verify-patches": "powershell -ExecutionPolicy Bypass -File scripts/chromium/verify-patches.ps1",
+    "chromium:verify-runtime": "powershell -ExecutionPolicy Bypass -File scripts/chromium/verify-runtime.ps1",
+    "chromium:export-patches": "powershell -ExecutionPolicy Bypass -File scripts/chromium/export-patches.ps1",
+    "chromium:build": "powershell -ExecutionPolicy Bypass -File scripts/chromium/build-chromium.ps1",
+    "chromium:package": "powershell -ExecutionPolicy Bypass -File scripts/chromium/package-chromium.ps1",
+    "chromium:paths:sh": "bash scripts/chromium/resolve-paths.sh",
+    "chromium:fetch:sh": "bash scripts/chromium/fetch-chromium.sh",
+    "chromium:sync:sh": "bash scripts/chromium/sync-chromium.sh",
+    "chromium:apply-patches:sh": "bash scripts/chromium/apply-patches.sh",
+    "chromium:export-patches:sh": "bash scripts/chromium/export-patches.sh",
+    "chromium:build:sh": "bash scripts/chromium/build-chromium.sh",
+    "chromium:package:sh": "bash scripts/chromium/package-chromium.sh"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",

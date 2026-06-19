@@ -37,6 +37,7 @@ test("chromium patchset records separate verification layers", () => {
     const kinds = record.verification.map((item) => item.kind);
 
     assert.equal(kinds.includes("local-unit"), true);
+    assert.equal(kinds.includes("patch-apply"), true);
     assert.equal(kinds.includes("chromium-build"), true);
     assert.equal(kinds.includes("runtime-evidence"), true);
   }

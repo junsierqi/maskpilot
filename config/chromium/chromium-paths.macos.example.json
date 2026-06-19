@@ -1,0 +1,13 @@
+{
+  "sourceMode": "external",
+  "sourceRoot": "<absolute-path-to-chromium-checkout>",
+  "sourceDir": "<absolute-path-to-chromium-checkout>/src",
+  "buildDir": "<absolute-path-to-chromium-checkout>/src/out/MaskPilot",
+  "distDir": "browser/chromium/dist",
+  "patchDir": "browser/chromium/patchsets/chromium-122",
+  "overlayDir": "browser/chromium/overlay",
+  "depotToolsDir": "<absolute-path-to-depot-tools>",
+  "targetOs": "mac",
+  "targetCpu": "x64",
+  "gnArgs": "is_debug=false is_component_build=false symbol_level=1"
+}

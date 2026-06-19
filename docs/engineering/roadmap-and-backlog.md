@@ -3556,7 +3556,7 @@ Related Commits:
 
 ### MP-054 Migrate Chromium 122 source carrier assets
 
-Status: Ready
+Status: Done
 
 Primary Module: Browser Carriers
 
@@ -3589,11 +3589,18 @@ Acceptance:
 
 Discoveries:
 
-- MP-054/D1: pending
+- MP-054/D1: The previous Chromium assets are split across patch queue files, an overlay `components/maskpilot` helper boundary, cross-platform local path examples, build/package/apply/export/sync scripts, and runtime verification scripts.
+- MP-054/D2: The previous local path example files contained developer-machine-style paths. The clean repository needs placeholder examples and an ignored `chromium-paths.local.json` for actual local paths.
+- MP-054/D3: Migrated patch files are source-level carrier assets, but apply, build, launch, and Diagnostics Center evidence remain separate validation layers.
 
 Iterations:
 
-- MP-054/I1: pending
+- MP-054/I1: Migrated the Chromium 122 patch queue and `series` file under `browser/chromium/patchsets/chromium-122/`.
+- MP-054/I2: Migrated the `components/maskpilot` overlay helper files under `browser/chromium/overlay/components/maskpilot/`.
+- MP-054/I3: Migrated Chromium scripts under `scripts/chromium/` and exposed npm commands for path resolution, fetch, sync, apply, verify, export, build, and package operations.
+- MP-054/I4: Added clean local path examples under `config/chromium/` without developer-specific absolute paths and ignored `chromium-paths.local.json`.
+- MP-054/I5: Updated patch metadata to reference migrated patch files and source-level implementation records.
+- MP-054/I6: Added repository tests for patch queue completeness, overlay migration, script migration, local path rules, and version-scoped metadata.
 
 Risks:
 
@@ -3603,12 +3610,19 @@ Risks:
 
 Validation:
 
-- MP-054/V1: pending
+- MP-054/V1: Passed. `npm test` validates migrated Chromium 122 patch queue completeness, patch metadata references, overlay helper boundary, Chromium scripts, local path examples, local path ignore rules, Browser Carriers verification layers, and existing repository behavior.
+- MP-054/V2: Passed. `npm run chromium:paths` resolved the ignored local Chromium config for the maintainer machine without committing local paths.
+- MP-054/V3: Passed. `npm run chromium:verify-patches` checked all 11 Chromium 122 patch files against the configured Chromium 122 source tree using the clean-index apply path.
+- MP-054/V4: Passed. Desktop UI artifact served over local HTTP with status 200 at `http://127.0.0.1:5173/src/desktop-ui/artifact/index.html`.
+- MP-054/V5: Unverified. Chromium build was not run in this task because it can be long-running and must be handled as a separate build evidence step.
+- MP-054/V6: Unverified. Runtime Adapter product launch and Diagnostics Center browser observations are not implemented yet, so product fingerprint acceptance is not complete.
 
 Follow-up Tasks:
 
 - MP-054/F1: After migration, add Runtime Adapter support for launching the MaskPilot Chromium product executable and collecting Diagnostics Center observations.
 - MP-054/F2: After Chromium 122 migration is stable, define and test the first newer Chromium major-version migration.
+- MP-054/F3: Add a dedicated build verification task for `autoninja -C out/MaskPilot components/maskpilot:maskpilot` and `autoninja -C out/MaskPilot chrome` with recorded duration and output evidence.
+- MP-054/F4: Restore the full old-project UI/runtime parity path by wiring Local API startup, Runtime Adapter product browser launch, and live diagnostics into the Desktop UI.
 
 Related Architecture Docs:
 
@@ -3618,4 +3632,4 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(browser-carriers): migrate chromium source assets MP-054`

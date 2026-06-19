@@ -1,0 +1,123 @@
+#ifndef COMPONENTS_MASKPILOT_RUNTIME_CONFIG_H_
+#define COMPONENTS_MASKPILOT_RUNTIME_CONFIG_H_
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "base/files/file_path.h"
+#include "third_party/abseil-cpp/absl/types/optional.h"
+
+namespace maskpilot {
+
+struct UserAgentBrand {
+  UserAgentBrand();
+  UserAgentBrand(const UserAgentBrand& other);
+  UserAgentBrand& operator=(const UserAgentBrand& other);
+  ~UserAgentBrand();
+
+  std::string brand;
+  std::string version;
+};
+
+struct UserAgentClientHintsConfig {
+  UserAgentClientHintsConfig();
+  UserAgentClientHintsConfig(const UserAgentClientHintsConfig& other);
+  UserAgentClientHintsConfig& operator=(
+      const UserAgentClientHintsConfig& other);
+  ~UserAgentClientHintsConfig();
+
+  bool present = false;
+  std::vector<UserAgentBrand> brands;
+  std::string platform;
+  std::string platform_version;
+  std::string architecture;
+  std::string bitness;
+  bool mobile = false;
+  bool has_mobile = false;
+};
+
+struct WebGlParameterOverride {
+  enum class Type {
+    kBool,
+    kDouble,
+    kInt,
+    kString,
+  };
+
+  WebGlParameterOverride();
+  WebGlParameterOverride(const WebGlParameterOverride& other);
+  WebGlParameterOverride& operator=(const WebGlParameterOverride& other);
+  ~WebGlParameterOverride();
+
+  std::string name;
+  Type type = Type::kString;
+  bool bool_value = false;
+  double double_value = 0;
+  int int_value = 0;
+  std::string string_value;
+};
+
+struct CanvasNoiseConfig {
+  CanvasNoiseConfig();
+  CanvasNoiseConfig(const CanvasNoiseConfig& other);
+  CanvasNoiseConfig& operator=(const CanvasNoiseConfig& other);
+  ~CanvasNoiseConfig();
+
+  bool present = false;
+  uint32_t noise_seed = 0;
+  int noise_amplitude = 0;
+};
+
+struct HardwareConfig {
+  HardwareConfig();
+  HardwareConfig(const HardwareConfig& other);
+  HardwareConfig& operator=(const HardwareConfig& other);
+  ~HardwareConfig();
+
+  bool present = false;
+  int cpu_cores = 0;
+  int memory_gb = 0;
+};
+
+struct RuntimeConfig {
+  RuntimeConfig();
+  RuntimeConfig(const RuntimeConfig& other);
+  RuntimeConfig& operator=(const RuntimeConfig& other);
+  ~RuntimeConfig();
+
+  std::string profile_id;
+  base::FilePath config_path;
+  bool config_file_loaded = false;
+  bool config_file_valid = false;
+  std::string user_agent;
+  UserAgentClientHintsConfig client_hints;
+  std::string locale_language;
+  std::vector<std::string> locale_languages;
+  std::string locale_timezone;
+  HardwareConfig hardware;
+  CanvasNoiseConfig canvas_noise;
+  std::vector<std::string> font_expected_families;
+  std::vector<WebGlParameterOverride> webgl_parameter_overrides;
+};
+
+const RuntimeConfig& GetRuntimeConfig();
+bool IsEnabled();
+absl::optional<std::string> GetUserAgentOverride();
+absl::optional<UserAgentClientHintsConfig> GetUserAgentClientHintsOverride();
+absl::optional<std::string> GetLocaleLanguageOverride();
+absl::optional<std::string> GetAcceptLanguagesOverride();
+absl::optional<std::string> GetTimezoneOverride();
+absl::optional<std::string> GetNavigatorPlatformOverride();
+absl::optional<HardwareConfig> GetHardwareConfig();
+absl::optional<CanvasNoiseConfig> GetCanvasNoiseConfig();
+bool HasFontAllowlist();
+bool IsFontFamilyAllowed(const std::string& family);
+absl::optional<WebGlParameterOverride> GetWebGlParameterOverride(
+    const std::string& name);
+std::string GetRendererConfigSwitchValue();
+void LogRuntimeConfigMarker();
+
+}  // namespace maskpilot
+
+#endif  // COMPONENTS_MASKPILOT_RUNTIME_CONFIG_H_

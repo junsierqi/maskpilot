@@ -1,0 +1,12 @@
+#ifndef COMPONENTS_MASKPILOT_SWITCHES_H_
+#define COMPONENTS_MASKPILOT_SWITCHES_H_
+
+namespace maskpilot::switches {
+
+extern const char kMaskPilotProfileId[];
+extern const char kMaskPilotRendererConfig[];
+extern const char kMaskPilotRuntimeConfig[];
+
+}  // namespace maskpilot::switches
+
+#endif  // COMPONENTS_MASKPILOT_SWITCHES_H_

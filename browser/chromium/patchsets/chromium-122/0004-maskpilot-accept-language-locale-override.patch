@@ -1,0 +1,190 @@
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 8e21b0a1e691a..9a05b4dca44b6 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -237,6 +237,7 @@
+ #include "components/language/core/browser/pref_names.h"
+ #include "components/lens/buildflags.h"
+ #include "components/live_caption/caption_util.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "components/media_device_salt/media_device_salt_service.h"
+ #include "components/media_router/browser/presentation/presentation_service_delegate_impl.h"
+ #include "components/media_router/browser/presentation/receiver_presentation_service_delegate_impl.h"
+@@ -2855,6 +2856,11 @@ std::string ChromeContentBrowserClient::GetApplicationLocale() {
+ 
+ std::string ChromeContentBrowserClient::GetAcceptLangs(
+     content::BrowserContext* context) {
++  if (absl::optional<std::string> accept_languages =
++          maskpilot::GetAcceptLanguagesOverride()) {
++    return accept_languages.value();
++  }
++
+   Profile* profile = Profile::FromBrowserContext(context);
+   return profile->GetPrefs()->GetString(language::prefs::kAcceptLanguages);
+ }
+diff --git a/chrome/browser/net/profile_network_context_service.cc b/chrome/browser/net/profile_network_context_service.cc
+index 62d54608cfe39..72fa32a838fdb 100644
+--- a/chrome/browser/net/profile_network_context_service.cc
++++ b/chrome/browser/net/profile_network_context_service.cc
+@@ -54,6 +54,7 @@
+ #include "components/embedder_support/switches.h"
+ #include "components/language/core/browser/language_prefs.h"
+ #include "components/language/core/browser/pref_names.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "components/metrics/metrics_pref_names.h"
+ #include "components/permissions/features.h"
+ #include "components/pref_registry/pref_registry_syncable.h"
+@@ -475,6 +476,11 @@ void ProfileNetworkContextService::OnFirstPartySetsEnabledChanged(
+ }
+ 
+ std::string ProfileNetworkContextService::ComputeAcceptLanguage() const {
++  if (absl::optional<std::string> accept_languages =
++          maskpilot::GetAcceptLanguagesOverride()) {
++    return ComputeAcceptLanguageFromPref(accept_languages.value());
++  }
++
+   // If reduce accept language is enabled, only return the first language
+   // without expanding the language list.
+   if (base::FeatureList::IsEnabled(network::features::kReduceAcceptLanguage)) {
+diff --git a/chrome/browser/renderer_preferences_util.cc b/chrome/browser/renderer_preferences_util.cc
+index 48af47763cd1d..7748d18233f78 100644
+--- a/chrome/browser/renderer_preferences_util.cc
++++ b/chrome/browser/renderer_preferences_util.cc
+@@ -23,6 +23,7 @@
+ #include "chrome/common/pref_names.h"
+ #include "components/language/core/browser/language_prefs.h"
+ #include "components/language/core/browser/pref_names.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/privacy_sandbox/tracking_protection_settings.h"
+ #include "content/public/browser/browser_accessibility_state.h"
+@@ -107,8 +108,13 @@ namespace renderer_preferences_util {
+ void UpdateFromSystemSettings(blink::RendererPreferences* prefs,
+                               Profile* profile) {
+   const PrefService* pref_service = profile->GetPrefs();
+-  prefs->accept_languages = GetLanguageListForProfile(
+-      profile, pref_service->GetString(language::prefs::kAcceptLanguages));
++  if (absl::optional<std::string> accept_languages =
++          maskpilot::GetAcceptLanguagesOverride()) {
++    prefs->accept_languages = accept_languages.value();
++  } else {
++    prefs->accept_languages = GetLanguageListForProfile(
++        profile, pref_service->GetString(language::prefs::kAcceptLanguages));
++  }
+   prefs->enable_referrers = pref_service->GetBoolean(prefs::kEnableReferrers);
+   prefs->enable_do_not_track =
+       TrackingProtectionSettingsFactory::GetForProfile(profile)
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index 9a50ed70e0000..4ef064f8b0c24 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -5,6 +5,7 @@
+ #include "base/json/json_reader.h"
+ #include "base/logging.h"
+ #include "base/no_destructor.h"
++#include "base/strings/string_util.h"
+ #include "base/values.h"
+ #include "components/maskpilot/switches.h"
+ 
+@@ -32,6 +33,39 @@ namespace {
+ 
+ constexpr size_t kMaxRuntimeConfigBytes = 1024 * 1024;
+ 
++std::string TrimConfigString(const std::string& value) {
++  return std::string(base::TrimWhitespaceASCII(value, base::TRIM_ALL));
++}
++
++void LoadLocale(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
++  const base::Value::Dict* locale = fingerprint.FindDict("locale");
++  if (!locale) {
++    return;
++  }
++
++  if (const std::string* language = locale->FindString("language")) {
++    config->locale_language = TrimConfigString(*language);
++  }
++
++  if (const base::Value::List* languages = locale->FindList("languages")) {
++    for (const base::Value& language_value : *languages) {
++      const std::string* language = language_value.GetIfString();
++      if (!language) {
++        continue;
++      }
++
++      std::string trimmed = TrimConfigString(*language);
++      if (!trimmed.empty()) {
++        config->locale_languages.push_back(trimmed);
++      }
++    }
++  }
++
++  if (config->locale_languages.empty() && !config->locale_language.empty()) {
++    config->locale_languages.push_back(config->locale_language);
++  }
++}
++
+ void LoadClientHints(const base::Value::Dict& fingerprint,
+                      RuntimeConfig* config) {
+   const base::Value::Dict* client_hints = fingerprint.FindDict("clientHints");
+@@ -129,6 +163,7 @@ RuntimeConfig LoadRuntimeConfig() {
+     config.user_agent = *user_agent;
+   }
+   LoadClientHints(*fingerprint, &config);
++  LoadLocale(*fingerprint, &config);
+ 
+   return config;
+ }
+@@ -161,6 +196,22 @@ absl::optional<UserAgentClientHintsConfig> GetUserAgentClientHintsOverride() {
+   return config.client_hints;
+ }
+ 
++absl::optional<std::string> GetLocaleLanguageOverride() {
++  const RuntimeConfig& config = GetRuntimeConfig();
++  if (config.locale_language.empty()) {
++    return absl::nullopt;
++  }
++  return config.locale_language;
++}
++
++absl::optional<std::string> GetAcceptLanguagesOverride() {
++  const RuntimeConfig& config = GetRuntimeConfig();
++  if (config.locale_languages.empty()) {
++    return absl::nullopt;
++  }
++  return base::JoinString(config.locale_languages, ",");
++}
++
+ void LogRuntimeConfigMarker() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   if (config.profile_id.empty() && config.config_path.empty()) {
+@@ -173,7 +224,8 @@ void LogRuntimeConfigMarker() {
+             << " config_loaded=" << config.config_file_loaded
+             << " config_valid=" << config.config_file_valid
+             << " user_agent_override=" << !config.user_agent.empty()
+-            << " client_hints_override=" << config.client_hints.present;
++            << " client_hints_override=" << config.client_hints.present
++            << " locale_override=" << !config.locale_languages.empty();
+ }
+ 
+ }  // namespace maskpilot
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+index 46d09e6144444..bdcfd4036615a 100644
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -48,12 +48,16 @@ struct RuntimeConfig {
+   bool config_file_valid = false;
+   std::string user_agent;
+   UserAgentClientHintsConfig client_hints;
++  std::string locale_language;
++  std::vector<std::string> locale_languages;
+ };
+ 
+ const RuntimeConfig& GetRuntimeConfig();
+ bool IsEnabled();
+ absl::optional<std::string> GetUserAgentOverride();
+ absl::optional<UserAgentClientHintsConfig> GetUserAgentClientHintsOverride();
++absl::optional<std::string> GetLocaleLanguageOverride();
++absl::optional<std::string> GetAcceptLanguagesOverride();
+ void LogRuntimeConfigMarker();
+ 
+ }  // namespace maskpilot

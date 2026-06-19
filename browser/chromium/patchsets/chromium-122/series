@@ -1,0 +1,11 @@
+0001-maskpilot-components-runtime-config.patch
+0002-maskpilot-runtime-config-marker.patch
+0003-maskpilot-user-agent-client-hints-override.patch
+0004-maskpilot-accept-language-locale-override.patch
+0005-maskpilot-timezone-intl-override.patch
+0006-maskpilot-webgl-parameter-override.patch
+0007-maskpilot-canvas-getimagedata-noise.patch
+0008-maskpilot-canvas-encoding-noise.patch
+0009-maskpilot-worker-service-navigator-override.patch
+0010-maskpilot-canvas-float-imagedata-noise.patch
+0011-maskpilot-font-allowlist-native.patch

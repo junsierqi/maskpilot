@@ -4,3 +4,12 @@ coverage/
 artifacts/
 *.log
 *.tsbuildinfo
+config/chromium/chromium-paths.local.json
+browser/chromium/build/*
+browser/chromium/dist/*
+browser/chromium/patches/*
+browser/chromium/upstream/*
+!browser/chromium/build/.gitkeep
+!browser/chromium/dist/.gitkeep
+!browser/chromium/patches/.gitkeep
+!browser/chromium/upstream/.gitkeep

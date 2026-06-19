@@ -91,6 +91,12 @@ const patchRecord: ChromiumPatchCarrierRecord = {
       status: "passed"
     },
     {
+      kind: "patch-apply",
+      command: "npm run chromium:verify-patches",
+      required: true,
+      status: "passed"
+    },
+    {
       kind: "chromium-build",
       command: "autoninja -C out/MaskPilot chrome",
       required: true,

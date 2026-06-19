@@ -1,0 +1,93 @@
+diff --git a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+--- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
++++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+@@ -106,12 +106,25 @@ int MaskPilotClampCanvasByte(int value) {
+   return std::max(0, std::min(255, value));
+ }
+ 
++uint16_t MaskPilotClampCanvasUint16(int value) {
++  return static_cast<uint16_t>(std::max(0, std::min(65535, value)));
++}
++
++float MaskPilotClampCanvasFloat(float value) {
++  return std::max(0.0f, std::min(1.0f, value));
++}
++
++int MaskPilotCanvasNoiseDelta(uint32_t seed,
++                              uint32_t pixel_index,
++                              int amplitude) {
++  const int span = amplitude * 2 + 1;
++  return static_cast<int>((seed + pixel_index * 4) % span) - amplitude;
++}
++
+ void MaskPilotApplyCanvasNoise(ImageData* image_data) {
+   absl::optional<maskpilot::CanvasNoiseConfig> config =
+       maskpilot::GetCanvasNoiseConfig();
+-  if (!config.has_value() || !image_data ||
+-      image_data->GetImageDataStorageFormat() !=
+-          ImageDataStorageFormat::kUint8) {
++  if (!config.has_value() || !image_data) {
+     return;
+   }
+ 
+@@ -122,17 +135,49 @@ void MaskPilotApplyCanvasNoise(ImageData* image_data) {
+ 
+   const int amplitude = config->noise_amplitude;
+   const uint32_t seed = config->noise_seed;
+-  const int span = amplitude * 2 + 1;
+-  for (int y = 0; y < pixmap.height(); ++y) {
+-    uint8_t* row = static_cast<uint8_t*>(pixmap.writable_addr(0, y));
+-    for (int x = 0; x < pixmap.width(); ++x) {
+-      const uint32_t byte_index =
+-          static_cast<uint32_t>((y * pixmap.width() + x) * 4);
+-      const int delta =
+-          static_cast<int>((seed + byte_index) % span) - amplitude;
+-      row[x * 4] = static_cast<uint8_t>(
+-          MaskPilotClampCanvasByte(static_cast<int>(row[x * 4]) + delta));
+-    }
++  switch (image_data->GetImageDataStorageFormat()) {
++    case ImageDataStorageFormat::kUint8:
++      for (int y = 0; y < pixmap.height(); ++y) {
++        uint8_t* row = static_cast<uint8_t*>(pixmap.writable_addr(0, y));
++        for (int x = 0; x < pixmap.width(); ++x) {
++          const uint32_t pixel_index =
++              static_cast<uint32_t>(y * pixmap.width() + x);
++          const int delta =
++              MaskPilotCanvasNoiseDelta(seed, pixel_index, amplitude);
++          row[x * 4] = static_cast<uint8_t>(
++              MaskPilotClampCanvasByte(static_cast<int>(row[x * 4]) + delta));
++        }
++      }
++      break;
++    case ImageDataStorageFormat::kUint16:
++      for (int y = 0; y < pixmap.height(); ++y) {
++        uint16_t* row = static_cast<uint16_t*>(pixmap.writable_addr(0, y));
++        for (int x = 0; x < pixmap.width(); ++x) {
++          const uint32_t pixel_index =
++              static_cast<uint32_t>(y * pixmap.width() + x);
++          const int delta =
++              MaskPilotCanvasNoiseDelta(seed, pixel_index, amplitude) * 257;
++          row[x * 4] = MaskPilotClampCanvasUint16(
++              static_cast<int>(row[x * 4]) + delta);
++        }
++      }
++      break;
++    case ImageDataStorageFormat::kFloat32:
++      for (int y = 0; y < pixmap.height(); ++y) {
++        float* row = static_cast<float*>(pixmap.writable_addr(0, y));
++        for (int x = 0; x < pixmap.width(); ++x) {
++          const uint32_t pixel_index =
++              static_cast<uint32_t>(y * pixmap.width() + x);
++          const float delta = static_cast<float>(
++                                  MaskPilotCanvasNoiseDelta(seed, pixel_index,
++                                                            amplitude)) /
++                              255.0f;
++          row[x * 4] = MaskPilotClampCanvasFloat(row[x * 4] + delta);
++        }
++      }
++      break;
++    default:
++      break;
+   }
+ }
+ 

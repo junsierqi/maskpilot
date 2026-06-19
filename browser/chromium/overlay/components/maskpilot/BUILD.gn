@@ -1,0 +1,12 @@
+source_set("maskpilot") {
+  sources = [
+    "runtime_config.cc",
+    "runtime_config.h",
+    "switches.cc",
+    "switches.h",
+  ]
+
+  deps = [
+    "//base",
+  ]
+}

@@ -11,6 +11,12 @@
     "isPermanentProductLock": false,
     "meaning": "Chromium 122 is the currently known verified baseline. Future Chromium major versions require their own patchset directory, build evidence, and runtime diagnostics evidence."
   },
+  "migratedAssets": {
+    "series": "browser/chromium/patchsets/chromium-122/series",
+    "overlayPath": "browser/chromium/overlay/components/maskpilot/",
+    "scriptPath": "scripts/chromium/",
+    "configExamplePath": "config/chromium/"
+  },
   "records": [
     {
       "id": "chromium-122-runtime-config-component",
@@ -22,6 +28,11 @@
         "runtime config marker",
         "config loaded status",
         "config valid status"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0001-maskpilot-components-runtime-config.patch",
+        "0002-maskpilot-runtime-config-marker.patch"
       ],
       "reopenCondition": "Reopen when Chromium component layering, base JSON parsing, command line switch handling, or build target structure changes.",
       "target": {
@@ -37,11 +48,17 @@
           "status": "passed"
         },
         {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "passed"
+        },
+        {
           "kind": "chromium-build",
           "command": "autoninja -C out/MaskPilot components/maskpilot:maskpilot",
           "required": true,
           "status": "unverified",
-          "unverifiedReason": "This clean repository has not yet migrated the Chromium 122 source patch files and build scripts."
+          "unverifiedReason": "Chromium 122 source carrier assets are migrated, but this task has not applied them to a configured Chromium source tree or produced build evidence."
         },
         {
           "kind": "runtime-evidence",
@@ -53,9 +70,9 @@
       ],
       "unverifiedFacts": [
         {
-          "id": "source-patches-not-migrated",
-          "fact": "Chromium 122 source patch files are not present in this clean repository.",
-          "reason": "Patch migration must be performed as a tracked task with apply, build, and diagnostics evidence."
+          "id": "chromium-apply-build-not-run",
+          "fact": "Chromium 122 source carrier assets are present, but apply and build evidence are not present.",
+          "reason": "Patch apply and build verification require a configured local Chromium source checkout and toolchain."
         }
       ]
     },
@@ -71,6 +88,10 @@
         "request user agent header",
         "Client Hints request headers"
       ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0003-maskpilot-user-agent-client-hints-override.patch"
+      ],
       "reopenCondition": "Reopen when Chromium identity or Client Hints native behavior changes, or when worker/header observations diverge from the profile.",
       "target": {
         "browserFamily": "chromium",
@@ -85,11 +106,17 @@
           "status": "passed"
         },
         {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "passed"
+        },
+        {
           "kind": "chromium-build",
           "command": "autoninja -C out/MaskPilot chrome",
           "required": true,
           "status": "unverified",
-          "unverifiedReason": "Chromium 122 identity patch migration has not yet been applied from this clean repository."
+          "unverifiedReason": "Chromium 122 identity patch files are migrated, but build evidence has not been produced from a configured Chromium source tree."
         },
         {
           "kind": "runtime-evidence",
@@ -121,6 +148,11 @@
         "Date offset",
         "worker locale and timezone samples"
       ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0004-maskpilot-accept-language-locale-override.patch",
+        "0005-maskpilot-timezone-intl-override.patch"
+      ],
       "reopenCondition": "Reopen when Chromium locale, renderer preferences, timezone startup, ICU, or V8 Date behavior changes.",
       "target": {
         "browserFamily": "chromium",
@@ -135,11 +167,17 @@
           "status": "passed"
         },
         {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "passed"
+        },
+        {
           "kind": "chromium-build",
           "command": "autoninja -C out/MaskPilot chrome",
           "required": true,
           "status": "unverified",
-          "unverifiedReason": "Chromium 122 locale/time patch migration has not yet been applied from this clean repository."
+          "unverifiedReason": "Chromium 122 locale/time patch files are migrated, but build evidence has not been produced from a configured Chromium source tree."
         },
         {
           "kind": "runtime-evidence",
@@ -170,6 +208,13 @@
         "canvas encoding hash",
         "float ImageData readback hash"
       ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0006-maskpilot-webgl-parameter-override.patch",
+        "0007-maskpilot-canvas-getimagedata-noise.patch",
+        "0008-maskpilot-canvas-encoding-noise.patch",
+        "0010-maskpilot-canvas-float-imagedata-noise.patch"
+      ],
       "reopenCondition": "Reopen when Chromium graphics, GPU, canvas readback, ImageData storage, or encoding paths change or bypass source carriers.",
       "target": {
         "browserFamily": "chromium",
@@ -184,11 +229,17 @@
           "status": "passed"
         },
         {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "passed"
+        },
+        {
           "kind": "chromium-build",
           "command": "autoninja -C out/MaskPilot chrome",
           "required": true,
           "status": "unverified",
-          "unverifiedReason": "Chromium 122 graphics patch migration has not yet been applied from this clean repository."
+          "unverifiedReason": "Chromium 122 graphics patch files are migrated, but build evidence has not been produced from a configured Chromium source tree."
         },
         {
           "kind": "runtime-evidence",
@@ -220,6 +271,11 @@
         "worker navigator sample",
         "service worker navigator sample"
       ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0009-maskpilot-worker-service-navigator-override.patch",
+        "0011-maskpilot-font-allowlist-native.patch"
+      ],
       "reopenCondition": "Reopen when Chromium font fallback, layout metrics, worker navigator, or service worker behavior changes.",
       "target": {
         "browserFamily": "chromium",
@@ -234,11 +290,17 @@
           "status": "passed"
         },
         {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "passed"
+        },
+        {
           "kind": "chromium-build",
           "command": "autoninja -C out/MaskPilot chrome",
           "required": true,
           "status": "unverified",
-          "unverifiedReason": "Chromium 122 font and worker patch migration has not yet been applied from this clean repository."
+          "unverifiedReason": "Chromium 122 font and worker patch files are migrated, but build evidence has not been produced from a configured Chromium source tree."
         },
         {
           "kind": "runtime-evidence",

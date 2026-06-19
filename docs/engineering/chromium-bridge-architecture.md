@@ -194,9 +194,10 @@ Chromium version policy:
 
 - MaskPilot supports multiple Chromium major versions through version-scoped patchset directories.
 - The currently known local verified baseline is Chromium 122, represented by `browser/chromium/patchsets/chromium-122/patch-carriers.json`.
+- The Chromium 122 source carrier assets are migrated as patch queue files, `series`, overlay component files, local path examples, and Chromium scripts.
 - Chromium 122 is not a permanent product lock. New Chromium major versions must get their own patchset directory, migration notes, build evidence, and diagnostics evidence.
 - Local metadata verification can pass through repository tests.
-- Chromium build verification is unverified for any version until the configured Chromium source checkout and build output are available.
+- Chromium apply and build verification are unverified for any version until the configured Chromium source checkout and build output are used by a tracked task.
 - Runtime evidence verification is unverified for any version until Runtime Adapter can launch the MaskPilot Chromium product executable and Diagnostics Center can observe the relevant browser values.
 
 Local Chromium path policy:
@@ -206,6 +207,7 @@ Local Chromium path policy:
 - Developer-specific values such as source root, build output root, depot tools root, and product executable path must be supplied by local configuration or Runtime Settings.
 - Committed code and engineering docs must not rely on a developer machine absolute path.
 - A local path may be mentioned in task validation only as local evidence, never as a portable architecture rule.
+- `config/chromium/chromium-paths.local.json` is ignored by Git and is the expected home for developer-specific Chromium paths.
 
 Chromium upgrade rule:
 

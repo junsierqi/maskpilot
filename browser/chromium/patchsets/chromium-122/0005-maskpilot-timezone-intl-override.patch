@@ -1,0 +1,77 @@
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 9a05b4dca44b6..9a0130367aa00 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -2531,6 +2531,13 @@ void ChromeContentBrowserClient::AppendExtraCommandLineSwitches(
+       command_line->GetSwitchValueASCII(switches::kProcessType);
+   const base::CommandLine& browser_command_line =
+       *base::CommandLine::ForCurrentProcess();
++  if (process_type == switches::kRendererProcess) {
++    if (absl::optional<std::string> timezone =
++            maskpilot::GetTimezoneOverride()) {
++      command_line->AppendSwitchASCII(switches::kTimeZoneForTesting,
++                                      timezone.value());
++    }
++  }
+ 
+ #if BUILDFLAG(IS_CHROMEOS_LACROS)
+   // Pass startup and post-login parameter FDs to child processes in Lacros.
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index 4ef064f8b0c24..4509207b3bc09 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -48,6 +48,9 @@ void LoadLocale(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+   if (const std::string* language = locale->FindString("language")) {
+     config->locale_language = TrimConfigString(*language);
+   }
++  if (const std::string* timezone = locale->FindString("timezone")) {
++    config->locale_timezone = TrimConfigString(*timezone);
++  }
+ 
+   if (const base::Value::List* languages = locale->FindList("languages")) {
+     for (const base::Value& language_value : *languages) {
+@@ -211,6 +214,14 @@ absl::optional<std::string> GetAcceptLanguagesOverride() {
+   return base::JoinString(config.locale_languages, ",");
+ }
+ 
++absl::optional<std::string> GetTimezoneOverride() {
++  const RuntimeConfig& config = GetRuntimeConfig();
++  if (config.locale_timezone.empty()) {
++    return absl::nullopt;
++  }
++  return config.locale_timezone;
++}
++
+ void LogRuntimeConfigMarker() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   if (config.profile_id.empty() && config.config_path.empty()) {
+@@ -224,7 +235,8 @@ void LogRuntimeConfigMarker() {
+             << " config_valid=" << config.config_file_valid
+             << " user_agent_override=" << !config.user_agent.empty()
+             << " client_hints_override=" << config.client_hints.present
+-            << " locale_override=" << !config.locale_languages.empty();
++            << " locale_override=" << !config.locale_languages.empty()
++            << " timezone_override=" << !config.locale_timezone.empty();
+ }
+ 
+ }  // namespace maskpilot
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+index bdcfd4036615a..402558778fdfb 100644
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -50,6 +50,7 @@ struct RuntimeConfig {
+   UserAgentClientHintsConfig client_hints;
+   std::string locale_language;
+   std::vector<std::string> locale_languages;
++  std::string locale_timezone;
+ };
+ 
+ const RuntimeConfig& GetRuntimeConfig();
+@@ -58,6 +59,7 @@ absl::optional<std::string> GetUserAgentOverride();
+ absl::optional<UserAgentClientHintsConfig> GetUserAgentClientHintsOverride();
+ absl::optional<std::string> GetLocaleLanguageOverride();
+ absl::optional<std::string> GetAcceptLanguagesOverride();
++absl::optional<std::string> GetTimezoneOverride();
+ void LogRuntimeConfigMarker();
+ 
+ }  // namespace maskpilot

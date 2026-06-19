@@ -26,7 +26,7 @@ test("patchset governance requires version-scoped patchset paths", () => {
 });
 
 test("patchset governance separates verification layers and unverified facts", () => {
-  const requiredTerms = ["local-unit", "chromium-build", "runtime-evidence", "unverifiedFacts", "unverifiedReason"];
+  const requiredTerms = ["local-unit", "patch-apply", "chromium-build", "runtime-evidence", "unverifiedFacts", "unverifiedReason"];
 
   for (const term of requiredTerms) {
     assert.equal(source.includes(term), true, `Patch governance must include ${term}`);
