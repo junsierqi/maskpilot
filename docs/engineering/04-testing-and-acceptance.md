@@ -157,6 +157,7 @@ Validate:
 - State-driven action availability.
 - Primary, secondary, batch, and diagnostic action separation.
 - Information required for the main workflow is visible without relying on a selected-details panel.
+- click-level interaction validation for buttons, selection controls, forms, navigation, mode controls, and other changed interactive controls.
 
 Profile workspace acceptance must verify:
 
@@ -166,6 +167,9 @@ Profile workspace acceptance must verify:
 - Running profiles expose Stop, while non-running profiles expose Start.
 - Start and Stop are not shown together as equivalent row actions.
 - Batch actions use explicit selection controls and bounded Automation API endpoints.
+- Changed row actions, batch selection, edit, diagnose, navigation, and form controls can be clicked and dispatch the expected bounded Automation API request or state transition.
+
+Source checks, DOM presence, and visual presence are not enough for interactive Desktop UI acceptance. When a task changes an interactive control, validation must include a renderer interaction smoke, browser automation, or equivalent click-level interaction evidence.
 
 Electron desktop startup validation must not pass on process liveness alone. A valid desktop startup smoke must prove:
 
@@ -265,7 +269,7 @@ Desktop UI work must show:
 - ViewModel or API projection source.
 - No business logic ownership.
 - No hardcoded user-facing product text once localization infrastructure exists.
-- Interaction validation.
+- click-level interaction validation for changed interactive controls.
 - Relevant screenshots or manual inspection when visual behavior matters.
 
 ## Automation Acceptance Standard

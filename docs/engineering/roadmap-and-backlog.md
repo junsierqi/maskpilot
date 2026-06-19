@@ -4195,3 +4195,72 @@ Related Architecture Docs:
 Related Commits:
 
 - `fix(desktop): enforce state-driven profile actions MP-062`
+
+### MP-063 Add click-level Desktop UI interaction acceptance
+
+Status: Done
+
+Primary Module: Desktop UI
+
+Affected Modules:
+
+- Desktop UI
+- Governance
+
+Source:
+
+- Maintainer reported that Profile workspace buttons were not clickable in practice and that previous validation checked implementation structure without proving user interactions worked.
+
+Goal:
+
+Add real renderer interaction validation for Desktop UI so future UI tasks prove buttons are clickable and dispatch the expected bounded Automation API requests, not only that source code contains controls.
+
+Acceptance:
+
+- MP-063/A1: A desktop UI interaction smoke runs in Electron renderer context and clicks Profile row actions.
+- MP-063/A2: The smoke verifies running Profile rows dispatch Stop, stopped Profile rows dispatch Start, and Diagnose/Edit dispatch their expected endpoints.
+- MP-063/A3: The smoke verifies checkbox selection enables batch actions and dispatches the expected batch endpoint.
+- MP-063/A4: Desktop UI acceptance rules require click-level interaction validation for interactive UI tasks.
+- MP-063/A5: Tests protect the interaction smoke script and governance rule.
+
+Discoveries:
+
+- MP-063/D1: Source-level tests can prove controls exist but cannot prove a user can click them or that event handlers dispatch correct requests.
+- MP-063/D2: `desktop:smoke` proves Electron startup and UI load, but it does not prove renderer interactions.
+- MP-063/D3: Rules written only in this backlog are not durable governance. Repeatable UI validation failures must be promoted to `AGENTS.md`, `CONTRIBUTING.md`, development rules, testing rules, and automated checks.
+- MP-063/D4: Profile row click handling and inline action click handling can interfere through event bubbling unless row actions and selection controls stop propagation.
+
+Iterations:
+
+- MP-063/I1: Added an Electron renderer interaction smoke with a test harness that stubs Automation API responses and records clicked requests.
+- MP-063/I2: Promoted click-level interaction validation into `AGENTS.md`, `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`.
+- MP-063/I3: Added governance tests so the click-level interaction rule cannot live only in the backlog.
+- MP-063/I4: Stopped Profile checkbox and inline action click events from bubbling into row selection.
+
+Risks:
+
+- MP-063/R1: The interaction smoke validates renderer behavior with a mocked Automation API projection; product backend behavior still needs Local API route tests.
+- MP-063/R2: This does not replace visual screenshot review; it proves interaction dispatch, not final visual quality.
+
+Validation:
+
+- MP-063/V1: Passed. `npm test` completed successfully with 153 passing tests.
+- MP-063/V2: Passed. `npm run desktop:interaction-smoke` emitted `MASKPILOT_DESKTOP_UI_INTERACTION_SMOKE_OK`.
+- MP-063/V3: Passed. `npm run desktop:smoke` emitted `MASKPILOT_DESKTOP_SMOKE_OK`.
+- MP-063/V4: Passed. Tests confirm authoritative governance docs require click-level interaction validation instead of leaving the rule only in this backlog.
+
+Follow-up Tasks:
+
+- None.
+
+Related Architecture Docs:
+
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/03-development-rules.md`
+- `AGENTS.md`
+- `CONTRIBUTING.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `test(desktop): add click interaction smoke MP-063`

@@ -8,6 +8,7 @@ const desktopPackageJson = JSON.parse(readFileSync(join(process.cwd(), "apps", "
 const localApiSource = readFileSync(join(process.cwd(), "scripts", "local-api", "start-local-api.ts"), "utf8");
 const electronVerifySource = readFileSync(join(process.cwd(), "scripts", "desktop", "verify-electron.mjs"), "utf8");
 const electronSmokeSource = readFileSync(join(process.cwd(), "scripts", "desktop", "electron-smoke.mjs"), "utf8");
+const desktopInteractionSmokeSource = readFileSync(join(process.cwd(), "scripts", "desktop", "ui-interaction-smoke.mjs"), "utf8");
 const electronMainSource = readFileSync(join(process.cwd(), "apps", "desktop", "src", "electron-main.js"), "utf8");
 const electronPreloadSource = readFileSync(join(process.cwd(), "apps", "desktop", "src", "electron-preload.cjs"), "utf8");
 const desktopAppSource = readFileSync(join(process.cwd(), "src", "desktop-ui", "artifact", "app.js"), "utf8");
@@ -20,11 +21,24 @@ test("desktop product commands exist", () => {
   assert.equal(packageJson.scripts["desktop:install-electron"], "node node_modules/electron/install.js");
   assert.equal(packageJson.scripts["desktop:verify-electron"], "node scripts/desktop/verify-electron.mjs");
   assert.equal(packageJson.scripts["desktop:smoke"], "node scripts/desktop/electron-smoke.mjs");
+  assert.equal(packageJson.scripts["desktop:interaction-smoke"], "node scripts/desktop/ui-interaction-smoke.mjs");
   assert.equal(packageJson.scripts["desktop:electron"], "npm run typecheck && npm run desktop:verify-electron && electron apps/desktop");
   assert.equal(Boolean(packageJson.devDependencies.electron), true);
   assert.equal(Boolean(packageJson.devDependencies.tsx), true);
   assert.equal(desktopPackageJson.main, "src/electron-main.js");
   assert.equal(desktopPackageJson.type, "module");
+});
+
+test("desktop interaction smoke clicks renderer controls", () => {
+  assert.equal(desktopInteractionSmokeSource.includes("window.webContents.executeJavaScript"), true);
+  assert.equal(desktopInteractionSmokeSource.includes('[data-inline-row="profile-1"][data-inline-action="profile.stop"]'), true);
+  assert.equal(desktopInteractionSmokeSource.includes('[data-inline-row="profile-2"][data-inline-action="profile.start"]'), true);
+  assert.equal(desktopInteractionSmokeSource.includes('[data-inline-row="profile-2"][data-inline-action="profile.edit"]'), true);
+  assert.equal(desktopInteractionSmokeSource.includes('[data-inline-row="profile-2"][data-inline-action="profile.diagnose"]'), true);
+  assert.equal(desktopInteractionSmokeSource.includes('[data-profile-select="profile-2"]'), true);
+  assert.equal(desktopInteractionSmokeSource.includes('[data-action="profile.batchStart"]'), true);
+  assert.equal(desktopInteractionSmokeSource.includes("MASKPILOT_DESKTOP_UI_INTERACTION_SMOKE_OK"), true);
+  assert.match(testingAcceptanceSource, /click-level interaction validation/);
 });
 
 test("desktop electron startup has an explicit binary preflight", () => {

@@ -71,6 +71,8 @@ Desktop UI work must start from the user's task model before layout, styling, or
 - The difference between primary actions, secondary actions, batch actions, and diagnostic actions.
 - What information must be visible without opening a details panel.
 
+Interactive Desktop UI work must prove the interaction, not only the DOM structure. If a task changes buttons, row actions, batch selection, forms, navigation, or mode controls, validation must include click-level interaction validation evidence that the control can be clicked and dispatches the expected bounded Automation API request or state transition.
+
 Desktop UI may own:
 
 - Layout.

@@ -299,14 +299,21 @@
     });
 
     document.querySelectorAll("[data-row-id]").forEach((button) => {
-      button.addEventListener("click", () => {
+      button.addEventListener("click", (event) => {
+        if (event.target.closest("[data-inline-action], [data-profile-select]")) {
+          return;
+        }
         state.selectedId = button.getAttribute("data-row-id");
         render();
       });
     });
 
     document.querySelectorAll("[data-profile-select]").forEach((checkbox) => {
-      checkbox.addEventListener("change", () => {
+      checkbox.addEventListener("click", (event) => {
+        event.stopPropagation();
+      });
+      checkbox.addEventListener("change", (event) => {
+        event.stopPropagation();
         const profileId = checkbox.getAttribute("data-profile-select");
         state.selectedId = profileId;
         state.selectedIds = checkbox.checked
@@ -328,7 +335,8 @@
     });
 
     document.querySelectorAll("[data-inline-action]").forEach((button) => {
-      button.addEventListener("click", () => {
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
         state.selectedId = button.getAttribute("data-inline-row");
         runAction(button.getAttribute("data-inline-action"));
       });
