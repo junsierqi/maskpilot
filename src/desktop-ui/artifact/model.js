@@ -31,7 +31,7 @@ window.MaskPilotDesktopModel = {
     { id: "audit", labelKey: "ui.views.audit", resource: "auditEvents", icon: "audit" }
   ],
   views: [
-    { id: "profiles", titleKey: "ui.views.profiles", resource: "profiles", actions: ["profile.create", "profile.edit", "profile.start", "profile.stop", "profile.diagnose"], emptyKey: "ui.empty.profiles" },
+    { id: "profiles", titleKey: "ui.views.profiles", resource: "profiles", actions: ["profile.create", "profile.edit", "profile.start", "profile.stop", "profile.diagnose", "profile.batchStart", "profile.batchStop", "profile.batchDiagnose"], emptyKey: "ui.empty.profiles" },
     { id: "fingerprints", titleKey: "ui.views.fingerprints", resource: "fingerprintTemplates", actions: [], emptyKey: "ui.empty.fingerprints" },
     { id: "proxies", titleKey: "ui.views.proxies", resource: "proxies", actions: ["proxy.create", "proxy.check"], emptyKey: "ui.empty.proxies" },
     { id: "browserStorage", titleKey: "ui.views.browserStorage", resource: "browserStorage", actions: ["browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"], emptyKey: "ui.empty.browserStorage" },
@@ -42,10 +42,13 @@ window.MaskPilotDesktopModel = {
   ],
   actions: [
     { id: "profile.create", labelKey: "ui.actions.profile.create", icon: "plus", endpoint: "/v1/profiles", method: "POST", status: "active", requiresSelection: false },
-    { id: "profile.edit", labelKey: "ui.actions.profile.edit", icon: "edit", endpoint: "/v1/fingerprints/{fingerprintId}", method: "PATCH", status: "active", requiresSelection: true },
+    { id: "profile.edit", labelKey: "ui.actions.profile.edit", icon: "edit", endpoint: "/v1/profiles/{profileId}", method: "PATCH", status: "active", requiresSelection: true },
     { id: "profile.start", labelKey: "ui.actions.profile.start", icon: "play", endpoint: "/v1/profiles/{profileId}/launch", method: "POST", status: "active", requiresSelection: true },
     { id: "profile.stop", labelKey: "ui.actions.profile.stop", icon: "stop", endpoint: "/v1/profiles/{profileId}/stop", method: "POST", status: "active", requiresSelection: true },
     { id: "profile.diagnose", labelKey: "ui.actions.profile.diagnose", icon: "activity", endpoint: "/v1/profiles/{profileId}/diagnostics", method: "POST", status: "active", requiresSelection: true },
+    { id: "profile.batchStart", labelKey: "ui.actions.profile.batchStart", icon: "play", endpoint: "/v1/profiles/{profileId}/launch", method: "POST", status: "active", requiresSelection: true, batch: true },
+    { id: "profile.batchStop", labelKey: "ui.actions.profile.batchStop", icon: "stop", endpoint: "/v1/profiles/{profileId}/stop", method: "POST", status: "active", requiresSelection: true, batch: true },
+    { id: "profile.batchDiagnose", labelKey: "ui.actions.profile.batchDiagnose", icon: "activity", endpoint: "/v1/profiles/{profileId}/diagnostics", method: "POST", status: "active", requiresSelection: true, batch: true },
     { id: "proxy.create", labelKey: "ui.actions.proxy.create", icon: "plus", endpoint: "/v1/proxies", method: "POST", status: "active", requiresSelection: false },
     { id: "proxy.check", labelKey: "ui.actions.proxy.check", icon: "shield", endpoint: "/v1/proxies/{proxyId}/check", method: "POST", status: "active", requiresSelection: true },
     { id: "browserStorage.importCookies", labelKey: "ui.actions.browserStorage.importCookies", icon: "upload", endpoint: "/v1/browser-storage/{browserStorageId}/import-cookies", method: "POST", status: "active", requiresSelection: true },
@@ -59,10 +62,50 @@ window.MaskPilotDesktopModel = {
     { id: "profiles.runtime", labelKey: "ui.statusPolls.profiles.runtime", endpoint: "/v1/profiles/{profileId}/runtime-status", intervalMs: 5000, viewIds: ["profiles", "diagnostics"] },
     { id: "diagnostics.reports", labelKey: "ui.statusPolls.diagnostics.reports", endpoint: "/v1/profiles/{profileId}/diagnostics", intervalMs: 5000, viewIds: ["diagnostics"] }
   ],
+  profileWorkspace: {
+    columns: [
+      { id: "name", labelKey: "ui.profile.column.name" },
+      { id: "status", labelKey: "ui.profile.column.status" },
+      { id: "fingerprint", labelKey: "ui.profile.column.fingerprint" },
+      { id: "proxy", labelKey: "ui.profile.column.proxy" },
+      { id: "storage", labelKey: "ui.profile.column.storage" },
+      { id: "runtime", labelKey: "ui.profile.column.runtime" },
+      { id: "diagnostics", labelKey: "ui.profile.column.diagnostics" },
+      { id: "updated", labelKey: "ui.profile.column.updated" }
+    ],
+    summary: [
+      { id: "total", labelKey: "ui.profile.summary.total" },
+      { id: "running", labelKey: "ui.profile.summary.running" },
+      { id: "stopped", labelKey: "ui.profile.summary.stopped" },
+      { id: "unverified", labelKey: "ui.profile.summary.unverified" }
+    ]
+  },
   sampleRows: {
     profiles: [
-      { id: "profile-1", name: "Research Desktop", statusKey: "ui.status.running", detailKey: "ui.sample.profileDetail", updatedAt: "2026-06-18 22:40" },
-      { id: "profile-2", name: "Clean Checkout", statusKey: "ui.status.stopped", detailKey: "ui.sample.profileDetail", updatedAt: "2026-06-18 21:10" }
+      {
+        id: "profile-1",
+        name: "Research Desktop",
+        statusKey: "ui.status.running",
+        fingerprintName: "Windows Chrome 126",
+        proxyName: "US West HTTP",
+        browserStorageName: "Profile Cookies",
+        runtimeName: "Packaged Chromium",
+        diagnosticsKey: "ui.status.partial",
+        detailKey: "ui.sample.profileDetail",
+        updatedAt: "2026-06-18 22:40"
+      },
+      {
+        id: "profile-2",
+        name: "Clean Checkout",
+        statusKey: "ui.status.stopped",
+        fingerprintName: "Windows Chrome 126",
+        proxyName: "No proxy",
+        browserStorageName: "Empty storage",
+        runtimeName: "Packaged Chromium",
+        diagnosticsKey: "ui.status.unverified",
+        detailKey: "ui.sample.profileDetail",
+        updatedAt: "2026-06-18 21:10"
+      }
     ],
     fingerprints: [
       { id: "fingerprint-1", name: "Windows Chrome 126", statusKey: "ui.status.ready", detailKey: "ui.sample.fingerprintDetail", updatedAt: "2026-06-18 20:32" }

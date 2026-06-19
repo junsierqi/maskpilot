@@ -3993,3 +3993,70 @@ Related Architecture Docs:
 Related Commits:
 
 - `test(desktop): tighten electron smoke acceptance MP-059`
+
+### MP-060 Rebuild desktop Profile workspace
+
+Status: Done
+
+Primary Module: Desktop UI
+
+Affected Modules:
+
+- Desktop UI
+- Automation API
+
+Source:
+
+- Maintainer reported that the runnable desktop UI no longer makes Profile editing, launching, stopping, and multi-profile parallel operation convenient enough for a fingerprint browser.
+
+Goal:
+
+Rework the Desktop UI artifact so the first screen behaves like a Profile workspace for a fingerprint browser while preserving the rule that Desktop UI renders Automation API projections and does not own product logic.
+
+Acceptance:
+
+- MP-060/A1: The Profiles view is the first-class workspace and shows fingerprint, proxy, Browser Storage, Runtime Settings, diagnostics, runtime status, and updated time per profile.
+- MP-060/A2: Profiles support multi-selection and batch start, stop, and diagnose actions through bounded Automation API endpoints.
+- MP-060/A3: Profile edit action targets the Profile resource rather than treating a selected profile ID as a fingerprint ID.
+- MP-060/A4: Desktop UI remains render-only: no imports from product modules, no fingerprint validation, no Browser Bridge planning, no carrier execution, and no runtime launch logic.
+- MP-060/A5: Localized UI strings cover the new Profile workspace controls.
+- MP-060/A6: Tests protect the Profile-first workflow, batch controls, endpoint mapping, and render-only boundary.
+
+Discoveries:
+
+- MP-060/D1: The previous runnable UI validated the product chain but presented modules as separate navigation views, making the core fingerprint-browser workflow secondary.
+- MP-060/D2: The previous `profile.edit` endpoint pointed at `/v1/fingerprints/{fingerprintId}` even though the selected row was a Profile row.
+- MP-060/D3: Profile detail selection and batch selection must remain separate interactions; clicking a row should not force it into the batch selection set.
+
+Iterations:
+
+- MP-060/I1: Rebuild the Profiles view into a workspace with multi-select profile rows, inline run controls, profile-bound resource columns, and batch actions.
+- MP-060/I2: Keep generic module views available while making Profiles the first-class workspace.
+- MP-060/I3: Separate selected detail row from selected batch rows so users can inspect one profile without forcing batch actions.
+
+Risks:
+
+- MP-060/R1: The current Local API only seeds one profile, so multi-profile UI behavior is structurally validated with sample/projection data until profile creation and persistence mature.
+- MP-060/R2: Full product usefulness still depends on future durable Profile CRUD and richer Automation API projections for multiple real profiles.
+
+Validation:
+
+- MP-060/V1: Passed. `npm test` completed successfully with 149 passing tests.
+- MP-060/V2: Passed. Tests confirm Profiles expose batch start, stop, and diagnose actions; Profile edit targets `/v1/profiles/{profileId}`; and profile rows carry fingerprint, proxy, Browser Storage, Runtime Settings, and diagnostics projection fields.
+- MP-060/V3: Passed. Tests confirm Desktop UI remains render-only and does not import product modules or own fingerprint validation, Browser Bridge planning, carrier execution, or runtime launch logic.
+- MP-060/V4: Passed. `npm run desktop:smoke` emitted `MASKPILOT_DESKTOP_SMOKE_OK`.
+
+Follow-up Tasks:
+
+- MP-060/F1: Add durable multi-profile create/edit persistence and richer Local API projections so the workspace can operate on more than the seeded profile without relying on sample fallback rows.
+
+Related Architecture Docs:
+
+- `docs/engineering/01-architecture-overview.md`
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `feat(desktop): rebuild profile workspace MP-060`

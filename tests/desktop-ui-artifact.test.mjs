@@ -48,6 +48,7 @@ test("desktop ui artifact renders from projection model and localization keys", 
   assert.equal(model.source, "automation-api-projections");
   assert.equal(model.projectionEndpoints.profiles, "/v1/profiles");
   assert.equal(model.projectionEndpoints.auditEvents, "/v1/audit-events");
+  assert.equal(model.profileWorkspace.columns.length >= 8, true);
   assert.equal(appSource.includes("ui.views.profiles"), false, "Renderer should consume keys from the model instead of hardcoding view labels");
 });
 
@@ -67,6 +68,53 @@ test("desktop ui artifact covers required workflows and views", () => {
 
   assert.equal(pollIds.includes("profiles.runtime"), true);
   assert.equal(pollIds.includes("diagnostics.reports"), true);
+});
+
+test("desktop profiles view is a multi-profile workspace", () => {
+  const { model, locales } = loadArtifactData();
+  const profileView = model.views.find((view) => view.id === "profiles");
+  const actionIds = model.actions.map((action) => action.id);
+  const profileEdit = model.actions.find((action) => action.id === "profile.edit");
+  const batchActions = model.actions.filter((action) => action.batch).map((action) => action.id);
+
+  assert.equal(profileView.actions.includes("profile.batchStart"), true);
+  assert.equal(profileView.actions.includes("profile.batchStop"), true);
+  assert.equal(profileView.actions.includes("profile.batchDiagnose"), true);
+  assert.equal(profileEdit.endpoint, "/v1/profiles/{profileId}");
+
+  for (const actionId of ["profile.batchStart", "profile.batchStop", "profile.batchDiagnose"]) {
+    assert.equal(actionIds.includes(actionId), true, `Artifact must expose ${actionId}`);
+    assert.equal(batchActions.includes(actionId), true, `${actionId} must be marked as a batch action`);
+  }
+
+  for (const columnId of ["fingerprint", "proxy", "storage", "runtime", "diagnostics"]) {
+    assert.equal(model.profileWorkspace.columns.some((column) => column.id === columnId), true, `Profile workspace must include ${columnId}`);
+  }
+
+  for (const locale of model.supportedLocales) {
+    assert.equal(typeof locales[locale]["ui.profile.workspace"], "string");
+    assert.equal(typeof locales[locale]["ui.actions.profile.batchStart"], "string");
+  }
+
+  assert.equal(appSource.includes("data-profile-workspace"), true);
+  assert.equal(appSource.includes("data-profile-select"), true);
+  assert.equal(appSource.includes("state.selectedIds"), true);
+  assert.equal(appSource.includes("action.batch"), true);
+  assert.equal(appSource.includes("data-inline-action"), true);
+  assert.equal(css.includes("profileGrid"), true);
+});
+
+test("desktop profile rows carry bound resource projections", () => {
+  const { model } = loadArtifactData();
+  const sampleProfile = model.sampleRows.profiles[0];
+
+  for (const field of ["fingerprintName", "proxyName", "browserStorageName", "runtimeName", "diagnosticsKey"]) {
+    assert.equal(typeof sampleProfile[field], "string", `Profile row must carry ${field}`);
+  }
+
+  for (const projectionTerm of ["fingerprintName", "proxyName", "browserStorageName", "runtimeName", "diagnosticsKey"]) {
+    assert.equal(appSource.includes(projectionTerm), true, `Renderer must normalize ${projectionTerm}`);
+  }
 });
 
 test("desktop ui artifact does not import product modules or own business logic", () => {

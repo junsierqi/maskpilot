@@ -224,6 +224,148 @@ h1 {
   align-items: start;
 }
 
+.profileWorkspace {
+  display: grid;
+  gap: 12px;
+}
+
+.profileSummary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(120px, 1fr));
+  gap: 10px;
+}
+
+.summaryItem,
+.profileSelectionBar {
+  min-height: 48px;
+  display: grid;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.summaryItem span,
+.profileSelectionBar {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.summaryItem strong {
+  font-size: 22px;
+  line-height: 1;
+}
+
+.profileGrid {
+  overflow: auto;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+
+.profileHeader,
+.profileRow {
+  min-width: 1040px;
+  display: grid;
+  grid-template-columns: 34px minmax(170px, 1.2fr) 96px minmax(130px, 1fr) minmax(110px, 0.9fr) minmax(110px, 0.9fr) minmax(120px, 0.9fr) 104px 130px 116px;
+  gap: 10px;
+  align-items: center;
+}
+
+.profileHeader {
+  min-height: 38px;
+  padding: 0 12px;
+  background: var(--panel-strong);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.profileRows {
+  display: grid;
+}
+
+.profileRow {
+  min-height: 62px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.profileRow:last-child {
+  border-bottom: 0;
+}
+
+.profileRow:hover,
+.profileRow[data-selected="true"] {
+  background: #f8fbff;
+}
+
+.profileCheck {
+  display: grid;
+  place-items: center;
+}
+
+.profileCheck input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}
+
+.profileCell {
+  min-height: 42px;
+  display: grid;
+  align-content: center;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.profileName strong,
+.profileName small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.profileName small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.rowActions {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+}
+
+.iconButton {
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--accent-strong);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.iconButton:hover {
+  border-color: var(--accent);
+}
+
+.profileDetail {
+  min-height: 220px;
+  box-shadow: none;
+}
+
 .listPanel,
 .detailPanel,
 .pollItem {
@@ -388,6 +530,10 @@ h1 {
   .contentGrid {
     grid-template-columns: 1fr;
   }
+
+  .profileSummary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 620px) {
@@ -411,6 +557,10 @@ h1 {
   .dataRow,
   .pollItem,
   .metaList div {
+    grid-template-columns: 1fr;
+  }
+
+  .profileSummary {
     grid-template-columns: 1fr;
   }
 }

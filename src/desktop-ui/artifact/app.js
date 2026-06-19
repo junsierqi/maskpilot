@@ -27,6 +27,7 @@
     locale: model.defaultLocale,
     activeView: "profiles",
     selectedId: "",
+    selectedIds: [],
     viewStates: Object.fromEntries(model.views.map((view) => [
       view.id,
       { status: "idle", rows: model.sampleRows[view.id] ?? [], errorKey: "" }
@@ -49,6 +50,11 @@
     const rows = viewState.rows;
     const selectedRow = rows.find((row) => row.id === state.selectedId) ?? rows[0];
     state.selectedId = selectedRow?.id ?? "";
+    if (activeView.id !== "profiles") {
+      state.selectedIds = state.selectedId ? [state.selectedId] : [];
+    } else {
+      state.selectedIds = state.selectedIds.filter((id) => rows.some((row) => row.id === id));
+    }
     document.documentElement.lang = state.locale;
     document.title = t("ui.app.title");
 
@@ -83,21 +89,7 @@
             ${activeView.actions.map(renderActionButton).join("")}
           </section>
           ${renderViewState(viewState)}
-          <section class="contentGrid">
-            <section class="listPanel" data-view="${activeView.id}">
-              <div class="tableHeader">
-                <span>${escapeHtml(t("ui.table.name"))}</span>
-                <span>${escapeHtml(t("ui.table.status"))}</span>
-                <span>${escapeHtml(t("ui.table.updated"))}</span>
-              </div>
-              <div class="tableRows">
-                ${rows.length > 0 ? rows.map(renderDataRow).join("") : `<p class="empty">${escapeHtml(t(activeView.emptyKey))}</p>`}
-              </div>
-            </section>
-            <aside class="detailPanel">
-              ${renderDetail(activeView, selectedRow)}
-            </aside>
-          </section>
+          ${activeView.id === "profiles" ? renderProfileWorkspace(activeView, rows, selectedRow) : renderGenericWorkspace(activeView, rows, selectedRow)}
           <section class="statusStrip">
             ${model.statusPolls.filter((poll) => poll.viewIds.includes(activeView.id)).map(renderStatusPoll).join("")}
           </section>
@@ -121,13 +113,74 @@
   function renderActionButton(actionId) {
     const action = model.actions.find((entry) => entry.id === actionId);
     if (!action) return "";
-    const disabled = action.requiresSelection && !state.selectedId;
+    const disabled = action.requiresSelection && (action.batch ? state.selectedIds.length === 0 : !state.selectedId);
     return `
       <button class="toolButton" type="button" data-action="${action.id}" data-endpoint="${escapeHtml(action.endpoint)}" ${disabled ? "disabled" : ""} title="${escapeHtml(t(action.labelKey))}">
         <span class="toolIcon" aria-hidden="true">${escapeHtml(icon(action.icon))}</span>
         <span>${escapeHtml(t(action.labelKey))}</span>
       </button>
     `;
+  }
+
+  function renderGenericWorkspace(activeView, rows, selectedRow) {
+    return `
+      <section class="contentGrid">
+        <section class="listPanel" data-view="${activeView.id}">
+          <div class="tableHeader">
+            <span>${escapeHtml(t("ui.table.name"))}</span>
+            <span>${escapeHtml(t("ui.table.status"))}</span>
+            <span>${escapeHtml(t("ui.table.updated"))}</span>
+          </div>
+          <div class="tableRows">
+            ${rows.length > 0 ? rows.map(renderDataRow).join("") : `<p class="empty">${escapeHtml(t(activeView.emptyKey))}</p>`}
+          </div>
+        </section>
+        <aside class="detailPanel">
+          ${renderDetail(activeView, selectedRow)}
+        </aside>
+      </section>
+    `;
+  }
+
+  function renderProfileWorkspace(activeView, rows, selectedRow) {
+    const summary = profileSummary(rows);
+    return `
+      <section class="profileWorkspace" data-profile-workspace>
+        <div class="profileSummary" aria-label="${escapeHtml(t("ui.profile.workspace"))}">
+          ${model.profileWorkspace.summary.map((item) => `
+            <div class="summaryItem">
+              <span>${escapeHtml(t(item.labelKey))}</span>
+              <strong>${summary[item.id] ?? 0}</strong>
+            </div>
+          `).join("")}
+        </div>
+        <div class="profileSelectionBar">
+          <span>${state.selectedIds.length > 0 ? `${escapeHtml(t("ui.profile.selected"))}: ${state.selectedIds.length}` : escapeHtml(t("ui.profile.noneSelected"))}</span>
+        </div>
+        <section class="profileGrid" data-view="${activeView.id}">
+          <div class="profileHeader">
+            <span></span>
+            ${model.profileWorkspace.columns.map((column) => `<span>${escapeHtml(t(column.labelKey))}</span>`).join("")}
+            <span></span>
+          </div>
+          <div class="profileRows">
+            ${rows.length > 0 ? rows.map(renderProfileRow).join("") : `<p class="empty">${escapeHtml(t(activeView.emptyKey))}</p>`}
+          </div>
+        </section>
+        <aside class="detailPanel profileDetail">
+          ${renderDetail(activeView, selectedRow)}
+        </aside>
+      </section>
+    `;
+  }
+
+  function profileSummary(rows) {
+    return {
+      total: rows.length,
+      running: rows.filter((row) => row.statusKey === "ui.status.running").length,
+      stopped: rows.filter((row) => row.statusKey === "ui.status.stopped").length,
+      unverified: rows.filter((row) => row.diagnosticsKey === "ui.status.unverified" || row.statusKey === "ui.status.unverified").length
+    };
   }
 
   function renderViewState(viewState) {
@@ -157,6 +210,42 @@
         <span>${escapeHtml(row.name)}</span>
         <span class="statusPill" data-status="${row.statusKey.split(".").pop()}">${escapeHtml(t(row.statusKey))}</span>
         <span>${escapeHtml(row.updatedAt)}</span>
+      </button>
+    `;
+  }
+
+  function renderProfileRow(row) {
+    const selected = row.id === state.selectedId;
+    const checked = state.selectedIds.includes(row.id);
+    return `
+      <div class="profileRow" data-row-id="${row.id}" data-selected="${String(selected)}">
+        <label class="profileCheck" title="${escapeHtml(row.name)}">
+          <input type="checkbox" data-profile-select="${row.id}" ${checked ? "checked" : ""}>
+        </label>
+        <button class="profileCell profileName" type="button" data-row-id="${row.id}">
+          <strong>${escapeHtml(row.name)}</strong>
+          <small>${escapeHtml(row.id)}</small>
+        </button>
+        <span class="statusPill" data-status="${row.statusKey.split(".").pop()}">${escapeHtml(t(row.statusKey))}</span>
+        <span>${escapeHtml(row.fingerprintName || "")}</span>
+        <span>${escapeHtml(row.proxyName || "")}</span>
+        <span>${escapeHtml(row.browserStorageName || "")}</span>
+        <span>${escapeHtml(row.runtimeName || "")}</span>
+        <span class="statusPill" data-status="${(row.diagnosticsKey || "ui.status.unverified").split(".").pop()}">${escapeHtml(t(row.diagnosticsKey || "ui.status.unverified"))}</span>
+        <span>${escapeHtml(row.updatedAt)}</span>
+        <span class="rowActions">
+          ${["profile.start", "profile.stop", "profile.diagnose"].map((id) => renderInlineAction(id, row)).join("")}
+        </span>
+      </div>
+    `;
+  }
+
+  function renderInlineAction(actionId, row) {
+    const action = model.actions.find((entry) => entry.id === actionId);
+    if (!action) return "";
+    return `
+      <button class="iconButton" type="button" data-inline-action="${action.id}" data-inline-row="${row.id}" title="${escapeHtml(t(action.labelKey))}">
+        <span aria-hidden="true">${escapeHtml(icon(action.icon))}</span>
       </button>
     `;
   }
@@ -213,6 +302,17 @@
       });
     });
 
+    document.querySelectorAll("[data-profile-select]").forEach((checkbox) => {
+      checkbox.addEventListener("change", () => {
+        const profileId = checkbox.getAttribute("data-profile-select");
+        state.selectedId = profileId;
+        state.selectedIds = checkbox.checked
+          ? Array.from(new Set([...state.selectedIds, profileId]))
+          : state.selectedIds.filter((id) => id !== profileId);
+        render();
+      });
+    });
+
     document.querySelector("[data-locale-select]")?.addEventListener("change", (event) => {
       state.locale = event.target.value;
       render();
@@ -221,6 +321,14 @@
     document.querySelectorAll("[data-action]").forEach((button) => {
       button.addEventListener("click", () => {
         runAction(button.getAttribute("data-action"));
+      });
+    });
+
+    document.querySelectorAll("[data-inline-action]").forEach((button) => {
+      button.addEventListener("click", () => {
+        state.selectedId = button.getAttribute("data-inline-row");
+        state.selectedIds = [state.selectedId];
+        runAction(button.getAttribute("data-inline-action"));
       });
     });
   }
@@ -264,13 +372,22 @@
   async function runAction(actionId) {
     const action = model.actions.find((entry) => entry.id === actionId);
     const activeView = model.views.find((view) => view.id === state.activeView) ?? model.views[0];
-    const selectedRow = (state.viewStates[activeView.id]?.rows ?? []).find((row) => row.id === state.selectedId);
+    const rows = state.viewStates[activeView.id]?.rows ?? [];
+    const selectedRow = rows.find((row) => row.id === state.selectedId);
 
     if (!action || !action.endpoint || action.status === "ui-only") return;
 
     try {
-      await requestJson(resolveEndpoint(action.endpoint, selectedRow), { method: action.method || "POST" });
+      const selectedRows = action.batch
+        ? state.selectedIds.map((id) => rows.find((row) => row.id === id)).filter(Boolean)
+        : [selectedRow].filter(Boolean);
+
+      for (const row of selectedRows) {
+        await requestJson(resolveEndpoint(action.endpoint, row), { method: action.method || "POST" });
+      }
       state.actionState = { status: "ready", messageKey: "ui.state.actionReady" };
+      state.viewStates[activeView.id] = { ...state.viewStates[activeView.id], status: "idle" };
+      await loadActiveView();
     } catch {
       state.actionState = { status: "failed", messageKey: "ui.state.actionFailed" };
     }
@@ -319,6 +436,11 @@
       id: String(item.id ?? item.profileId ?? item.proxyId ?? item.reportId ?? `row-${index + 1}`),
       name: String(item.name ?? item.title ?? item.id ?? item.profileId ?? `Record ${index + 1}`),
       statusKey: statusKey(item.status ?? item.state ?? item.acceptance?.status),
+      fingerprintName: String(item.fingerprintName ?? item.fingerprint?.name ?? item.fingerprintId ?? ""),
+      proxyName: String(item.proxyName ?? item.proxy?.name ?? item.proxyId ?? ""),
+      browserStorageName: String(item.browserStorageName ?? item.browserStorage?.name ?? item.browserStorageId ?? ""),
+      runtimeName: String(item.runtimeName ?? item.runtimeSettings?.name ?? item.runtimeSettingsId ?? ""),
+      diagnosticsKey: statusKey(item.diagnosticsStatus ?? item.diagnostics?.status ?? item.acceptance?.status),
       detailKey: "ui.panel.detail",
       detailText: item.message ?? item.detail ?? item.description ?? "",
       updatedAt: String(item.updatedAt ?? item.createdAt ?? item.timestamp ?? "")
