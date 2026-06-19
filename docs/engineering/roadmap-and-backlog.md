@@ -2479,3 +2479,362 @@ Related Architecture Docs:
 Related Commits:
 
 - `feat(desktop-ui): establish renderer shell MP-037`
+
+### MP-038 Expand implementation backlog for composition and runtime parity
+
+Status: Done
+
+Primary Module: Governance
+
+Affected Modules:
+
+- Governance
+- Profile Core
+- Automation API
+- Browser Bridge
+- Browser Carriers
+- Runtime Adapter
+- Diagnostics Center
+- Desktop UI
+- Persistence Infrastructure
+
+Source:
+
+- The MP-030 through MP-037 implementation sequence is complete and no open backlog task remains, while functional parity still needs composition, route wiring, concrete carrier registry behavior, diagnostics integration, and a runnable UI artifact.
+
+Goal:
+
+Record the next implementation sequence needed to move from module-level contracts to end-to-end product workflows without creating side task ledgers or bypassing module boundaries.
+
+Acceptance:
+
+- MP-038/A1: New tasks use `MP-000` IDs and current official module names.
+- MP-038/A2: Tasks are concrete enough to implement and validate one at a time.
+- MP-038/A3: Tasks preserve Profile-driven flow and do not describe implementation sourcing as product history.
+- MP-038/A4: The backlog remains the only task ledger.
+
+Discoveries:
+
+- MP-038/D1: The next functional gap is not another isolated module contract. The project now needs composition boundaries that wire existing services without moving ownership rules into a central shortcut.
+- MP-038/D2: Runtime and UI parity should be split: API and service composition first, then concrete UI/runtime artifacts.
+
+Iterations:
+
+- MP-038/I1: Added MP-039 through MP-043 as the next implementation sequence.
+
+Risks:
+
+- MP-038/R1: Composition work can accidentally become a new top-level module or business-logic shortcut. Each task must keep ownership in the existing modules and use ports/projections.
+
+Validation:
+
+- MP-038/V1: Passed. `npm test` validates backlog structure and existing module boundary tests after adding the next implementation tasks.
+
+Follow-up Tasks:
+
+- MP-038/F1: Start with MP-039 and commit each completed task separately.
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `docs: expand composition backlog MP-038`
+
+### MP-039 Establish application composition root
+
+Status: Ready
+
+Primary Module: Profile Core
+
+Affected Modules:
+
+- Profile Core
+- Persistence Infrastructure
+- Fingerprint Core
+- Browser Storage
+- Proxy Core
+- Runtime Settings
+- Browser Bridge
+- Browser Carriers
+- Runtime Adapter
+- Diagnostics Center
+- Automation API
+
+Source:
+
+- Product modules now expose services and ports, but there is no composition root that wires in-memory repositories, profile orchestration, bridge planning, runtime execution, diagnostics, storage, and proxy services into one testable product workflow.
+
+Goal:
+
+Implement an application composition root that creates MaskPilot product services from approved module ports while preserving module ownership and Profile-driven flow.
+
+Acceptance:
+
+- MP-039/A1: Composition creates profile, fingerprint, browser storage, proxy, runtime settings, diagnostics, runtime, and automation service ports without new top-level modules.
+- MP-039/A2: Profile launch path routes through Profile Core, Browser Bridge, Browser Carriers, Runtime Adapter, Diagnostics Center, audit, and launch logs.
+- MP-039/A3: Composition tests cover create profile, bind proxy/storage references, launch, status, diagnostics report creation, and stop.
+- MP-039/A4: Composition does not import Desktop UI and does not move product validation into Persistence Infrastructure.
+
+Discoveries:
+
+- MP-039/D1:
+
+Iterations:
+
+- MP-039/I1:
+
+Risks:
+
+- MP-039/R1: A composition root can become an unofficial product module if it starts owning validation or schema decisions.
+
+Validation:
+
+- MP-039/V1:
+
+Follow-up Tasks:
+
+- MP-039/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/01-architecture-overview.md`
+- `docs/engineering/02-module-boundaries.md`
+
+Related Commits:
+
+- pending
+
+### MP-040 Expand Automation API service routes
+
+Status: Proposed
+
+Primary Module: Automation API
+
+Affected Modules:
+
+- Automation API
+- Profile Core
+- Browser Storage
+- Proxy Core
+- Runtime Adapter
+- Diagnostics Center
+- Persistence Infrastructure
+
+Source:
+
+- Automation API service runtime currently covers representative capabilities and profile creation, but product workflows need concrete routes for proxy, browser storage, diagnostics, runtime status, audit, launch logs, and bounded browser control.
+
+Goal:
+
+Expand local Automation API service routing through module ports and application composition without duplicating business rules or exposing raw browser mechanisms.
+
+Acceptance:
+
+- MP-040/A1: Routes cover proxy create/check/bind, browser storage import/export/clear/list, diagnostics read/run, runtime status, audit events, launch logs, and bounded browser control.
+- MP-040/A2: Scopes, request IDs, structured errors, idempotency, and audit behavior are enforced.
+- MP-040/A3: Routes use Profile Core, Browser Storage, Proxy Core, Runtime Adapter, and Diagnostics Center ports rather than owning their rules.
+- MP-040/A4: Tests cover success, missing scope, idempotency replay/conflict, redaction, and no raw CDP/external browser launch shortcuts.
+
+Discoveries:
+
+- MP-040/D1:
+
+Iterations:
+
+- MP-040/I1:
+
+Risks:
+
+- MP-040/R1: API route expansion can become a shortcut around core modules if handlers construct product data directly.
+
+Validation:
+
+- MP-040/V1:
+
+Follow-up Tasks:
+
+- MP-040/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+
+Related Commits:
+
+- pending
+
+### MP-041 Establish concrete Browser Carriers registry baseline
+
+Status: Proposed
+
+Primary Module: Browser Carriers
+
+Affected Modules:
+
+- Browser Carriers
+- Browser Bridge
+- Runtime Adapter
+- Diagnostics Center
+
+Source:
+
+- Browser Carriers have contracts and runtime script baseline tests, but application composition needs a concrete registry that can execute planned requirements consistently for hook, inject, CDP, args, proxy, config-only, and diagnostic-only requirements.
+
+Goal:
+
+Implement a concrete Browser Carriers registry baseline that consumes Browser Bridge requirements only and returns diagnostics-ready carrier results without claiming unsupported browser-side behavior.
+
+Acceptance:
+
+- MP-041/A1: Registry covers planned carrier categories with explicit applied, skipped, unsupported, or diagnostic-only results.
+- MP-041/A2: Registry consumes only `CarrierRequirement` records and does not import Fingerprint Core, Profile Core, Proxy Core, Browser Storage, Runtime Settings, or Automation API.
+- MP-041/A3: Carrier results include bridge group, owner, source path, expected value, observable, evidence source, actual value when known, and sanitized output.
+- MP-041/A4: Tests cover supported, skipped, unsupported, failed, and diagnostic-only carrier outcomes.
+
+Discoveries:
+
+- MP-041/D1:
+
+Iterations:
+
+- MP-041/I1:
+
+Risks:
+
+- MP-041/R1: A carrier registry can accidentally become Browser Bridge planning if it selects requirements instead of executing planned requirements.
+
+Validation:
+
+- MP-041/V1:
+
+Follow-up Tasks:
+
+- MP-041/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/chromium-bridge-architecture.md`
+
+Related Commits:
+
+- pending
+
+### MP-042 Integrate runtime evidence with diagnostics
+
+Status: Proposed
+
+Primary Module: Diagnostics Center
+
+Affected Modules:
+
+- Diagnostics Center
+- Runtime Adapter
+- Browser Carriers
+- Profile Core
+- Persistence Infrastructure
+- Automation API
+
+Source:
+
+- Runtime Adapter now emits session events and carrier results, and Diagnostics Center has a runner, but runtime evidence is not yet composed into persisted diagnostic reports and operational evidence.
+
+Goal:
+
+Wire runtime session events, carrier results, launch logs, audit events, and observed evidence into Diagnostics Runner through ports so diagnostics can explain profile launch and browser-control outcomes.
+
+Acceptance:
+
+- MP-042/A1: Diagnostics reports can include runtime launch events, carrier results, launch logs, audit events, and observed evidence in separate sections.
+- MP-042/A2: Planned configuration alone still cannot pass acceptance.
+- MP-042/A3: Runtime failures, skipped carriers, unsupported carriers, and unverified observations produce correct acceptance states.
+- MP-042/A4: Tests cover pass, fail, partial, pending, unverified, launch failure, and redaction paths.
+
+Discoveries:
+
+- MP-042/D1:
+
+Iterations:
+
+- MP-042/I1:
+
+Risks:
+
+- MP-042/R1: Diagnostics can overstate runtime success if carrier results are treated as browser observations.
+
+Validation:
+
+- MP-042/V1:
+
+Follow-up Tasks:
+
+- MP-042/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/chromium-bridge-architecture.md`
+
+Related Commits:
+
+- pending
+
+### MP-043 Establish runnable Desktop UI artifact
+
+Status: Proposed
+
+Primary Module: Desktop UI
+
+Affected Modules:
+
+- Desktop UI
+- Automation API
+
+Source:
+
+- Desktop UI has a renderer shell model, but there is no runnable static or Electron/browser artifact for manual inspection or screenshot validation.
+
+Goal:
+
+Create a runnable Desktop UI artifact that renders localized Automation API projections for profiles, proxies, browser storage, diagnostics, settings, launch logs, and audit events without owning product logic.
+
+Acceptance:
+
+- MP-043/A1: UI artifact renders from Desktop UI projection model and localization keys.
+- MP-043/A2: User-facing text is provided through localization resources, not hardcoded component labels.
+- MP-043/A3: UI artifact does not import product core modules or persistence directly.
+- MP-043/A4: Tests or screenshots validate navigation, action buttons, status poll placeholders, diagnostics/logs/audit views, and responsive layout.
+
+Discoveries:
+
+- MP-043/D1:
+
+Iterations:
+
+- MP-043/I1:
+
+Risks:
+
+- MP-043/R1: A runnable UI can drift into business logic if it serializes schemas or validation rules locally.
+
+Validation:
+
+- MP-043/V1:
+
+Follow-up Tasks:
+
+- MP-043/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+
+Related Commits:
+
+- pending
