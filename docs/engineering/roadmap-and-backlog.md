@@ -1199,7 +1199,7 @@ Related Commits:
 
 ### MP-018 Establish Runtime Adapter baseline
 
-Status: Proposed
+Status: Done
 
 Primary Module: Runtime Adapter
 
@@ -1228,11 +1228,14 @@ Acceptance:
 
 Discoveries:
 
-- MP-018/D1:
+- MP-018/D1: Runtime Adapter is the first module that may consume both Browser Bridge plans and Browser Carriers, but it must not read product modules or create plans.
+- MP-018/D2: Runtime events should be diagnostics/audit-ready evidence records while Diagnostics Center remains responsible for interpreting acceptance.
 
 Iterations:
 
-- MP-018/I1:
+- MP-018/I1: Added Runtime Adapter contracts for launch requests, runtime sessions, process and CDP fields, stop reasons, failures, CDP attachment, adapter ports, and runtime events.
+- MP-018/I2: Added carrier-application coordination that consumes an ExecutionPlan and CarrierExecutorRegistry, records carrier results, and updates session state without changing product configuration.
+- MP-018/I3: Added type and boundary tests that prevent Runtime Adapter from importing product modules or owning Profile, Fingerprint, Runtime Settings, or ExecutionPlan creation.
 
 Risks:
 
@@ -1240,11 +1243,12 @@ Risks:
 
 Validation:
 
-- MP-018/V1:
+- MP-018/V1: Passed. `npm test` validates Runtime Adapter contracts, carrier-result consumption, process/CDP/session state fields, module boundary rules, backlog closeout rules, and existing tests.
 
 Follow-up Tasks:
 
-- MP-018/F1:
+- MP-018/F1: A concrete Chromium adapter should implement process spawn, CDP readiness polling, shutdown, crash detection, and timeout handling behind the Runtime Adapter contract.
+- MP-018/F2: Diagnostics Center work should consume Runtime Adapter events as evidence without moving acceptance rules into Runtime Adapter.
 
 Related Architecture Docs:
 
@@ -1253,7 +1257,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(runtime-adapter): establish adapter baseline MP-018`
 
 ### MP-019 Establish profile orchestration service
 
