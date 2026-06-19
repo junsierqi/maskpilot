@@ -1138,7 +1138,7 @@ Related Commits:
 
 ### MP-017 Establish Runtime Settings baseline
 
-Status: Proposed
+Status: Done
 
 Primary Module: Runtime Settings
 
@@ -1167,11 +1167,13 @@ Acceptance:
 
 Discoveries:
 
-- MP-017/D1:
+- MP-017/D1: Runtime Settings must own launch policy inputs, including browser UI locale and certificate error policy, without moving those settings into Fingerprint Core.
+- MP-017/D2: Startup args need explicit allowlist and denylist decisions before they can reach Browser Bridge or Runtime Adapter, because raw args can change browser behavior outside product policy.
 
 Iterations:
 
-- MP-017/I1:
+- MP-017/I1: Added Runtime Settings schema for browser target, runtime paths, browser version, headless/headful mode, launch args policy, extension policy, browser UI locale, certificate error policy, allowed carrier categories, and Profile attachment.
+- MP-017/I2: Added startup arg filtering, Bridge input projection, type tests, and boundary tests that prevent Runtime Settings from owning browser launch, ExecutionPlan creation, carrier execution, or fingerprint schema.
 
 Risks:
 
@@ -1179,11 +1181,12 @@ Risks:
 
 Validation:
 
-- MP-017/V1:
+- MP-017/V1: Passed. `npm test` validates Runtime Settings contracts, startup arg filtering, Profile reference, Bridge input projection, module boundary rules, backlog closeout rules, and existing tests.
 
 Follow-up Tasks:
 
-- MP-017/F1:
+- MP-017/F1: Runtime Adapter work should verify concrete Chromium compatibility for allowed and blocked startup args.
+- MP-017/F2: Browser Bridge work should consume Runtime Settings through bounded input projections rather than raw UI or Automation API fields.
 
 Related Architecture Docs:
 
@@ -1192,7 +1195,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(runtime-settings): establish launch policy baseline MP-017`
 
 ### MP-018 Establish Runtime Adapter baseline
 
