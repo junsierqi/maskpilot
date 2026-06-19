@@ -7,7 +7,7 @@ export type BrowserTarget = "chromium";
 export type RuntimeMode = "headful" | "headless";
 export type ExtensionPolicyMode = "disabled" | "allowlist";
 export type CertificateErrorPolicy = "default" | "ignore";
-export type RuntimeCarrierCategory = "patch" | "hook" | "inject" | "cdp" | "args" | "proxy";
+export type RuntimeCarrierCategory = "patch" | "hook" | "inject" | "cdp" | "args" | "proxy" | "config-only" | "diagnostic-only";
 export type RuntimeArgDecision = "allowed" | "blocked";
 
 export interface RuntimePathPolicy {
@@ -120,7 +120,7 @@ export function createRuntimeSettings(input: {
     },
     browserUiLocale: input.browserUiLocale,
     certificateErrorPolicy: input.certificateErrorPolicy ?? "default",
-    allowedCarriers: input.allowedCarriers ?? ["hook", "cdp", "args", "proxy"],
+    allowedCarriers: input.allowedCarriers ?? ["patch", "hook", "inject", "cdp", "args", "proxy", "config-only", "diagnostic-only"],
     createdAt: now,
     updatedAt: now
   };

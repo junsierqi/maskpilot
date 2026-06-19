@@ -8,10 +8,40 @@ export type BridgeGroup =
   | "Identity Bridge"
   | "Locale/Time Bridge"
   | "Graphics Bridge"
+  | "Font/Text Bridge"
   | "Network Identity Bridge"
-  | "Capability Bridge";
+  | "Capability Bridge"
+  | "Context Propagation Bridge";
 export type CarrierRequirementKind = "patch" | "hook" | "inject" | "cdp" | "args" | "proxy" | "config-only" | "diagnostic-only";
 export type ProductInputOwner = "Profile Core" | "Fingerprint Core" | "Browser Storage" | "Proxy Core" | "Runtime Settings";
+
+const supportedBridgeGroups: readonly BridgeGroup[] = [
+  "Config Bridge",
+  "Identity Bridge",
+  "Locale/Time Bridge",
+  "Graphics Bridge",
+  "Font/Text Bridge",
+  "Network Identity Bridge",
+  "Capability Bridge",
+  "Context Propagation Bridge"
+];
+const supportedCarrierKinds: readonly CarrierRequirementKind[] = [
+  "patch",
+  "hook",
+  "inject",
+  "cdp",
+  "args",
+  "proxy",
+  "config-only",
+  "diagnostic-only"
+];
+const supportedProductInputOwners: readonly ProductInputOwner[] = [
+  "Profile Core",
+  "Fingerprint Core",
+  "Browser Storage",
+  "Proxy Core",
+  "Runtime Settings"
+];
 
 export interface BrowserBridgeInput {
   readonly profileId: string;
@@ -94,8 +124,10 @@ export function createExecutionPlan(input: BrowserBridgeInput): ExecutionPlan {
     ...localeTimeRequirements(input.fingerprint.schema),
     ...configRequirements(input.fingerprint.schema),
     ...graphicsRequirements(input.fingerprint.schema),
+    ...fontTextRequirements(input.fingerprint.schema),
     ...capabilityRequirements(input.fingerprint.schema),
-    ...networkRequirements(input.proxy)
+    ...networkRequirements(input.fingerprint.schema, input.proxy),
+    ...contextPropagationRequirements(input.fingerprint.schema)
   ];
 
   const plan: ExecutionPlan = {
@@ -146,6 +178,27 @@ export function validateExecutionPlan(
 
     requirementIds.add(requirement.id);
 
+    if (!supportedBridgeGroups.includes(requirement.bridgeGroup)) {
+      issues.push({
+        path: `requirements.${requirement.id}.bridgeGroup`,
+        message: `bridge group ${String(requirement.bridgeGroup)} is not supported`
+      });
+    }
+
+    if (!supportedProductInputOwners.includes(requirement.owner)) {
+      issues.push({
+        path: `requirements.${requirement.id}.owner`,
+        message: `product input owner ${String(requirement.owner)} is not supported`
+      });
+    }
+
+    if (!supportedCarrierKinds.includes(requirement.kind)) {
+      issues.push({
+        path: `requirements.${requirement.id}.kind`,
+        message: `carrier requirement ${String(requirement.kind)} is not supported`
+      });
+    }
+
     if (allowedCarriers && !allowedCarriers.includes(requirement.kind)) {
       issues.push({
         path: `requirements.${requirement.id}.kind`,
@@ -159,6 +212,17 @@ export function validateExecutionPlan(
         message: "proxy requirement needs a Proxy Core input"
       });
     }
+
+    if (requirement.owner === "Browser Storage" && !input.browserStorage) {
+      issues.push({
+        path: `requirements.${requirement.id}.owner`,
+        message: "Browser Storage requirement needs a Browser Storage input"
+      });
+    }
+
+    requireText(issues, `requirements.${requirement.id}.sourcePath`, requirement.sourcePath);
+    requireText(issues, `requirements.${requirement.id}.diagnostic.observable`, requirement.diagnostic.observable);
+    requireText(issues, `requirements.${requirement.id}.diagnostic.evidenceSource`, requirement.diagnostic.evidenceSource);
 
     if (requirement.kind === "diagnostic-only" && input.policy?.allowDiagnosticOnly === false) {
       issues.push({
@@ -189,7 +253,12 @@ function identityRequirements(schema: FingerprintSchema): readonly CarrierRequir
         observable: "navigator.userAgentData.platform",
         evidenceSource: "browser script probe and request headers"
       }
-    )
+    ),
+    requirement("identity.platform", "Identity Bridge", "Fingerprint Core", "fingerprint.schema.hardware.platform", "hook", {
+      expectedValue: schema.hardware.platform,
+      observable: "navigator.platform and UA platform coherence",
+      evidenceSource: "browser script probe"
+    })
   ];
 }
 
@@ -218,6 +287,16 @@ function configRequirements(schema: FingerprintSchema): readonly CarrierRequirem
       },
       observable: "screen and viewport dimensions",
       evidenceSource: "browser script probe"
+    }),
+    requirement("hardware.concurrency", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.hardware.concurrency", "hook", {
+      expectedValue: schema.hardware.concurrency,
+      observable: "navigator.hardwareConcurrency",
+      evidenceSource: "browser script probe"
+    }),
+    requirement("hardware.deviceMemory", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.hardware.deviceMemory", "hook", {
+      expectedValue: schema.hardware.deviceMemory,
+      observable: "navigator.deviceMemory",
+      evidenceSource: "browser script probe"
     })
   ];
 }
@@ -231,26 +310,100 @@ function graphicsRequirements(schema: FingerprintSchema): readonly CarrierRequir
       },
       observable: "WebGL vendor and renderer",
       evidenceSource: "browser WebGL probe"
+    }),
+    requirement("graphics.canvasNoise", "Graphics Bridge", "Fingerprint Core", "fingerprint.schema.graphics.canvasNoise", noiseCarrier(schema.graphics.canvasNoise), {
+      expectedValue: {
+        policy: schema.graphics.canvasNoise,
+        seed: schema.graphics.canvasNoiseSeed
+      },
+      observable: "canvas readback and encoding hash",
+      evidenceSource: "browser canvas probe"
+    }),
+    requirement("graphics.audioNoise", "Graphics Bridge", "Fingerprint Core", "fingerprint.schema.graphics.audioNoise", noiseCarrier(schema.graphics.audioNoise), {
+      expectedValue: schema.graphics.audioNoise,
+      observable: "OfflineAudioContext hash",
+      evidenceSource: "browser audio probe"
+    }),
+    requirement("graphics.webgpu", "Graphics Bridge", "Fingerprint Core", "fingerprint.schema.graphics.webgpu", webGpuCarrier(schema.graphics.webgpu), {
+      expectedValue: schema.graphics.webgpu,
+      observable: "WebGPU API presence and adapter availability",
+      evidenceSource: "browser WebGPU probe"
+    })
+  ];
+}
+
+function fontTextRequirements(schema: FingerprintSchema): readonly CarrierRequirement[] {
+  return [
+    requirement("fontText.expectedFamilies", "Font/Text Bridge", "Fingerprint Core", "fingerprint.schema.fontText.expectedFamilies", "patch", {
+      expectedValue: schema.fontText.expectedFamilies,
+      observable: "font availability and fallback samples",
+      evidenceSource: "browser font probe"
+    }),
+    requirement("fontText.clientRects", "Font/Text Bridge", "Fingerprint Core", "fingerprint.schema.fontText.clientRects", clientRectsCarrier(schema.fontText.clientRects), {
+      expectedValue: schema.fontText.clientRects,
+      observable: "Element DOMRect and Range DOMRect",
+      evidenceSource: "browser layout probe"
     })
   ];
 }
 
 function capabilityRequirements(schema: FingerprintSchema): readonly CarrierRequirement[] {
   return [
-    requirement("media.plugins", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.media.pluginsEnabled", "hook", {
-      expectedValue: schema.media.pluginsEnabled,
+    requirement("media.plugins", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.media.plugins", visibilityCarrier(schema.media.plugins), {
+      expectedValue: schema.media.plugins,
       observable: "navigator.plugins",
       evidenceSource: "browser script probe"
+    }),
+    requirement("media.pdfViewer", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.media.pdfViewer", visibilityCarrier(schema.media.pdfViewer), {
+      expectedValue: schema.media.pdfViewer,
+      observable: "PDF viewer exposure",
+      evidenceSource: "browser script probe"
+    }),
+    requirement("media.mediaDevices", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.media.mediaDevices", mediaDevicesCarrier(schema.media.mediaDevices), {
+      expectedValue: schema.media.mediaDevices,
+      observable: "navigator.mediaDevices.enumerateDevices",
+      evidenceSource: "browser script probe and permission probe"
+    }),
+    requirement("media.speechVoices", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.media.speechVoices", speechVoicesCarrier(schema.media.speechVoices), {
+      expectedValue: schema.media.speechVoices,
+      observable: "speechSynthesis.getVoices",
+      evidenceSource: "browser script probe"
+    }),
+    requirement("media.highSignalApis", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.media.highSignalApis", highSignalApiCarrier(schema.media.highSignalApis), {
+      expectedValue: schema.media.highSignalApis,
+      observable: "high-signal API presence",
+      evidenceSource: "browser script probe"
+    }),
+    requirement("capabilities.permissions", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.capabilities.permissions", permissionsCarrier(schema.capabilities.permissions), {
+      expectedValue: schema.capabilities.permissions,
+      observable: "permissions API state",
+      evidenceSource: "browser permissions probe"
     })
   ];
 }
 
-function networkRequirements(proxy: ProxyBridgeInput | undefined): readonly CarrierRequirement[] {
+function networkRequirements(schema: FingerprintSchema, proxy: ProxyBridgeInput | undefined): readonly CarrierRequirement[] {
+  const requirements: CarrierRequirement[] = [
+    requirement("network.webRtc", "Network Identity Bridge", "Fingerprint Core", "fingerprint.schema.network.webRtc", webRtcCarrier(schema.network.webRtc), {
+      expectedValue: schema.network.webRtc,
+      observable: "WebRTC ICE candidates and local address exposure",
+      evidenceSource: "browser WebRTC probe"
+    }),
+    requirement("network.portGuard", "Network Identity Bridge", "Fingerprint Core", "fingerprint.schema.network.portGuard", portGuardCarrier(schema.network.portGuard), {
+      expectedValue: {
+        policy: schema.network.portGuard,
+        allowlist: schema.network.portAllowlist
+      },
+      observable: "localhost port probe behavior",
+      evidenceSource: "browser network probe"
+    })
+  ];
+
   if (!proxy || proxy.mode === "none") {
-    return [];
+    return requirements;
   }
 
-  return [
+  requirements.push(
     requirement("network.proxy", "Network Identity Bridge", "Proxy Core", "proxy", "proxy", {
       expectedValue: {
         mode: proxy.mode,
@@ -258,6 +411,30 @@ function networkRequirements(proxy: ProxyBridgeInput | undefined): readonly Carr
       },
       observable: "network exit",
       evidenceSource: "diagnostics endpoint"
+    })
+  );
+
+  return requirements;
+}
+
+function contextPropagationRequirements(schema: FingerprintSchema): readonly CarrierRequirement[] {
+  return [
+    requirement("context.propagation", "Context Propagation Bridge", "Fingerprint Core", "fingerprint.schema", "inject", {
+      expectedValue: {
+        identity: schema.browser.userAgent,
+        locale: schema.locale.languages,
+        display: schema.display,
+        graphics: {
+          webglVendor: schema.graphics.webglVendor,
+          webglRenderer: schema.graphics.webglRenderer
+        },
+        capabilities: {
+          mediaDevices: schema.media.mediaDevices,
+          highSignalApis: schema.media.highSignalApis
+        }
+      },
+      observable: "runtimePropagation",
+      evidenceSource: "browser worker and iframe probes"
     })
   ];
 }
@@ -282,6 +459,50 @@ function requirement(
       evidenceSource: diagnostic.evidenceSource
     }
   };
+}
+
+function noiseCarrier(policy: "off" | "stable"): CarrierRequirementKind {
+  return policy === "stable" ? "hook" : "diagnostic-only";
+}
+
+function webGpuCarrier(policy: "disabled" | "report-only"): CarrierRequirementKind {
+  return policy === "disabled" ? "hook" : "diagnostic-only";
+}
+
+function clientRectsCarrier(policy: "native" | "stable-noise" | "diagnostic-only"): CarrierRequirementKind {
+  if (policy === "stable-noise") return "hook";
+  if (policy === "diagnostic-only") return "diagnostic-only";
+  return "config-only";
+}
+
+function visibilityCarrier(policy: "real" | "hidden"): CarrierRequirementKind {
+  return policy === "hidden" ? "hook" : "diagnostic-only";
+}
+
+function mediaDevicesCarrier(policy: "real" | "empty" | "metadata"): CarrierRequirementKind {
+  return policy === "real" ? "diagnostic-only" : "hook";
+}
+
+function speechVoicesCarrier(policy: "real" | "empty" | "custom"): CarrierRequirementKind {
+  return policy === "real" ? "diagnostic-only" : "hook";
+}
+
+function highSignalApiCarrier(policy: "real" | "hidden" | "diagnostic-only"): CarrierRequirementKind {
+  return policy === "hidden" ? "hook" : "diagnostic-only";
+}
+
+function permissionsCarrier(permissions: readonly unknown[]): CarrierRequirementKind {
+  return permissions.length > 0 ? "cdp" : "config-only";
+}
+
+function webRtcCarrier(policy: "default" | "block" | "relay-only"): CarrierRequirementKind {
+  if (policy === "block") return "args";
+  if (policy === "relay-only") return "proxy";
+  return "diagnostic-only";
+}
+
+function portGuardCarrier(policy: "off" | "block-localhost"): CarrierRequirementKind {
+  return policy === "block-localhost" ? "hook" : "config-only";
 }
 
 function requireText(issues: BrowserBridgeValidationIssue[], path: string, value: string | undefined): void {

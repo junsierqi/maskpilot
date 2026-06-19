@@ -60,9 +60,12 @@ Browser Bridge validation must reject:
 - Missing required profile, fingerprint, or runtime input.
 - Unsupported schema or target browser versions.
 - Duplicate requirement IDs.
+- Unsupported Bridge groups, product input owners, or carrier categories.
 - Carrier requirements disallowed by Runtime Settings.
 - Proxy requirements without Proxy Core input.
+- Browser Storage requirements without Browser Storage input.
 - Diagnostic-only requirements when policy forbids them.
+- Requirements without source paths, diagnostics observables, or diagnostics evidence sources.
 
 ## Minimum Browser Carriers Contract
 
@@ -109,6 +112,39 @@ Bridge groups describe boundary planning. Carrier categories describe implementa
 | Network Identity Bridge | proxy, WebRTC, DNS/TLS/QUIC evidence | Proxy, args, prefs, hook, diagnostic-only | Proxy Core, Runtime Settings |
 | Capability Bridge | permissions, media, plugins, high-signal APIs | Hook, CDP, args, policy | Fingerprint Core, Runtime Settings |
 | Context Propagation Bridge | workers, service workers, iframes, isolated worlds | Patch, inject, hook | Fingerprint Core, Runtime Adapter |
+
+## Current Bridge Surface Mapping
+
+Browser Bridge maps product-owned fingerprint intent into `CarrierRequirement` records. The mapping selects carrier categories for Browser Carriers and Runtime Adapter to consume later; it does not execute the selected categories.
+
+Current desktop mapping:
+
+| Requirement | Source Path | Bridge Group | Carrier Selection Rule |
+| --- | --- | --- | --- |
+| `identity.userAgent` | `fingerprint.schema.browser.userAgent` | Identity Bridge | hook |
+| `identity.clientHintsPlatform` | `fingerprint.schema.browser.clientHintsPlatform` | Identity Bridge | CDP |
+| `identity.platform` | `fingerprint.schema.hardware.platform` | Identity Bridge | hook |
+| `locale.languages` | `fingerprint.schema.locale.languages` | Locale/Time Bridge | hook |
+| `locale.timezone` | `fingerprint.schema.locale.timezone` | Locale/Time Bridge | CDP |
+| `display.viewport` | `fingerprint.schema.display` | Config Bridge | args |
+| `hardware.concurrency` | `fingerprint.schema.hardware.concurrency` | Capability Bridge | hook |
+| `hardware.deviceMemory` | `fingerprint.schema.hardware.deviceMemory` | Capability Bridge | hook |
+| `graphics.webgl` | `fingerprint.schema.graphics` | Graphics Bridge | hook |
+| `graphics.canvasNoise` | `fingerprint.schema.graphics.canvasNoise` | Graphics Bridge | hook when stable, diagnostic-only when off |
+| `graphics.audioNoise` | `fingerprint.schema.graphics.audioNoise` | Graphics Bridge | hook when stable, diagnostic-only when off |
+| `graphics.webgpu` | `fingerprint.schema.graphics.webgpu` | Graphics Bridge | hook when disabled, diagnostic-only when report-only |
+| `fontText.expectedFamilies` | `fingerprint.schema.fontText.expectedFamilies` | Font/Text Bridge | patch |
+| `fontText.clientRects` | `fingerprint.schema.fontText.clientRects` | Font/Text Bridge | hook, config-only, or diagnostic-only by policy |
+| `media.plugins` | `fingerprint.schema.media.plugins` | Capability Bridge | hook when hidden, diagnostic-only when real |
+| `media.pdfViewer` | `fingerprint.schema.media.pdfViewer` | Capability Bridge | hook when hidden, diagnostic-only when real |
+| `media.mediaDevices` | `fingerprint.schema.media.mediaDevices` | Capability Bridge | hook when empty or metadata, diagnostic-only when real |
+| `media.speechVoices` | `fingerprint.schema.media.speechVoices` | Capability Bridge | hook when empty or custom, diagnostic-only when real |
+| `media.highSignalApis` | `fingerprint.schema.media.highSignalApis` | Capability Bridge | hook when hidden, diagnostic-only otherwise |
+| `capabilities.permissions` | `fingerprint.schema.capabilities.permissions` | Capability Bridge | CDP when non-empty, config-only when empty |
+| `network.webRtc` | `fingerprint.schema.network.webRtc` | Network Identity Bridge | args when block, proxy when relay-only, diagnostic-only when default |
+| `network.portGuard` | `fingerprint.schema.network.portGuard` | Network Identity Bridge | hook when block-localhost, config-only when off |
+| `network.proxy` | `proxy` | Network Identity Bridge | proxy when Proxy Core input exists |
+| `context.propagation` | `fingerprint.schema` | Context Propagation Bridge | inject |
 
 ## Carrier Inventory
 

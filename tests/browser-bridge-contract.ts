@@ -32,7 +32,7 @@ const input: BrowserBridgeInput = {
     id: "runtime-settings-1",
     target: "chromium",
     headless: false,
-    allowedCarriers: ["hook", "cdp", "args", "proxy"]
+    allowedCarriers: ["patch", "hook", "inject", "cdp", "args", "proxy", "config-only", "diagnostic-only"]
   },
   requestedAt: new Date("2026-01-01T00:00:00.000Z")
 };
@@ -42,3 +42,13 @@ const plan = createExecutionPlan(input);
 plan satisfies ExecutionPlan;
 plan.requirements satisfies readonly CarrierRequirement[];
 validateExecutionPlan(input, plan) satisfies readonly BrowserBridgeValidationIssue[];
+
+const fontTextRequirement: CarrierRequirement | undefined = plan.requirements.find(
+  (requirement) => requirement.id === "fontText.expectedFamilies"
+);
+const contextRequirement: CarrierRequirement | undefined = plan.requirements.find(
+  (requirement) => requirement.bridgeGroup === "Context Propagation Bridge"
+);
+
+fontTextRequirement?.bridgeGroup satisfies "Font/Text Bridge" | "Config Bridge" | "Identity Bridge" | "Locale/Time Bridge" | "Graphics Bridge" | "Network Identity Bridge" | "Capability Bridge" | "Context Propagation Bridge" | undefined;
+contextRequirement?.kind satisfies CarrierRequirement["kind"] | undefined;

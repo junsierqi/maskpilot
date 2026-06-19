@@ -3077,7 +3077,7 @@ Related Commits:
 
 ### MP-047 Expand Browser Bridge surface mapping
 
-Status: Proposed
+Status: Done
 
 Primary Module: Browser Bridge
 
@@ -3107,23 +3107,33 @@ Acceptance:
 
 Discoveries:
 
-- MP-047/D1:
+- MP-047/D1: Browser Bridge can represent the expanded Fingerprint Core surface intent as planning requirements without importing Browser Carriers or Runtime Adapter.
+- MP-047/D2: Runtime Settings allowed carrier taxonomy needed to include `patch`, `inject`, `config-only`, and `diagnostic-only`, otherwise valid Bridge plans would reject their own expanded planning output.
+- MP-047/D3: Default real-mode or native policies should still create diagnostic or config-only requirements so Diagnostics Center can explain unmodified browser behavior later.
 
 Iterations:
 
-- MP-047/I1:
+- MP-047/I1: Added Font/Text Bridge and Context Propagation Bridge groups to Browser Bridge.
+- MP-047/I2: Expanded execution plan requirement mapping for identity platform, hardware, canvas/audio/WebGPU, font/text, media capabilities, permission intent, WebRTC, port guard, proxy, and context propagation.
+- MP-047/I3: Added carrier selection helpers that classify hook, inject, CDP, args, proxy, patch, config-only, and diagnostic-only requirements without executing carriers.
+- MP-047/I4: Strengthened execution plan validation for unsupported bridge groups, unsupported carrier kinds, unsupported product owners, missing owner inputs, duplicate IDs, source paths, and diagnostics metadata.
+- MP-047/I5: Updated Runtime Settings carrier taxonomy and defaults so allowed carrier policy matches the Browser Bridge taxonomy without importing Bridge or Carrier modules.
+- MP-047/I6: Updated Browser Bridge architecture documentation with the current surface mapping table.
+- MP-047/I7: Added contract and boundary tests for expanded mapping, carrier selection, validation, and planning-only behavior.
 
 Risks:
 
 - MP-047/R1: Browser Bridge can accidentally become an executor if mapping code starts performing runtime behavior.
+- MP-047/R2: Some expanded requirements intentionally resolve to unsupported or diagnostic/config-only carrier outcomes until MP-048 and MP-049 add carrier payloads and browser observations.
 
 Validation:
 
-- MP-047/V1:
+- MP-047/V1: Passed. `npm test` validates expanded Browser Bridge surface mapping, carrier taxonomy selection, diagnostics metadata, runtime settings taxonomy alignment, planning-only boundary rules, no Browser Carriers or Runtime Adapter imports in Browser Bridge, and existing repository tests.
 
 Follow-up Tasks:
 
-- MP-047/F1:
+- MP-047/F1: MP-048 should consume the expanded hook and inject requirements from Browser Bridge and generate runtime script payloads without reading product modules directly.
+- MP-047/F2: MP-049 should add browser observation probes for diagnostic-only, config-only, and unsupported requirements before acceptance can pass.
 
 Related Architecture Docs:
 
@@ -3131,7 +3141,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(browser-bridge): expand surface mapping MP-047`
 
 ### MP-048 Expand runtime script carrier baseline
 

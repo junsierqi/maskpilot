@@ -30,7 +30,7 @@ const settings = createRuntimeSettings({
   },
   browserUiLocale: "en-US",
   certificateErrorPolicy: "default",
-  allowedCarriers: ["hook", "cdp", "args", "proxy"],
+  allowedCarriers: ["patch", "hook", "inject", "cdp", "args", "proxy", "config-only", "diagnostic-only"],
   now
 });
 

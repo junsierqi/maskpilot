@@ -27,7 +27,7 @@ const plan = createExecutionPlan({
     id: "runtime-settings-1",
     target: "chromium",
     headless: false,
-    allowedCarriers: ["hook", "cdp", "args", "proxy"]
+    allowedCarriers: ["patch", "hook", "inject", "cdp", "args", "proxy", "config-only", "diagnostic-only"]
   },
   requestedAt: now
 });
