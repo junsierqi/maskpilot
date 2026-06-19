@@ -1836,7 +1836,7 @@ Related Commits:
 
 ### MP-028 Establish SDK and contract examples
 
-Status: Proposed
+Status: Done
 
 Primary Module: Automation API
 
@@ -1863,23 +1863,27 @@ Acceptance:
 
 Discoveries:
 
-- MP-028/D1:
+- MP-028/D1: SDK examples should be generated from Automation API contracts and marked as examples, not treated as an independent SDK product truth.
+- MP-028/D2: Examples need to cover error, scope, and idempotency behavior early because these are the parts most likely to be copied incorrectly by second-party integrations.
 
 Iterations:
 
-- MP-028/I1:
+- MP-028/I1: Added SDK contract example records for Management API profile creation, Browser Control page state, Agent Tool page bundle capture, diagnostics reads, structured errors, scopes, and idempotency.
+- MP-028/I2: Added SDK examples to Automation API capabilities while keeping `sourceOfTruth` set to Automation API contract.
+- MP-028/I3: Added contract and boundary tests for namespace, schema version, errors, scopes, idempotency, MaskPilot-managed profile paths, and no SDK-as-product-truth behavior.
 
 Risks:
 
-- MP-028/R1: SDKs can freeze unstable API behavior if contract versioning and compatibility policy are weak.
+- MP-028/R1: SDKs can freeze unstable API behavior if contract versioning and compatibility policy are weak. Current examples carry namespace and schema version metadata and point back to the Automation API contract as the only product truth.
 
 Validation:
 
-- MP-028/V1:
+- MP-028/V1: Passed. `npm test` validates SDK example coverage for Management API, Browser Control API, Agent Tool API, diagnostics, structured errors, scopes, idempotency, MaskPilot-managed profile paths, no external Chrome launcher path, no SDK product-truth ownership, backlog closeout rules, and existing module boundary tests.
 
 Follow-up Tasks:
 
-- MP-028/F1:
+- MP-028/F1: Future concrete SDK packages must consume these contract examples without duplicating business rules.
+- MP-028/F2: When HTTP server implementation lands, SDK examples should be exercised against live local API responses.
 
 Related Architecture Docs:
 
@@ -1888,4 +1892,4 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(automation): establish sdk contract examples MP-028`

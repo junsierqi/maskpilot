@@ -4,6 +4,7 @@ import {
   buildAutomationApiCapabilities,
   buildBrowserControlApiContract,
   buildLocalManagementApiContract,
+  buildSdkContractExamples,
   buildAutomationApiOperations,
   createAutomationErrorResponse,
   createAutomationAuditRecord,
@@ -14,7 +15,8 @@ import {
   type AutomationAuditRecord,
   type AutomationErrorResponse,
   type BrowserControlApiContract,
-  type LocalManagementApiContract
+  type LocalManagementApiContract,
+  type SdkContractExample
 } from "../src/automation-api/index.js";
 
 const capabilities = buildAutomationApiCapabilities();
@@ -23,6 +25,7 @@ const agentTools = buildAgentToolDefinitions();
 const agentToolApi = buildAgentToolApiContract();
 const browserControlApi = buildBrowserControlApiContract();
 const localManagementApi = buildLocalManagementApiContract();
+const sdkExamples = buildSdkContractExamples();
 
 capabilities satisfies AutomationApiCapabilities;
 operations satisfies readonly AutomationApiOperation[];
@@ -30,9 +33,11 @@ agentTools satisfies readonly AgentToolDefinition[];
 agentToolApi satisfies AgentToolApiContract;
 browserControlApi satisfies BrowserControlApiContract;
 localManagementApi satisfies LocalManagementApiContract;
+sdkExamples satisfies readonly SdkContractExample[];
 capabilities.agentToolApi satisfies AgentToolApiContract;
 capabilities.browserControlApi satisfies BrowserControlApiContract;
 capabilities.localManagementApi satisfies LocalManagementApiContract;
+capabilities.sdkExamples satisfies readonly SdkContractExample[];
 
 const launchOperation = operations.find((operation) => operation.id === "profile.launch");
 
