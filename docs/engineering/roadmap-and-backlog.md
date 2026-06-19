@@ -1014,7 +1014,7 @@ Related Commits:
 
 ### MP-015 Establish Browser Storage baseline
 
-Status: Proposed
+Status: Done
 
 Primary Module: Browser Storage
 
@@ -1043,11 +1043,13 @@ Acceptance:
 
 Discoveries:
 
-- MP-015/D1:
+- MP-015/D1: Browser Storage needs to own cookies, localStorage, IndexedDB, cache, service workers, and session data as profile-bound product data, while Persistence Infrastructure only stores durable records.
+- MP-015/D2: Cookie and browser storage data can affect account state, but it must not become Fingerprint Core schema because it is mutable profile storage rather than static fingerprint configuration.
 
 Iterations:
 
-- MP-015/I1:
+- MP-015/I1: Added Browser Storage references, cookie snapshots, site storage bundles, import/export/clear action plans, isolation checks, repository port, sensitive-field rules, and cookie redaction.
+- MP-015/I2: Added type and boundary tests that cover storage areas, import/export/clear semantics, isolation, sensitive handling, and separation from Fingerprint Core and execution modules.
 
 Risks:
 
@@ -1055,11 +1057,12 @@ Risks:
 
 Validation:
 
-- MP-015/V1:
+- MP-015/V1: Passed. `npm test` validates Browser Storage contracts, storage-area coverage, sensitive handling, module boundary rules, backlog closeout rules, and existing tests.
 
 Follow-up Tasks:
 
-- MP-015/F1:
+- MP-015/F1: Runtime Adapter work should implement concrete browser import, export, and clear execution for Browser Storage action plans.
+- MP-015/F2: A later Persistence adapter task should store Browser Storage records through `src/persistence/` without moving Browser Storage semantics into Persistence Infrastructure.
 
 Related Architecture Docs:
 
@@ -1068,7 +1071,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(browser-storage): establish storage baseline MP-015`
 
 ### MP-016 Establish Proxy Core baseline
 
