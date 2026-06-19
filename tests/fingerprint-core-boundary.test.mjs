@@ -22,8 +22,9 @@ test("fingerprint core does not import execution modules", () => {
 
 test("fingerprint schema does not model execution mechanisms", () => {
   const forbiddenTerms = ["ExecutionPlan", "carrier", "patch", "hook", "inject", "CDP", "args", "proxy"];
+  const schemaBlock = source.slice(source.indexOf("export interface FingerprintSchema"), source.indexOf("export interface DeviceProfileCatalogEntry"));
 
   for (const forbiddenTerm of forbiddenTerms) {
-    assert.equal(source.includes(forbiddenTerm), false, `Fingerprint Core must not model ${forbiddenTerm}`);
+    assert.equal(schemaBlock.includes(forbiddenTerm), false, `Fingerprint schema must not model ${forbiddenTerm}`);
   }
 });

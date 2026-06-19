@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+
+const source = readFileSync(join(process.cwd(), "src", "fingerprint-core", "index.ts"), "utf8");
+const matrix = readFileSync(join(process.cwd(), "docs", "engineering", "fingerprint-implementation-matrix.md"), "utf8");
+
+test("fingerprint surface closure registry covers required surfaces", () => {
+  const requiredSurfaceIds = [
+    "identity.ua-client-hints",
+    "locale.time",
+    "display.hardware",
+    "graphics.rendering",
+    "font-text.metrics",
+    "media.capabilities",
+    "network.identity",
+    "context.propagation",
+    "automation.indicators"
+  ];
+
+  for (const surfaceId of requiredSurfaceIds) {
+    assert.equal(source.includes(`"${surfaceId}"`), true, `Fingerprint surface registry must include ${surfaceId}`);
+    assert.equal(matrix.includes(surfaceId), true, `Fingerprint matrix must document ${surfaceId}`);
+  }
+});
+
+test("fingerprint surface closure records include closure chain fields", () => {
+  const requiredTerms = [
+    "FingerprintSurfaceClosureRecord",
+    "schemaPath",
+    "diagnosticOnlyReason",
+    "bridgeGroup",
+    "carrierStrategy",
+    "runtimeImpact",
+    "diagnosticsExpectations",
+    "acceptanceState",
+    "reopenCondition",
+    "validateFingerprintSurfaceClosures"
+  ];
+
+  for (const requiredTerm of requiredTerms) {
+    assert.equal(source.includes(requiredTerm), true, `Fingerprint surface closure must include ${requiredTerm}`);
+  }
+});
+
+test("fingerprint surface closure uses approved acceptance and carrier classifications", () => {
+  const acceptanceStates = ["closed", "partial", "diagnostic-only", "config-only", "planned", "deferred"];
+  const carrierStrategies = ["patch", "hook", "inject", "cdp", "args", "proxy", "config-only", "diagnostic-only"];
+
+  for (const state of acceptanceStates) {
+    assert.equal(source.includes(`"${state}"`), true, `Fingerprint surface closure must allow ${state}`);
+  }
+
+  for (const strategy of carrierStrategies) {
+    assert.equal(source.includes(`"${strategy}"`), true, `Fingerprint surface closure must allow ${strategy}`);
+  }
+});
+
+test("fingerprint surface closure remains product metadata, not implementation code", () => {
+  const forbiddenImplementationTerms = [
+    "executeCarrierRequirement",
+    "createExecutionPlan",
+    "RuntimeExecutionBridge",
+    "Page.addScriptToEvaluateOnNewDocument",
+    "Network.setExtraHTTPHeaders"
+  ];
+
+  for (const forbiddenTerm of forbiddenImplementationTerms) {
+    assert.equal(source.includes(forbiddenTerm), false, `Fingerprint Core must not implement ${forbiddenTerm}`);
+  }
+});

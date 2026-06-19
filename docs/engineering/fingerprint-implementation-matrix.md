@@ -86,6 +86,22 @@ Catalog generation rules:
 - Mobile families must stay future-gated until runtime behavior, viewport, DPR, touch, sensors, media behavior, and diagnostics evidence are designed and validated.
 - A catalog entry is not complete unless Browser Bridge mapping, Browser Carriers execution or diagnostic-only handling, Runtime Adapter impact, and Diagnostics Center evidence are defined.
 
+## Current Surface Closure Registry
+
+Fingerprint Core exposes a surface closure registry for the current desktop scope. This registry is product metadata for closure tracking. It is not the fingerprint schema and it does not execute Browser Carrier behavior.
+
+| Surface ID | Surface | Schema / Reason | Bridge Group | Carrier Strategy | Acceptance State | Reopen Condition |
+| --- | --- | --- | --- | --- | --- | --- |
+| `identity.ua-client-hints` | User agent, Client Hints, browser version, platform | `schema.browser`, `schema.hardware.platform` | Identity Bridge | patch, hook, CDP, args | partial | Reopen when browser version or Client Hints behavior changes, or worker/header observations diverge. |
+| `locale.time` | Locale, languages, timezone, geolocation permission intent | `schema.locale` | Locale/Time Bridge | patch, hook, CDP, args | partial | Reopen when Intl, Date, permission, or header observations diverge from the profile. |
+| `display.hardware` | Screen, viewport, DPR, CPU, memory | `schema.display`, `schema.hardware` | Config Bridge | hook, CDP, args | partial | Reopen when headful window manager behavior or worker hardware observations diverge. |
+| `graphics.rendering` | WebGL, WebGPU, canvas, audio | `schema.graphics` | Graphics Bridge | patch, hook, diagnostic-only | partial | Reopen when new graphics paths bypass runtime hooks or native patch evidence is missing for a promised behavior. |
+| `font-text.metrics` | Fonts, fallback, text metrics, ClientRects | future `schema.fontText` | Font/Text Bridge | patch, hook, diagnostic-only | planned | Reopen when OS fallback or layout engine evidence contradicts configured expectations. |
+| `media.capabilities` | Plugins, PDF viewer, media devices, speech, permissions, high-signal APIs | `schema.media` | Capability Bridge | hook, CDP, diagnostic-only | partial | Reopen when real-device passthrough or hidden policy behavior diverges from diagnostics. |
+| `network.identity` | WebRTC, proxy consistency, HTTP/TLS/DNS evidence | Diagnostic-only until endpoint-backed evidence justifies enforcement | Network Identity Bridge | args, proxy, hook, diagnostic-only | diagnostic-only | Reopen only when endpoint evidence proves a browser-owned leak that proxy-layer controls cannot solve. |
+| `context.propagation` | Iframe, worker, shared worker, service worker, worklet propagation | Diagnostic-only for evidence-gated contexts | Context Propagation Bridge | patch, inject, hook, diagnostic-only | partial | Reopen when a browser context observes values that differ from the main page expectation. |
+| `automation.indicators` | Automation indicators and controlled browser actions | Diagnostic-only until product runtime path is concrete | Capability Bridge | args, inject, hook, diagnostic-only | diagnostic-only | Reopen when product runtime diagnostics detect an automation side channel not explained by the current adapter. |
+
 ## Record Format For New Capabilities
 
 New capability records must include:

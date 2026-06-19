@@ -7,6 +7,18 @@ export type FingerprintFieldType = "string" | "number" | "boolean" | "string-lis
 export type DeviceFamily = "desktop" | "android" | "ios";
 export type DeviceProfileAvailability = "available" | "future";
 export type DeviceProfileOs = "Windows" | "macOS" | "Linux" | "Android" | "iOS";
+export type FingerprintSurfaceId =
+  | "identity.ua-client-hints"
+  | "locale.time"
+  | "display.hardware"
+  | "graphics.rendering"
+  | "font-text.metrics"
+  | "media.capabilities"
+  | "network.identity"
+  | "context.propagation"
+  | "automation.indicators";
+export type FingerprintSurfaceAcceptanceState = "closed" | "partial" | "diagnostic-only" | "config-only" | "planned" | "deferred";
+export type FingerprintSurfaceCarrierStrategy = "patch" | "hook" | "inject" | "cdp" | "args" | "proxy" | "config-only" | "diagnostic-only";
 
 export interface BrowserVersionProfile {
   readonly browserFamily: "chromium";
@@ -126,6 +138,20 @@ export interface FingerprintValidationIssue {
   readonly message: string;
 }
 
+export interface FingerprintSurfaceClosureRecord {
+  readonly id: FingerprintSurfaceId;
+  readonly label: string;
+  readonly observableCategory: string;
+  readonly schemaPath?: string;
+  readonly diagnosticOnlyReason?: string;
+  readonly bridgeGroup: string;
+  readonly carrierStrategy: readonly FingerprintSurfaceCarrierStrategy[];
+  readonly runtimeImpact: string;
+  readonly diagnosticsExpectations: readonly string[];
+  readonly acceptanceState: FingerprintSurfaceAcceptanceState;
+  readonly reopenCondition: string;
+}
+
 export type PartialFingerprintSchema = {
   readonly [Group in keyof FingerprintSchema]?: Partial<FingerprintSchema[Group]>;
 };
@@ -178,6 +204,160 @@ export const fingerprintFieldDefinitions: readonly FingerprintFieldDefinition[] 
     diagnosticExpectations: ["WebGL renderer", "WebGL vendor"]
   }
 ];
+
+export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecord[] = [
+  surfaceClosure({
+    id: "identity.ua-client-hints",
+    label: "User agent, Client Hints, browser version, platform",
+    observableCategory: "navigator / request headers",
+    schemaPath: "schema.browser, schema.hardware.platform",
+    bridgeGroup: "Identity Bridge",
+    carrierStrategy: ["patch", "hook", "cdp", "args"],
+    runtimeImpact: "Runtime Adapter must preserve profile browser version, launch args, header overrides, and script installation order.",
+    diagnosticsExpectations: ["navigator.userAgent", "navigator.userAgentData", "request user agent header", "Client Hints"],
+    acceptanceState: "partial",
+    reopenCondition: "Reopen when browser version or Client Hints behavior changes, or when worker/header observations diverge."
+  }),
+  surfaceClosure({
+    id: "locale.time",
+    label: "Locale, languages, timezone, geolocation permission intent",
+    observableCategory: "locale / time / location",
+    schemaPath: "schema.locale",
+    bridgeGroup: "Locale/Time Bridge",
+    carrierStrategy: ["patch", "hook", "cdp", "args"],
+    runtimeImpact: "Runtime Adapter must apply timezone, language, and permission controls before page observation.",
+    diagnosticsExpectations: ["navigator.language", "navigator.languages", "Accept-Language", "Intl timezone", "Date offset"],
+    acceptanceState: "partial",
+    reopenCondition: "Reopen when Intl, Date, permission, or header observations diverge from the profile."
+  }),
+  surfaceClosure({
+    id: "display.hardware",
+    label: "Screen, viewport, DPR, CPU, memory",
+    observableCategory: "screen / hardware",
+    schemaPath: "schema.display, schema.hardware",
+    bridgeGroup: "Config Bridge",
+    carrierStrategy: ["hook", "cdp", "args"],
+    runtimeImpact: "Runtime Adapter must keep launch window configuration and runtime script payload coherent.",
+    diagnosticsExpectations: ["screen dimensions", "viewport dimensions", "devicePixelRatio", "hardwareConcurrency", "deviceMemory"],
+    acceptanceState: "partial",
+    reopenCondition: "Reopen when headful window manager behavior or worker hardware observations diverge."
+  }),
+  surfaceClosure({
+    id: "graphics.rendering",
+    label: "WebGL, WebGPU, canvas, audio",
+    observableCategory: "graphics / audio",
+    schemaPath: "schema.graphics",
+    bridgeGroup: "Graphics Bridge",
+    carrierStrategy: ["patch", "hook", "diagnostic-only"],
+    runtimeImpact: "Runtime Adapter must install graphics hooks early and preserve native patch evidence when available.",
+    diagnosticsExpectations: ["WebGL vendor", "WebGL renderer", "WebGL parameters", "WebGPU exposure", "canvas hash", "audio hash"],
+    acceptanceState: "partial",
+    reopenCondition: "Reopen when new graphics paths bypass runtime hooks or native patch evidence is missing for a promised behavior."
+  }),
+  surfaceClosure({
+    id: "font-text.metrics",
+    label: "Fonts, fallback, text metrics, ClientRects",
+    observableCategory: "font / layout",
+    schemaPath: "future schema.fontText",
+    bridgeGroup: "Font/Text Bridge",
+    carrierStrategy: ["patch", "hook", "diagnostic-only"],
+    runtimeImpact: "Runtime Adapter must preserve installed-font reality and text metrics probe context.",
+    diagnosticsExpectations: ["font availability", "fallback samples", "text metrics", "Element DOMRect", "Range DOMRect"],
+    acceptanceState: "planned",
+    reopenCondition: "Reopen when OS fallback or layout engine evidence contradicts configured expectations."
+  }),
+  surfaceClosure({
+    id: "media.capabilities",
+    label: "Plugins, PDF viewer, media devices, speech, permissions, high-signal APIs",
+    observableCategory: "media / capability",
+    schemaPath: "schema.media",
+    bridgeGroup: "Capability Bridge",
+    carrierStrategy: ["hook", "cdp", "diagnostic-only"],
+    runtimeImpact: "Runtime Adapter must apply permission and document-start capability controls before page scripts run.",
+    diagnosticsExpectations: ["plugins", "mimeTypes", "pdfViewerEnabled", "mediaDevices", "speech voices", "permissions", "high-signal API presence"],
+    acceptanceState: "partial",
+    reopenCondition: "Reopen when real-device passthrough or hidden policy behavior diverges from diagnostics."
+  }),
+  surfaceClosure({
+    id: "network.identity",
+    label: "WebRTC, proxy consistency, HTTP/TLS/DNS evidence",
+    observableCategory: "network",
+    diagnosticOnlyReason: "Network transport claims require endpoint-backed evidence before native browser changes are justified.",
+    bridgeGroup: "Network Identity Bridge",
+    carrierStrategy: ["args", "proxy", "hook", "diagnostic-only"],
+    runtimeImpact: "Runtime Adapter must preserve proxy settings, WebRTC policy arguments, and endpoint evidence collection.",
+    diagnosticsExpectations: ["ICE candidates", "proxy route evidence", "exit IP", "DNS resolver evidence", "HTTP headers", "TLS/ALPN when available"],
+    acceptanceState: "diagnostic-only",
+    reopenCondition: "Reopen only when endpoint evidence proves a browser-owned leak that proxy-layer controls cannot solve."
+  }),
+  surfaceClosure({
+    id: "context.propagation",
+    label: "Iframe, worker, shared worker, service worker, worklet propagation",
+    observableCategory: "context propagation",
+    diagnosticOnlyReason: "Some contexts are evidence-gated until runtime or native propagation is proven.",
+    bridgeGroup: "Context Propagation Bridge",
+    carrierStrategy: ["patch", "inject", "hook", "diagnostic-only"],
+    runtimeImpact: "Runtime Adapter must install context propagation payloads early and preserve context-specific evidence labels.",
+    diagnosticsExpectations: ["iframe sample", "dedicated worker sample", "shared worker sample", "service worker sample", "worklet capability sample"],
+    acceptanceState: "partial",
+    reopenCondition: "Reopen when a browser context observes values that differ from the main page expectation."
+  }),
+  surfaceClosure({
+    id: "automation.indicators",
+    label: "Automation indicators and controlled browser actions",
+    observableCategory: "automation",
+    diagnosticOnlyReason: "Automation side-channel handling is diagnostics-first until a product runtime path is concrete.",
+    bridgeGroup: "Capability Bridge",
+    carrierStrategy: ["args", "inject", "hook", "diagnostic-only"],
+    runtimeImpact: "Runtime Adapter and Automation API must keep Browser Control attached to running MaskPilot profiles only.",
+    diagnosticsExpectations: ["navigator.webdriver", "automation-related command line", "browser control audit", "runtime control events"],
+    acceptanceState: "diagnostic-only",
+    reopenCondition: "Reopen when product runtime diagnostics detect an automation side channel not explained by the current adapter."
+  })
+];
+
+export function findFingerprintSurfaceClosure(id: FingerprintSurfaceId): FingerprintSurfaceClosureRecord | undefined {
+  return fingerprintSurfaceClosures.find((surface) => surface.id === id);
+}
+
+export function fingerprintSurfaceClosuresByAcceptance(
+  state: FingerprintSurfaceAcceptanceState
+): readonly FingerprintSurfaceClosureRecord[] {
+  return fingerprintSurfaceClosures.filter((surface) => surface.acceptanceState === state);
+}
+
+export function validateFingerprintSurfaceClosures(
+  records: readonly FingerprintSurfaceClosureRecord[] = fingerprintSurfaceClosures
+): readonly FingerprintValidationIssue[] {
+  const issues: FingerprintValidationIssue[] = [];
+  const ids = new Set<FingerprintSurfaceId>();
+
+  for (const record of records) {
+    if (ids.has(record.id)) {
+      issues.push({ path: `surface.${record.id}`, message: "surface id must be unique" });
+    }
+    ids.add(record.id);
+
+    requireText(issues, `surface.${record.id}.label`, record.label);
+    requireText(issues, `surface.${record.id}.bridgeGroup`, record.bridgeGroup);
+    requireText(issues, `surface.${record.id}.runtimeImpact`, record.runtimeImpact);
+    requireText(issues, `surface.${record.id}.reopenCondition`, record.reopenCondition);
+
+    if (!record.schemaPath && !record.diagnosticOnlyReason) {
+      issues.push({ path: `surface.${record.id}.schemaPath`, message: "schema path or diagnostic-only reason is required" });
+    }
+
+    if (record.carrierStrategy.length === 0) {
+      issues.push({ path: `surface.${record.id}.carrierStrategy`, message: "at least one carrier strategy is required" });
+    }
+
+    if (record.diagnosticsExpectations.length === 0) {
+      issues.push({ path: `surface.${record.id}.diagnosticsExpectations`, message: "at least one diagnostics expectation is required" });
+    }
+  }
+
+  return issues;
+}
 
 const defaultSchema: FingerprintSchema = {
   browser: {
@@ -566,4 +746,8 @@ function requireOneOf(
   if (!allowedValues.includes(value)) {
     issues.push({ path, message: `must be one of ${allowedValues.join(", ")}` });
   }
+}
+
+function surfaceClosure(record: FingerprintSurfaceClosureRecord): FingerprintSurfaceClosureRecord {
+  return record;
 }

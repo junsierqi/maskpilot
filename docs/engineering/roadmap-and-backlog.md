@@ -2947,7 +2947,7 @@ Related Commits:
 
 ### MP-045 Reconcile fingerprint surface closure chain
 
-Status: Proposed
+Status: Done
 
 Primary Module: Fingerprint Core
 
@@ -2976,23 +2976,30 @@ Acceptance:
 
 Discoveries:
 
-- MP-045/D1:
+- MP-045/D1: The previous Fingerprint Core boundary test was too broad because it banned carrier terminology anywhere in the file. The correct rule is that `FingerprintSchema` must not model execution mechanisms, while surface closure metadata may record carrier strategy for traceability.
+- MP-045/D2: A surface closure registry belongs in Fingerprint Core as product metadata only. It must not import Browser Bridge or Browser Carriers and must not execute carrier behavior.
+- MP-045/D3: Several current surfaces are intentionally partial or diagnostic-only until Browser Bridge mapping, runtime payloads, and browser observations are expanded in later tasks.
 
 Iterations:
 
-- MP-045/I1:
+- MP-045/I1: Added `FingerprintSurfaceClosureRecord`, surface IDs, acceptance states, carrier strategy classifications, and validation helpers.
+- MP-045/I2: Added closure records for identity, locale/time, display/hardware, graphics, font/text, media/capability, network identity, context propagation, and automation indicators.
+- MP-045/I3: Updated the Fingerprint Implementation Matrix with the current surface closure registry.
+- MP-045/I4: Narrowed the schema boundary test to the `FingerprintSchema` block and added dedicated surface closure tests for required surfaces, closure fields, classifications, implementation-code absence, and matrix alignment.
 
 Risks:
 
 - MP-045/R1: A closure registry can become stale if later surface work updates code but not the registry and matrix.
+- MP-045/R2: The registry is descriptive metadata. It does not mean the listed carrier strategies are implemented or accepted without later Browser Bridge, Browser Carriers, Runtime Adapter, and Diagnostics evidence.
 
 Validation:
 
-- MP-045/V1:
+- MP-045/V1: Passed. `npm test` validates required fingerprint surface closure records, schema path or diagnostic-only reason, Bridge group, carrier strategy, diagnostics expectations, acceptance states, reopen conditions, documentation alignment, no Browser Bridge/Carriers/Runtime imports, no implementation-code ownership, and existing repository tests.
 
 Follow-up Tasks:
 
-- MP-045/F1:
+- MP-045/F1: MP-046 should expand executable surface intent in the schema only where product data ownership is clear.
+- MP-045/F2: MP-047 should map these surface records into Browser Bridge requirements without using Fingerprint Core as an execution layer.
 
 Related Architecture Docs:
 
@@ -3001,7 +3008,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(fingerprint): add surface closure registry MP-045`
 
 ### MP-046 Expand fingerprint schema for executable surface intent
 

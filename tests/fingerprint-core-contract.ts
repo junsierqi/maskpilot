@@ -5,15 +5,20 @@ import {
   createFingerprintRecord,
   deviceProfileCatalog,
   findDeviceProfileCatalogEntry,
+  findFingerprintSurfaceClosure,
   type Fingerprint,
   type DeviceProfileCatalogEntry,
   type FingerprintRepository,
   type FingerprintSchema,
+  type FingerprintSurfaceClosureRecord,
   fingerprintFieldDefinitions,
+  fingerprintSurfaceClosures,
+  fingerprintSurfaceClosuresByAcceptance,
   generateFingerprintFromDeviceProfile,
   markFingerprintReady,
   updateFingerprint,
   updateFingerprintRecord,
+  validateFingerprintSurfaceClosures,
   validateFingerprint
 } from "../src/fingerprint-core/index.js";
 
@@ -72,6 +77,10 @@ validateFingerprint(fingerprintContract) satisfies readonly { readonly path: str
 deviceProfileCatalog satisfies readonly DeviceProfileCatalogEntry[];
 availableDeviceProfileCatalogEntries() satisfies readonly DeviceProfileCatalogEntry[];
 findDeviceProfileCatalogEntry("desktop_windows_chrome_us") satisfies DeviceProfileCatalogEntry | undefined;
+fingerprintSurfaceClosures satisfies readonly FingerprintSurfaceClosureRecord[];
+findFingerprintSurfaceClosure("identity.ua-client-hints") satisfies FingerprintSurfaceClosureRecord | undefined;
+fingerprintSurfaceClosuresByAcceptance("diagnostic-only") satisfies readonly FingerprintSurfaceClosureRecord[];
+validateFingerprintSurfaceClosures() satisfies readonly { readonly path: string; readonly message: string }[];
 
 const repository: FingerprintRepository = {
   create: async (_fingerprint) => undefined,
