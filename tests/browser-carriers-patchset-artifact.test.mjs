@@ -45,12 +45,18 @@ test("chromium patchset records separate verification layers", () => {
 
 test("chromium patchset records make unavailable evidence explicit", () => {
   for (const record of patchsetMetadata.records) {
-    assert.equal(record.verification.some((item) => item.status === "unverified"), true);
-    assert.equal(record.unverifiedFacts.length > 0, true);
-    assert.equal(
-      record.unverifiedFacts.some((item) => item.fact.includes("not present")),
-      true,
-      "patch records must state missing artifacts concretely"
-    );
+    const hasUnverifiedVerification = record.verification.some((item) => item.status === "unverified");
+
+    if (hasUnverifiedVerification) {
+      assert.equal(record.unverifiedFacts.length > 0, true);
+      assert.equal(
+        record.unverifiedFacts.some((item) => item.fact.includes("not present")),
+        true,
+        "patch records must state missing artifacts concretely"
+      );
+    } else {
+      assert.equal(record.verification.every((item) => item.status === "passed"), true);
+      assert.deepEqual(record.unverifiedFacts, []);
+    }
   }
 });

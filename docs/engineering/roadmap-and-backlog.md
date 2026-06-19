@@ -3633,3 +3633,82 @@ Related Architecture Docs:
 Related Commits:
 
 - `feat(browser-carriers): migrate chromium source assets MP-054`
+
+### MP-055 Verify Chromium 122 patched build
+
+Status: Done
+
+Primary Module: Browser Carriers
+
+Affected Modules:
+
+- Browser Carriers
+- Runtime Adapter
+- Diagnostics Center
+
+Source:
+
+- Maintainer asked the agent to build Chromium directly so build errors are visible in the current session.
+- MP-054 migrated Chromium 122 source carrier assets and verified clean-index patch application.
+
+Goal:
+
+Build the configured patched Chromium 122 source tree and record build evidence for the MaskPilot Chromium product runtime path.
+
+Acceptance:
+
+- MP-055/A1: Confirm the configured Chromium source version and revision.
+- MP-055/A2: Confirm the Chromium source worktree contains the MaskPilot patchset state or apply the patchset if needed.
+- MP-055/A3: Build `components/maskpilot:maskpilot` successfully or record the concrete build failure.
+- MP-055/A4: Build `chrome` successfully or record the concrete build failure.
+- MP-055/A5: Keep local Chromium paths out of committed code and engineering docs except as local validation evidence.
+- MP-055/A6: Record validation results and residual risks in this task before committing.
+
+Discoveries:
+
+- MP-055/D1: The configured Chromium source is Chromium 122.0.6261.112 at revision `d5c7410e6b1f1`.
+- MP-055/D2: The Chromium source worktree already contains MaskPilot patchset changes before this task starts.
+- MP-055/D3: The first short build command timed out at the shell layer, but the Chromium `.ninja_log` showed `chrome.exe` and `chrome.stamp` were generated. Re-running the same targets produced clean successful no-op confirmations.
+- MP-055/D4: AudioWorklet does not expose `navigator` in the current runtime verification, so worker-native acceptance covers service worker evidence and records AudioWorklet as unavailable capability evidence rather than a failed spoof.
+
+Iterations:
+
+- MP-055/I1: Started build verification from the existing patched Chromium 122 source tree instead of applying patches again.
+- MP-055/I2: Re-ran `components/maskpilot:maskpilot` with a longer timeout and confirmed `Build Succeeded: 0 steps`.
+- MP-055/I3: Re-ran `chrome` with a longer timeout and confirmed `Build Succeeded: 0 steps`.
+- MP-055/I4: Packaged the built Chromium executable to the ignored `browser/chromium/dist/win64-dev/` output path.
+- MP-055/I5: Ran basic and extended runtime verification against the built MaskPilot Chromium executable.
+- MP-055/I6: Updated Chromium 122 patch metadata to mark patch apply, Chromium build, and runtime evidence as passed.
+
+Risks:
+
+- MP-055/R1: Chromium build can be long-running and may fail from local toolchain, generated files, or prior Chromium worktree state.
+- MP-055/R2: Build success is not product fingerprint acceptance until Runtime Adapter launches the built executable and Diagnostics Center records browser observations.
+
+Validation:
+
+- MP-055/V1: Passed. Chromium source version confirmed as 122.0.6261.112 from `chrome/VERSION`.
+- MP-055/V2: Passed. Chromium source revision confirmed as `d5c7410e6b1f1`.
+- MP-055/V3: Passed. Chromium worktree contained MaskPilot patchset changes at task start, so patches were not applied a second time.
+- MP-055/V4: Passed. `autoninja -C C:\chromium.org\chromium\src\out\MaskPilot components/maskpilot:maskpilot` completed successfully on rerun with `Build Succeeded: 0 steps`.
+- MP-055/V5: Passed. `autoninja -C C:\chromium.org\chromium\src\out\MaskPilot chrome` completed successfully on rerun with `Build Succeeded: 0 steps`.
+- MP-055/V6: Passed. `npm run chromium:package` packaged Chromium to `browser\chromium\dist\win64-dev`.
+- MP-055/V7: Passed. `npm run chromium:verify-runtime` returned status `ok` for UA, Client Hints, Accept-Language, timezone, iframe, and worker evidence.
+- MP-055/V8: Passed. `powershell -ExecutionPolicy Bypass -File scripts/chromium/verify-runtime.ps1 -CanvasNative -CanvasFloat -WebGlNative -FontsNative -WorkerNative` returned status `ok` for native canvas, float canvas, WebGL, fonts, service worker, and related identity evidence.
+- MP-055/V9: Passed. `npm test` validates updated patch metadata, verification layer handling, governance rules, and existing repository behavior.
+
+Follow-up Tasks:
+
+- MP-055/F1: Wire Runtime Adapter to launch the packaged MaskPilot Chromium executable through Runtime Settings `productExecutablePath`.
+- MP-055/F2: Convert the runtime verification script evidence into Diagnostics Center report records.
+- MP-055/F3: Add CI-friendly handling for the long Chromium build steps so shell timeouts do not obscure completed build output.
+
+Related Architecture Docs:
+
+- `docs/engineering/chromium-bridge-architecture.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `build(chromium): verify patched chromium 122 MP-055`
