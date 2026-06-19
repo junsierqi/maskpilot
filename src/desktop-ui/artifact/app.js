@@ -26,7 +26,12 @@
   const state = {
     locale: model.defaultLocale,
     activeView: "profiles",
-    selectedId: ""
+    selectedId: "",
+    viewStates: Object.fromEntries(model.views.map((view) => [
+      view.id,
+      { status: "idle", rows: model.sampleRows[view.id] ?? [], errorKey: "" }
+    ])),
+    actionState: { status: "idle", messageKey: "" }
   };
 
   function t(key) {
@@ -40,7 +45,8 @@
   function render() {
     const root = document.getElementById("app");
     const activeView = model.views.find((view) => view.id === state.activeView) ?? model.views[0];
-    const rows = model.sampleRows[activeView.id] ?? [];
+    const viewState = state.viewStates[activeView.id] ?? { status: "idle", rows: [] };
+    const rows = viewState.rows;
     const selectedRow = rows.find((row) => row.id === state.selectedId) ?? rows[0];
     state.selectedId = selectedRow?.id ?? "";
     document.documentElement.lang = state.locale;
@@ -76,6 +82,7 @@
           <section class="toolbar" aria-label="Actions">
             ${activeView.actions.map(renderActionButton).join("")}
           </section>
+          ${renderViewState(viewState)}
           <section class="contentGrid">
             <section class="listPanel" data-view="${activeView.id}">
               <div class="tableHeader">
@@ -123,6 +130,26 @@
     `;
   }
 
+  function renderViewState(viewState) {
+    if (viewState.status === "loading") {
+      return `<div class="stateBanner" data-ui-state="loading">${escapeHtml(t("ui.state.loading"))}</div>`;
+    }
+
+    if (viewState.status === "error") {
+      return `<div class="stateBanner" data-ui-state="error">${escapeHtml(t(viewState.errorKey || "ui.state.error"))}</div>`;
+    }
+
+    if (viewState.status === "offline") {
+      return `<div class="stateBanner" data-ui-state="offline">${escapeHtml(t("ui.state.offline"))}</div>`;
+    }
+
+    if (state.actionState.status === "ready" || state.actionState.status === "failed") {
+      return `<div class="stateBanner" data-ui-state="${state.actionState.status}">${escapeHtml(t(state.actionState.messageKey))}</div>`;
+    }
+
+    return "";
+  }
+
   function renderDataRow(row) {
     const selected = row.id === state.selectedId;
     return `
@@ -154,7 +181,7 @@
         <div><dt>${escapeHtml(t("ui.panel.source"))}</dt><dd>${escapeHtml(model.source)}</dd></div>
         <div><dt>${escapeHtml(t("ui.panel.endpoint"))}</dt><dd>${escapeHtml(firstEndpoint?.endpoint || view.resource)}</dd></div>
         <div><dt>${escapeHtml(t("ui.panel.method"))}</dt><dd>${escapeHtml(firstEndpoint?.method || "GET")}</dd></div>
-        <div><dt>${escapeHtml(t("ui.panel.detail"))}</dt><dd>${escapeHtml(t(row.detailKey))}</dd></div>
+        <div><dt>${escapeHtml(t("ui.panel.detail"))}</dt><dd>${escapeHtml(row.detailText || t(row.detailKey))}</dd></div>
       </dl>
     `;
   }
@@ -175,6 +202,7 @@
         state.activeView = button.getAttribute("data-view-target");
         state.selectedId = "";
         render();
+        loadActiveView();
       });
     });
 
@@ -189,6 +217,116 @@
       state.locale = event.target.value;
       render();
     });
+
+    document.querySelectorAll("[data-action]").forEach((button) => {
+      button.addEventListener("click", () => {
+        runAction(button.getAttribute("data-action"));
+      });
+    });
+  }
+
+  async function loadActiveView() {
+    const activeView = model.views.find((view) => view.id === state.activeView) ?? model.views[0];
+    if (!activeView || state.viewStates[activeView.id]?.status === "ready") return;
+
+    state.viewStates[activeView.id] = {
+      ...state.viewStates[activeView.id],
+      status: "loading",
+      errorKey: ""
+    };
+    render();
+
+    try {
+      const rows = await readProjectionRows(activeView);
+      state.viewStates[activeView.id] = {
+        status: rows.length > 0 ? "ready" : "offline",
+        rows: rows.length > 0 ? rows : model.sampleRows[activeView.id] ?? [],
+        errorKey: rows.length > 0 ? "" : "ui.state.empty"
+      };
+    } catch (error) {
+      const isApiError = String(error?.message || "").includes("Automation API request failed");
+      state.viewStates[activeView.id] = {
+        status: isApiError ? "error" : "offline",
+        rows: model.sampleRows[activeView.id] ?? [],
+        errorKey: isApiError ? "ui.state.error" : "ui.state.offline"
+      };
+    }
+
+    render();
+  }
+
+  async function readProjectionRows(view) {
+    const endpoint = model.projectionEndpoints?.[view.resource] || `${model.api.namespace}/${view.resource}`;
+    const payload = await requestJson(endpoint, { method: "GET" });
+    return normalizeProjectionRows(payload);
+  }
+
+  async function runAction(actionId) {
+    const action = model.actions.find((entry) => entry.id === actionId);
+    const activeView = model.views.find((view) => view.id === state.activeView) ?? model.views[0];
+    const selectedRow = (state.viewStates[activeView.id]?.rows ?? []).find((row) => row.id === state.selectedId);
+
+    if (!action || !action.endpoint || action.status === "ui-only") return;
+
+    try {
+      await requestJson(resolveEndpoint(action.endpoint, selectedRow), { method: action.method || "POST" });
+      state.actionState = { status: "ready", messageKey: "ui.state.actionReady" };
+    } catch {
+      state.actionState = { status: "failed", messageKey: "ui.state.actionFailed" };
+    }
+
+    render();
+  }
+
+  async function requestJson(endpoint, options) {
+    const response = await fetch(endpoint, {
+      ...options,
+      headers: {
+        Accept: "application/json",
+        [model.api.requestIdHeader]: `ui-${Date.now()}`
+      }
+    });
+
+    if (!response.ok) {
+      throw new Error(`Automation API request failed: ${response.status}`);
+    }
+
+    return response.status === 204 ? {} : response.json();
+  }
+
+  function normalizeProjectionRows(payload) {
+    const items = Array.isArray(payload)
+      ? payload
+      : payload?.items ?? payload?.rows ?? payload?.records ?? payload?.data ?? [];
+
+    if (!Array.isArray(items)) return [];
+
+    return items.map((item, index) => ({
+      id: String(item.id ?? item.profileId ?? item.proxyId ?? item.reportId ?? `row-${index + 1}`),
+      name: String(item.name ?? item.title ?? item.id ?? item.profileId ?? `Record ${index + 1}`),
+      statusKey: statusKey(item.status ?? item.state ?? item.acceptance?.status),
+      detailKey: "ui.panel.detail",
+      detailText: item.message ?? item.detail ?? item.description ?? "",
+      updatedAt: String(item.updatedAt ?? item.createdAt ?? item.timestamp ?? "")
+    }));
+  }
+
+  function statusKey(status) {
+    const normalized = String(status ?? "unverified").toLowerCase();
+    if (["running", "stopped", "ready", "partial", "unverified"].includes(normalized)) {
+      return `ui.status.${normalized}`;
+    }
+
+    return "ui.status.unverified";
+  }
+
+  function resolveEndpoint(endpoint, row) {
+    if (!row) return endpoint;
+    return endpoint
+      .replaceAll("{profileId}", encodeURIComponent(row.id))
+      .replaceAll("{fingerprintId}", encodeURIComponent(row.id))
+      .replaceAll("{proxyId}", encodeURIComponent(row.id))
+      .replaceAll("{browserStorageId}", encodeURIComponent(row.id));
   }
 
   function escapeHtml(value) {
@@ -201,4 +339,5 @@
   }
 
   render();
+  loadActiveView();
 })();

@@ -27,7 +27,7 @@ test("desktop ui artifact is directly runnable as static files", () => {
   assert.equal(html.includes("./model.js"), true);
   assert.equal(html.includes("./locales.js"), true);
   assert.equal(html.includes("./app.js"), true);
-  assert.equal(appSource.includes("fetch("), false, "Static artifact must not require a dev server fetch path");
+  assert.equal(appSource.includes("fetch("), true, "Desktop artifact must support live Automation API projections");
 });
 
 test("desktop ui artifact renders from projection model and localization keys", () => {
@@ -46,6 +46,8 @@ test("desktop ui artifact renders from projection model and localization keys", 
   }
 
   assert.equal(model.source, "automation-api-projections");
+  assert.equal(model.projectionEndpoints.profiles, "/v1/profiles");
+  assert.equal(model.projectionEndpoints.auditEvents, "/v1/audit-events");
   assert.equal(appSource.includes("ui.views.profiles"), false, "Renderer should consume keys from the model instead of hardcoding view labels");
 });
 
@@ -95,4 +97,34 @@ test("desktop ui artifact includes responsive layout and inspection targets", ()
   assert.equal(appSource.includes("data-status-poll"), true);
   assert.equal(appSource.includes("data-action"), true);
   assert.equal(appSource.includes("data-row-id"), true);
+});
+
+test("desktop ui artifact supports live loading error and offline fallback states", () => {
+  const requiredTerms = [
+    "loadActiveView",
+    "readProjectionRows",
+    "requestJson",
+    "normalizeProjectionRows",
+    "resolveEndpoint",
+    "state.viewStates",
+    "ui.state.loading",
+    "ui.state.error",
+    "ui.state.offline",
+    "model.sampleRows"
+  ];
+
+  for (const requiredTerm of requiredTerms) {
+    assert.equal(appSource.includes(requiredTerm) || modelSource.includes(requiredTerm) || localesSource.includes(requiredTerm), true, `Desktop UI artifact must include ${requiredTerm}`);
+  }
+});
+
+test("desktop ui artifact keeps live adapter bounded to automation api projections", () => {
+  const forbiddenTerms = ["validateFingerprint", "createExecutionPlan", "executeCarrierRequirement", "applyExecutionPlanWithCarriers"];
+
+  for (const forbiddenTerm of forbiddenTerms) {
+    assert.equal(appSource.includes(forbiddenTerm), false, `Desktop UI live adapter must not own ${forbiddenTerm}`);
+  }
+
+  assert.equal(appSource.includes("Bearer "), false, "Renderer must not hardcode secret tokens");
+  assert.equal(appSource.includes("model.api.requestIdHeader"), true);
 });

@@ -3410,7 +3410,7 @@ Related Commits:
 
 ### MP-052 Wire Desktop UI artifact to live Automation API projections
 
-Status: Proposed
+Status: Done
 
 Primary Module: Desktop UI
 
@@ -3436,23 +3436,34 @@ Acceptance:
 
 Discoveries:
 
-- MP-052/D1:
+- MP-052/D1: The artifact already had static projection rows and i18n; live wiring can be added as a browser-side Automation API projection adapter without importing product modules.
+- MP-052/D2: Direct `file://` usage needs offline fallback because live `/v1` requests are unavailable without the local Automation API service.
+- MP-052/D3: HTTP API failures and offline fallback should be distinct UI states so localized user-facing errors remain explainable.
+- MP-052/D4: Playwright is installed in the environment, but the Chromium browser binary is missing, so browser-render validation could not run without downloading browsers.
 
 Iterations:
 
-- MP-052/I1:
+- MP-052/I1: Added projection endpoint metadata and live request timeout metadata to the Desktop UI artifact model.
+- MP-052/I2: Added localized loading, API error, offline fallback, empty, and action result state keys.
+- MP-052/I3: Added a browser-side Automation API projection adapter that reads live rows, normalizes projection rows, resolves bounded action endpoints, and falls back to sample rows when offline.
+- MP-052/I4: Added loading, error, offline, ready, and failed state rendering while keeping selection, locale, and rendering state inside Desktop UI.
+- MP-052/I5: Added state banner styling with stable dimensions and responsive-safe rendering.
+- MP-052/I6: Updated Desktop UI artifact tests for live loading, offline fallback, error states, action binding, status poll markers, bounded adapter behavior, and no product-module imports.
 
 Risks:
 
 - MP-052/R1: Live UI wiring can drift into business logic if it starts validating product schemas or assembling runtime actions locally.
+- MP-052/R2: Browser screenshot validation is not available until Playwright browser binaries or another local browser are installed.
 
 Validation:
 
-- MP-052/V1:
+- MP-052/V1: Passed. `npm test` validates live Automation API projection wiring, localized loading/error/offline states, offline fallback, action endpoint binding, status poll markers, responsive artifact structure, and no product-module or business-logic drift.
+- MP-052/V2: Unverified. Playwright browser rendering check could not run because the Chromium executable was missing from the local Playwright installation.
 
 Follow-up Tasks:
 
-- MP-052/F1:
+- MP-052/F1: A later UI task should run browser screenshot validation after Playwright browser binaries or a local browser executable are available.
+- MP-052/F2: A later Automation API task should provide complete projection endpoints for every Desktop UI view and action.
 
 Related Architecture Docs:
 
@@ -3461,4 +3472,4 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(desktop-ui): wire live projection adapter MP-052`

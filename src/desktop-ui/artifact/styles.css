@@ -174,6 +174,30 @@ h1 {
   flex-wrap: wrap;
 }
 
+.stateBanner {
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--panel);
+}
+
+.stateBanner[data-ui-state="error"],
+.stateBanner[data-ui-state="failed"] {
+  color: #842029;
+  background: #f8d7da;
+  border-color: #f1aeb5;
+}
+
+.stateBanner[data-ui-state="offline"] {
+  color: #664d03;
+  background: #fff3cd;
+  border-color: #ffda6a;
+}
+
 .toolButton {
   display: inline-flex;
   align-items: center;

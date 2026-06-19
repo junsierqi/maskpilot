@@ -7,7 +7,18 @@ window.MaskPilotDesktopModel = {
     namespace: "/v1",
     requestIdHeader: "X-MaskPilot-Request-Id",
     tokenHeader: "Authorization",
-    source: "Automation API"
+    source: "Automation API",
+    timeoutMs: 5000
+  },
+  projectionEndpoints: {
+    profiles: "/v1/profiles",
+    fingerprintTemplates: "/v1/fingerprint-templates",
+    proxies: "/v1/proxies",
+    browserStorage: "/v1/browser-storage",
+    diagnostics: "/v1/diagnostics",
+    runtimeSettings: "/v1/runtime-settings",
+    launchLogs: "/v1/launch-logs",
+    auditEvents: "/v1/audit-events"
   },
   navigation: [
     { id: "profiles", labelKey: "ui.views.profiles", resource: "profiles", icon: "profiles" },
