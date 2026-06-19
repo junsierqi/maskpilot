@@ -90,6 +90,7 @@ test("desktop profiles view is a multi-profile workspace", () => {
   for (const columnId of ["fingerprint", "proxy", "storage", "runtime", "diagnostics"]) {
     assert.equal(model.profileWorkspace.columns.some((column) => column.id === columnId), true, `Profile workspace must include ${columnId}`);
   }
+  assert.equal(model.profileWorkspace.columns.some((column) => column.id === "actions"), true, "Profile workspace must include an actions header");
 
   for (const locale of model.supportedLocales) {
     assert.equal(typeof locales[locale]["ui.profile.workspace"], "string");
@@ -104,8 +105,19 @@ test("desktop profiles view is a multi-profile workspace", () => {
   assert.equal(appSource.includes("profileSelectionBar"), false);
   assert.equal(appSource.includes("profileDetail"), false);
   assert.equal(css.includes("profileGrid"), true);
+  assert.equal(css.includes("position: sticky"), true);
   assert.equal(css.includes("profileSelectionBar"), false);
   assert.equal(css.includes("profileDetail"), false);
+});
+
+test("desktop profile row runtime action is state driven", () => {
+  assert.equal(appSource.includes("runtimeActionFor(row)"), true);
+  assert.equal(appSource.includes("row.statusKey === \"ui.status.running\" ? \"profile.stop\" : \"profile.start\""), true);
+  assert.equal(appSource.includes("[\"profile.start\", \"profile.stop\", \"profile.diagnose\"].map"), false);
+  assert.equal(appSource.includes("renderInlineAction(\"profile.edit\", row, \"secondary\")"), true);
+  assert.equal(appSource.includes("renderInlineAction(\"profile.diagnose\", row, \"secondary\")"), true);
+  assert.equal(appSource.includes("data-action-tone=\"${escapeHtml(tone)}\""), true);
+  assert.equal(css.includes('.iconButton[data-action-tone="runtime"]'), true);
 });
 
 test("desktop profile rows carry bound resource projections", () => {

@@ -86,6 +86,7 @@ For multi-session or exploratory work, keep the same `MP-000` task and record di
 - Runtime Adapter owns concrete runtime integration.
 - Diagnostics Center owns evidence and acceptance.
 - Desktop UI renders view models or API projections only.
+- Desktop UI work must start from the user task model before layout or visual polish. For profile operations, Profile rows must make the primary state, bound resources, diagnostics state, and next valid action visible without requiring a separate selected-details panel.
 - Automation API must not bypass Profile Core, Fingerprint Core, or Browser Bridge.
 - Reference material is not product history. Public tasks, commits, and engineering docs must describe current MaskPilot goals, modules, and acceptance criteria, not implementation sourcing.
 

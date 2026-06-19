@@ -162,7 +162,6 @@
           <div class="profileHeader">
             <span></span>
             ${model.profileWorkspace.columns.map((column) => `<span>${escapeHtml(t(column.labelKey))}</span>`).join("")}
-            <span></span>
           </div>
           <div class="profileRows">
             ${rows.length > 0 ? rows.map(renderProfileRow).join("") : `<p class="empty">${escapeHtml(t(activeView.emptyKey))}</p>`}
@@ -232,17 +231,23 @@
         <span class="statusPill" data-status="${(row.diagnosticsKey || "ui.status.unverified").split(".").pop()}">${escapeHtml(t(row.diagnosticsKey || "ui.status.unverified"))}</span>
         <span>${escapeHtml(row.updatedAt)}</span>
         <span class="rowActions">
-          ${["profile.start", "profile.stop", "profile.diagnose"].map((id) => renderInlineAction(id, row)).join("")}
+          ${renderInlineAction(runtimeActionFor(row), row, "runtime")}
+          ${renderInlineAction("profile.edit", row, "secondary")}
+          ${renderInlineAction("profile.diagnose", row, "secondary")}
         </span>
       </div>
     `;
   }
 
-  function renderInlineAction(actionId, row) {
+  function runtimeActionFor(row) {
+    return row.statusKey === "ui.status.running" ? "profile.stop" : "profile.start";
+  }
+
+  function renderInlineAction(actionId, row, tone) {
     const action = model.actions.find((entry) => entry.id === actionId);
     if (!action) return "";
     return `
-      <button class="iconButton" type="button" data-inline-action="${action.id}" data-inline-row="${row.id}" aria-label="${escapeHtml(t(action.labelKey))}" title="${escapeHtml(t(action.labelKey))}">
+      <button class="iconButton" type="button" data-inline-action="${action.id}" data-inline-row="${row.id}" data-action-tone="${escapeHtml(tone)}" aria-label="${escapeHtml(t(action.labelKey))}" title="${escapeHtml(t(action.labelKey))}">
         <span aria-hidden="true">${icon(action.icon)}</span>
       </button>
     `;
@@ -325,7 +330,6 @@
     document.querySelectorAll("[data-inline-action]").forEach((button) => {
       button.addEventListener("click", () => {
         state.selectedId = button.getAttribute("data-inline-row");
-        state.selectedIds = [state.selectedId];
         runAction(button.getAttribute("data-inline-action"));
       });
     });

@@ -125,3 +125,21 @@ test("governance docs require root-cause process fixes", () => {
     assert.match(content, /root governance rule|root-cause|root governance|governance rule/i, `${relativePath} must require root governance fixes`);
   }
 });
+
+test("governance docs require user-task-model UI work", () => {
+  const uiGovernanceDocs = [
+    ["AGENTS.md"],
+    ["CONTRIBUTING.md"],
+    ["docs", "engineering", "03-development-rules.md"],
+    ["docs", "engineering", "04-testing-and-acceptance.md"]
+  ];
+
+  for (const pathParts of uiGovernanceDocs) {
+    const relativePath = pathParts.join("/");
+    const content = readProjectFile(...pathParts);
+
+    assert.match(content, /user'?s? task model/i, `${relativePath} must require UI work to start from the user task model`);
+    assert.match(content, /state-driven|valid next actions|next valid/i, `${relativePath} must require state-aware UI actions`);
+    assert.match(content, /Profile rows/i, `${relativePath} must protect Profile row information density`);
+  }
+});

@@ -153,6 +153,19 @@ Validate:
 - ViewModel mapping.
 - API integration.
 - No business logic ownership.
+- User task model.
+- State-driven action availability.
+- Primary, secondary, batch, and diagnostic action separation.
+- Information required for the main workflow is visible without relying on a selected-details panel.
+
+Profile workspace acceptance must verify:
+
+- Profile is the primary managed object.
+- Profile rows show bound Fingerprint, Proxy, Browser Storage, Runtime Settings, diagnostics state, runtime state, and updated time.
+- Each Profile row exposes exactly one valid primary runtime action for the current state.
+- Running profiles expose Stop, while non-running profiles expose Start.
+- Start and Stop are not shown together as equivalent row actions.
+- Batch actions use explicit selection controls and bounded Automation API endpoints.
 
 Electron desktop startup validation must not pass on process liveness alone. A valid desktop startup smoke must prove:
 

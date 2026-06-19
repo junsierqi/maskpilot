@@ -4124,3 +4124,74 @@ Related Architecture Docs:
 Related Commits:
 
 - `style(desktop): polish profile workspace actions MP-061`
+
+### MP-062 Fix Profile workspace operation logic
+
+Status: Done
+
+Primary Module: Desktop UI
+
+Affected Modules:
+
+- Desktop UI
+- Governance
+
+Source:
+
+- Maintainer reported that the Profile workspace still lacked a clear table header and showed both Start and Stop inline actions at the same time, which is not a sensible operation model.
+
+Goal:
+
+Make the Profile workspace operation model state-driven and easier to scan: profile rows must have a clear header, one primary runtime action per row, and secondary edit/diagnose actions.
+
+Acceptance:
+
+- MP-062/A1: Profile workspace renders a clear table header including an Actions column.
+- MP-062/A2: Inline row actions never show Start and Stop together.
+- MP-062/A3: Running profiles show Stop as the runtime action; stopped, ready, partial, or unverified profiles show Start.
+- MP-062/A4: Edit and Diagnose remain available as secondary row actions.
+- MP-062/A5: Tests protect the state-driven action model, header, and render-only boundary.
+- MP-062/A6: Governance rules require future UI work to start from the user task model and validate state-driven action logic.
+
+Discoveries:
+
+- MP-062/D1: Showing both Start and Stop makes the UI look like a control demo instead of a profile runtime manager.
+- MP-062/D2: The table header existed structurally, but the action column was unlabeled and the header was not visually strong enough for a high-density profile list.
+- MP-062/D3: The existing governance protected UI module boundaries, but did not strongly require UI tasks to start from the user's task model, object state, and valid next actions.
+- MP-062/D4: The old desktop implementation used a state-driven profile toggle action and a table-oriented profile operations model, which is a better operation model to preserve even if future visual styling changes.
+
+Iterations:
+
+- MP-062/I1: Replace fixed Start/Stop/Diagnose row actions with a state-driven runtime action plus secondary Edit and Diagnose actions.
+- MP-062/I2: Strengthen the Profile table header and label the Actions column.
+- MP-062/I3: Add UI task-model governance rules to `AGENTS.md`, `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`.
+- MP-062/I4: Add automated governance validation for user task model, state-aware actions, and Profile row information-density rules.
+
+Risks:
+
+- MP-062/R1: The state-driven rule depends on normalized status projection values; unknown statuses default to Start until richer runtime projections exist.
+- MP-062/R2: Visual screenshot review is still not automated, so this task validates operation logic and startup rather than final visual polish.
+
+Validation:
+
+- MP-062/V1: Passed. `npm test` completed successfully with 152 passing tests.
+- MP-062/V2: Passed. Tests confirm the Profile workspace includes an Actions header, state-driven runtime action logic, secondary Edit and Diagnose actions, and no fixed Start/Stop pair.
+- MP-062/V3: Passed. Tests confirm governance docs require UI work to start from the user task model and protect state-aware Profile row design.
+- MP-062/V4: Passed. `npm run desktop:smoke` emitted `MASKPILOT_DESKTOP_SMOKE_OK`.
+- MP-062/V5: Unverified. Visual screenshot review remains unavailable until a desktop screenshot validation path is implemented.
+
+Follow-up Tasks:
+
+- MP-062/F1: Implement desktop screenshot validation so future UI tasks can verify visual layout quality, not only structure and startup.
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `CONTRIBUTING.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `fix(desktop): enforce state-driven profile actions MP-062`

@@ -62,6 +62,15 @@ The exception proposal must explain:
 
 Desktop UI renders view models or API projections.
 
+Desktop UI work must start from the user's task model before layout, styling, or component polish. A UI change is not acceptable just because the controls exist. The task model must explain:
+
+- The primary user job.
+- The object being managed.
+- The object's state.
+- The valid next actions for that state.
+- The difference between primary actions, secondary actions, batch actions, and diagnostic actions.
+- What information must be visible without opening a details panel.
+
 Desktop UI may own:
 
 - Layout.
@@ -80,6 +89,10 @@ Desktop UI must not own:
 - Diagnostics analysis rules.
 
 User-facing strings must go through localization infrastructure once UI implementation exists. Hardcoded user-facing text is allowed only in temporary prototypes that are not committed as product UI.
+
+Profile workspace UI must treat Profile as the primary managed object. Profile rows must show the profile identity, runtime state, bound Fingerprint, Proxy, Browser Storage, Runtime Settings, diagnostics state, and next valid runtime action directly in the row. Running profiles should expose Stop as the primary runtime action. Non-running profiles should expose Start as the primary runtime action. Start and Stop must not appear together as equivalent row actions.
+
+Batch profile operations must remain explicit through selection controls and bounded Automation API actions. Row selection, details inspection, and batch selection are different interactions and must not be conflated.
 
 ## Profile Rules
 

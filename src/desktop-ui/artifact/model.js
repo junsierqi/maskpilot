@@ -71,7 +71,8 @@ window.MaskPilotDesktopModel = {
       { id: "storage", labelKey: "ui.profile.column.storage" },
       { id: "runtime", labelKey: "ui.profile.column.runtime" },
       { id: "diagnostics", labelKey: "ui.profile.column.diagnostics" },
-      { id: "updated", labelKey: "ui.profile.column.updated" }
+      { id: "updated", labelKey: "ui.profile.column.updated" },
+      { id: "actions", labelKey: "ui.profile.column.actions" }
     ],
     summary: [
       { id: "total", labelKey: "ui.profile.summary.total" },

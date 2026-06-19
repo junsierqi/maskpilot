@@ -133,6 +133,8 @@ Do not create alias directories such as `carrier-layer/`, `carrier/`, `carriers/
 - Keep Chromium source roots, build output roots, and product executable paths in local configuration or runtime settings; do not hardcode developer machine paths in committed code or engineering docs.
 - Treat patch, hook, inject, CDP, args, and proxy as carrier mechanisms. Any carrier may require a Chromium-source implementation when early, native, worker, service worker, or cross-context coverage requires it.
 - Do not let UI own business logic.
+- Start UI work from the user task model before layout or visual polish. UI acceptance must validate the primary user job, object state, valid next actions, and primary/secondary/batch action separation.
+- For Profile workspace UI, Profile rows must show the profile identity, runtime state, bound Fingerprint, Proxy, Browser Storage, Runtime Settings, diagnostics state, and the next valid runtime action directly in the row. Start and Stop must not appear together as equivalent row actions.
 - Do not let carrier mechanisms shape the fingerprint data model.
 - Treat Browser Carriers as the implementation carriers selected by Browser Bridge, not as an independent product path.
 - Do not bypass Profile Core, Fingerprint Core, or Browser Bridge from Automation API.

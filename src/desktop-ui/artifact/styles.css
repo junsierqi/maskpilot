@@ -279,16 +279,20 @@ h1 {
 .profileRow {
   min-width: 1120px;
   display: grid;
-  grid-template-columns: 34px minmax(190px, 1.25fr) 96px minmax(145px, 1fr) minmax(120px, 0.85fr) minmax(126px, 0.85fr) minmax(130px, 0.9fr) 104px 128px 112px;
+  grid-template-columns: 34px minmax(190px, 1.25fr) 96px minmax(145px, 1fr) minmax(120px, 0.85fr) minmax(126px, 0.85fr) minmax(130px, 0.9fr) 104px 128px 120px;
   gap: 10px;
   align-items: center;
 }
 
 .profileHeader {
+  position: sticky;
+  top: 0;
+  z-index: 1;
   min-height: 38px;
   padding: 0 12px;
-  background: var(--panel-strong);
-  color: var(--muted);
+  border-bottom: 1px solid var(--line);
+  background: #eef2f7;
+  color: #475467;
   font-size: 12px;
   font-weight: 700;
   text-transform: uppercase;
@@ -381,6 +385,12 @@ h1 {
 
 .iconButton:hover {
   border-color: var(--accent);
+  background: #eff6ff;
+  color: var(--accent-strong);
+}
+
+.iconButton[data-action-tone="runtime"] {
+  border-color: #bfdbfe;
   background: #eff6ff;
   color: var(--accent-strong);
 }
