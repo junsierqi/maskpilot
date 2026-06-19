@@ -809,7 +809,7 @@ Related Commits:
 
 ### MP-012 Establish Automation API minimum boundary
 
-Status: Proposed
+Status: Done
 
 Primary Module: Automation API
 
@@ -839,11 +839,13 @@ Acceptance:
 
 Discoveries:
 
-- MP-012/D1:
+- MP-012/D1: Automation API needs to describe product operations, Agent Tool mappings, and Browser Control entry points as one bounded contract so later SDK, Browser Control, and Agent Tool work cannot become separate product paths.
+- MP-012/D2: Browser Control and Agent Tool capabilities must remain routed through Profile Core, Fingerprint Core, Browser Bridge, and Diagnostics Center instead of exposing carrier operations or raw browser control as product-level shortcuts.
 
 Iterations:
 
-- MP-012/I1:
+- MP-012/I1: Added the Automation API capability model with schema version, namespace, scopes, compatibility policy, shared behavior boundary, operation descriptors, Agent Tool definitions, structured errors, and audit records.
+- MP-012/I2: Added type and boundary tests that enforce Automation API contracts and prevent direct imports of Browser Carriers or Runtime Adapter.
 
 Risks:
 
@@ -851,11 +853,12 @@ Risks:
 
 Validation:
 
-- MP-012/V1:
+- MP-012/V1: Passed. `npm test` validates Automation API type contracts, boundary rules, backlog closeout rules, and existing module boundary tests.
 
 Follow-up Tasks:
 
-- MP-012/F1:
+- MP-012/F1: MP-026 should implement Browser Control API behavior behind the Automation API contract.
+- MP-012/F2: MP-027 should implement Agent Tool API behavior behind the Automation API contract.
 
 Related Architecture Docs:
 
@@ -865,7 +868,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(automation): establish api boundary MP-012`
 
 ### MP-013 Normalize reference capability coverage into the current backlog
 
