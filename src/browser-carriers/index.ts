@@ -2,7 +2,7 @@ import type { CarrierRequirement, CarrierRequirementKind } from "../browser-brid
 
 export const browserCarriersModule = "Browser Carriers";
 
-export type CarrierExecutionStatus = "applied" | "skipped" | "failed" | "unsupported";
+export type CarrierExecutionStatus = "applied" | "skipped" | "failed" | "unsupported" | "diagnostic-only";
 export type RuntimeScriptContext =
   | "page"
   | "iframe"
@@ -128,6 +128,42 @@ export class CarrierExecutionError extends Error {
 
 export function createCarrierExecutorRegistry(executors: readonly CarrierExecutor[]): CarrierExecutorRegistry {
   return new Map(executors.map((executor) => [executor.kind, executor]));
+}
+
+export function createDefaultCarrierExecutorRegistry(): CarrierExecutorRegistry {
+  return createCarrierExecutorRegistry([
+    createBaselineCarrierExecutor("patch", "unsupported", "Patch carrier requires a version-scoped Chromium patchset artifact."),
+    createRuntimeScriptCarrierExecutor("hook"),
+    createRuntimeScriptCarrierExecutor("inject"),
+    createBaselineCarrierExecutor("cdp", "unsupported", "CDP carrier requires Runtime Adapter CDP command integration."),
+    createBaselineCarrierExecutor("args", "skipped", "Args requirements are applied by Runtime Adapter during Chromium launch."),
+    createBaselineCarrierExecutor("proxy", "unsupported", "Proxy carrier requires Runtime Adapter network integration and endpoint evidence."),
+    createBaselineCarrierExecutor("config-only", "skipped", "Config-only requirement does not require a browser carrier action."),
+    createBaselineCarrierExecutor("diagnostic-only", "diagnostic-only", "Diagnostic-only requirement collects evidence without spoofing or enforcement.")
+  ]);
+}
+
+export function createBaselineCarrierExecutor(
+  kind: CarrierRequirementKind,
+  status: CarrierExecutionStatus,
+  disposition: string
+): CarrierExecutor {
+  return {
+    kind,
+    async execute(requirement, context) {
+      if (requirement.kind !== kind) {
+        return createCarrierResult(requirement, "skipped", {
+          actualValue: baselineCarrierActualValue(kind, context, "mismatched requirement kind"),
+          error: `${kind} carrier skipped ${requirement.kind} requirement.`
+        });
+      }
+
+      return createCarrierResult(requirement, status, {
+        actualValue: baselineCarrierActualValue(kind, context, disposition),
+        error: status === "failed" || status === "unsupported" ? disposition : undefined
+      });
+    }
+  };
 }
 
 export function buildFingerprintRuntimeScriptManifest(): RuntimeScriptManifest {
@@ -283,10 +319,25 @@ export function createCarrierResult(
     diagnostic: {
       observable: requirement.diagnostic.observable,
       evidenceSource: requirement.diagnostic.evidenceSource,
-      expectedValue: requirement.expectedValue,
-      actualValue: options.actualValue
+      expectedValue: sanitizeCarrierValue(requirement.expectedValue),
+      actualValue: options.actualValue === undefined ? undefined : sanitizeCarrierValue(options.actualValue)
     },
     error: options.error
+  };
+}
+
+function baselineCarrierActualValue(
+  carrier: CarrierRequirementKind,
+  context: CarrierExecutionContext,
+  disposition: string
+): Record<string, unknown> {
+  return {
+    carrier,
+    planId: context.planId,
+    profileId: context.profileId,
+    target: context.target,
+    runtimeSessionId: context.runtimeSessionId,
+    disposition
   };
 }
 
@@ -321,8 +372,12 @@ function findRuntimeSurface(
 }
 
 function sanitizeRuntimeScriptValue(value: unknown): unknown {
+  return sanitizeCarrierValue(value);
+}
+
+function sanitizeCarrierValue(value: unknown): unknown {
   if (Array.isArray(value)) {
-    return value.map(sanitizeRuntimeScriptValue);
+    return value.map(sanitizeCarrierValue);
   }
 
   if (!value || typeof value !== "object") {
@@ -332,7 +387,7 @@ function sanitizeRuntimeScriptValue(value: unknown): unknown {
   const sanitized: Record<string, unknown> = {};
 
   for (const [key, nestedValue] of Object.entries(value as Record<string, unknown>)) {
-    sanitized[key] = isSensitiveRuntimeScriptKey(key) ? "[REDACTED]" : sanitizeRuntimeScriptValue(nestedValue);
+    sanitized[key] = isSensitiveRuntimeScriptKey(key) ? "[REDACTED]" : sanitizeCarrierValue(nestedValue);
   }
 
   return sanitized;

@@ -76,7 +76,7 @@ The minimum Browser Carriers interface contains:
 - Carrier diagnostics payload with observable, evidence source, expected value, and optional actual value.
 - Carrier executor registry keyed by carrier category.
 
-Browser Carriers may return `applied`, `skipped`, `failed`, or `unsupported`.
+Browser Carriers may return `applied`, `skipped`, `failed`, `unsupported`, or `diagnostic-only`.
 
 Browser Carriers must not accept raw Fingerprint Core, Profile Core, Browser Storage, Proxy Core, or Runtime Settings data directly. They must consume Browser Bridge requirements only.
 
@@ -264,6 +264,22 @@ Network, TLS, DNS, QUIC, and WebRTC claims require endpoint-backed diagnostics b
 - Runtime Adapter may translate the plan into Playwright, Puppeteer, CDP, Chromium args, or desktop launch mechanics.
 - Desktop UI and Automation API must request profile actions, not direct carrier actions.
 - Diagnostics Center records which carrier produced or attempted each observable value.
+
+## Default Browser Carriers Registry
+
+The default Browser Carriers registry is an execution baseline, not a planning layer.
+
+It must register every planned carrier category so Runtime Adapter and Diagnostics Center receive explicit carrier outcomes:
+
+- Hook and inject requirements use the runtime script carrier baseline.
+- Patch requirements are unsupported until a version-scoped Chromium patchset artifact is available.
+- CDP requirements are unsupported until Runtime Adapter provides the bounded CDP integration path.
+- Args requirements are skipped by the carrier registry because Runtime Adapter applies launch args during Chromium launch.
+- Proxy requirements are unsupported until Runtime Adapter network integration and endpoint evidence are available.
+- Config-only requirements are skipped because no direct browser carrier action is required.
+- Diagnostic-only requirements return diagnostic-only results and must not claim spoofing or enforcement.
+
+Default registry results must preserve requirement ID, carrier category, Bridge group, owner, source path, expected value, diagnostic observable, evidence source, optional actual value, and sanitized output.
 
 ## Diagnostics Requirements
 

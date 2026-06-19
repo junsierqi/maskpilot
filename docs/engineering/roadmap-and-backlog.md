@@ -2688,7 +2688,7 @@ Related Commits:
 
 ### MP-041 Establish concrete Browser Carriers registry baseline
 
-Status: Proposed
+Status: Done
 
 Primary Module: Browser Carriers
 
@@ -2716,23 +2716,31 @@ Acceptance:
 
 Discoveries:
 
-- MP-041/D1:
+- MP-041/D1: The default Browser Carriers registry can cover all planned carrier categories without becoming a planning layer when each executor consumes only one `CarrierRequirement`.
+- MP-041/D2: Conservative baseline outcomes are required for carrier categories that are not yet connected to concrete runtime behavior. Unsupported and skipped results are safer than claiming browser-side behavior.
+- MP-041/D3: `diagnostic-only` needs to be an explicit carrier result status so Diagnostics Center can separate evidence collection from spoofing or enforcement.
 
 Iterations:
 
-- MP-041/I1:
+- MP-041/I1: Added `createDefaultCarrierExecutorRegistry` with hook and inject runtime script executors plus baseline executors for patch, CDP, args, proxy, config-only, and diagnostic-only requirements.
+- MP-041/I2: Added `createBaselineCarrierExecutor` for explicit applied, skipped, failed, unsupported, and diagnostic-only outcomes while preserving requirement metadata.
+- MP-041/I3: Sanitized carrier diagnostic expected and actual values before returning carrier results.
+- MP-041/I4: Updated the Chromium Bridge architecture reference with the default Browser Carriers registry behavior and diagnostic-only status.
+- MP-041/I5: Added Browser Carriers contract and boundary tests for default registry coverage, explicit outcomes, failed outcome support, and sanitized diagnostics output.
 
 Risks:
 
 - MP-041/R1: A carrier registry can accidentally become Browser Bridge planning if it selects requirements instead of executing planned requirements.
+- MP-041/R2: Patch, CDP, and proxy default executors currently return unsupported until concrete Runtime Adapter and browser-side integrations exist.
 
 Validation:
 
-- MP-041/V1:
+- MP-041/V1: Passed. `npm test` validates Browser Carriers default registry coverage, supported hook/inject baseline, skipped args/config-only outcomes, unsupported patch/CDP/proxy outcomes, failed outcome support, diagnostic-only classification, sanitized carrier output, module boundary rules, and existing repository tests.
 
 Follow-up Tasks:
 
-- MP-041/F1:
+- MP-041/F1: MP-042 should consume these explicit carrier results in Diagnostics Center without treating carrier results as final observed browser evidence.
+- MP-041/F2: Future Runtime Adapter work should replace unsupported CDP, proxy, and patch baselines with bounded concrete integrations only after diagnostics evidence exists.
 
 Related Architecture Docs:
 
@@ -2740,7 +2748,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(browser-carriers): establish default registry MP-041`
 
 ### MP-042 Integrate runtime evidence with diagnostics
 

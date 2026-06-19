@@ -2,8 +2,10 @@ import { createExecutionPlan } from "../src/browser-bridge/index.js";
 import {
   buildChromiumPatchsetGovernance,
   buildFingerprintRuntimeScriptManifest,
+  createBaselineCarrierExecutor,
   createCarrierExecutorRegistry,
   createCarrierResult,
+  createDefaultCarrierExecutorRegistry,
   createRuntimeScriptCarrierExecutor,
   createRuntimeScriptPayload,
   executeCarrierRequirements,
@@ -55,8 +57,16 @@ const hookExecutor: CarrierExecutor = {
 
 const registry = createCarrierExecutorRegistry([createRuntimeScriptCarrierExecutor("inject"), hookExecutor]);
 const results = await executeCarrierRequirements(registry, plan.requirements, context);
+const defaultResults = await executeCarrierRequirements(createDefaultCarrierExecutorRegistry(), plan.requirements, context);
+const failedResults = await executeCarrierRequirements(
+  createCarrierExecutorRegistry([createBaselineCarrierExecutor("hook", "failed", "test failure")]),
+  [plan.requirements[0]],
+  context
+);
 
 results satisfies readonly CarrierExecutionResult[];
+defaultResults satisfies readonly CarrierExecutionResult[];
+failedResults satisfies readonly CarrierExecutionResult[];
 buildFingerprintRuntimeScriptManifest() satisfies RuntimeScriptManifest;
 createRuntimeScriptPayload(plan.requirements[0]) satisfies RuntimeScriptPayload;
 
