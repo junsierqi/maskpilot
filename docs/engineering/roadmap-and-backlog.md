@@ -1893,3 +1893,537 @@ Related Architecture Docs:
 Related Commits:
 
 - `feat(automation): establish sdk contract examples MP-028`
+
+### MP-029 Expand implementation backlog for functional parity
+
+Status: Done
+
+Primary Module: Governance
+
+Affected Modules:
+
+- Governance
+- Automation API
+- Persistence Infrastructure
+- Profile Core
+- Browser Storage
+- Proxy Core
+- Diagnostics Center
+- Runtime Adapter
+- Desktop UI
+
+Source:
+
+- The current backlog reached the end of the initial architecture and contract sequence while functional parity still requires concrete services, repositories, runtime wiring, and UI surfaces.
+
+Goal:
+
+Record the next implementation tasks needed to move from contracts to functional parity while preserving current module ownership and task traceability.
+
+Acceptance:
+
+- MP-029/A1: Next implementation tasks use `MP-000` IDs and current module names.
+- MP-029/A2: Tasks are concrete enough to implement and validate one at a time.
+- MP-029/A3: Tasks do not describe implementation sourcing or reference history as product narrative.
+- MP-029/A4: The backlog remains the only task ledger.
+
+Discoveries:
+
+- MP-029/D1: Current modules define contracts and boundaries, but concrete local service runtime, repository adapters, profile application orchestration, runtime execution, desktop renderer, and browser storage operations still need implementation tasks.
+
+Iterations:
+
+- MP-029/I1: Added MP-030 through MP-037 as the next functional implementation sequence.
+
+Risks:
+
+- MP-029/R1: Large parity work can drift if tasks are too broad. Each follow-up task has its own module owner and acceptance criteria.
+
+Validation:
+
+- MP-029/V1: Passed. `npm test` validates backlog structure and existing module boundary tests after adding the next implementation tasks.
+
+Follow-up Tasks:
+
+- MP-029/F1: Start with MP-030 and commit each completed task separately.
+
+Related Architecture Docs:
+
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `docs: expand implementation backlog MP-029`
+
+### MP-030 Establish local Automation API service runtime
+
+Status: Ready
+
+Primary Module: Automation API
+
+Affected Modules:
+
+- Automation API
+- Profile Core
+- Persistence Infrastructure
+- Diagnostics Center
+
+Source:
+
+- Automation API contracts now exist but do not yet have a concrete local service boundary.
+
+Goal:
+
+Implement a minimal local service runtime contract that routes requests through product modules, enforces request IDs, token scopes, structured errors, and idempotency, and remains independent from Desktop UI.
+
+Acceptance:
+
+- MP-030/A1: Service runtime exposes capabilities and representative Management API routes through Automation API contracts.
+- MP-030/A2: Token scopes, request IDs, structured errors, and idempotency behavior are enforced in tests.
+- MP-030/A3: Service runtime does not import Browser Carriers or expose raw CDP/external browser launch.
+- MP-030/A4: Desktop UI can consume API projections without owning service logic.
+
+Discoveries:
+
+- MP-030/D1:
+
+Iterations:
+
+- MP-030/I1:
+
+Risks:
+
+- MP-030/R1: A service runtime can become a business-logic shortcut if it duplicates Profile Core, Fingerprint Core, Browser Bridge, or Diagnostics rules.
+
+Validation:
+
+- MP-030/V1:
+
+Follow-up Tasks:
+
+- MP-030/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+
+Related Commits:
+
+- pending
+
+### MP-031 Establish concrete Persistence repositories
+
+Status: Proposed
+
+Primary Module: Persistence Infrastructure
+
+Affected Modules:
+
+- Persistence Infrastructure
+- Profile Core
+- Fingerprint Core
+- Browser Storage
+- Proxy Core
+- Runtime Settings
+- Diagnostics Center
+
+Source:
+
+- Product modules need durable repository adapters without moving product semantics into Persistence Infrastructure.
+
+Goal:
+
+Implement repository adapters for profiles, fingerprints, browser storage, proxies, runtime settings, diagnostic reports, launch logs, and audit events with redaction and integrity checks.
+
+Acceptance:
+
+- MP-031/A1: Repository adapters cover all approved persistence datasets.
+- MP-031/A2: Sensitive field rules are applied for browser storage, proxy credentials, runtime settings, diagnostics, launch logs, and audit payloads.
+- MP-031/A3: Persistence tests prove storage behavior without importing product execution modules.
+- MP-031/A4: Product validation remains in owning modules, not persistence adapters.
+
+Discoveries:
+
+- MP-031/D1:
+
+Iterations:
+
+- MP-031/I1:
+
+Risks:
+
+- MP-031/R1: Persistence can accidentally become the product model if repository adapters validate business semantics.
+
+Validation:
+
+- MP-031/V1:
+
+Follow-up Tasks:
+
+- MP-031/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+
+Related Commits:
+
+- pending
+
+### MP-032 Establish profile application service
+
+Status: Proposed
+
+Primary Module: Profile Core
+
+Affected Modules:
+
+- Profile Core
+- Fingerprint Core
+- Browser Storage
+- Proxy Core
+- Runtime Settings
+- Browser Bridge
+- Runtime Adapter
+- Diagnostics Center
+- Persistence Infrastructure
+
+Source:
+
+- Profile Core has model and orchestration boundaries but not a concrete application service that coordinates repositories and runtime calls.
+
+Goal:
+
+Implement a profile application service for create, read, update, delete, launch, stop, status reconciliation, audit, and launch log coordination while preserving module ownership.
+
+Acceptance:
+
+- MP-032/A1: Profile create/update/delete routes through Profile Core and repository ports.
+- MP-032/A2: Launch/stop routes through Browser Bridge, Browser Carriers, Runtime Adapter, Diagnostics Center, audit, and launch logs.
+- MP-032/A3: Runtime secrets, local paths, proxy credentials, cookies, tokens, typed text, and raw protocol payloads are not logged.
+- MP-032/A4: Tests cover lifecycle transitions and failure handling.
+
+Discoveries:
+
+- MP-032/D1:
+
+Iterations:
+
+- MP-032/I1:
+
+Risks:
+
+- MP-032/R1: Profile service orchestration can blur ownership if it starts validating fingerprint schema, carrier behavior, or diagnostics acceptance directly.
+
+Validation:
+
+- MP-032/V1:
+
+Follow-up Tasks:
+
+- MP-032/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/01-architecture-overview.md`
+- `docs/engineering/02-module-boundaries.md`
+
+Related Commits:
+
+- pending
+
+### MP-033 Establish Browser Storage operations
+
+Status: Proposed
+
+Primary Module: Browser Storage
+
+Affected Modules:
+
+- Browser Storage
+- Profile Core
+- Runtime Adapter
+- Automation API
+- Persistence Infrastructure
+
+Source:
+
+- Browser Storage owns cookies and browser session state, but concrete import, export, clear, snapshot, and isolation operations are not implemented yet.
+
+Goal:
+
+Implement Browser Storage operation contracts and service helpers for cookie snapshots, live import/export, cache clearing, localStorage origin clearing, and sensitive-value redaction.
+
+Acceptance:
+
+- MP-033/A1: Cookie snapshot operations are durable and profile-bound.
+- MP-033/A2: Live browser import/export routes through Runtime Adapter and running MaskPilot profile sessions.
+- MP-033/A3: Cookie values and session storage values are redacted unless an explicit secret-export path exists.
+- MP-033/A4: Tests cover import, export, clear, snapshot, and isolation behavior.
+
+Discoveries:
+
+- MP-033/D1:
+
+Iterations:
+
+- MP-033/I1:
+
+Risks:
+
+- MP-033/R1: Browser Storage can become a fingerprint shortcut if cookies/session state are mixed into Fingerprint Core.
+
+Validation:
+
+- MP-033/V1:
+
+Follow-up Tasks:
+
+- MP-033/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+
+Related Commits:
+
+- pending
+
+### MP-034 Establish proxy management and check service
+
+Status: Proposed
+
+Primary Module: Proxy Core
+
+Affected Modules:
+
+- Proxy Core
+- Profile Core
+- Automation API
+- Diagnostics Center
+- Persistence Infrastructure
+
+Source:
+
+- Proxy Core has schema and validation baseline but needs concrete management, profile binding, checking, and diagnostics-ready route evidence.
+
+Goal:
+
+Implement proxy create, update, delete, bind, check, redaction, and route evidence helpers without taking ownership of browser network patching.
+
+Acceptance:
+
+- MP-034/A1: Proxy records validate type, endpoint, credentials, region metadata, and redaction.
+- MP-034/A2: Profile proxy binding is explicit and auditable.
+- MP-034/A3: Proxy checking reports route evidence without claiming browser-native network behavior.
+- MP-034/A4: Tests cover direct, HTTP, SOCKS5, invalid, redacted, and bound proxy flows.
+
+Discoveries:
+
+- MP-034/D1:
+
+Iterations:
+
+- MP-034/I1:
+
+Risks:
+
+- MP-034/R1: Proxy checks can be mistaken for full browser network identity diagnostics if evidence labels are weak.
+
+Validation:
+
+- MP-034/V1:
+
+Follow-up Tasks:
+
+- MP-034/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/chromium-bridge-architecture.md`
+
+Related Commits:
+
+- pending
+
+### MP-035 Establish diagnostics runner integration
+
+Status: Proposed
+
+Primary Module: Diagnostics Center
+
+Affected Modules:
+
+- Diagnostics Center
+- Profile Core
+- Browser Bridge
+- Browser Carriers
+- Runtime Adapter
+- Automation API
+- Persistence Infrastructure
+
+Source:
+
+- Diagnostics Center has acceptance and operational evidence models but needs a concrete runner integration path.
+
+Goal:
+
+Implement diagnostics runner contracts that combine planned configuration, carrier evidence, observed browser evidence, audit events, launch logs, and persisted reports.
+
+Acceptance:
+
+- MP-035/A1: Diagnostics runner produces reports with planned, carrier, observed, operational, and acceptance sections.
+- MP-035/A2: Planned configuration alone never passes acceptance.
+- MP-035/A3: Reports are persisted and exposed through Automation API projections.
+- MP-035/A4: Tests cover pass, fail, partial, pending, and unverified diagnostics outcomes.
+
+Discoveries:
+
+- MP-035/D1:
+
+Iterations:
+
+- MP-035/I1:
+
+Risks:
+
+- MP-035/R1: Diagnostics can become a display-only feature if observed evidence and carrier evidence are not kept separate.
+
+Validation:
+
+- MP-035/V1:
+
+Follow-up Tasks:
+
+- MP-035/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/chromium-bridge-architecture.md`
+
+Related Commits:
+
+- pending
+
+### MP-036 Establish concrete Runtime Adapter execution bridge
+
+Status: Proposed
+
+Primary Module: Runtime Adapter
+
+Affected Modules:
+
+- Runtime Adapter
+- Browser Bridge
+- Browser Carriers
+- Profile Core
+- Diagnostics Center
+- Automation API
+
+Source:
+
+- Runtime Adapter has session contracts but needs concrete launch, shutdown, status, and bounded Browser Control execution adapters.
+
+Goal:
+
+Implement concrete Runtime Adapter ports for launching MaskPilot Chromium sessions, applying Browser Carrier results, tracking status, stopping sessions, attaching control safely, and exposing bounded Browser Control actions.
+
+Acceptance:
+
+- MP-036/A1: Runtime Adapter launches only MaskPilot-managed browser sessions.
+- MP-036/A2: Browser Control actions run only against active profile sessions.
+- MP-036/A3: Raw CDP is not exposed as a stable Automation API contract.
+- MP-036/A4: Runtime events are diagnostics/audit-ready and do not log secrets.
+
+Discoveries:
+
+- MP-036/D1:
+
+Iterations:
+
+- MP-036/I1:
+
+Risks:
+
+- MP-036/R1: Runtime Adapter can bypass Browser Bridge if it accepts product configuration directly instead of ExecutionPlan and carrier outputs.
+
+Validation:
+
+- MP-036/V1:
+
+Follow-up Tasks:
+
+- MP-036/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/chromium-bridge-architecture.md`
+
+Related Commits:
+
+- pending
+
+### MP-037 Establish Desktop UI renderer shell
+
+Status: Proposed
+
+Primary Module: Desktop UI
+
+Affected Modules:
+
+- Desktop UI
+- Automation API
+- Diagnostics Center
+
+Source:
+
+- Desktop UI has projection contracts but no concrete renderer shell yet.
+
+Goal:
+
+Implement a concrete Desktop UI shell that renders localized API projections for profiles, proxies, browser storage, diagnostics, settings, launch logs, and audit events without owning product logic.
+
+Acceptance:
+
+- MP-037/A1: UI text uses localization resources, not committed hardcoded user-facing strings.
+- MP-037/A2: Profile, proxy, browser storage, diagnostics, settings, logs, and audit views consume Automation API projections.
+- MP-037/A3: UI does not import Profile Core, Fingerprint Core, Browser Bridge, Browser Carriers, Runtime Adapter, Diagnostics analysis, or Persistence directly.
+- MP-037/A4: Tests or screenshots validate key desktop workflows.
+
+Discoveries:
+
+- MP-037/D1:
+
+Iterations:
+
+- MP-037/I1:
+
+Risks:
+
+- MP-037/R1: UI forms can accidentally become schema owners if field definitions diverge from product contracts.
+
+Validation:
+
+- MP-037/V1:
+
+Follow-up Tasks:
+
+- MP-037/F1:
+
+Related Architecture Docs:
+
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+
+Related Commits:
+
+- pending
