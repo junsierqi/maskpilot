@@ -1,6 +1,7 @@
 import { app, BrowserWindow } from "electron";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { mkdir, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
 
@@ -14,21 +15,33 @@ app.on("before-quit", () => {
   }
 });
 
-await app.whenReady();
-
-try {
-  localApiConnection = await startLocalApiSidecar();
-  await createWindow(localApiConnection);
-} catch (error) {
-  console.error(error);
-  app.quit();
-}
-
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
     app.quit();
   }
 });
+
+void bootstrap();
+
+async function bootstrap() {
+  await writeDesktopPhase("main-started", {});
+
+  try {
+    await waitForElectronReady();
+    localApiConnection = await startLocalApiSidecar();
+    await writeDesktopPhase("local-api-ready", {
+      localApiUrl: localApiConnection.url,
+      hasToken: Boolean(localApiConnection.token)
+    });
+    await createWindow(localApiConnection);
+  } catch (error) {
+    await writeDesktopPhase("startup-failed", {
+      message: error instanceof Error ? error.message : "Desktop startup failed."
+    });
+    console.error(error);
+    app.quit();
+  }
+}
 
 async function createWindow(connection) {
   const window = new BrowserWindow({
@@ -46,6 +59,53 @@ async function createWindow(connection) {
   });
 
   await window.loadFile(resolve("src/desktop-ui/artifact/index.html"));
+  await writeDesktopPhase("window-loaded", {
+    localApiUrl: connection.url,
+    hasToken: Boolean(connection.token)
+  });
+  const readyPayload = {
+    localApiUrl: connection.url,
+    hasToken: Boolean(connection.token)
+  };
+  await writeDesktopReadyMarker(readyPayload);
+  console.log(`MASKPILOT_DESKTOP_READY ${JSON.stringify(readyPayload)}`);
+}
+
+async function writeDesktopReadyMarker(payload) {
+  const readyFile = process.env.MASKPILOT_DESKTOP_READY_FILE;
+  if (!readyFile) return;
+
+  const resolvedReadyFile = resolve(readyFile);
+  await mkdir(dirname(resolvedReadyFile), { recursive: true });
+  await writeFile(resolvedReadyFile, JSON.stringify(payload, null, 2));
+}
+
+async function waitForElectronReady() {
+  const timeoutMs = Number(process.env.MASKPILOT_ELECTRON_READY_TIMEOUT_MS ?? 15000);
+  let timeout;
+  try {
+    await Promise.race([
+      app.whenReady(),
+      new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error(`Electron app did not become ready within ${timeoutMs}ms.`)), timeoutMs);
+      })
+    ]);
+    await writeDesktopPhase("electron-ready", {});
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function writeDesktopPhase(phase, payload) {
+  const phaseFile = process.env.MASKPILOT_DESKTOP_PHASE_FILE;
+  if (!phaseFile) return;
+
+  const resolvedPhaseFile = resolve(phaseFile);
+  await mkdir(dirname(resolvedPhaseFile), { recursive: true });
+  await writeFile(resolvedPhaseFile, JSON.stringify({
+    phase,
+    ...payload
+  }, null, 2));
 }
 
 async function startLocalApiSidecar() {

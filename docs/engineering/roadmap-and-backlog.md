@@ -3927,3 +3927,69 @@ Related Architecture Docs:
 Related Commits:
 
 - `chore(desktop): clarify electron bootstrap MP-058`
+
+### MP-059 Tighten desktop Electron smoke acceptance
+
+Status: Done
+
+Primary Module: Desktop UI
+
+Affected Modules:
+
+- Desktop UI
+- Automation API
+- Runtime Adapter
+- Governance
+
+Source:
+
+- Maintainer pointed out that the previous `desktop:electron` smoke validation was insufficient because it treated a still-running process as success without proving the Electron binary was installed or the desktop window was ready.
+
+Goal:
+
+Strengthen desktop startup acceptance so future validation proves Electron binary readiness, Local API sidecar readiness, and Electron renderer load completion instead of relying on process liveness.
+
+Acceptance:
+
+- MP-059/A1: Electron main process emits a deterministic desktop-ready marker only after the UI file has loaded and Local API connection metadata exists.
+- MP-059/A2: A desktop smoke script waits for the ready marker and fails on early exit, stderr output, or timeout.
+- MP-059/A3: Testing and acceptance rules explicitly reject process-liveness-only desktop startup validation.
+- MP-059/A4: Tests protect the ready marker, smoke script, and acceptance rule.
+
+Discoveries:
+
+- MP-059/D1: The previous smoke command could pass while npm/Electron was still downloading or waiting, because it checked that the process stayed alive for a short time.
+- MP-059/D2: `node_modules/electron` can exist without `node_modules/electron/path.txt` or the platform Electron executable when install scripts are skipped or incomplete.
+- MP-059/D3: Windows with Node v25 can fail direct `spawn("npm.cmd", ...)` with `EINVAL`; the smoke runner must use a Windows-safe command invocation.
+- MP-059/D4: Electron stdout is not a reliable sole readiness evidence channel on Windows; a ready marker file is needed for deterministic smoke validation.
+- MP-059/D5: Electron ESM main code must not wait for `app.whenReady()` through top-level await because it can deadlock Electron ready delivery.
+
+Iterations:
+
+- MP-059/I1: Add a deterministic desktop ready marker and an Electron smoke script that waits for it.
+- MP-059/I2: Add a smoke-only phase marker file so startup failures show the last reached Electron main phase.
+- MP-059/I3: Launch Electron through the desktop app directory and remove top-level await from the Electron main bootstrap.
+- MP-059/I4: Add Windows process-tree cleanup for the smoke runner.
+
+Risks:
+
+- MP-059/R1: The full smoke script still requires the Electron binary to be installed locally; first-time environments must run `npm install` or `npm run desktop:install-electron`.
+
+Validation:
+
+- MP-059/V1: Passed. `npm run desktop:verify-electron` found `D:\code\maskpilot\node_modules\electron\dist\electron.exe` after the Electron package download completed.
+- MP-059/V2: Passed. `npm run desktop:smoke` emitted `MASKPILOT_DESKTOP_SMOKE_OK` after Electron binary preflight, Electron ready, Local API metadata, Desktop UI load, and deterministic ready-file validation.
+- MP-059/V3: Passed. `npm test` completed successfully with 147 passing tests.
+
+Follow-up Tasks:
+
+- none
+
+Related Architecture Docs:
+
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `test(desktop): tighten electron smoke acceptance MP-059`

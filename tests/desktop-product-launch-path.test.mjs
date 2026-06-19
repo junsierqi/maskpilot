@@ -4,21 +4,27 @@ import { join } from "node:path";
 import test from "node:test";
 
 const packageJson = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8"));
+const desktopPackageJson = JSON.parse(readFileSync(join(process.cwd(), "apps", "desktop", "package.json"), "utf8"));
 const localApiSource = readFileSync(join(process.cwd(), "scripts", "local-api", "start-local-api.ts"), "utf8");
 const electronVerifySource = readFileSync(join(process.cwd(), "scripts", "desktop", "verify-electron.mjs"), "utf8");
+const electronSmokeSource = readFileSync(join(process.cwd(), "scripts", "desktop", "electron-smoke.mjs"), "utf8");
 const electronMainSource = readFileSync(join(process.cwd(), "apps", "desktop", "src", "electron-main.js"), "utf8");
 const electronPreloadSource = readFileSync(join(process.cwd(), "apps", "desktop", "src", "electron-preload.cjs"), "utf8");
 const desktopAppSource = readFileSync(join(process.cwd(), "src", "desktop-ui", "artifact", "app.js"), "utf8");
 const desktopModelSource = readFileSync(join(process.cwd(), "src", "desktop-ui", "artifact", "model.js"), "utf8");
 const gitignoreSource = readFileSync(join(process.cwd(), ".gitignore"), "utf8");
+const testingAcceptanceSource = readFileSync(join(process.cwd(), "docs", "engineering", "04-testing-and-acceptance.md"), "utf8");
 
 test("desktop product commands exist", () => {
   assert.equal(packageJson.scripts["local-api:start"], "npm run typecheck && node --import tsx scripts/local-api/start-local-api.ts");
   assert.equal(packageJson.scripts["desktop:install-electron"], "node node_modules/electron/install.js");
   assert.equal(packageJson.scripts["desktop:verify-electron"], "node scripts/desktop/verify-electron.mjs");
-  assert.equal(packageJson.scripts["desktop:electron"], "npm run typecheck && npm run desktop:verify-electron && electron apps/desktop/src/electron-main.js");
+  assert.equal(packageJson.scripts["desktop:smoke"], "node scripts/desktop/electron-smoke.mjs");
+  assert.equal(packageJson.scripts["desktop:electron"], "npm run typecheck && npm run desktop:verify-electron && electron apps/desktop");
   assert.equal(Boolean(packageJson.devDependencies.electron), true);
   assert.equal(Boolean(packageJson.devDependencies.tsx), true);
+  assert.equal(desktopPackageJson.main, "src/electron-main.js");
+  assert.equal(desktopPackageJson.type, "module");
 });
 
 test("desktop electron startup has an explicit binary preflight", () => {
@@ -33,9 +39,29 @@ test("electron shell starts Local API sidecar and exposes only connection metada
   assert.equal(electronMainSource.includes("scripts/local-api/start-local-api.ts"), true);
   assert.equal(electronMainSource.includes("--import\", \"tsx\""), true);
   assert.equal(electronMainSource.includes("MASKPILOT_LOCAL_API"), true);
+  assert.equal(electronMainSource.includes("MASKPILOT_DESKTOP_READY"), true);
+  assert.equal(electronMainSource.includes("MASKPILOT_DESKTOP_READY_FILE"), true);
+  assert.equal(electronMainSource.includes("MASKPILOT_DESKTOP_PHASE_FILE"), true);
+  assert.equal(electronMainSource.includes("window-loaded"), true);
   assert.equal(electronMainSource.includes("src/desktop-ui/artifact/index.html"), true);
   assert.equal(electronPreloadSource.includes("contextBridge.exposeInMainWorld(\"maskPilotDesktop\""), true);
   assert.equal(electronPreloadSource.includes("getConnection()"), true);
+});
+
+test("desktop smoke waits for a real ready marker instead of process liveness", () => {
+  assert.equal(electronSmokeSource.includes("scripts/desktop/verify-electron.mjs"), true);
+  assert.equal(electronSmokeSource.includes("cmd.exe"), true);
+  assert.equal(electronSmokeSource.includes("npm run desktop:electron"), true);
+  assert.equal(electronSmokeSource.includes("MASKPILOT_DESKTOP_READY"), true);
+  assert.equal(electronSmokeSource.includes("desktop-ready.json"), true);
+  assert.equal(electronSmokeSource.includes("desktop-phase.json"), true);
+  assert.equal(electronSmokeSource.includes("MASKPILOT_DESKTOP_READY_FILE"), true);
+  assert.equal(electronSmokeSource.includes("MASKPILOT_DESKTOP_PHASE_FILE"), true);
+  assert.equal(electronSmokeSource.includes("desktop:electron exited before ready marker"), true);
+  assert.equal(electronSmokeSource.includes("stderr.trim()"), true);
+  assert.equal(electronSmokeSource.includes("taskkill"), true);
+  assert.equal(electronSmokeSource.includes("MASKPILOT_DESKTOP_SMOKE_OK"), true);
+  assert.match(testingAcceptanceSource, /must not pass on process liveness alone/);
 });
 
 test("Local API uses the product module chain and packaged Chromium runtime adapter", () => {

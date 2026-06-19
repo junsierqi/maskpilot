@@ -154,6 +154,14 @@ Validate:
 - API integration.
 - No business logic ownership.
 
+Electron desktop startup validation must not pass on process liveness alone. A valid desktop startup smoke must prove:
+
+- Electron binary preflight passed.
+- Local API sidecar emitted connection metadata.
+- Electron loaded the Desktop UI artifact.
+- The main process emitted the deterministic desktop-ready marker.
+- The smoke failed on early exit, stderr output, or timeout.
+
 ### Persistence Infrastructure
 
 Validate:

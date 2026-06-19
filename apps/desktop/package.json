@@ -1,0 +1,6 @@
+{
+  "name": "maskpilot-desktop",
+  "private": true,
+  "type": "module",
+  "main": "src/electron-main.js"
+}
