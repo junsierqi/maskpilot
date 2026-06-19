@@ -27,6 +27,7 @@ export type AutomationModuleRoute =
   | "Proxy Core"
   | "Runtime Settings"
   | "Browser Bridge"
+  | "Runtime Adapter"
   | "Diagnostics Center"
   | "Persistence Infrastructure"
   | "Desktop UI";
@@ -244,6 +245,7 @@ export function buildAutomationApiCapabilities(): AutomationApiCapabilities {
         "Proxy Core",
         "Runtime Settings",
         "Browser Bridge",
+        "Runtime Adapter",
         "Diagnostics Center",
         "Persistence Infrastructure",
         "Desktop UI"
@@ -317,6 +319,21 @@ export function buildAutomationApiOperations(): readonly AutomationApiOperation[
         diagnosticsStatus: stringSchema()
       }),
       audit: auditPolicy("launch", "profile.launch", ["runtime.userDataDir"])
+    }),
+    operation({
+      id: "profile.stop",
+      surface: "management",
+      method: "POST",
+      path: `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}/stop`,
+      scopes: ["launch:run"],
+      risk: "medium",
+      routeThrough: ["Profile Core", "Diagnostics Center"],
+      requestSchema: objectSchema({ profileId: stringSchema() }),
+      responseSchema: objectSchema({
+        profileId: stringSchema(),
+        status: stringSchema()
+      }),
+      audit: auditPolicy("launch", "profile.stop", [])
     }),
     operation({
       id: "diagnostics.read",
@@ -414,7 +431,7 @@ export function buildLocalManagementApiContract(): LocalManagementApiContract {
       header: "Idempotency-Key",
       replayHeader: "x-maskpilot-idempotency-replay",
       conflictStatus: 409,
-      operations: ["profile.create", "fingerprint.update", "diagnostics.run", "profile.launch"]
+      operations: ["profile.create", "fingerprint.update", "diagnostics.run", "profile.launch", "profile.stop"]
     },
     compatibility: {
       breakingChangesRequireNamespaceChange: true,
@@ -425,6 +442,7 @@ export function buildLocalManagementApiContract(): LocalManagementApiContract {
     endpoints: [
       managementEndpoint("GET", "/profiles", "profiles", "profile.list", ["management:read", "profile:read"], ["Profile Core"], "profile", "profile.list"),
       managementEndpoint("POST", "/profiles", "profiles", "profile.create", ["management:write", "profile:write"], ["Profile Core"], "profile", "profile.create"),
+      managementEndpoint("POST", "/profiles/{profileId}/stop", "profiles", "profile.stop", ["management:write", "launch:run"], ["Profile Core", "Runtime Adapter", "Diagnostics Center"], "launch", "profile.stop"),
       managementEndpoint("GET", "/fingerprints", "fingerprints", "fingerprint.list", ["management:read", "fingerprint:read"], ["Fingerprint Core"], "fingerprint", "fingerprint.list"),
       managementEndpoint("PATCH", "/fingerprints/{fingerprintId}", "fingerprints", "fingerprint.update", ["management:write", "fingerprint:write"], ["Fingerprint Core"], "fingerprint", "fingerprint.update"),
       managementEndpoint("GET", "/fingerprint-templates", "fingerprintTemplates", "fingerprintTemplate.list", ["management:read", "fingerprint:read"], ["Fingerprint Core"], "fingerprint", "fingerprint_template.list"),

@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+
+const source = readFileSync(join(process.cwd(), "src", "desktop-ui", "index.ts"), "utf8");
+
+test("desktop ui imports automation projections only", () => {
+  const forbiddenImports = [
+    "../profile-core/",
+    "../fingerprint-core/",
+    "../browser-bridge/",
+    "../browser-carriers/",
+    "../runtime-adapter/",
+    "../diagnostics-center/",
+    "../persistence/"
+  ];
+
+  for (const forbiddenImport of forbiddenImports) {
+    assert.equal(source.includes(forbiddenImport), false, `Desktop UI must not import ${forbiddenImport}`);
+  }
+
+  assert.equal(source.includes("../automation-api/index.js"), true, "Desktop UI must use Automation API projections");
+});
+
+test("desktop ui defines profile, proxy, settings, storage, diagnostics, and status workflows", () => {
+  const requiredTerms = [
+    "profile.create",
+    "profile.edit",
+    "profile.start",
+    "profile.stop",
+    "profile.diagnose",
+    "proxy.create",
+    "proxy.check",
+    "browserStorage.importCookies",
+    "browserStorage.exportCookies",
+    "browserStorage.clear",
+    "settings.update",
+    "diagnostics.export",
+    "diagnostics.compare",
+    "profiles.runtime",
+    "diagnostics.reports"
+  ];
+
+  for (const requiredTerm of requiredTerms) {
+    assert.equal(source.includes(requiredTerm), true, `Desktop UI must define ${requiredTerm}`);
+  }
+});
+
+test("desktop ui uses localization keys instead of committed user-facing labels", () => {
+  assert.equal(source.includes("requiredTextKeys"), true, "Desktop UI must expose required text keys");
+  assert.equal(source.includes("ui.actions.profile.create"), true, "Desktop UI must use localization keys");
+  assert.equal(source.includes("label: \"Create profile\""), false, "Desktop UI must not hardcode user-facing action labels");
+  assert.equal(source.includes("title: \"Diagnostics\""), false, "Desktop UI must not hardcode user-facing view labels");
+});
+
+test("desktop ui is rendering and projection state, not business logic", () => {
+  const forbiddenBusinessFunctions = [
+    "validateFingerprint",
+    "generateExecutionPlan",
+    "launchBrowser",
+    "runCdpCommand",
+    "injectScript",
+    "applyPatchset",
+    "saveProfileRecord"
+  ];
+
+  for (const forbiddenBusinessFunction of forbiddenBusinessFunctions) {
+    assert.equal(source.includes(forbiddenBusinessFunction), false, `Desktop UI must not own ${forbiddenBusinessFunction}`);
+  }
+
+  assert.equal(source.includes("source: \"automation-api-projections\""), true, "Desktop UI must declare projection source");
+  assert.equal(source.includes("dataSource: \"api-projection\""), true, "Desktop UI views must use API projections");
+});

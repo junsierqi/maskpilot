@@ -1582,7 +1582,7 @@ Related Commits:
 
 ### MP-024 Establish Desktop UI foundation
 
-Status: Proposed
+Status: Done
 
 Primary Module: Desktop UI
 
@@ -1610,23 +1610,30 @@ Acceptance:
 
 Discoveries:
 
-- MP-024/D1:
+- MP-024/D1: Desktop UI should start as a view-model and action-projection contract over Automation API, not as a renderer that owns product behavior.
+- MP-024/D2: Start, stop, and diagnose controls need bounded Automation API operation IDs before a concrete Electron or web renderer can wire buttons safely.
+- MP-024/D3: UI localization can be enforced early by using text keys in committed UI contracts instead of committed user-facing labels.
 
 Iterations:
 
-- MP-024/I1:
+- MP-024/I1: Added Desktop UI model contracts for navigation, views, action projections, localization keys, API projection metadata, and status polling.
+- MP-024/I2: Added Desktop UI workflows for profile create/edit/start/stop/diagnose, proxy create/check, browser storage import/export/clear, settings update, diagnostics export/compare, and runtime status polling.
+- MP-024/I3: Added bounded `profile.stop` Automation API contract so the Desktop UI stop action routes through product modules instead of raw browser control.
+- MP-024/I4: Added Desktop UI contract and boundary tests for API projection ownership, i18n keys, workflow coverage, and no business logic ownership.
 
 Risks:
 
-- MP-024/R1: Desktop UI can accidentally become the schema if forms drive product fields instead of rendering product contracts.
+- MP-024/R1: Desktop UI can accidentally become the schema if forms drive product fields instead of rendering product contracts. Current tests block direct product-module imports and business-logic ownership in `src/desktop-ui`.
 
 Validation:
 
-- MP-024/V1:
+- MP-024/V1: Passed. `npm test` validates Desktop UI view-model contracts, action coverage, localization-key usage, API projection source, no direct imports of product modules, no UI-owned business logic, updated Automation API stop contract, backlog closeout rules, and existing module boundary tests.
 
 Follow-up Tasks:
 
-- MP-024/F1:
+- MP-024/F1: Future concrete renderer work should consume `DesktopUiModel` and localization resources instead of creating product logic in UI components.
+- MP-024/F2: Browser Storage cookie import/export/clear and proxy check need concrete Automation API operations before renderer buttons become available product actions.
+- MP-024/F3: Visual UI parity with the previous desktop application remains a later renderer implementation task after the API and view-model contracts are stable.
 
 Related Architecture Docs:
 
@@ -1636,7 +1643,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(desktop-ui): establish projection foundation MP-024`
 
 ### MP-025 Establish audit and launch log model
 
