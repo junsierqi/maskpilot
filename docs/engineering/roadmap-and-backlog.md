@@ -2021,7 +2021,7 @@ Related Commits:
 
 ### MP-031 Establish concrete Persistence repositories
 
-Status: Proposed
+Status: Done
 
 Primary Module: Persistence Infrastructure
 
@@ -2052,23 +2052,26 @@ Acceptance:
 
 Discoveries:
 
-- MP-031/D1:
+- MP-031/D1: A generic repository adapter can cover all Persistence datasets while keeping product validation in owning modules.
+- MP-031/D2: Redacted read APIs are safer than requiring every caller to remember to call redaction helpers manually.
 
 Iterations:
 
-- MP-031/I1:
+- MP-031/I1: Added persistence record creation, in-memory repository adapters, repository factory for all datasets, redacted single/list reads, query filtering, and repository integrity checks.
+- MP-031/I2: Updated repository contracts and tests for redacted reads and all-dataset coverage.
 
 Risks:
 
-- MP-031/R1: Persistence can accidentally become the product model if repository adapters validate business semantics.
+- MP-031/R1: Persistence can accidentally become the product model if repository adapters validate business semantics. Current adapters only check dataset ownership and storage/query mechanics.
 
 Validation:
 
-- MP-031/V1:
+- MP-031/V1: Passed. `npm test` validates repository contracts, all approved dataset adapters, redacted reads, integrity checks, no product/execution module imports, backlog closeout rules, and existing module boundary tests.
 
 Follow-up Tasks:
 
-- MP-031/F1:
+- MP-031/F1: Future SQLite or file-store adapters must match the same repository contract and redaction behavior.
+- MP-031/F2: Product services should depend on repository ports without moving validation rules into Persistence Infrastructure.
 
 Related Architecture Docs:
 
@@ -2077,7 +2080,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(persistence): establish repository adapters MP-031`
 
 ### MP-032 Establish profile application service
 

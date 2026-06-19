@@ -41,8 +41,10 @@ export interface PersistenceRepository<TData extends Record<string, unknown> = R
   readonly dataset: PersistenceDataset;
   readonly put: (record: PersistenceRecord<TData>) => Promise<void>;
   readonly get: (id: string) => Promise<PersistenceRecord<TData> | undefined>;
+  readonly getRedacted: (id: string) => Promise<PersistenceRecord<Record<string, unknown>> | undefined>;
   readonly delete: (id: string) => Promise<void>;
   readonly list: (query?: Omit<PersistenceQuery, "dataset">) => Promise<PersistenceQueryResult<TData>>;
+  readonly listRedacted: (query?: Omit<PersistenceQuery, "dataset">) => Promise<PersistenceQueryResult<Record<string, unknown>>>;
 }
 
 export interface PersistenceMigrationStep {
@@ -182,6 +184,86 @@ export function buildSensitiveFieldRules(): readonly SensitiveFieldRule[] {
   ];
 }
 
+export function createPersistenceRecord<TData extends Record<string, unknown>>(input: {
+  readonly dataset: PersistenceDataset;
+  readonly id: string;
+  readonly data: TData;
+  readonly version?: number;
+  readonly now?: Date;
+}): PersistenceRecord<TData> {
+  const now = input.now ?? new Date();
+
+  return {
+    dataset: input.dataset,
+    id: input.id,
+    version: input.version ?? PERSISTENCE_SCHEMA_VERSION,
+    data: input.data,
+    createdAt: now,
+    updatedAt: now
+  };
+}
+
+export function createInMemoryPersistenceRepository<TData extends Record<string, unknown>>(
+  dataset: PersistenceDataset,
+  rules: readonly SensitiveFieldRule[] = buildSensitiveFieldRules()
+): PersistenceRepository<TData> {
+  const records = new Map<string, PersistenceRecord<TData>>();
+
+  return {
+    dataset,
+    async put(record) {
+      if (record.dataset !== dataset) {
+        throw new Error(`Repository ${dataset} cannot store ${record.dataset}.`);
+      }
+
+      records.set(record.id, record);
+    },
+    async get(id) {
+      return records.get(id);
+    },
+    async getRedacted(id) {
+      const record = records.get(id);
+      return record ? redactPersistenceRecord(record, rules) : undefined;
+    },
+    async delete(id) {
+      records.delete(id);
+    },
+    async list(query = {}) {
+      return queryRecords(Array.from(records.values()), query);
+    },
+    async listRedacted(query = {}) {
+      const result = queryRecords(Array.from(records.values()), query);
+      return {
+        records: result.records.map((record) => redactPersistenceRecord(record, rules)),
+        nextCursor: result.nextCursor
+      };
+    }
+  };
+}
+
+export function createInMemoryPersistenceRepositories(): Readonly<Record<PersistenceDataset, PersistenceRepository<Record<string, unknown>>>> {
+  return Object.fromEntries(allPersistenceDatasets().map((dataset) => [
+    dataset,
+    createInMemoryPersistenceRepository<Record<string, unknown>>(dataset)
+  ])) as Readonly<Record<PersistenceDataset, PersistenceRepository<Record<string, unknown>>>>;
+}
+
+export async function checkRepositoryIntegrity(
+  repositories: Readonly<Record<PersistenceDataset, PersistenceRepository<Record<string, unknown>>>>
+): Promise<readonly PersistenceIntegrityCheck[]> {
+  const datasets = allPersistenceDatasets();
+
+  return datasets.map((dataset) => {
+    const repository = repositories[dataset];
+    return {
+      id: `${dataset}.repository-present`,
+      dataset,
+      status: repository?.dataset === dataset ? "passed" as const : "failed" as const,
+      message: repository?.dataset === dataset ? "Repository is available." : "Repository is missing or bound to the wrong dataset."
+    };
+  });
+}
+
 export function redactPersistenceRecord<TData extends Record<string, unknown>>(
   record: PersistenceRecord<TData>,
   rules: readonly SensitiveFieldRule[] = buildSensitiveFieldRules()
@@ -202,6 +284,21 @@ export function redactPersistenceRecord<TData extends Record<string, unknown>>(
 
 function cloneRecord(data: Record<string, unknown>): Record<string, unknown> {
   return JSON.parse(JSON.stringify(data)) as Record<string, unknown>;
+}
+
+function queryRecords<TData extends Record<string, unknown>>(
+  records: readonly PersistenceRecord<TData>[],
+  query: Omit<PersistenceQuery, "dataset">
+): PersistenceQueryResult<TData> {
+  const filtered = query.profileId
+    ? records.filter((record) => record.data.profileId === query.profileId)
+    : records;
+  const limit = query.limit ?? filtered.length;
+
+  return {
+    records: filtered.slice(0, limit),
+    nextCursor: filtered.length > limit ? String(limit) : undefined
+  };
 }
 
 function redactPath(data: Record<string, unknown>, path: string): void {

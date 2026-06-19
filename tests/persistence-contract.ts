@@ -20,8 +20,14 @@ const repository: PersistenceRepository = {
   async get() {
     return undefined;
   },
+  async getRedacted() {
+    return undefined;
+  },
   async delete() {},
   async list() {
+    return { records: [] };
+  },
+  async listRedacted() {
     return { records: [] };
   }
 };
