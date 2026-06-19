@@ -1516,7 +1516,7 @@ Related Commits:
 
 ### MP-023 Establish Local Management API baseline
 
-Status: Proposed
+Status: Done
 
 Primary Module: Automation API
 
@@ -1548,23 +1548,27 @@ Acceptance:
 
 Discoveries:
 
-- MP-023/D1:
+- MP-023/D1: Local Management API belongs inside Automation API as a contract over product modules, not as a separate side API or carrier-facing shortcut.
+- MP-023/D2: Durable resources need explicit owners, scopes, persistence datasets, sensitive fields, and audit categories before a concrete local server can be implemented safely.
 
 Iterations:
 
-- MP-023/I1:
+- MP-023/I1: Added Local Management API contract metadata for namespace, request ID, local token header, structured errors, token scopes, idempotency, compatibility, resources, and endpoints.
+- MP-023/I2: Added bounded resources for profiles, fingerprints, fingerprint templates, browser storage, proxies, runtime settings, diagnostics, launch logs, and audit events.
+- MP-023/I3: Added structured Automation API error responses and tests for resource coverage, metadata, shared module routing, and no Browser Carrier shortcuts.
 
 Risks:
 
-- MP-023/R1: Local API can become a bypass around product modules if endpoint convenience outruns module contracts.
+- MP-023/R1: Local API can become a bypass around product modules if endpoint convenience outruns module contracts. Current contract mitigates this by recording route-through modules and refusing raw carrier actions.
 
 Validation:
 
-- MP-023/V1:
+- MP-023/V1: Passed. `npm test` validates Local Management API contract shape, durable resource coverage, request/auth/error/idempotency/compatibility metadata, shared Desktop UI and Automation API behavior, no Browser Carrier shortcuts, backlog closeout rules, and existing module boundary tests.
 
 Follow-up Tasks:
 
-- MP-023/F1:
+- MP-023/F1: Future concrete local server work must implement this contract behind Automation API without duplicating product module logic.
+- MP-023/F2: Desktop UI should consume API projections derived from this contract rather than owning product behavior.
 
 Related Architecture Docs:
 
@@ -1574,7 +1578,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(automation): establish management api baseline MP-023`
 
 ### MP-024 Establish Desktop UI foundation
 

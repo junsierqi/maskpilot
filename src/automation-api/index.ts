@@ -8,6 +8,8 @@ export type AutomationApiRisk = "low" | "medium" | "high";
 export type AutomationApiMethod = "GET" | "POST" | "PATCH" | "DELETE";
 export type AutomationApiScope =
   | "discovery:read"
+  | "management:read"
+  | "management:write"
   | "profile:read"
   | "profile:write"
   | "fingerprint:read"
@@ -21,9 +23,24 @@ export type AutomationApiScope =
 export type AutomationModuleRoute =
   | "Profile Core"
   | "Fingerprint Core"
+  | "Browser Storage"
+  | "Proxy Core"
+  | "Runtime Settings"
   | "Browser Bridge"
   | "Diagnostics Center"
+  | "Persistence Infrastructure"
   | "Desktop UI";
+
+export type LocalManagementResourceId =
+  | "profiles"
+  | "fingerprints"
+  | "fingerprintTemplates"
+  | "browserStorage"
+  | "proxies"
+  | "runtimeSettings"
+  | "diagnostics"
+  | "launchLogs"
+  | "auditEvents";
 
 export interface JsonObjectSchema {
   readonly type: "object";
@@ -56,7 +73,17 @@ export interface AutomationApiOperation {
 }
 
 export interface AutomationAuditPolicy {
-  readonly category: "profile" | "fingerprint" | "launch" | "diagnostics" | "browser-control" | "agent";
+  readonly category:
+    | "profile"
+    | "fingerprint"
+    | "launch"
+    | "diagnostics"
+    | "browser-control"
+    | "agent"
+    | "storage"
+    | "proxy"
+    | "settings"
+    | "audit";
   readonly action: string;
   readonly required: true;
   readonly redactFields: readonly string[];
@@ -82,6 +109,7 @@ export interface AutomationApiCapabilities {
   };
   readonly operations: readonly AutomationApiOperation[];
   readonly agentTools: readonly AgentToolDefinition[];
+  readonly localManagementApi: LocalManagementApiContract;
 }
 
 export type AgentToolName =
@@ -113,6 +141,58 @@ export interface AutomationError {
   readonly details?: Readonly<Record<string, unknown>>;
 }
 
+export interface AutomationErrorResponse {
+  readonly error: AutomationError & {
+    readonly status: number;
+    readonly requestId: string;
+  };
+  readonly message: string;
+  readonly requestId: string;
+}
+
+export interface LocalManagementResourceBoundary {
+  readonly id: LocalManagementResourceId;
+  readonly owner: AutomationModuleRoute;
+  readonly path: string;
+  readonly primaryKey: string;
+  readonly scopes: {
+    readonly read: AutomationApiScope;
+    readonly write?: AutomationApiScope;
+  };
+  readonly persistenceDataset?: string;
+  readonly sensitiveFields: readonly string[];
+  readonly auditCategory: AutomationAuditPolicy["category"];
+}
+
+export interface LocalManagementApiContract {
+  readonly namespace: typeof AUTOMATION_API_NAMESPACE;
+  readonly requestIdHeader: "x-maskpilot-request-id";
+  readonly tokenHeader: "x-maskpilot-token";
+  readonly errorModel: "structured-json";
+  readonly tokenScopeModel: "coarse-grained-local-token-scopes";
+  readonly idempotency: {
+    readonly header: "Idempotency-Key";
+    readonly replayHeader: "x-maskpilot-idempotency-replay";
+    readonly conflictStatus: 409;
+    readonly operations: readonly string[];
+  };
+  readonly compatibility: {
+    readonly breakingChangesRequireNamespaceChange: true;
+    readonly additiveFieldsAllowed: true;
+    readonly rawCarrierActionsExposed: false;
+  };
+  readonly resources: readonly LocalManagementResourceBoundary[];
+  readonly endpoints: readonly {
+    readonly method: AutomationApiMethod;
+    readonly path: string;
+    readonly resource: LocalManagementResourceId;
+    readonly operationId: string;
+    readonly scopes: readonly AutomationApiScope[];
+    readonly routeThrough: readonly AutomationModuleRoute[];
+    readonly audit: AutomationAuditPolicy;
+  }[];
+}
+
 export interface AutomationAuditRecord {
   readonly id: string;
   readonly operationId: string;
@@ -142,6 +222,8 @@ export function buildAutomationApiCapabilities(): AutomationApiCapabilities {
     },
     scopes: [
       "discovery:read",
+      "management:read",
+      "management:write",
       "profile:read",
       "profile:write",
       "fingerprint:read",
@@ -155,10 +237,21 @@ export function buildAutomationApiCapabilities(): AutomationApiCapabilities {
     sharedBehaviorBoundary: {
       desktopUi: "renders-api-projections",
       automationApi: "routes-through-product-modules",
-      modules: ["Profile Core", "Fingerprint Core", "Browser Bridge", "Diagnostics Center", "Desktop UI"]
+      modules: [
+        "Profile Core",
+        "Fingerprint Core",
+        "Browser Storage",
+        "Proxy Core",
+        "Runtime Settings",
+        "Browser Bridge",
+        "Diagnostics Center",
+        "Persistence Infrastructure",
+        "Desktop UI"
+      ]
     },
     operations,
-    agentTools: buildAgentToolDefinitions()
+    agentTools: buildAgentToolDefinitions(),
+    localManagementApi: buildLocalManagementApiContract()
   };
 }
 
@@ -308,6 +401,64 @@ export function createAutomationAuditRecord(input: {
   };
 }
 
+export function buildLocalManagementApiContract(): LocalManagementApiContract {
+  const resources = buildLocalManagementResources();
+
+  return {
+    namespace: AUTOMATION_API_NAMESPACE,
+    requestIdHeader: "x-maskpilot-request-id",
+    tokenHeader: "x-maskpilot-token",
+    errorModel: "structured-json",
+    tokenScopeModel: "coarse-grained-local-token-scopes",
+    idempotency: {
+      header: "Idempotency-Key",
+      replayHeader: "x-maskpilot-idempotency-replay",
+      conflictStatus: 409,
+      operations: ["profile.create", "fingerprint.update", "diagnostics.run", "profile.launch"]
+    },
+    compatibility: {
+      breakingChangesRequireNamespaceChange: true,
+      additiveFieldsAllowed: true,
+      rawCarrierActionsExposed: false
+    },
+    resources,
+    endpoints: [
+      managementEndpoint("GET", "/profiles", "profiles", "profile.list", ["management:read", "profile:read"], ["Profile Core"], "profile", "profile.list"),
+      managementEndpoint("POST", "/profiles", "profiles", "profile.create", ["management:write", "profile:write"], ["Profile Core"], "profile", "profile.create"),
+      managementEndpoint("GET", "/fingerprints", "fingerprints", "fingerprint.list", ["management:read", "fingerprint:read"], ["Fingerprint Core"], "fingerprint", "fingerprint.list"),
+      managementEndpoint("PATCH", "/fingerprints/{fingerprintId}", "fingerprints", "fingerprint.update", ["management:write", "fingerprint:write"], ["Fingerprint Core"], "fingerprint", "fingerprint.update"),
+      managementEndpoint("GET", "/fingerprint-templates", "fingerprintTemplates", "fingerprintTemplate.list", ["management:read", "fingerprint:read"], ["Fingerprint Core"], "fingerprint", "fingerprint_template.list"),
+      managementEndpoint("GET", "/browser-storage/{browserStorageId}", "browserStorage", "browserStorage.read", ["management:read"], ["Browser Storage"], "storage", "browser_storage.read"),
+      managementEndpoint("GET", "/proxies", "proxies", "proxy.list", ["management:read"], ["Proxy Core"], "proxy", "proxy.list"),
+      managementEndpoint("POST", "/proxies", "proxies", "proxy.create", ["management:write"], ["Proxy Core"], "proxy", "proxy.create"),
+      managementEndpoint("GET", "/runtime-settings", "runtimeSettings", "runtimeSettings.list", ["management:read"], ["Runtime Settings"], "settings", "runtime_settings.list"),
+      managementEndpoint("GET", "/profiles/{profileId}/diagnostics", "diagnostics", "diagnostics.read", ["management:read", "diagnostics:read"], ["Diagnostics Center"], "diagnostics", "diagnostics.read"),
+      managementEndpoint("GET", "/profiles/{profileId}/launch-logs", "launchLogs", "launchLog.list", ["management:read"], ["Profile Core", "Persistence Infrastructure"], "launch", "launch_log.list"),
+      managementEndpoint("GET", "/profiles/{profileId}/audit-events", "auditEvents", "auditEvent.list", ["management:read"], ["Persistence Infrastructure"], "audit", "audit_event.list")
+    ]
+  };
+}
+
+export function createAutomationErrorResponse(input: {
+  readonly code: AutomationError["code"];
+  readonly message: string;
+  readonly status: number;
+  readonly requestId: string;
+  readonly details?: Readonly<Record<string, unknown>>;
+}): AutomationErrorResponse {
+  return {
+    error: {
+      code: input.code,
+      message: input.message,
+      status: input.status,
+      requestId: input.requestId,
+      details: input.details
+    },
+    message: input.message,
+    requestId: input.requestId
+  };
+}
+
 function operation(input: Omit<AutomationApiOperation, "status">): AutomationApiOperation {
   return {
     ...input,
@@ -342,6 +493,72 @@ function auditPolicy(
     action,
     required: true,
     redactFields
+  };
+}
+
+function buildLocalManagementResources(): readonly LocalManagementResourceBoundary[] {
+  return [
+    resourceBoundary("profiles", "Profile Core", "/profiles", "id", "profile:read", "profile:write", "profiles", ["references.proxyId", "notes"], "profile"),
+    resourceBoundary("fingerprints", "Fingerprint Core", "/fingerprints", "id", "fingerprint:read", "fingerprint:write", "fingerprints", [], "fingerprint"),
+    resourceBoundary("fingerprintTemplates", "Fingerprint Core", "/fingerprint-templates", "id", "fingerprint:read", undefined, "fingerprints", [], "fingerprint"),
+    resourceBoundary("browserStorage", "Browser Storage", "/browser-storage", "id", "management:read", "management:write", "browserStorage", ["cookies.value", "sessionData.value"], "storage"),
+    resourceBoundary("proxies", "Proxy Core", "/proxies", "id", "management:read", "management:write", "proxies", ["credentials.password"], "proxy"),
+    resourceBoundary("runtimeSettings", "Runtime Settings", "/runtime-settings", "id", "management:read", "management:write", "runtimeSettings", ["paths.executablePath", "paths.userDataRoot"], "settings"),
+    resourceBoundary("diagnostics", "Diagnostics Center", "/diagnostics", "id", "diagnostics:read", "diagnostics:run", "diagnosticReports", ["network", "cookies"], "diagnostics"),
+    resourceBoundary("launchLogs", "Profile Core", "/launch-logs", "id", "management:read", undefined, "launchLogs", ["runtime.userDataDir"], "launch"),
+    resourceBoundary("auditEvents", "Persistence Infrastructure", "/audit-events", "id", "management:read", undefined, "auditEvents", ["payload"], "audit")
+  ];
+}
+
+function resourceBoundary(
+  id: LocalManagementResourceId,
+  owner: AutomationModuleRoute,
+  path: string,
+  primaryKey: string,
+  readScope: AutomationApiScope,
+  writeScope: AutomationApiScope | undefined,
+  persistenceDataset: string,
+  sensitiveFields: readonly string[],
+  auditCategory: LocalManagementResourceBoundary["auditCategory"]
+): LocalManagementResourceBoundary {
+  return {
+    id,
+    owner,
+    path: `${AUTOMATION_API_NAMESPACE}${path}`,
+    primaryKey,
+    scopes: {
+      read: readScope,
+      write: writeScope
+    },
+    persistenceDataset,
+    sensitiveFields,
+    auditCategory
+  };
+}
+
+function managementEndpoint(
+  method: AutomationApiMethod,
+  path: string,
+  resource: LocalManagementResourceId,
+  operationId: string,
+  scopes: readonly AutomationApiScope[],
+  routeThrough: readonly AutomationModuleRoute[],
+  category: AutomationAuditPolicy["category"],
+  action: string
+): LocalManagementApiContract["endpoints"][number] {
+  return {
+    method,
+    path: `${AUTOMATION_API_NAMESPACE}${path}`,
+    resource,
+    operationId,
+    scopes,
+    routeThrough,
+    audit: {
+      category,
+      action,
+      required: true,
+      redactFields: []
+    }
   };
 }
 

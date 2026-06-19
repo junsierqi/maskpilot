@@ -1,21 +1,28 @@
 import {
   buildAgentToolDefinitions,
   buildAutomationApiCapabilities,
+  buildLocalManagementApiContract,
   buildAutomationApiOperations,
+  createAutomationErrorResponse,
   createAutomationAuditRecord,
   type AgentToolDefinition,
   type AutomationApiCapabilities,
   type AutomationApiOperation,
-  type AutomationAuditRecord
+  type AutomationAuditRecord,
+  type AutomationErrorResponse,
+  type LocalManagementApiContract
 } from "../src/automation-api/index.js";
 
 const capabilities = buildAutomationApiCapabilities();
 const operations = buildAutomationApiOperations();
 const agentTools = buildAgentToolDefinitions();
+const localManagementApi = buildLocalManagementApiContract();
 
 capabilities satisfies AutomationApiCapabilities;
 operations satisfies readonly AutomationApiOperation[];
 agentTools satisfies readonly AgentToolDefinition[];
+localManagementApi satisfies LocalManagementApiContract;
+capabilities.localManagementApi satisfies LocalManagementApiContract;
 
 const launchOperation = operations.find((operation) => operation.id === "profile.launch");
 
@@ -32,3 +39,12 @@ const auditRecord = createAutomationAuditRecord({
 });
 
 auditRecord satisfies AutomationAuditRecord;
+
+const errorResponse = createAutomationErrorResponse({
+  code: "MP_AUTOMATION_FORBIDDEN",
+  message: "Forbidden.",
+  status: 403,
+  requestId: "request-1"
+});
+
+errorResponse satisfies AutomationErrorResponse;
