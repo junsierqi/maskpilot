@@ -229,11 +229,14 @@ Supported carrier kinds:
 
 Supported baseline surfaces:
 
-- Identity Bridge: `navigator.userAgent`, `navigator.userAgentData`.
+- Identity Bridge: `navigator.userAgent`, `navigator.userAgentData`, `navigator.platform`.
 - Locale/Time Bridge: `navigator.languages`, `Intl.DateTimeFormat`.
 - Config Bridge: `screen`.
-- Graphics Bridge: `webgl`.
-- Capability Bridge: `plugins`, `mediaDevices`.
+- Capability Bridge: `navigator.hardwareConcurrency`, `navigator.deviceMemory`.
+- Graphics Bridge: WebGL, WebGPU API presence, canvas readback or encoding hash, and OfflineAudioContext hash.
+- Font/Text Bridge: ClientRects and DOMRect metrics.
+- Capability Bridge: plugins, PDF viewer exposure, media devices, speech voices, high-signal API presence, and permissions API state.
+- Network Identity Bridge: local port guard behavior.
 - Context Propagation Bridge: runtime propagation markers.
 
 Context coverage classification:
@@ -244,6 +247,17 @@ Context coverage classification:
 - Shared worker: evidence-gated.
 - Service worker: evidence-gated.
 - Worklet: evidence-gated.
+- Capability-only: evidence-gated capability checks that are not tied to a stable DOM context.
+
+Payloads must be derived from Browser Bridge `CarrierRequirement` records and include:
+
+- Requirement ID.
+- Bridge group.
+- Observable.
+- Sanitized expected value.
+- Context coverage labels.
+- Coverage status: supported, evidence-required, or unsupported.
+- Evidence gate.
 
 Runtime script carrier output must contain browser-observable values only. It must redact password, token, secret, and cookie-like fields before emitting carrier results or diagnostics payloads.
 

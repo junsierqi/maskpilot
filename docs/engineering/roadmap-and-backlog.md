@@ -3145,7 +3145,7 @@ Related Commits:
 
 ### MP-048 Expand runtime script carrier baseline
 
-Status: Proposed
+Status: Done
 
 Primary Module: Browser Carriers
 
@@ -3173,23 +3173,31 @@ Acceptance:
 
 Discoveries:
 
-- MP-048/D1:
+- MP-048/D1: Runtime script carrier can cover more current desktop surfaces by matching Browser Bridge `CarrierRequirement.id` and diagnostics observable without importing product modules.
+- MP-048/D2: WebGPU runtime script coverage should stay `unsupported` in the manifest baseline even when Bridge can plan a hook category, because runtime evidence and stable payload behavior are not established yet.
+- MP-048/D3: Capability-only context is useful for browser capability checks that are not tied to a stable DOM execution context.
 
 Iterations:
 
-- MP-048/I1:
+- MP-048/I1: Expanded runtime script context labels with `capability-only`.
+- MP-048/I2: Added requirement ID matching, coverage status, and evidence gate metadata to runtime script surfaces and payloads.
+- MP-048/I3: Expanded the runtime script manifest for identity, language/time, screen/DPR, hardware, WebGL, WebGPU, canvas/audio, ClientRects, plugins/PDF, media devices, speech, permissions, high-signal APIs, port guard, and context propagation.
+- MP-048/I4: Updated Browser Carriers tests for surface coverage, context labels, payload derivation from `CarrierRequirement`, sanitization, and no product-module imports.
+- MP-048/I5: Updated the Browser Bridge architecture reference with the expanded runtime script baseline and payload contract.
 
 Risks:
 
 - MP-048/R1: Runtime hook coverage can be mistaken for native browser coverage if context and evidence gates are not explicit.
+- MP-048/R2: Runtime script payload coverage still does not prove browser acceptance. MP-049 must compare planned, carrier, observed, and operational evidence before behavior can pass.
 
 Validation:
 
-- MP-048/V1:
+- MP-048/V1: Passed. `npm test` validates runtime script manifest coverage, context classification, coverage status and evidence gate metadata, payload derivation from Browser Bridge requirements, redaction, no product-module imports, and existing repository tests.
 
 Follow-up Tasks:
 
-- MP-048/F1:
+- MP-048/F1: MP-049 should define browser observation probes and comparison rules for the expanded carrier payload surfaces.
+- MP-048/F2: A later Runtime Adapter task should connect concrete early-script installation to the expanded runtime script payload contract.
 
 Related Architecture Docs:
 
@@ -3197,7 +3205,7 @@ Related Architecture Docs:
 
 Related Commits:
 
-- pending
+- `feat(browser-carriers): expand runtime script baseline MP-048`
 
 ### MP-049 Add browser observation diagnostics probes
 

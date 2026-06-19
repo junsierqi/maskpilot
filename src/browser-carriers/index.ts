@@ -9,7 +9,8 @@ export type RuntimeScriptContext =
   | "worker"
   | "shared-worker"
   | "service-worker"
-  | "worklet";
+  | "worklet"
+  | "capability-only";
 export type RuntimeScriptCoverageStatus = "supported" | "evidence-required" | "unsupported";
 export type ChromiumPatchVerificationKind = "local-unit" | "chromium-build" | "runtime-evidence";
 export type ChromiumPatchVerificationStatus = "passed" | "failed" | "unverified";
@@ -60,6 +61,7 @@ export interface RuntimeScriptSurface {
   readonly contexts: readonly RuntimeScriptContext[];
   readonly coverageStatus: RuntimeScriptCoverageStatus;
   readonly evidenceGate: string;
+  readonly requirementIds: readonly string[];
 }
 
 export interface RuntimeScriptManifest {
@@ -79,6 +81,8 @@ export interface RuntimeScriptPayload {
   readonly observable: string;
   readonly expectedValue: unknown;
   readonly contexts: readonly RuntimeScriptContext[];
+  readonly coverageStatus: RuntimeScriptCoverageStatus;
+  readonly evidenceGate: string;
 }
 
 export interface CarrierExecutionContext {
@@ -171,15 +175,27 @@ export function buildFingerprintRuntimeScriptManifest(): RuntimeScriptManifest {
     id: "fingerprint-runtime-script",
     supportedCarrierKinds: ["hook", "inject"],
     surfaces: [
-      runtimeSurface("Identity Bridge", "navigator.userAgent", ["page", "iframe", "worker", "shared-worker"], "evidence-required"),
-      runtimeSurface("Identity Bridge", "navigator.userAgentData", ["page", "iframe", "worker", "shared-worker"], "evidence-required"),
-      runtimeSurface("Locale/Time Bridge", "navigator.languages", ["page", "iframe", "worker", "shared-worker"], "evidence-required"),
-      runtimeSurface("Locale/Time Bridge", "Intl.DateTimeFormat", ["page", "iframe", "worker", "shared-worker"], "evidence-required"),
-      runtimeSurface("Config Bridge", "screen", ["page", "iframe"], "supported"),
-      runtimeSurface("Graphics Bridge", "webgl", ["page", "iframe", "worker"], "evidence-required"),
-      runtimeSurface("Capability Bridge", "plugins", ["page", "iframe"], "supported"),
-      runtimeSurface("Capability Bridge", "mediaDevices", ["page", "iframe"], "evidence-required"),
-      runtimeSurface("Context Propagation Bridge", "runtimePropagation", ["worker", "shared-worker", "service-worker", "worklet"], "evidence-required")
+      runtimeSurface("Identity Bridge", "navigator.userAgent", ["page", "iframe", "worker", "shared-worker"], "evidence-required", ["identity.userAgent"]),
+      runtimeSurface("Identity Bridge", "navigator.userAgentData", ["page", "iframe", "worker", "shared-worker"], "evidence-required", ["identity.clientHintsPlatform"]),
+      runtimeSurface("Identity Bridge", "navigator.platform", ["page", "iframe", "worker", "shared-worker"], "evidence-required", ["identity.platform"]),
+      runtimeSurface("Locale/Time Bridge", "navigator.languages", ["page", "iframe", "worker", "shared-worker"], "evidence-required", ["locale.languages"]),
+      runtimeSurface("Locale/Time Bridge", "Intl.DateTimeFormat", ["page", "iframe", "worker", "shared-worker"], "evidence-required", ["locale.timezone"]),
+      runtimeSurface("Config Bridge", "screen", ["page", "iframe"], "supported", ["display.viewport"]),
+      runtimeSurface("Capability Bridge", "navigator.hardwareConcurrency", ["page", "iframe", "worker", "shared-worker"], "evidence-required", ["hardware.concurrency"]),
+      runtimeSurface("Capability Bridge", "navigator.deviceMemory", ["page", "iframe", "worker", "shared-worker"], "evidence-required", ["hardware.deviceMemory"]),
+      runtimeSurface("Graphics Bridge", "WebGL vendor and renderer", ["page", "iframe", "worker"], "evidence-required", ["graphics.webgl"]),
+      runtimeSurface("Graphics Bridge", "canvas readback and encoding hash", ["page", "iframe", "worker"], "evidence-required", ["graphics.canvasNoise"]),
+      runtimeSurface("Graphics Bridge", "OfflineAudioContext hash", ["page", "iframe", "worker"], "evidence-required", ["graphics.audioNoise"]),
+      runtimeSurface("Graphics Bridge", "WebGPU API presence and adapter availability", ["page", "iframe", "worker"], "unsupported", ["graphics.webgpu"]),
+      runtimeSurface("Font/Text Bridge", "Element DOMRect and Range DOMRect", ["page", "iframe"], "evidence-required", ["fontText.clientRects"]),
+      runtimeSurface("Capability Bridge", "navigator.plugins", ["page", "iframe"], "supported", ["media.plugins"]),
+      runtimeSurface("Capability Bridge", "PDF viewer exposure", ["page", "iframe", "capability-only"], "evidence-required", ["media.pdfViewer"]),
+      runtimeSurface("Capability Bridge", "navigator.mediaDevices.enumerateDevices", ["page", "iframe"], "evidence-required", ["media.mediaDevices"]),
+      runtimeSurface("Capability Bridge", "speechSynthesis.getVoices", ["page", "iframe"], "evidence-required", ["media.speechVoices"]),
+      runtimeSurface("Capability Bridge", "high-signal API presence", ["page", "iframe", "worker", "capability-only"], "evidence-required", ["media.highSignalApis"]),
+      runtimeSurface("Capability Bridge", "permissions API state", ["page", "iframe", "capability-only"], "evidence-required", ["capabilities.permissions"]),
+      runtimeSurface("Network Identity Bridge", "localhost port probe behavior", ["page", "iframe"], "evidence-required", ["network.portGuard"]),
+      runtimeSurface("Context Propagation Bridge", "runtimePropagation", ["worker", "shared-worker", "service-worker", "worklet"], "evidence-required", ["context.propagation"])
     ],
     outputPolicy: {
       browserObservableOnly: true,
@@ -197,7 +213,9 @@ export function createRuntimeScriptPayload(requirement: CarrierRequirement): Run
     bridgeGroup: requirement.bridgeGroup,
     observable: requirement.diagnostic.observable,
     expectedValue: sanitizeRuntimeScriptValue(requirement.expectedValue),
-    contexts: surface?.contexts ?? ["page"]
+    contexts: surface?.contexts ?? ["page"],
+    coverageStatus: surface?.coverageStatus ?? "unsupported",
+    evidenceGate: surface?.evidenceGate ?? "Runtime script carrier has no declared surface for this requirement."
   };
 }
 
@@ -345,17 +363,21 @@ function runtimeSurface(
   bridgeGroup: string,
   observable: string,
   contexts: readonly RuntimeScriptContext[],
-  coverageStatus: RuntimeScriptCoverageStatus
+  coverageStatus: RuntimeScriptCoverageStatus,
+  requirementIds: readonly string[] = []
 ): RuntimeScriptSurface {
   return {
     bridgeGroup,
     observable,
     contexts,
     coverageStatus,
+    requirementIds,
     evidenceGate:
       coverageStatus === "supported"
         ? "Carrier result must be paired with browser observation."
-        : "Carrier result is not sufficient until this context has browser evidence."
+        : coverageStatus === "evidence-required"
+          ? "Carrier result is not sufficient until this context has browser evidence."
+          : "Runtime script carrier does not claim this surface yet."
   };
 }
 
@@ -366,7 +388,8 @@ function findRuntimeSurface(
   return manifest.surfaces.find(
     (surface) =>
       surface.bridgeGroup === requirement.bridgeGroup &&
-      (surface.observable === requirement.diagnostic.observable ||
+      (surface.requirementIds.includes(requirement.id) ||
+        surface.observable === requirement.diagnostic.observable ||
         requirement.diagnostic.observable.startsWith(surface.observable))
   );
 }
