@@ -35,6 +35,7 @@ import {
   createInMemoryProxyRepository,
   createProxyManagementService,
   toProxyBridgeInput,
+  type ProxyCheckerPort,
   type ProxyManagementService,
   type ProxyOperationRecord
 } from "../proxy-core/index.js";
@@ -101,6 +102,7 @@ export function createMaskPilotApplication(input: {
     readonly fingerprint: Fingerprint;
     readonly runtimeSettings: RuntimeSettings;
   }) => Promise<string | undefined>;
+  readonly proxyChecker?: ProxyCheckerPort;
 } = {}): MaskPilotApplication {
   const now = input.now ?? (() => new Date());
   const profilesRepository = createInMemoryProfileRepository();
@@ -112,6 +114,7 @@ export function createMaskPilotApplication(input: {
   const proxyRepository = createInMemoryProxyRepository();
   const proxies = createProxyManagementService({
     repository: proxyRepository,
+    checker: input.proxyChecker,
     operations: {
       async record(operation) {
         proxyOperations.push(operation);

@@ -23,7 +23,9 @@ export type DesktopActionId =
   | "fingerprint.edit"
   | "proxy.create"
   | "proxy.edit"
+  | "proxy.delete"
   | "proxy.check"
+  | "proxy.batchCheck"
   | "browserStorage.importCookies"
   | "browserStorage.exportCookies"
   | "browserStorage.clear"
@@ -174,7 +176,7 @@ function buildDesktopViews(): readonly DesktopViewModel[] {
   return [
     view("profiles", "ui.views.profiles", "profiles", ["profile.create"]),
     view("fingerprints", "ui.views.fingerprints", "fingerprints", ["fingerprint.edit"], "ui.empty.fingerprints"),
-    view("proxies", "ui.views.proxies", "proxies", ["proxy.create", "proxy.edit", "proxy.check"]),
+    view("proxies", "ui.views.proxies", "proxies", ["proxy.create", "proxy.batchCheck"]),
     view("browserStorage", "ui.views.browserStorage", "browserStorage", ["browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"]),
     view("diagnostics", "ui.views.diagnostics", "diagnostics", ["diagnostics.export", "diagnostics.compare"]),
     view("settings", "ui.views.settings", "runtimeSettings", ["settings.update"]),
@@ -193,7 +195,9 @@ function buildDesktopActions(capabilities: AutomationApiCapabilities): readonly 
     action(capabilities, "fingerprint.edit", "ui.actions.fingerprint.edit", "edit", "fingerprint.update", "fingerprints", true),
     action(capabilities, "proxy.create", "ui.actions.proxy.create", "plus", "proxy.create", "proxies", false),
     action(capabilities, "proxy.edit", "ui.actions.proxy.edit", "edit", "proxy.update", "proxies", true),
-    action(capabilities, "proxy.check", "ui.actions.proxy.check", "shield-check", undefined, "proxies", true),
+    action(capabilities, "proxy.delete", "ui.actions.proxy.delete", "trash", "proxy.delete", "proxies", true),
+    action(capabilities, "proxy.check", "ui.actions.proxy.check", "shield-check", "proxy.check", "proxies", true),
+    action(capabilities, "proxy.batchCheck", "ui.actions.proxy.batchCheck", "shield-check", "proxy.check", "proxies", true),
     action(capabilities, "browserStorage.importCookies", "ui.actions.browserStorage.importCookies", "upload", undefined, "browserStorage", true),
     action(capabilities, "browserStorage.exportCookies", "ui.actions.browserStorage.exportCookies", "download", undefined, "browserStorage", true),
     action(capabilities, "browserStorage.clear", "ui.actions.browserStorage.clear", "trash", undefined, "browserStorage", true),

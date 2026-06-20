@@ -17,6 +17,7 @@ test("proxy core defines a management service over repository and checker ports"
     "proxy.update",
     "proxy.delete",
     "proxy.check",
+    "exitIp",
     "profile.proxy.bind",
     "profile.proxy.unbind"
   ];
@@ -29,6 +30,7 @@ test("proxy core defines a management service over repository and checker ports"
 test("proxy core keeps public proxy output redacted and audit-ready", () => {
   assert.equal(source.includes("hasPassword"), true);
   assert.equal(source.includes("credentials.password"), true);
+  assert.equal(source.includes("exitIp: lastCheck.exitIp"), true);
   assert.equal(source.includes("publicProxy"), true);
 });
 

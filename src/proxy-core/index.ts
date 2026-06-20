@@ -47,6 +47,13 @@ export interface PublicProxyConfig {
   readonly username?: string;
   readonly hasPassword: boolean;
   readonly geoHint?: ProxyGeoHint;
+  readonly lastCheck?: {
+    readonly status: ProxyCheckStatus;
+    readonly checkedAt: Date;
+    readonly latencyMs?: number;
+    readonly exitIp?: string;
+    readonly message?: string;
+  };
 }
 
 export interface ProxyProfileBinding {
@@ -241,7 +248,7 @@ export function parseProxyUrl(id: ProxyId, value: string, now = new Date()): Pro
   });
 }
 
-export function toPublicProxyConfig(proxy: ProxyConfig): PublicProxyConfig {
+export function toPublicProxyConfig(proxy: ProxyConfig, lastCheck?: ProxyCheckResult): PublicProxyConfig {
   return {
     id: proxy.id,
     name: proxy.name,
@@ -250,7 +257,16 @@ export function toPublicProxyConfig(proxy: ProxyConfig): PublicProxyConfig {
     port: proxy.port,
     username: proxy.credentials?.username,
     hasPassword: Boolean(proxy.credentials?.password),
-    geoHint: proxy.geoHint
+    geoHint: proxy.geoHint,
+    lastCheck: lastCheck
+      ? {
+          status: lastCheck.status,
+          checkedAt: lastCheck.checkedAt,
+          latencyMs: lastCheck.latencyMs,
+          exitIp: lastCheck.exitIp,
+          message: lastCheck.message
+        }
+      : undefined
   };
 }
 
@@ -362,11 +378,11 @@ export function createProxyManagementService(input: {
     },
     async list() {
       const proxies = await input.repository.list();
-      return proxies.map(toPublicProxyConfig);
+      return Promise.all(proxies.map(async (proxy) => toPublicProxyConfig(proxy, await input.repository.readLastCheck(proxy.id))));
     },
     async read(id) {
       const proxy = await input.repository.read(id);
-      return proxy ? toPublicProxyConfig(proxy) : undefined;
+      return proxy ? toPublicProxyConfig(proxy, await input.repository.readLastCheck(proxy.id)) : undefined;
     },
     async bindProfile(request) {
       await requireProxy(input.repository, request.proxyId);

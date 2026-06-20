@@ -73,7 +73,10 @@ expectRequest("PATCH", "http://maskpilot.test/v1/proxies/proxy-1");
 expect(result.profileToolbarSingleActionsAbsent === true, "Profiles toolbar must not render ambiguous single-profile actions before row selection changes");
 expect(result.profileToolbarSingleActionsStillAbsent === true, "Profiles toolbar must not render ambiguous single-profile actions after row selection changes");
 expect(result.allButtonAudit.proxyCreateDisabled === false, "proxy Create must be enabled because proxy form support exists");
-expect(result.allButtonAudit.proxyCheckDisabled === false, "proxy Check must be enabled because Local API proxy check is wired");
+expect(result.allButtonAudit.proxyBatchCheckDisabledBeforeSelection === true, "proxy Check selected must stay disabled until proxies are explicitly selected");
+expect(result.allButtonAudit.proxyBatchCheckDisabledAfterSelection === false, "proxy Check selected must enable after selecting a checkable proxy");
+expect(result.allButtonAudit.proxyDirectCheckDisabled === true, "direct proxy rows must not enable Check");
+expect(result.allButtonAudit.proxyDeleteVisible === true, "proxy rows must expose row-bound Delete");
 expect(result.allButtonAudit.storageImportDisabled === true, "storage Import must stay disabled until the running Browser Storage runtime path exists");
 expect(result.allButtonAudit.storageExportDisabled === true, "storage Export must stay disabled until the running Browser Storage runtime path exists");
 expect(result.allButtonAudit.storageClearDisabled === true, "storage Clear must stay disabled until the running Browser Storage runtime path exists");
@@ -97,13 +100,30 @@ expect(result.fingerprintCreateSaved === true, "fingerprint New Template must sa
 expect(result.fingerprintCreateVisible === true, "fingerprint New Template must be visible after save and refresh");
 expect(result.drawerCloseControlsConsistent === true, "profile and asset drawers must use the same close control component and accessible name");
 expect(result.storageCookieAddWorked === true, "storage Add Cookie must add an editable cookie row");
-expect(result.storageCookieSaveWorked === true, "storage Save Changes must parse the raw buffer and update rows");
-expect(result.storageCookieDeleteWorked === true, "storage Delete Snapshot must clear local cookie rows");
+expect(result.storageCookieSaveWorked === true, "storage Save Changes must persist edited cookie rows into the active local snapshot");
+expect(result.storageCookieRenameWorked === true, "storage Save Name must rename the active local snapshot");
+expect(result.storageCookieRevertWorked === true, "storage Revert must restore the saved local snapshot");
+expect(result.storageCookieNewWorked === true, "storage New Cookie Snapshot must create and select an empty local snapshot");
+expect(result.storageCookieDeleteWorked === true, "storage Delete Snapshot must remove the active local snapshot and select a remaining snapshot");
+expect(result.storageCookieRawSaveWorked === true, "storage Save Changes must parse edited raw JSON only after the raw buffer changes");
+expect(result.storageCookieRemoveWorked === true, "storage row remove must delete the selected local cookie row");
+expect(result.storageCookieSearchWorked === true, "storage Search must filter cookie rows and show the empty state when nothing matches");
 expect(result.storageRuntimeNoteVisible === true, "storage live runtime actions must show an unavailable reason");
+expect(result.topbarUtilityScoped === true, "topbar must not keep Language or global Refresh as primary utilities");
+expect(result.viewRefreshWorked === true, "active view Refresh must be clickable from the view header");
+expect(result.settingsLanguageVisible === true, "Language must be available from Settings");
+expect(result.statusStripSpecific === true, "status strip must show specific action feedback");
+expect(result.launchAuditSeparated === true, "Launch Logs and Audit must render distinct evidence surfaces");
+expect(result.proxyLayoutImproved === true, "Proxies must show proxy-specific endpoint, usage, and Last check columns");
+expect(result.proxyDirectNotReady === true, "Direct proxy rows must not display as healthy Ready proxy checks");
+expect(result.proxyBatchCheckWorked === true, "proxy Check selected must dispatch check for selected checkable proxies");
+expect(result.proxyCheckStatusUpdated === true, "proxy Check must update visible status and Last check details");
+expect(result.proxyDeleteWorked === true, "proxy row Delete must remove the selected proxy from the rendered list");
 expect(result.proxyCreateOpened === true, "proxy Create must open the proxy drawer");
 expectRequest("POST", "http://maskpilot.test/v1/profiles");
 expectRequest("POST", "http://maskpilot.test/v1/proxies");
 expectRequest("POST", "http://maskpilot.test/v1/proxies/proxy-1/check");
+expectRequest("DELETE", "http://maskpilot.test/v1/proxies/proxy-created");
 expectNoRequest("POST", "http://maskpilot.test/v1/browser-storage/browser-storage-1/import-cookies");
 expectNoRequest("POST", "http://maskpilot.test/v1/browser-storage/browser-storage-1/export-cookies");
 expectNoRequest("POST", "http://maskpilot.test/v1/browser-storage/browser-storage-1/clear");
@@ -166,6 +186,10 @@ function renderHarnessHtml() {
       window.__maskPilotRequests = [];
       window.__maskPilotFingerprints = [
         { id: "fingerprint-1", name: "Windows Chrome 126", status: "ready", updatedAt: "2026-06-19 07:00" }
+      ];
+      window.__maskPilotProxies = [
+        { id: "proxy-1", name: "US West HTTP", status: "ready", type: "http", host: "127.0.0.1", port: 18080, country: "US", region: "CO", city: "Denver", updatedAt: "2026-06-19 07:00" },
+        { id: "proxy-2", name: "Direct browser network", status: "ready", type: "direct", host: "", port: "", updatedAt: "" }
       ];
       window.maskPilotDesktop = {
         getConnection() {
@@ -248,11 +272,54 @@ function renderHarnessHtml() {
             ok: true,
             status: 200,
             json: async () => ({
-              proxies: [
-                { id: "proxy-1", name: "US West HTTP", status: "ready", type: "http", host: "127.0.0.1", port: 18080, updatedAt: "2026-06-19 07:00" }
-              ]
+              proxies: window.__maskPilotProxies
             })
           };
+        }
+        if (method === "POST" && String(url).endsWith("/v1/proxies")) {
+          const body = options?.body ? JSON.parse(String(options.body)) : {};
+          const proxy = body.proxy || {};
+          const created = {
+            id: proxy.id || "proxy-created",
+            name: proxy.name || "Created Proxy",
+            status: "ready",
+            type: proxy.type || "http",
+            host: proxy.host || "127.0.0.1",
+            port: proxy.port || 18080,
+            country: "",
+            region: "",
+            city: "",
+            updatedAt: ""
+          };
+          window.__maskPilotProxies = [created, ...window.__maskPilotProxies];
+          return { ok: true, status: 201, json: async () => ({ proxy: created }) };
+        }
+        if (method === "PATCH" && String(url).includes("/v1/proxies/")) {
+          const id = String(url).split("/v1/proxies/")[1];
+          const body = options?.body ? JSON.parse(String(options.body)) : {};
+          const proxy = body.proxy || {};
+          window.__maskPilotProxies = window.__maskPilotProxies.map((entry) => entry.id === id ? { ...entry, name: proxy.name || entry.name } : entry);
+          return { ok: true, status: 200, json: async () => ({ proxy: window.__maskPilotProxies.find((entry) => entry.id === id) }) };
+        }
+        if (method === "POST" && String(url).includes("/v1/proxies/") && String(url).endsWith("/check")) {
+          const id = String(url).split("/v1/proxies/")[1].replace("/check", "");
+          const checkedAt = "2026-06-20T10:15:00.000Z";
+          const result = {
+            proxyId: id,
+            kind: "exit-ip",
+            status: "passed",
+            checkedAt,
+            latencyMs: 18,
+            exitIp: "144.34.170.68",
+            message: "Exit IP 144.34.170.68 observed through proxy-1."
+          };
+          window.__maskPilotProxies = window.__maskPilotProxies.map((entry) => entry.id === id ? { ...entry, lastCheck: result } : entry);
+          return { ok: true, status: 200, json: async () => ({ result }) };
+        }
+        if (method === "DELETE" && String(url).includes("/v1/proxies/")) {
+          const id = String(url).split("/v1/proxies/")[1];
+          window.__maskPilotProxies = window.__maskPilotProxies.filter((entry) => entry.id !== id);
+          return { ok: true, status: 200, json: async () => ({ proxy: { id, status: "deleted" } }) };
         }
         if (method === "GET" && String(url).endsWith("/v1/browser-storage")) {
           return {
@@ -394,7 +461,9 @@ async function bootstrap() {
         };
         const allButtonAudit = {
           proxyCreateDisabled: await disabledInView("proxies", '[data-action="proxy.create"]'),
-          proxyCheckDisabled: Boolean(query('[data-action="proxy.check"]')?.disabled),
+          proxyBatchCheckDisabledBeforeSelection: Boolean(query('[data-action="proxy.batchCheck"]')?.disabled),
+          proxyDirectCheckDisabled: Boolean(query('[data-inline-row="proxy-2"][data-inline-action="proxy.check"]')?.disabled),
+          proxyDeleteVisible: Boolean(query('[data-inline-row="proxy-1"][data-inline-action="proxy.delete"]')),
           storageImportDisabled: await disabledInView("browserStorage", '[data-action="browserStorage.importCookies"]'),
           storageExportDisabled: Boolean(query('[data-action="browserStorage.exportCookies"]')?.disabled),
           storageClearDisabled: Boolean(query('[data-action="browserStorage.clear"]')?.disabled),
@@ -402,6 +471,11 @@ async function bootstrap() {
           diagnosticsExportDisabled: await disabledInView("diagnostics", '[data-action="diagnostics.export"]'),
           diagnosticsCompareDisabled: Boolean(query('[data-action="diagnostics.compare"]')?.disabled)
         };
+        await click('[data-view-target="proxies"]');
+        await delay(300);
+        await click('[data-proxy-select="proxy-1"]');
+        await delay(100);
+        allButtonAudit.proxyBatchCheckDisabledAfterSelection = Boolean(query('[data-action="proxy.batchCheck"]')?.disabled);
         await click('[data-view-target="profiles"]');
         await delay(300);
         await click('[data-action="profile.create"]');
@@ -475,15 +549,30 @@ async function bootstrap() {
         const fingerprintCreateVisible = Boolean(Array.from(document.querySelectorAll('[data-template-list] .cell-title')).some((entry) => entry.textContent.trim() === "Created Fingerprint"));
         await click('[data-view-target="proxies"]');
         await delay(300);
+        const proxiesText = query('[data-view="proxies"]')?.textContent || '';
+        const proxyLayoutImproved = proxiesText.includes('Endpoint') && proxiesText.includes('Usage') && proxiesText.includes('Last check');
+        const proxyDirectNotReady = proxiesText.includes('No proxy route') && proxiesText.includes('Direct') && !Array.from(document.querySelectorAll('[data-row-id="proxy-2"] .pill')).some((entry) => entry.textContent.trim() === 'Ready');
         await click('[data-action="proxy.create"]');
         await delay(150);
         const proxyCreateOpened = Boolean(query('#asset-drawer.open [data-editor-kind="proxy"]'));
         query('#asset-drawer.open [name="name"]').value = "Created Proxy";
         query('#asset-drawer.open [data-editor-save]').click();
         await delay(300);
-        await click('[data-row-id="proxy-1"]');
-        await click('[data-action="proxy.check"]');
+        await click('[data-proxy-select="proxy-1"]');
+        await delay(100);
+        const proxyCheckRequestsBeforeBatch = window.__maskPilotRequests.filter((request) => request.method === "POST" && request.url === "http://maskpilot.test/v1/proxies/proxy-1/check").length;
+        await click('[data-action="proxy.batchCheck"]');
         await delay(300);
+        const proxyCheckRequestsAfterBatch = window.__maskPilotRequests.filter((request) => request.method === "POST" && request.url === "http://maskpilot.test/v1/proxies/proxy-1/check").length;
+        const proxyBatchCheckWorked = proxyCheckRequestsAfterBatch === proxyCheckRequestsBeforeBatch + 1;
+        await click('[data-inline-row="proxy-created"][data-inline-action="proxy.delete"]');
+        await delay(300);
+        const proxyDeleteWorked = !Boolean(query('[data-row-id="proxy-created"]'));
+        await click('[data-row-id="proxy-1"]');
+        await click('[data-inline-row="proxy-1"][data-inline-action="proxy.check"]');
+        await delay(300);
+        const checkedProxyText = query('[data-view="proxies"]')?.textContent || "";
+        const proxyCheckStatusUpdated = checkedProxyText.includes("Ready") && checkedProxyText.includes("2026-06-20") && checkedProxyText.includes("Exit IP") && checkedProxyText.includes("144.34.170.68");
         await click('[data-view-target="browserStorage"]');
         await delay(300);
         const storageRuntimeNoteVisible = Boolean(query('[data-storage-runtime-note]')?.textContent.trim());
@@ -491,18 +580,67 @@ async function bootstrap() {
         await click('[data-cookie-action="add"]');
         await delay(150);
         const storageCookieAddWorked = document.querySelectorAll('[data-cookie-row]').length === initialCookieRows + 1;
-        const cookieBuffer = query('#cookie-buffer');
-        cookieBuffer.value = JSON.stringify([{ name: "saved", value: "masked", domain: "example.test", path: "/", expires: "session", flags: "HttpOnly" }]);
+        await typeIntoSlowly('[data-cookie-row="0"] input[name="name"]', "draft-cookie");
         await click('[data-cookie-action="save"]');
         await delay(150);
-        const storageCookieSaveWorked = query('[data-cookie-row] input[name="name"]')?.value === "saved";
+        const storageCookieSaveWorked = query('[data-cookie-row="0"] input[name="name"]')?.value === "draft-cookie" && query('#cookie-profile-summary')?.textContent.includes("Local snapshot saved");
+        await typeIntoSlowly('#cookie-set-name', "Renamed Snapshot");
+        await click('[data-cookie-action="rename"]');
+        await delay(150);
+        const storageCookieRenameWorked = query('#cookie-set-select option:checked')?.textContent.includes("Renamed Snapshot");
+        await typeIntoSlowly('[data-cookie-row="0"] input[name="name"]', "unsaved-cookie");
+        await click('[data-cookie-action="revert"]');
+        await delay(150);
+        const storageCookieRevertWorked = query('[data-cookie-row="0"] input[name="name"]')?.value === "draft-cookie";
+        const snapshotCountBeforeNew = query('#cookie-set-select')?.options.length ?? 0;
+        await click('[data-cookie-action="new"]');
+        await delay(150);
+        const storageCookieNewWorked = (query('#cookie-set-select')?.options.length ?? 0) === snapshotCountBeforeNew + 1 && document.querySelectorAll('[data-cookie-row]').length === 0;
         await click('[data-cookie-action="deleteSnapshot"]');
         await delay(150);
-        const storageCookieDeleteWorked = document.querySelectorAll('[data-cookie-row]').length === 0;
+        const storageCookieDeleteWorked = (query('#cookie-set-select')?.options.length ?? 0) === snapshotCountBeforeNew && query('#cookie-set-select option:checked')?.textContent.includes("Renamed Snapshot");
+        const cookieBuffer = query('#cookie-buffer');
+        cookieBuffer.value = JSON.stringify([{ name: "raw-saved", value: "masked", domain: "example.test", path: "/", expires: "session", flags: "HttpOnly" }]);
+        cookieBuffer.dispatchEvent(new Event("input", { bubbles: true }));
+        await click('[data-cookie-action="save"]');
+        await delay(150);
+        const storageCookieRawSaveWorked = document.querySelectorAll('[data-cookie-row]').length === 1 && query('[data-cookie-row="0"] input[name="name"]')?.value === "raw-saved";
+        const search = query('#cookie-search');
+        search.value = "raw-saved";
+        search.dispatchEvent(new Event("input", { bubbles: true }));
+        await delay(150);
+        const searchMatchCount = document.querySelectorAll('[data-cookie-row]').length;
+        const searchAgain = query('#cookie-search');
+        searchAgain.value = "missing-cookie";
+        searchAgain.dispatchEvent(new Event("input", { bubbles: true }));
+        await delay(150);
+        const storageCookieSearchWorked = searchMatchCount === 1 && Boolean(query('[data-cookie-empty]'));
+        const clearSearch = query('#cookie-search');
+        clearSearch.value = "";
+        clearSearch.dispatchEvent(new Event("input", { bubbles: true }));
+        await delay(150);
+        await click('[data-cookie-remove="0"]');
+        await delay(150);
+        const storageCookieRemoveWorked = document.querySelectorAll('[data-cookie-row]').length === 0;
         await click('[data-action="browserStorage.importCookies"]');
         await click('[data-action="browserStorage.exportCookies"]');
         await click('[data-action="browserStorage.clear"]');
         await delay(300);
+        const statusStripSpecific = Boolean(query('.status-strip')?.textContent?.includes('Local snapshot saved'));
+        const topbarUtilityScoped = !Boolean(query('.topbar [data-locale-select]')) && !Boolean(query('.topbar [data-action="ui.refresh"]')) && Boolean(query('.topbar-context'));
+        await click('[data-refresh-view]');
+        await delay(150);
+        const viewRefreshWorked = window.__maskPilotRequests.some((request) => request.method === 'GET' && request.url === 'http://maskpilot.test/v1/browser-storage');
+        await click('[data-view-target="settings"]');
+        await delay(150);
+        const settingsLanguageVisible = Boolean(query('[data-view="settings"] [data-locale-select]'));
+        await click('[data-view-target="logs"]');
+        await delay(150);
+        const launchText = query('[data-view="logs"]')?.textContent || '';
+        await click('[data-view-target="audit"]');
+        await delay(150);
+        const auditText = query('[data-view="audit"]')?.textContent || '';
+        const launchAuditSeparated = launchText.includes('Runtime launch and stop evidence') && auditText.includes('Controlled Desktop UI and Automation API actions') && !auditText.includes('Runtime launch and stop evidence');
 
         return {
           runningStartExists,
@@ -542,8 +680,24 @@ async function bootstrap() {
           drawerCloseControlsConsistent,
           storageCookieAddWorked,
           storageCookieSaveWorked,
+          storageCookieRenameWorked,
+          storageCookieRevertWorked,
+          storageCookieNewWorked,
           storageCookieDeleteWorked,
+          storageCookieRawSaveWorked,
+          storageCookieRemoveWorked,
+          storageCookieSearchWorked,
           storageRuntimeNoteVisible,
+          topbarUtilityScoped,
+          viewRefreshWorked,
+          settingsLanguageVisible,
+          statusStripSpecific,
+          launchAuditSeparated,
+          proxyLayoutImproved,
+          proxyDirectNotReady,
+          proxyBatchCheckWorked,
+          proxyCheckStatusUpdated,
+          proxyDeleteWorked,
           proxyCreateOpened,
           allButtonAudit,
           requests: window.__maskPilotRequests

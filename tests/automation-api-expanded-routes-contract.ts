@@ -20,6 +20,9 @@ const proxyPort: AutomationProxyPort = {
   async update(proxyId, input) {
     return { proxyId, input };
   },
+  async delete(proxyId) {
+    return { proxyId, status: "deleted" };
+  },
   async check(proxyId, input) {
     return { proxyId, input };
   },
@@ -154,11 +157,18 @@ const proxyUpdate = await service.handle({
   body: { proxy: { name: "Updated Proxy", type: "http", host: "127.0.0.1", port: 18080 } }
 });
 
+const proxyDelete = await service.handle({
+  method: "DELETE",
+  path: "/v1/proxies/proxy-1",
+  headers
+});
+
 for (const [label, response] of [
   ["profile.update", profileUpdate],
   ["fingerprint.list", fingerprintList],
   ["fingerprint.update", fingerprintUpdate],
-  ["proxy.update", proxyUpdate]
+  ["proxy.update", proxyUpdate],
+  ["proxy.delete", proxyDelete]
 ] as const) {
   if (response.status < 200 || response.status >= 300) {
     throw new Error(`${label} route failed with status ${response.status}.`);

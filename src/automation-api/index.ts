@@ -311,6 +311,7 @@ export interface AutomationProxyPort {
   readonly list: () => Promise<unknown>;
   readonly create: (input: unknown) => Promise<unknown>;
   readonly update: (proxyId: string, input: unknown) => Promise<unknown>;
+  readonly delete: (proxyId: string) => Promise<unknown>;
   readonly check: (proxyId: string, input: unknown) => Promise<unknown>;
   readonly bindProfile: (profileId: string, proxyId: string) => Promise<unknown>;
 }
@@ -491,6 +492,18 @@ export function buildAutomationApiOperations(): readonly AutomationApiOperation[
       audit: auditPolicy("fingerprint", "fingerprint.update", [])
     }),
     operation({
+      id: "proxy.create",
+      surface: "management",
+      method: "POST",
+      path: `${AUTOMATION_API_NAMESPACE}/proxies`,
+      scopes: ["management:write"],
+      risk: "medium",
+      routeThrough: ["Proxy Core"],
+      requestSchema: objectSchema({ proxy: objectSchema({}) }),
+      responseSchema: objectSchema({ proxy: objectSchema({ id: stringSchema() }) }),
+      audit: auditPolicy("proxy", "proxy.create", ["credentials.password"])
+    }),
+    operation({
       id: "proxy.update",
       surface: "management",
       method: "PATCH",
@@ -501,6 +514,30 @@ export function buildAutomationApiOperations(): readonly AutomationApiOperation[
       requestSchema: objectSchema({ proxy: objectSchema({}) }),
       responseSchema: objectSchema({ proxy: objectSchema({ id: stringSchema() }) }),
       audit: auditPolicy("proxy", "proxy.update", ["credentials.password"])
+    }),
+    operation({
+      id: "proxy.delete",
+      surface: "management",
+      method: "DELETE",
+      path: `${AUTOMATION_API_NAMESPACE}/proxies/{proxyId}`,
+      scopes: ["management:write"],
+      risk: "medium",
+      routeThrough: ["Proxy Core"],
+      requestSchema: objectSchema({ proxyId: stringSchema() }),
+      responseSchema: objectSchema({ proxy: objectSchema({ id: stringSchema(), status: stringSchema() }) }),
+      audit: auditPolicy("proxy", "proxy.delete", [])
+    }),
+    operation({
+      id: "proxy.check",
+      surface: "management",
+      method: "POST",
+      path: `${AUTOMATION_API_NAMESPACE}/proxies/{proxyId}/check`,
+      scopes: ["management:write"],
+      risk: "medium",
+      routeThrough: ["Proxy Core", "Diagnostics Center"],
+      requestSchema: objectSchema({ proxyId: stringSchema() }),
+      responseSchema: objectSchema({ result: objectSchema({}) }),
+      audit: auditPolicy("proxy", "proxy.check", [])
     }),
     operation({
       id: "profile.launch",
@@ -708,6 +745,7 @@ export function buildLocalManagementApiContract(): LocalManagementApiContract {
       managementEndpoint("GET", "/proxies", "proxies", "proxy.list", ["management:read"], ["Proxy Core"], "proxy", "proxy.list"),
       managementEndpoint("POST", "/proxies", "proxies", "proxy.create", ["management:write"], ["Proxy Core"], "proxy", "proxy.create"),
       managementEndpoint("PATCH", "/proxies/{proxyId}", "proxies", "proxy.update", ["management:write"], ["Proxy Core"], "proxy", "proxy.update"),
+      managementEndpoint("DELETE", "/proxies/{proxyId}", "proxies", "proxy.delete", ["management:write"], ["Proxy Core"], "proxy", "proxy.delete"),
       managementEndpoint("POST", "/proxies/{proxyId}/check", "proxies", "proxy.check", ["management:write"], ["Proxy Core", "Diagnostics Center"], "proxy", "proxy.check"),
       managementEndpoint("POST", "/profiles/{profileId}/proxy", "proxies", "profile.proxy.bind", ["management:write"], ["Profile Core", "Proxy Core"], "proxy", "profile.proxy.bind"),
       managementEndpoint("GET", "/runtime-settings", "runtimeSettings", "runtimeSettings.list", ["management:read"], ["Runtime Settings"], "settings", "runtime_settings.list"),
@@ -1221,6 +1259,16 @@ function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRout
       requiredScopes: ["management:write"],
       handle: async (options, requestInput, responseHeaders) => ok(200, responseHeaders, {
         proxy: await requirePort(options.proxyPort, "Proxy Core").update(proxyUpdate.proxyId, requestInput.body ?? {})
+      })
+    };
+  }
+
+  if (request.method === "DELETE" && proxyUpdate) {
+    return {
+      operationId: "proxy.delete",
+      requiredScopes: ["management:write"],
+      handle: async (options, _requestInput, responseHeaders) => ok(200, responseHeaders, {
+        proxy: await requirePort(options.proxyPort, "Proxy Core").delete(proxyUpdate.proxyId)
       })
     };
   }

@@ -79,6 +79,9 @@ const check = await service.check({
 });
 
 check satisfies ProxyCheckResult;
+check.exitIp satisfies string | undefined;
+const checkedList = await service.list();
+checkedList[0]?.lastCheck?.exitIp satisfies string | undefined;
 
 await service.unbindProfile("profile-1", now);
 operations satisfies ProxyOperationRecord[];

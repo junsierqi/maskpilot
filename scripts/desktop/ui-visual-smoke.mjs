@@ -14,6 +14,7 @@ const screenshotDir = join(runtimeDir, "screenshots");
 const requiredScreenshots = [
   "profiles.png",
   "profile-create.png",
+  "proxies.png",
   "browser-storage.png",
   "fingerprint-editor.png"
 ];
@@ -169,7 +170,7 @@ function renderHarnessHtml() {
         if (method === "GET" && String(url).endsWith("/v1/proxies")) {
           return response({
             proxies: [
-              { id: "proxy-1", name: "US West HTTP", status: "ready", type: "http", host: "127.0.0.1", port: 18080, updatedAt: "2026-06-20 07:00" },
+              { id: "proxy-1", name: "US West HTTP", status: "ready", type: "http", host: "127.0.0.1", port: 18080, country: "US", region: "CO", city: "Denver", updatedAt: "2026-06-20 07:00" },
               { id: "proxy-2", name: "No proxy", status: "ready", type: "direct", host: "", port: "", updatedAt: "2026-06-20 07:00" }
             ]
           });
@@ -246,6 +247,14 @@ async function bootstrap() {
     await capture(window, "profile-create.png");
     textLengths.profileCreate = await visibleTextLength(window);
 
+    await click(window, '[data-editor-close]');
+    await delay(200);
+    await click(window, '[data-view-target="proxies"]');
+    await delay(500);
+    const proxiesVisible = await exists(window, '[data-view-target="proxies"][aria-current="page"]');
+    await capture(window, "proxies.png");
+    textLengths.proxies = await visibleTextLength(window);
+
     await click(window, '[data-view-target="browserStorage"]');
     await delay(500);
     const storageVisible = await exists(window, '[data-view-target="browserStorage"][aria-current="page"]');
@@ -262,6 +271,7 @@ async function bootstrap() {
 
     await writeFile(process.env.MASKPILOT_UI_VISUAL_RESULT, JSON.stringify({
       profileDrawerOpen,
+      proxiesVisible,
       storageVisible,
       fingerprintDrawerOpen,
       textLengths

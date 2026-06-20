@@ -34,7 +34,7 @@ window.MaskPilotDesktopModel = {
   views: [
     { id: "profiles", titleKey: "ui.views.profiles", resource: "profiles", actions: ["profile.create", "profile.batchStart", "profile.batchStop", "profile.batchDiagnose"], emptyKey: "ui.empty.profiles" },
     { id: "fingerprints", titleKey: "ui.views.fingerprints", resource: "fingerprints", actions: ["fingerprint.edit"], emptyKey: "ui.empty.fingerprints" },
-    { id: "proxies", titleKey: "ui.views.proxies", resource: "proxies", actions: ["proxy.create", "proxy.edit", "proxy.check"], emptyKey: "ui.empty.proxies" },
+    { id: "proxies", titleKey: "ui.views.proxies", resource: "proxies", actions: ["proxy.create", "proxy.batchCheck"], emptyKey: "ui.empty.proxies" },
     { id: "browserStorage", titleKey: "ui.views.browserStorage", resource: "browserStorage", actions: ["browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"], emptyKey: "ui.empty.browserStorage" },
     { id: "diagnostics", titleKey: "ui.views.diagnostics", resource: "diagnostics", actions: ["diagnostics.export", "diagnostics.compare"], emptyKey: "ui.empty.diagnostics" },
     { id: "settings", titleKey: "ui.views.settings", resource: "runtimeSettings", actions: ["settings.update"], emptyKey: "ui.empty.settings" },
@@ -53,7 +53,9 @@ window.MaskPilotDesktopModel = {
     { id: "fingerprint.edit", labelKey: "ui.actions.fingerprint.edit", icon: "edit", endpoint: "/v1/fingerprints/{fingerprintId}", method: "PATCH", status: "active", requiresSelection: true, editor: "fingerprint" },
     { id: "proxy.create", labelKey: "ui.actions.proxy.create", icon: "plus", endpoint: "/v1/proxies", method: "POST", status: "active", requiresSelection: false, editor: "proxy" },
     { id: "proxy.edit", labelKey: "ui.actions.proxy.edit", icon: "edit", endpoint: "/v1/proxies/{proxyId}", method: "PATCH", status: "active", requiresSelection: true, editor: "proxy" },
+    { id: "proxy.delete", labelKey: "ui.actions.proxy.delete", icon: "trash", endpoint: "/v1/proxies/{proxyId}", method: "DELETE", status: "active", requiresSelection: true },
     { id: "proxy.check", labelKey: "ui.actions.proxy.check", icon: "shield", endpoint: "/v1/proxies/{proxyId}/check", method: "POST", status: "active", requiresSelection: true },
+    { id: "proxy.batchCheck", labelKey: "ui.actions.proxy.batchCheck", icon: "shield", endpoint: "/v1/proxies/{proxyId}/check", method: "POST", status: "active", requiresSelection: true, batch: true },
     { id: "browserStorage.importCookies", labelKey: "ui.actions.browserStorage.importCookies", icon: "upload", endpoint: "/v1/browser-storage/{browserStorageId}/import-cookies", method: "POST", status: "planned", requiresSelection: true },
     { id: "browserStorage.exportCookies", labelKey: "ui.actions.browserStorage.exportCookies", icon: "download", endpoint: "/v1/browser-storage/{browserStorageId}/export-cookies", method: "POST", status: "planned", requiresSelection: true },
     { id: "browserStorage.clear", labelKey: "ui.actions.browserStorage.clear", icon: "trash", endpoint: "/v1/browser-storage/{browserStorageId}/clear", method: "POST", status: "planned", requiresSelection: true },
@@ -123,7 +125,8 @@ window.MaskPilotDesktopModel = {
       { id: "fingerprint-1", name: "Windows Chrome 126", statusKey: "ui.status.ready", detailKey: "ui.sample.fingerprintDetail", updatedAt: "2026-06-18 20:32" }
     ],
     proxies: [
-      { id: "proxy-1", name: "US West HTTP", statusKey: "ui.status.partial", detailKey: "ui.sample.proxyDetail", updatedAt: "2026-06-18 20:45" }
+      { id: "proxy-1", name: "US West HTTP", statusKey: "ui.status.ready", type: "http", host: "127.0.0.1", port: 18080, country: "US", region: "CO", city: "Denver", detailKey: "ui.sample.proxyDetail", updatedAt: "2026-06-18 20:45" },
+      { id: "proxy-2", name: "Direct browser network", statusKey: "ui.status.unverified", type: "direct", host: "", port: "", country: "", region: "", city: "", detailKey: "ui.sample.proxyDetail", updatedAt: "" }
     ],
     browserStorage: [
       { id: "storage-1", name: "Profile Cookies", statusKey: "ui.status.ready", detailKey: "ui.sample.storageDetail", updatedAt: "2026-06-18 19:50" }
@@ -135,10 +138,10 @@ window.MaskPilotDesktopModel = {
       { id: "settings-1", name: "Chromium Headful", statusKey: "ui.status.ready", detailKey: "ui.sample.settingsDetail", updatedAt: "2026-06-18 18:20" }
     ],
     logs: [
-      { id: "launch-1", name: "Launch profile-1", statusKey: "ui.status.running", detailKey: "ui.sample.logDetail", updatedAt: "2026-06-18 22:41" }
+      { id: "launch-1", profileId: "profile-1", name: "Launch Research Desktop", operation: "launch", statusKey: "ui.status.running", detailKey: "ui.sample.logDetail", updatedAt: "2026-06-18 22:41" }
     ],
     audit: [
-      { id: "audit-1", name: "Agent browser-control", statusKey: "ui.status.partial", detailKey: "ui.sample.auditDetail", updatedAt: "2026-06-18 22:43" }
+      { id: "audit-1", profileId: "profile-1", actor: "Desktop UI / Local API", action: "profile.launch", scope: "profile:profile-1", name: "Profile launch action", statusKey: "ui.status.partial", detailKey: "ui.sample.auditDetail", updatedAt: "2026-06-18 22:43" }
     ]
   }
 };

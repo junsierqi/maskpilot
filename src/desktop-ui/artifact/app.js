@@ -114,6 +114,7 @@
     activeView: "profiles",
     selectedId: "",
     selectedIds: [],
+    selectedIdsView: "profiles",
     pollTimer: undefined,
     pollViewId: "",
     viewStates: Object.fromEntries(model.views.map((view) => [
@@ -126,6 +127,11 @@
     selectedTemplateId: "fingerprint-1",
     selectedCookieMode: "clean",
     activeCookieProfileId: "",
+    activeCookieSnapshotId: "",
+    cookieSnapshotsByProfile: {},
+    cookieDirty: false,
+    cookieBufferDirty: false,
+    cookieSearch: "",
     dirtyEditor: false,
     lastFocusedInvalid: "",
     validationErrors: {},
@@ -154,9 +160,8 @@
     const selectedRow = rows.find((row) => row.id === state.selectedId) ?? rows[0];
 
     state.selectedId = selectedRow?.id ?? "";
-    state.selectedIds = activeView.id === "profiles"
-      ? state.selectedIds.filter((id) => rows.some((row) => row.id === id))
-      : state.selectedId ? [state.selectedId] : [];
+    state.selectedIds = activeSelectedIds(activeView.id).filter((id) => rows.some((row) => row.id === id));
+    state.selectedIdsView = activeView.id;
 
     document.documentElement.lang = state.locale;
     document.title = t("ui.app.title");
@@ -167,6 +172,7 @@
         <main class="workspace">
           ${renderTopbar()}
           ${renderMainViews()}
+          ${renderStatusStrip()}
         </main>
         ${renderProfileDrawer()}
         ${renderAssetDrawer()}
@@ -205,35 +211,42 @@
 
   function renderTopbar() {
     const connection = getLocalApiConnection();
-    const message = state.actionState.messageKey ? t(state.actionState.messageKey) : t("ui.state.actionReady");
+    const activeView = getActiveView();
 
     return `
       <header class="topbar">
+        <div class="topbar-context">
+          <span>${escapeHtml(t("ui.workspace.currentView"))}</span>
+          <strong>${escapeHtml(t(activeView.titleKey))}</strong>
+        </div>
         <div class="connection">
-          <label>
-            <span>${escapeHtml(t("ui.app.api"))}</span>
-            <input id="api-url" value="${escapeHtml(connection?.url || model.api.namespace)}" readonly>
-          </label>
-          <label>
-            <span>${escapeHtml(t("ui.app.request"))}</span>
-            <input id="api-token" value="${escapeHtml(connection?.token ? "connected" : "local")}" readonly>
-          </label>
-          <button class="button secondary" type="button" data-action="ui.refresh">
-            <span class="button-icon">${icon("refresh")}</span>
-            <span>${escapeHtml(t("ui.workspace.refresh"))}</span>
-          </button>
+          <span class="connection-pill" data-kind="${connection?.token ? "connected" : "local"}">${escapeHtml(connection?.token ? t("ui.app.apiConnected") : t("ui.app.apiLocal"))}</span>
+          <code>${escapeHtml(connection?.url || model.api.namespace)}</code>
         </div>
-        <div class="top-actions">
-          <label>
-            <span>${escapeHtml(t("ui.app.locale"))}</span>
-            <select data-locale-select>
-              ${model.supportedLocales.map((locale) => `<option value="${locale}" ${locale === state.locale ? "selected" : ""}>${locale}</option>`).join("")}
-            </select>
-          </label>
-        </div>
-        <div class="status-line" data-kind="${state.actionState.status === "failed" ? "error" : "success"}">${escapeHtml(message)}</div>
       </header>
     `;
+  }
+
+  function renderStatusStrip() {
+    const connection = getLocalApiConnection();
+    return `
+      <footer class="status-strip" data-status="${state.actionState.status === "failed" ? "error" : "ready"}">
+        <div>
+          <span class="status-dot"></span>
+          <span>${escapeHtml(actionStatusText())}</span>
+        </div>
+        <div class="status-strip-meta">
+          <span>${escapeHtml(t("ui.app.api"))}: ${escapeHtml(connection?.token ? t("ui.app.apiConnected") : t("ui.app.apiLocal"))}</span>
+          <span>${escapeHtml(t("ui.app.request"))}: ${escapeHtml(model.api.requestIdHeader)}</span>
+        </div>
+      </footer>
+    `;
+  }
+
+  function actionStatusText() {
+    if (state.actionState.messageText) return state.actionState.messageText;
+    if (state.actionState.messageKey) return t(state.actionState.messageKey);
+    return t("ui.state.ready");
   }
 
   function renderMainViews() {
@@ -257,6 +270,10 @@
           <p>${escapeHtml(t(view.emptyKey))}</p>
         </div>
         <div class="actions">
+          <button class="button secondary view-refresh" type="button" data-refresh-view>
+            <span class="button-icon">${icon("refresh")}</span>
+            <span>${escapeHtml(t("ui.workspace.refresh"))}</span>
+          </button>
           ${view.actions.map((actionId) => renderActionButton(actionId)).join("")}
         </div>
         ${renderStateBanner(viewState)}
@@ -274,10 +291,12 @@
   function renderViewBody(view, viewState) {
     if (view.id === "profiles") return renderProfilesView(viewState.rows);
     if (view.id === "fingerprints") return renderFingerprintsView(view, viewState.rows);
+    if (view.id === "proxies") return renderProxiesView(view, viewState.rows);
     if (view.id === "browserStorage") return renderStorageView(view, viewState.rows);
     if (view.id === "settings") return renderSettingsView(view, viewState.rows);
     if (view.id === "diagnostics") return renderDiagnosticsView(view, viewState.rows);
-    if (view.id === "logs" || view.id === "audit") return renderOperationsView(view, viewState.rows);
+    if (view.id === "logs") return renderLaunchLogsView(view, viewState.rows);
+    if (view.id === "audit") return renderAuditView(view, viewState.rows);
     return renderResourceView(view, viewState.rows);
   }
 
@@ -470,6 +489,141 @@
     `;
   }
 
+  function renderProxiesView(view, rows) {
+    const selected = rows.find((row) => row.id === state.selectedId) ?? rows[0];
+    return `
+      <div class="workspace-grid">
+        <section class="panel">
+          <div class="table-toolbar">
+            <div>
+              <h3>${escapeHtml(t(view.titleKey))}</h3>
+              <p class="sub">${escapeHtml(t("ui.proxy.workspaceHelp"))}</p>
+            </div>
+          </div>
+          <div class="table">
+            <div class="table-head proxy-cols">
+              <span>${escapeHtml(t("ui.proxy.column.proxy"))}</span>
+              <span>${escapeHtml(t("ui.proxy.column.endpoint"))}</span>
+              <span>${escapeHtml(t("ui.proxy.column.location"))}</span>
+              <span>${escapeHtml(t("ui.proxy.column.usage"))}</span>
+              <span>${escapeHtml(t("ui.proxy.column.lastCheck"))}</span>
+              <span>${escapeHtml(t("ui.profile.column.actions"))}</span>
+            </div>
+            ${rows.length > 0 ? rows.map((row) => renderProxyRow(row)).join("") : `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`}
+          </div>
+        </section>
+        <aside class="side-stack">
+          ${renderProxyDetail(selected)}
+          ${renderPollPanel()}
+        </aside>
+      </div>
+    `;
+  }
+
+  function renderProxyRow(row) {
+    const selected = row.id === state.selectedId;
+    const checked = state.selectedIds.includes(row.id);
+    const usage = proxyUsage(row.id);
+    return `
+      <div class="row proxy-cols proxy-row" data-row-id="${escapeHtml(row.id)}" aria-pressed="${String(selected)}">
+        <div class="select-title">
+          <label class="select-cell" aria-label="${escapeHtml(t("ui.proxy.select"))}">
+            <input type="checkbox" data-proxy-select="${escapeHtml(row.id)}" ${checked ? "checked" : ""}>
+          </label>
+          <div class="proxy-identity">
+            <button class="link-button cell-title" type="button" data-row-id="${escapeHtml(row.id)}">${escapeHtml(row.name)}</button>
+            <div class="cell-sub">${escapeHtml(proxyTypeLabel(row))} · ${escapeHtml(row.id)}</div>
+            ${renderProxyStatusPill(row)}
+          </div>
+        </div>
+        <div>
+          <div class="cell-title">${escapeHtml(proxyEndpoint(row))}</div>
+          <div class="cell-sub">${escapeHtml(proxyEndpointHelp(row))}</div>
+        </div>
+        <span class="cell-sub">${escapeHtml(proxyLocation(row))}</span>
+        <span class="cell-sub">${escapeHtml(t("ui.proxy.profileUsage").replace("{count}", String(usage)))}</span>
+        <span class="cell-sub">${escapeHtml(proxyLastCheck(row))}</span>
+        <span class="actions">
+          ${renderInlineAction("proxy.check", row, "secondary")}
+          ${renderInlineAction("proxy.edit", row, "secondary")}
+          ${renderInlineAction("proxy.delete", row, "secondary")}
+        </span>
+      </div>
+    `;
+  }
+
+  function renderProxyDetail(row) {
+    if (!row) return `<section class="panel"><h3>${escapeHtml(t("ui.app.selection"))}</h3><p class="empty">${escapeHtml(t("ui.app.noSelection"))}</p></section>`;
+    return `
+      <section class="panel">
+        <h3>${escapeHtml(t("ui.proxy.detail"))}</h3>
+        <div class="side-item">
+          <div>
+            <div class="cell-title">${escapeHtml(row.name)}</div>
+            <div class="cell-sub">${escapeHtml(row.id)}</div>
+          </div>
+          ${renderProxyStatusPill(row)}
+        </div>
+        <dl class="meta-list">
+          <div><dt>${escapeHtml(t("ui.editor.field.proxyType"))}</dt><dd>${escapeHtml(proxyTypeLabel(row))}</dd></div>
+          <div><dt>${escapeHtml(t("ui.proxy.column.endpoint"))}</dt><dd>${escapeHtml(proxyEndpoint(row))}</dd></div>
+          <div><dt>${escapeHtml(t("ui.proxy.column.location"))}</dt><dd>${escapeHtml(proxyLocation(row))}</dd></div>
+          <div><dt>${escapeHtml(t("ui.proxy.column.usage"))}</dt><dd>${escapeHtml(t("ui.proxy.profileUsage").replace("{count}", String(proxyUsage(row.id))))}</dd></div>
+          <div><dt>${escapeHtml(t("ui.proxy.column.lastCheck"))}</dt><dd>${escapeHtml(proxyLastCheck(row))}</dd></div>
+          <div><dt>${escapeHtml(t("ui.proxy.exitIp"))}</dt><dd>${escapeHtml(proxyExitIp(row))}</dd></div>
+          <div><dt>${escapeHtml(t("ui.panel.detail"))}</dt><dd>${escapeHtml(row.detailText || t(row.detailKey))}</dd></div>
+        </dl>
+      </section>
+    `;
+  }
+
+  function renderProxyStatusPill(row) {
+    if (isDirectProxy(row)) return `<span class="pill neutral" data-status="direct">${escapeHtml(t("ui.proxy.status.direct"))}</span>`;
+    if (!row.host || !row.port) return `<span class="pill warn" data-status="unverified">${escapeHtml(t("ui.status.unverified"))}</span>`;
+    return renderStatusPill(row.statusKey);
+  }
+
+  function isDirectProxy(row) {
+    return String(row.type || "").toLowerCase() === "direct" || (!row.host && !row.port);
+  }
+
+  function isCheckableProxy(row) {
+    return Boolean(row && !isDirectProxy(row) && row.host && row.port);
+  }
+
+  function proxyTypeLabel(row) {
+    if (isDirectProxy(row)) return t("ui.proxy.type.direct");
+    return String(row.type || "http").toUpperCase();
+  }
+
+  function proxyEndpoint(row) {
+    if (isDirectProxy(row)) return t("ui.proxy.directEndpoint");
+    return `${row.host || t("ui.status.unverified")}${row.port ? `:${row.port}` : ""}`;
+  }
+
+  function proxyEndpointHelp(row) {
+    if (isDirectProxy(row)) return t("ui.proxy.directHelp");
+    return t("ui.proxy.endpointHelp");
+  }
+
+  function proxyLocation(row) {
+    return [row.country, row.region, row.city].filter(Boolean).join(" / ") || t("ui.status.unverified");
+  }
+
+  function proxyLastCheck(row) {
+    if (isDirectProxy(row)) return t("ui.proxy.neverChecked");
+    return row.updatedAt || t("ui.proxy.neverChecked");
+  }
+
+  function proxyExitIp(row) {
+    if (isDirectProxy(row)) return t("ui.proxy.exitIpUnavailable");
+    return row.lastCheckExitIp || t("ui.proxy.exitIpUnknown");
+  }
+
+  function proxyUsage(proxyId) {
+    return getViewState("profiles").rows.filter((profile) => profile.proxyId === proxyId).length;
+  }
+
   function renderResourceRow(view, row) {
     const selected = row.id === state.selectedId;
     const editable = view.id === "fingerprints" || view.id === "proxies";
@@ -485,11 +639,79 @@
     `;
   }
 
+  function ensureCookieStore(profile, activeStorage) {
+    const profileId = profile?.id || "profile-local";
+    if (!state.cookieSnapshotsByProfile[profileId]) {
+      const snapshotId = `${profileId}-snapshot-1`;
+      state.cookieSnapshotsByProfile[profileId] = {
+        activeSnapshotId: snapshotId,
+        snapshots: [{
+          id: snapshotId,
+          name: activeStorage?.name || profile?.browserStorageName || "Profile Cookies",
+          cookies: cloneCookieRows(state.cookieRows.length ? state.cookieRows : defaultCookieRows())
+        }]
+      };
+    }
+    const store = state.cookieSnapshotsByProfile[profileId];
+    if (!store.snapshots.some((snapshot) => snapshot.id === store.activeSnapshotId)) {
+      store.activeSnapshotId = store.snapshots[0]?.id || "";
+    }
+    if (!store.activeSnapshotId) {
+      const snapshotId = `${profileId}-snapshot-${Date.now()}`;
+      store.snapshots.push({ id: snapshotId, name: "New Cookie Snapshot", cookies: [] });
+      store.activeSnapshotId = snapshotId;
+    }
+    state.activeCookieSnapshotId = store.activeSnapshotId;
+    return store;
+  }
+
+  function activeCookieStore() {
+    const profiles = getViewState("profiles").rows;
+    const selectedProfile = profiles.find((row) => row.id === state.activeCookieProfileId) ?? profiles[0];
+    const storageRows = getViewState("browserStorage").rows;
+    const activeStorage = storageRows.find((row) => row.id === selectedProfile?.browserStorageId) ?? storageRows[0];
+    return ensureCookieStore(selectedProfile, activeStorage);
+  }
+
+  function activeCookieSnapshot(store = activeCookieStore()) {
+    return store.snapshots.find((snapshot) => snapshot.id === store.activeSnapshotId) ?? store.snapshots[0];
+  }
+
+  function cloneCookieRows(rows) {
+    return rows.map((cookie) => ({ ...cookie }));
+  }
+
+  function defaultCookieRows() {
+    return [{ name: "session", value: "masked", domain: "example.test", path: "/", expires: "session", flags: "HttpOnly" }];
+  }
+
+  function persistActiveCookieRows() {
+    const store = activeCookieStore();
+    const snapshot = activeCookieSnapshot(store);
+    snapshot.cookies = cloneCookieRows(state.cookieRows);
+    state.cookieDirty = false;
+    state.cookieBufferDirty = false;
+    return snapshot;
+  }
+
+  function filterCookieRows(rows) {
+    const query = state.cookieSearch.trim().toLowerCase();
+    return rows
+      .map((cookie, index) => ({ cookie, index }))
+      .filter(({ cookie }) => !query || [cookie.name, cookie.domain, cookie.path, cookie.flags].some((value) => String(value || "").toLowerCase().includes(query)));
+  }
+
   function renderStorageView(view, rows) {
     const profiles = getViewState("profiles").rows;
     const selectedProfile = profiles.find((row) => row.id === state.activeCookieProfileId) ?? profiles.find((row) => row.id === state.selectedId) ?? profiles[0];
     const activeStorage = rows.find((row) => row.id === selectedProfile?.browserStorageId) ?? rows[0];
     state.activeCookieProfileId = selectedProfile?.id || state.activeCookieProfileId;
+    const cookieStore = ensureCookieStore(selectedProfile, activeStorage);
+    const activeSnapshot = activeCookieSnapshot(cookieStore);
+    if (!state.cookieDirty) {
+      state.cookieRows = cloneCookieRows(activeSnapshot.cookies);
+    }
+    const visibleCookieRows = filterCookieRows(state.cookieRows);
     const storageUnavailable = escapeHtml(t("ui.actions.browserStorage.runtimeUnavailable"));
     return `
       <section class="panel">
@@ -505,9 +727,9 @@
           </select></label>
           <div class="snapshot-controls">
             <label>Profile Cookie Snapshot<select id="cookie-set-select" data-cookie-set-select>
-              <option value="${escapeHtml(activeStorage?.id || "storage-1")}">${escapeHtml(activeStorage?.name || "Current browser cookies")} · ${state.cookieRows.length} cookies</option>
+              ${cookieStore.snapshots.map((snapshot) => `<option value="${escapeHtml(snapshot.id)}" ${snapshot.id === activeSnapshot.id ? "selected" : ""}>${escapeHtml(snapshot.name)} · ${snapshot.cookies.length} cookies</option>`).join("")}
             </select></label>
-            <label><span class="sr-only">Snapshot name</span><input id="cookie-set-name" value="${escapeHtml(activeStorage?.name || "Profile Cookies")}" placeholder="Snapshot name"></label>
+            <label><span class="sr-only">Snapshot name</span><input id="cookie-set-name" value="${escapeHtml(activeSnapshot.name)}" placeholder="Snapshot name"></label>
             <button id="rename-cookie-set" class="button primary" type="button" data-cookie-action="rename">Save Name</button>
           </div>
           <div class="cookie-actions">
@@ -519,10 +741,10 @@
         <div id="cookie-profile-summary" class="cookie-summary">
           <div class="cookie-context-main">
             <div class="cell-title">${escapeHtml(selectedProfile?.name || t("ui.app.noSelection"))}</div>
-            <div class="cell-sub">${escapeHtml(selectedProfile?.id || "")} · ${state.cookieRows.length} cookie row(s) · storage isolated by user-data-dir</div>
+            <div class="cell-sub">${escapeHtml(selectedProfile?.id || "")} · ${state.cookieRows.length} cookie row(s) · ${escapeHtml(activeSnapshot.name)} · ${escapeHtml(t(state.cookieDirty ? "ui.cookie.unsaved" : "ui.cookie.saved"))}</div>
           </div>
           <div class="cookie-context-actions">
-            <label><span class="sr-only">Search cookie rows</span><input id="cookie-search" data-cookie-search placeholder="Search cookies"></label>
+            <label><span class="sr-only">Search cookie rows</span><input id="cookie-search" data-cookie-search value="${escapeHtml(state.cookieSearch)}" placeholder="Search cookies"></label>
             <label><span class="sr-only">Cookie transfer format</span><select id="cookie-buffer-format" data-cookie-buffer-format>
               <option value="json">Chrome JSON</option>
               <option value="netscape">Netscape jar</option>
@@ -545,7 +767,7 @@
               <span>Name</span><span>Value</span><span>Domain / URL</span><span>Path</span><span>Expires</span><span>Flags</span><span>Actions</span>
             </div>
             <div id="cookie-row-list" class="table">
-              ${state.cookieRows.map(renderCookieRow).join("")}
+              ${visibleCookieRows.length ? visibleCookieRows.map(({ cookie, index }) => renderCookieRow(cookie, index)).join("") : `<p class="empty" data-cookie-empty>${escapeHtml(t("ui.cookie.noMatchingRows"))}</p>`}
             </div>
           </div>
         </div>
@@ -556,7 +778,7 @@
         </div>
         <details class="cookie-json">
           <summary class="cell-title">Raw Buffer Preview / Editor</summary>
-          <textarea id="cookie-buffer" rows="10" spellcheck="false">${escapeHtml(JSON.stringify(state.cookieRows, null, 2))}</textarea>
+          <textarea id="cookie-buffer" rows="10" spellcheck="false" data-cookie-buffer>${escapeHtml(JSON.stringify(state.cookieRows, null, 2))}</textarea>
         </details>
       </section>
     `;
@@ -597,6 +819,15 @@
     const selected = rows.find((row) => row.id === state.selectedId) ?? rows[0];
     return `
       <div class="settings-grid">
+        <section class="panel settings-card">
+          <h3>${escapeHtml(t("ui.settings.language"))}</h3>
+          <label class="settings-locale">
+            <span>${escapeHtml(t("ui.app.locale"))}</span>
+            <select data-locale-select>
+              ${model.supportedLocales.map((locale) => `<option value="${locale}" ${locale === state.locale ? "selected" : ""}>${locale}</option>`).join("")}
+            </select>
+          </label>
+        </section>
         ${renderSettingsCard("Runtime", [
           ["Browser", selected?.name || "Packaged MaskPilot Chromium"],
           ["Mode", "Headful"],
@@ -693,29 +924,103 @@
     `;
   }
 
-  function renderOperationsView(view, rows) {
+  function renderLaunchLogsView(view, rows) {
     return `
       <div class="logs-grid">
         <section class="panel">
           <div class="table-toolbar">
             <div>
               <h3>${escapeHtml(t(view.titleKey))}</h3>
-              <p class="sub">${escapeHtml(t(view.emptyKey))}</p>
+              <p class="sub">${escapeHtml(t("ui.logs.runtimeHelp"))}</p>
             </div>
             <input class="search" type="search" data-search="${escapeHtml(view.id)}" placeholder="${escapeHtml(t("ui.workspace.search"))}">
           </div>
           <div class="table">
             ${rows.length > 0 ? rows.map((row) => `
               <div class="row log" data-row-id="${escapeHtml(row.id)}" aria-pressed="${String(row.id === state.selectedId)}">
-                <span class="cell-title">${escapeHtml(row.name)}</span>
+                <span class="cell-title">${escapeHtml(row.name || t("ui.logs.launchEvent"))}</span>
                 ${renderStatusPill(row.statusKey)}
                 <span class="cell-sub">${escapeHtml(row.detailText || t(row.detailKey))}</span>
+                <span class="cell-sub">${escapeHtml(row.updatedAt || "")}</span>
               </div>
             `).join("") : `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`}
           </div>
         </section>
-        ${renderSelectionPanel(view.id, rows.find((row) => row.id === state.selectedId))}
+        ${renderLaunchLogDetail(rows.find((row) => row.id === state.selectedId))}
       </div>
+    `;
+  }
+
+  function renderAuditView(view, rows) {
+    return `
+      <div class="logs-grid">
+        <section class="panel">
+          <div class="table-toolbar">
+            <div>
+              <h3>${escapeHtml(t(view.titleKey))}</h3>
+              <p class="sub">${escapeHtml(t("ui.audit.controlledHelp"))}</p>
+            </div>
+            <input class="search" type="search" data-search="${escapeHtml(view.id)}" placeholder="${escapeHtml(t("ui.workspace.search"))}">
+          </div>
+          <div class="table audit-table">
+            ${rows.length > 0 ? rows.map((row) => `
+              <div class="row log audit-row" data-row-id="${escapeHtml(row.id)}" aria-pressed="${String(row.id === state.selectedId)}">
+                <span class="cell-title">${escapeHtml(row.actor || row.name || t("ui.audit.actor"))}</span>
+                <span class="cell-sub">${escapeHtml(row.action || row.detailText || t(row.detailKey))}</span>
+                ${renderStatusPill(row.statusKey)}
+                <span class="cell-sub">${escapeHtml(row.updatedAt || "")}</span>
+              </div>
+            `).join("") : `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`}
+          </div>
+        </section>
+        ${renderAuditDetail(rows.find((row) => row.id === state.selectedId))}
+      </div>
+    `;
+  }
+
+  function renderLaunchLogDetail(row) {
+    if (!row) return `<section class="panel"><h3>${escapeHtml(t("ui.logs.detail"))}</h3><p class="empty">${escapeHtml(t("ui.app.noSelection"))}</p></section>`;
+    return `
+      <section class="panel">
+        <h3>${escapeHtml(t("ui.logs.detail"))}</h3>
+        <div class="side-item">
+          <div>
+            <div class="cell-title">${escapeHtml(row.name)}</div>
+            <div class="cell-sub">${escapeHtml(row.id)}</div>
+          </div>
+          ${renderStatusPill(row.statusKey)}
+        </div>
+        <dl class="meta-list">
+          <div><dt>${escapeHtml(t("ui.logs.profile"))}</dt><dd>${escapeHtml(row.profileId || row.id)}</dd></div>
+          <div><dt>${escapeHtml(t("ui.logs.operation"))}</dt><dd>${escapeHtml(row.operation || row.name)}</dd></div>
+          <div><dt>${escapeHtml(t("ui.panel.source"))}</dt><dd>${escapeHtml(t("ui.logs.source"))}</dd></div>
+          <div><dt>${escapeHtml(t("ui.panel.endpoint"))}</dt><dd>${escapeHtml(resolveViewEndpoint("logs"))}</dd></div>
+          <div><dt>${escapeHtml(t("ui.panel.detail"))}</dt><dd>${escapeHtml(row.detailText || t(row.detailKey))}</dd></div>
+        </dl>
+      </section>
+    `;
+  }
+
+  function renderAuditDetail(row) {
+    if (!row) return `<section class="panel"><h3>${escapeHtml(t("ui.audit.detail"))}</h3><p class="empty">${escapeHtml(t("ui.app.noSelection"))}</p></section>`;
+    return `
+      <section class="panel">
+        <h3>${escapeHtml(t("ui.audit.detail"))}</h3>
+        <div class="side-item">
+          <div>
+            <div class="cell-title">${escapeHtml(row.actor || row.name)}</div>
+            <div class="cell-sub">${escapeHtml(row.id)}</div>
+          </div>
+          ${renderStatusPill(row.statusKey)}
+        </div>
+        <dl class="meta-list">
+          <div><dt>${escapeHtml(t("ui.audit.actor"))}</dt><dd>${escapeHtml(row.actor || t("ui.audit.localApiActor"))}</dd></div>
+          <div><dt>${escapeHtml(t("ui.audit.action"))}</dt><dd>${escapeHtml(row.action || row.name)}</dd></div>
+          <div><dt>${escapeHtml(t("ui.audit.scope"))}</dt><dd>${escapeHtml(row.scope || t("ui.audit.profileScope"))}</dd></div>
+          <div><dt>${escapeHtml(t("ui.panel.endpoint"))}</dt><dd>${escapeHtml(resolveViewEndpoint("audit"))}</dd></div>
+          <div><dt>${escapeHtml(t("ui.panel.detail"))}</dt><dd>${escapeHtml(row.detailText || t(row.detailKey))}</dd></div>
+        </dl>
+      </section>
     `;
   }
 
@@ -1073,8 +1378,11 @@
   function renderInlineAction(actionId, row, tone) {
     const action = model.actions.find((entry) => entry.id === actionId);
     if (!action) return "";
-    const disabled = action.status !== "active" || (action.id === "profile.start" && !isStartableProfile(row)) || (action.id === "profile.stop" && !isRunningProfile(row));
-    const danger = action.id.includes("stop") ? " danger" : "";
+    const disabled = action.status !== "active"
+      || (action.id === "profile.start" && !isStartableProfile(row))
+      || (action.id === "profile.stop" && !isRunningProfile(row))
+      || (action.id === "proxy.check" && !isCheckableProxy(row));
+    const danger = action.id.includes("stop") || action.id.includes("delete") ? " danger" : "";
     return `
       <button class="icon-button${danger}" type="button" data-inline-action="${action.id}" data-inline-row="${escapeHtml(row.id)}" data-action-status="${escapeHtml(action.status)}" data-action-tone="${escapeHtml(tone)}" ${disabled ? "disabled" : ""} aria-label="${escapeHtml(t(action.labelKey))}" title="${escapeHtml(t(action.labelKey))}">
         ${icon(action.icon)}
@@ -1084,7 +1392,7 @@
 
   function renderStatusPill(statusKey) {
     const status = statusKey?.split(".").pop() || "unverified";
-    const className = status === "running" || status === "ready" ? "pill ok" : status === "partial" || status === "unverified" ? "pill warn" : "pill neutral";
+    const className = status === "running" || status === "ready" ? "pill ok" : status === "failed" ? "pill danger" : status === "partial" || status === "unverified" ? "pill warn" : "pill neutral";
     return `<span class="${className}" data-status="${escapeHtml(status)}">${escapeHtml(t(statusKey || "ui.status.unverified"))}</span>`;
   }
 
@@ -1094,6 +1402,7 @@
         state.activeView = button.getAttribute("data-view-target");
         state.selectedId = "";
         state.selectedIds = [];
+        state.selectedIdsView = state.activeView;
         closeDrawer({ renderNow: false });
         render();
         loadActiveView();
@@ -1114,9 +1423,24 @@
         event.stopPropagation();
         const profileId = checkbox.getAttribute("data-profile-select");
         state.selectedId = profileId;
+        state.selectedIdsView = "profiles";
         state.selectedIds = checkbox.checked
           ? Array.from(new Set([...state.selectedIds, profileId]))
           : state.selectedIds.filter((id) => id !== profileId);
+        render();
+      });
+    });
+
+    document.querySelectorAll("[data-proxy-select]").forEach((checkbox) => {
+      checkbox.addEventListener("click", (event) => event.stopPropagation());
+      checkbox.addEventListener("change", (event) => {
+        event.stopPropagation();
+        const proxyId = checkbox.getAttribute("data-proxy-select");
+        state.selectedId = proxyId;
+        state.selectedIdsView = "proxies";
+        state.selectedIds = checkbox.checked
+          ? Array.from(new Set([...state.selectedIds, proxyId]))
+          : state.selectedIds.filter((id) => id !== proxyId);
         render();
       });
     });
@@ -1126,13 +1450,13 @@
       render();
     });
 
+    document.querySelector("[data-refresh-view]")?.addEventListener("click", () => {
+      loadActiveView({ force: true });
+    });
+
     document.querySelectorAll("[data-action]").forEach((button) => {
       button.addEventListener("click", () => {
         const actionId = button.getAttribute("data-action");
-        if (actionId === "ui.refresh") {
-          loadActiveView({ force: true });
-          return;
-        }
         runAction(actionId, {
           storageId: button.getAttribute("data-storage-id") || "",
           cookieFormat: document.querySelector("[data-cookie-buffer-format]")?.value || "json"
@@ -1160,6 +1484,7 @@
         state.activeView = viewId;
         state.selectedId = resourceId;
         state.selectedIds = [];
+        state.selectedIdsView = viewId;
         render();
         await loadActiveView({ force: true, silent: true });
         const loadedRow = getViewState(viewId).rows.find((row) => row.id === resourceId);
@@ -1200,8 +1525,36 @@
     });
 
     document.querySelector("[data-cookie-profile-select]")?.addEventListener("change", (event) => {
+      syncCookieRowsFromDom();
+      if (state.cookieDirty) persistActiveCookieRows();
       state.activeCookieProfileId = event.target.value;
+      state.activeCookieSnapshotId = "";
+      state.cookieDirty = false;
+      state.cookieBufferDirty = false;
+      state.cookieSearch = "";
       render();
+    });
+
+    document.querySelector("[data-cookie-set-select]")?.addEventListener("change", (event) => {
+      syncCookieRowsFromDom();
+      if (state.cookieDirty) persistActiveCookieRows();
+      const store = activeCookieStore();
+      store.activeSnapshotId = event.target.value;
+      state.activeCookieSnapshotId = store.activeSnapshotId;
+      state.cookieRows = cloneCookieRows(activeCookieSnapshot(store).cookies);
+      state.cookieDirty = false;
+      state.cookieBufferDirty = false;
+      render();
+    });
+
+    document.querySelector("[data-cookie-search]")?.addEventListener("input", (event) => {
+      state.cookieSearch = event.target.value || "";
+      render();
+    });
+
+    document.querySelector("[data-cookie-buffer]")?.addEventListener("input", () => {
+      state.cookieBufferDirty = true;
+      state.cookieDirty = true;
     });
 
     document.querySelectorAll("[data-cookie-row] input, [data-cookie-row] select").forEach((field) => {
@@ -1211,7 +1564,10 @@
 
     document.querySelectorAll("[data-cookie-remove]").forEach((button) => {
       button.addEventListener("click", () => {
+        syncCookieRowsFromDom();
         state.cookieRows.splice(Number(button.getAttribute("data-cookie-remove")), 1);
+        state.cookieDirty = true;
+        state.cookieBufferDirty = false;
         render();
       });
     });
@@ -1294,27 +1650,43 @@
   function syncCookieRowsFromDom() {
     const rows = Array.from(document.querySelectorAll("[data-cookie-row]"));
     if (rows.length === 0) return;
-    state.cookieRows = rows.map((row) => ({
-      name: row.querySelector('[name="name"]')?.value || "",
-      value: row.querySelector('[name="value"]')?.value || "",
-      domain: row.querySelector('[name="domain"]')?.value || "",
-      path: row.querySelector('[name="path"]')?.value || "/",
-      expires: row.querySelector('[name="expires"]')?.value || "",
-      flags: row.querySelector('[name="flags"]')?.value || ""
-    }));
+    const nextRows = cloneCookieRows(state.cookieRows);
+    rows.forEach((row) => {
+      const index = Number(row.getAttribute("data-cookie-row"));
+      nextRows[index] = {
+        name: row.querySelector('[name="name"]')?.value || "",
+        value: row.querySelector('[name="value"]')?.value || "",
+        domain: row.querySelector('[name="domain"]')?.value || "",
+        path: row.querySelector('[name="path"]')?.value || "/",
+        expires: row.querySelector('[name="expires"]')?.value || "",
+        flags: row.querySelector('[name="flags"]')?.value || ""
+      };
+    });
+    const changed = JSON.stringify(nextRows) !== JSON.stringify(state.cookieRows);
+    state.cookieRows = nextRows;
+    if (changed) {
+      state.cookieDirty = true;
+      state.cookieBufferDirty = false;
+    }
   }
 
   function runCookieAction(action) {
     syncCookieRowsFromDom();
+    const store = activeCookieStore();
+    const snapshot = activeCookieSnapshot(store);
     if (action === "add") {
       state.cookieRows.unshift({ name: "", value: "", domain: "", path: "/", expires: "", flags: "" });
+      state.cookieDirty = true;
+      state.cookieBufferDirty = false;
     }
     if (action === "revert") {
-      state.cookieRows = [{ name: "session", value: "masked", domain: "example.test", path: "/", expires: "session", flags: "HttpOnly" }];
+      state.cookieRows = cloneCookieRows(snapshot.cookies);
+      state.cookieDirty = false;
+      state.cookieBufferDirty = false;
     }
     if (action === "save") {
       const buffer = document.getElementById("cookie-buffer")?.value;
-      if (buffer) {
+      if (state.cookieBufferDirty && buffer) {
         try {
           const parsed = JSON.parse(buffer);
           if (Array.isArray(parsed)) state.cookieRows = parsed;
@@ -1324,15 +1696,35 @@
           return;
         }
       }
+      persistActiveCookieRows();
     }
     if (action === "deleteSnapshot") {
-      state.cookieRows = [];
+      store.snapshots = store.snapshots.filter((entry) => entry.id !== snapshot.id);
+      if (store.snapshots.length === 0) {
+        const snapshotId = `${state.activeCookieProfileId || "profile"}-snapshot-${Date.now()}`;
+        store.snapshots.push({ id: snapshotId, name: "New Cookie Snapshot", cookies: [] });
+      }
+      store.activeSnapshotId = store.snapshots[0].id;
+      state.activeCookieSnapshotId = store.activeSnapshotId;
+      state.cookieRows = cloneCookieRows(activeCookieSnapshot(store).cookies);
+      state.cookieDirty = false;
+      state.cookieBufferDirty = false;
     }
     if (action === "new") {
+      const snapshotId = `${state.activeCookieProfileId || "profile"}-snapshot-${Date.now()}`;
+      store.snapshots.push({ id: snapshotId, name: "New Cookie Snapshot", cookies: [] });
+      store.activeSnapshotId = snapshotId;
+      state.activeCookieSnapshotId = snapshotId;
       state.cookieRows = [];
+      state.cookieDirty = false;
+      state.cookieBufferDirty = false;
+    }
+    if (action === "rename") {
+      const name = document.getElementById("cookie-set-name")?.value?.trim();
+      if (name) snapshot.name = name;
     }
     if (action === "save" || action === "rename" || action === "new" || action === "deleteSnapshot") {
-      state.actionState = { status: "ready", messageKey: "ui.state.actionReady" };
+      state.actionState = { status: "ready", messageText: t("ui.cookie.saved") };
     }
     render();
   }
@@ -1344,16 +1736,18 @@
     const selectedRow = rows.find((row) => row.id === state.selectedId);
 
     if (action.batch) {
-      const selectedRows = state.selectedIds.map((id) => rows.find((row) => row.id === id)).filter(Boolean);
+      const selectedRows = activeSelectedIds(activeView.id).map((id) => rows.find((row) => row.id === id)).filter(Boolean);
       if (selectedRows.length === 0) return true;
       if (action.id === "profile.batchStart") return !selectedRows.some(isStartableProfile);
       if (action.id === "profile.batchStop") return !selectedRows.some(isRunningProfile);
+      if (action.id === "proxy.batchCheck") return !selectedRows.some(isCheckableProxy);
       return false;
     }
 
     if (action.requiresSelection && !selectedRow) return true;
     if (action.id === "profile.start") return !selectedRow || !isStartableProfile(selectedRow);
     if (action.id === "profile.stop") return !selectedRow || !isRunningProfile(selectedRow);
+    if (action.id === "proxy.check") return !isCheckableProxy(selectedRow);
     return false;
   }
 
@@ -1422,16 +1816,17 @@
 
     try {
       const selectedRows = action.batch
-        ? state.selectedIds.map((id) => rows.find((row) => row.id === id)).filter(Boolean)
+        ? activeSelectedIds(activeView.id).map((id) => rows.find((row) => row.id === id)).filter(Boolean)
         : [selectedRow].filter(Boolean);
+      const targetRows = action.id === "proxy.batchCheck" ? selectedRows.filter(isCheckableProxy) : selectedRows;
 
-      for (const row of selectedRows) {
+      for (const row of targetRows) {
         await requestJson(resolveEndpoint(action.endpoint, row), {
           method: action.method || "POST",
           ...(storageActionBody(action.id, options) ? { body: JSON.stringify(storageActionBody(action.id, options)) } : {})
         });
       }
-      state.actionState = { status: "ready", messageKey: "ui.state.actionReady" };
+      state.actionState = { status: "ready", messageText: t("ui.state.actionSent").replace("{action}", t(action.labelKey)) };
       state.viewStates[activeView.id] = { ...getViewState(activeView.id), status: "idle" };
       await loadActiveView({ force: true, silent: true });
     } catch {
@@ -1501,7 +1896,7 @@
     return items.map((item, index) => ({
       id: String(item.id ?? item.profileId ?? item.fingerprintId ?? item.proxyId ?? item.reportId ?? `row-${index + 1}`),
       name: String(item.name ?? item.title ?? item.id ?? item.profileId ?? `Record ${index + 1}`),
-      statusKey: statusKey(item.status ?? item.state ?? item.acceptance?.status),
+      statusKey: statusKey(item.lastCheck?.status ?? item.status ?? item.state ?? item.acceptance?.status),
       fingerprintId: String(item.fingerprintId ?? item.references?.fingerprintId ?? ""),
       fingerprintName: String(item.fingerprintName ?? item.fingerprint?.name ?? item.fingerprintId ?? item.references?.fingerprintId ?? ""),
       proxyId: String(item.proxyId ?? item.references?.proxyId ?? ""),
@@ -1511,18 +1906,31 @@
       runtimeSettingsId: String(item.runtimeSettingsId ?? item.references?.runtimeSettingsId ?? ""),
       runtimeName: String(item.runtimeName ?? item.runtimeSettings?.name ?? item.runtimeSettingsId ?? item.references?.runtimeSettingsId ?? ""),
       diagnosticsKey: statusKey(item.diagnosticsStatus ?? item.diagnostics?.status ?? item.acceptance?.status),
+      profileId: String(item.profileId ?? item.profile?.id ?? ""),
+      operation: String(item.operation ?? item.kind ?? item.type ?? ""),
+      actor: String(item.actor ?? item.source ?? item.requestedBy ?? ""),
+      action: String(item.action ?? item.operation ?? item.name ?? ""),
+      scope: String(item.scope ?? item.resource ?? item.profileId ?? ""),
       type: item.type,
       host: item.host,
       port: item.port,
+      country: String(item.country ?? item.geo?.country ?? ""),
+      region: String(item.region ?? item.geo?.region ?? ""),
+      city: String(item.city ?? item.geo?.city ?? ""),
+      lastCheckStatus: String(item.lastCheck?.status ?? ""),
+      lastCheckMessage: String(item.lastCheck?.message ?? ""),
+      lastCheckLatencyMs: item.lastCheck?.latencyMs,
+      lastCheckExitIp: String(item.lastCheck?.exitIp ?? ""),
       detailKey: "ui.panel.detail",
-      detailText: item.message ?? item.detail ?? item.description ?? "",
-      updatedAt: String(item.updatedAt ?? item.createdAt ?? item.timestamp ?? "")
+      detailText: item.lastCheck?.message ?? item.message ?? item.detail ?? item.description ?? "",
+      updatedAt: String(item.lastCheck?.checkedAt ?? item.updatedAt ?? item.createdAt ?? item.timestamp ?? "")
     }));
   }
 
   function statusKey(status) {
     const normalized = String(status ?? "unverified").toLowerCase();
-    if (["running", "stopped", "ready", "partial", "unverified"].includes(normalized)) return `ui.status.${normalized}`;
+    if (normalized === "passed") return "ui.status.ready";
+    if (["running", "stopped", "ready", "partial", "unverified", "failed"].includes(normalized)) return `ui.status.${normalized}`;
     return "ui.status.unverified";
   }
 
@@ -1611,7 +2019,7 @@
       if (kind === "profile") {
         await maybeImportInitialCookies(formData);
       }
-      state.actionState = { status: "ready", messageKey: "ui.state.actionReady" };
+      state.actionState = { status: "ready", messageText: t("ui.state.actionSent").replace("{action}", t("ui.editor.save")) };
       closeDrawer({ renderNow: false, force: true });
       state.viewStates[state.activeView] = { ...getViewState(state.activeView), status: "idle" };
       await loadActiveView({ force: true, silent: true });
@@ -1896,6 +2304,10 @@
 
   function getViewState(viewId) {
     return state.viewStates[viewId] ?? { status: "idle", rows: [], errorKey: "" };
+  }
+
+  function activeSelectedIds(viewId) {
+    return state.selectedIdsView === viewId ? state.selectedIds : [];
   }
 
   function profileSummary(rows) {

@@ -30,6 +30,9 @@ const requiredActions = [
   "fingerprint.edit",
   "proxy.create",
   "proxy.edit",
+  "proxy.delete",
+  "proxy.check",
+  "proxy.batchCheck",
   "browserStorage.importCookies",
   "browserStorage.exportCookies",
   "browserStorage.clear",
@@ -51,6 +54,7 @@ const diagnosticsBinding = shell.dataBindings.find((entry) => entry.viewId === "
 const profileEdit = desktopUi.actions.find((entry) => entry.id === "profile.edit");
 const fingerprintEdit = desktopUi.actions.find((entry) => entry.id === "fingerprint.edit");
 const proxyEdit = desktopUi.actions.find((entry) => entry.id === "proxy.edit");
+const proxyDelete = desktopUi.actions.find((entry) => entry.id === "proxy.delete");
 
 if (!auditView || !diagnosticsBinding) {
   throw new Error("Desktop UI shell is missing audit or diagnostics projection binding.");
@@ -58,4 +62,8 @@ if (!auditView || !diagnosticsBinding) {
 
 if (profileEdit?.operationId !== "profile.update" || fingerprintEdit?.operationId !== "fingerprint.update" || proxyEdit?.operationId !== "proxy.update") {
   throw new Error("Desktop UI edit actions must bind to bounded update operations.");
+}
+
+if (proxyDelete?.operationId !== "proxy.delete" || proxyDelete?.endpointPath !== "/v1/proxies/{proxyId}") {
+  throw new Error("Desktop UI proxy Delete must bind to the bounded delete operation.");
 }

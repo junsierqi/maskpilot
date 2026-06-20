@@ -34,6 +34,7 @@ test("local automation service routes proxy storage diagnostics runtime and evid
     "/profiles/{profileId}/launch-logs",
     "/profiles/{profileId}/audit-events",
     "/profiles/{profileId}/proxy",
+    "/proxies/{proxyId}",
     "/proxies/{proxyId}/check",
     "/browser-storage/{browserStorageId}/import-cookies",
     "/browser-storage/{browserStorageId}/export-cookies",

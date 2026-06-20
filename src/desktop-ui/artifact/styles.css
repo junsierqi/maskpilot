@@ -142,7 +142,7 @@ button, input, select, textarea { font: inherit; }
 
 .workspace {
   display: grid;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto 1fr auto;
   min-width: 0;
   min-height: 0;
   overflow: hidden;
@@ -157,11 +157,30 @@ button, input, select, textarea { font: inherit; }
   justify-content: space-between;
   gap: 16px;
   min-width: 0;
-  min-height: 78px;
-  padding: 14px 28px 18px;
+  min-height: 56px;
+  padding: 10px 28px;
   border-bottom: 1px solid var(--line);
   background: rgba(247, 250, 252, 0.92);
   backdrop-filter: blur(10px);
+}
+
+.topbar-context {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.topbar-context span {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 750;
+  text-transform: uppercase;
+}
+.topbar-context strong {
+  overflow: hidden;
+  color: var(--text);
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .connection, .actions, .header-actions, .filters, .top-actions, .toolbar {
@@ -173,18 +192,24 @@ button, input, select, textarea { font: inherit; }
 
 .topbar .connection {
   min-width: 0;
-  align-items: flex-end;
+  justify-content: flex-end;
 }
-
-.topbar .connection .button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  align-self: flex-end;
-  height: 36px;
-  min-height: 36px;
-  padding: 0 12px;
-  line-height: 1;
+.topbar code {
+  overflow: hidden;
+  max-width: min(360px, 34vw);
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.connection-pill {
+  border: 1px solid rgba(15, 118, 110, 0.22);
+  border-radius: 999px;
+  padding: 5px 9px;
+  color: var(--primary);
+  background: #eefaf8;
+  font-size: 12px;
+  font-weight: 750;
 }
 
 .top-search {
@@ -232,21 +257,48 @@ input.attention, select.attention, textarea.attention {
   font-size: 12px;
   font-weight: 700;
 }
-#api-url { width: min(250px, 28vw); }
-#api-token { width: min(210px, 22vw); }
 .search { width: min(320px, 100%); }
 
-.status-line {
-  position: absolute;
-  right: 22px;
-  bottom: 4px;
-  max-width: 420px;
+.status-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 38px;
+  padding: 8px 28px;
+  border-top: 1px solid var(--line);
   color: var(--muted);
+  background: rgba(255, 255, 255, 0.96);
   font-size: 12px;
-  text-align: right;
 }
-.status-line[data-kind="success"] { color: var(--primary); }
-.status-line[data-kind="error"] { color: var(--danger); }
+.status-strip > div {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 8px;
+}
+.status-strip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.status-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--primary);
+}
+.status-strip[data-status="error"] .status-dot {
+  background: var(--danger);
+}
+.status-strip[data-status="error"] {
+  color: var(--danger);
+}
+.status-strip-meta {
+  justify-content: flex-end;
+  color: var(--muted);
+}
 
 .button {
   display: inline-flex;
@@ -302,7 +354,7 @@ input.attention, select.attention, textarea.attention {
 .view {
   display: none;
   min-width: 0;
-  height: calc(100vh - 78px);
+  height: calc(100vh - 94px);
   overflow: auto;
   padding: 24px 28px 32px;
 }
@@ -323,6 +375,9 @@ input.attention, select.attention, textarea.attention {
 .view-header > div { min-width: 0; }
 .view-header h2 { font-size: 24px; line-height: 1.15; }
 .view-header p { margin-top: 4px; color: var(--muted); }
+.view-refresh {
+  order: -1;
+}
 
 .metrics,
 .summary {
@@ -574,7 +629,18 @@ tr:hover td {
 
 .profile-cols { grid-template-columns: minmax(180px, 1fr) minmax(150px, 0.9fr) minmax(190px, 1.1fr) minmax(90px, 0.45fr) minmax(138px, 0.55fr); min-width: 760px; }
 .asset-cols { grid-template-columns: minmax(220px, 1fr) minmax(104px, 0.45fr) minmax(96px, 0.4fr) minmax(104px, 0.45fr) minmax(132px, 0.55fr); min-width: 700px; }
-.proxy-cols { grid-template-columns: minmax(220px, 1fr) minmax(104px, 0.45fr) minmax(96px, 0.4fr) minmax(104px, 0.45fr) minmax(132px, 0.55fr); min-width: 700px; }
+.proxy-cols { grid-template-columns: minmax(190px, 1fr) minmax(132px, 0.78fr) minmax(80px, 0.42fr) minmax(70px, 0.34fr) minmax(96px, 0.44fr) 92px; min-width: 680px; }
+.proxy-row {
+  align-items: start;
+}
+.proxy-identity {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.proxy-identity .pill {
+  justify-self: start;
+}
 .cookie-cols { grid-template-columns: minmax(130px, 0.8fr) minmax(220px, 1.2fr) minmax(190px, 1fr) 92px 128px 120px 80px; }
 .row.log { grid-template-columns: 1fr 1fr 1.2fr; }
 .row.log:has([data-report-select]) { grid-template-columns: 28px 1fr 1fr 1.2fr; }
@@ -643,9 +709,30 @@ tr:hover td {
   gap: 6px;
 }
 
+.proxy-cols .actions {
+  justify-content: flex-end;
+}
+
+.proxy-cols.table-head > span:last-child {
+  justify-self: end;
+  text-align: right;
+}
+
+.proxy-cols .actions {
+  display: inline-flex;
+  width: 92px;
+  gap: 3px;
+  justify-self: end;
+}
+
 .profile-cols .icon-button {
   width: 30px;
   height: 30px;
+}
+
+.proxy-cols .icon-button {
+  width: 28px;
+  height: 28px;
 }
 
 .pill {
@@ -663,6 +750,7 @@ tr:hover td {
 .pill.neutral { color: #475569; background: #e9eef5; }
 .pill.warn { color: var(--warn); background: #fff0d1; }
 .pill.ok { color: #075f36; background: #dff7ea; }
+.pill.danger { color: #991b1b; background: #fee2e2; }
 
 .empty {
   border: 1px dashed var(--line);
@@ -1290,22 +1378,11 @@ tr:hover td {
 
   .topbar {
     min-height: auto;
-    align-items: flex-start;
-    padding: 12px 18px 22px;
-  }
-
-  .status-line {
-    right: 18px;
-    max-width: calc(100vw - 36px);
-  }
-
-  #api-url,
-  #api-token {
-    width: min(260px, 42vw);
+    padding: 10px 18px;
   }
 
   .view {
-    height: calc(100vh - 76px - 78px);
+    height: calc(100vh - 76px - 94px);
     padding: 20px 18px;
   }
 
@@ -1348,25 +1425,18 @@ tr:hover td {
 
   .connection {
     width: 100%;
+    justify-content: flex-start;
   }
 
-  .connection label {
-    flex: 1 1 180px;
-  }
-
-  #api-url,
-  #api-token {
-    width: 100%;
-  }
-
-  .status-line {
-    position: static;
-    max-width: none;
-    text-align: left;
+  .status-strip {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 12px;
   }
 
   .view {
-    height: calc(100vh - 118px - 128px);
+    height: calc(100vh - 118px - 112px);
     padding: 16px 12px;
   }
 

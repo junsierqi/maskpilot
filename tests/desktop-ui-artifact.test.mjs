@@ -62,7 +62,7 @@ test("desktop ui artifact covers required workflows and views", () => {
     assert.equal(viewIds.includes(viewId), true, `Artifact must render ${viewId}`);
   }
 
-  for (const actionId of ["profile.start", "profile.stop", "profile.diagnose", "proxy.check", "browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"]) {
+  for (const actionId of ["profile.start", "profile.stop", "profile.diagnose", "proxy.check", "proxy.delete", "proxy.batchCheck", "browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"]) {
     assert.equal(actionIds.includes(actionId), true, `Artifact must expose ${actionId}`);
   }
 
@@ -139,7 +139,9 @@ test("desktop ui enables only actions with bounded product paths", () => {
   const activeActions = [
     "profile.create",
     "proxy.create",
-    "proxy.check"
+    "proxy.check",
+    "proxy.delete",
+    "proxy.batchCheck"
   ];
 
   for (const actionId of activeActions) {
@@ -152,6 +154,11 @@ test("desktop ui enables only actions with bounded product paths", () => {
     assert.equal(action?.status, "active", `${actionId} must render as active because its bounded update path is implemented`);
     assert.equal(action?.method, "PATCH", `${actionId} must save through a bounded PATCH route`);
   }
+  const proxyDelete = model.actions.find((entry) => entry.id === "proxy.delete");
+  const proxyBatchCheck = model.actions.find((entry) => entry.id === "proxy.batchCheck");
+  assert.equal(proxyDelete?.status, "active", "proxy.delete must render as active because Proxy Core delete is wired through Local API");
+  assert.equal(proxyDelete?.method, "DELETE", "proxy.delete must save through a bounded DELETE route");
+  assert.equal(proxyBatchCheck?.batch, true, "proxy.batchCheck must require explicit selected proxies");
 
   const settingsUpdate = model.actions.find((entry) => entry.id === "settings.update");
   const storageActions = ["browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"].map((actionId) => model.actions.find((entry) => entry.id === actionId));
@@ -176,6 +183,10 @@ test("desktop ui covers complete edit and management workflows", () => {
     "template-card-actions",
     "renderDrawerCloseButton",
     "renderStorageView",
+    "ensureCookieStore",
+    "activeCookieSnapshot",
+    "persistActiveCookieRows",
+    "filterCookieRows",
     "syncCookieRowsFromDom",
     "storageActionBody",
     "maybeCreateQuickProxy",
@@ -183,8 +194,33 @@ test("desktop ui covers complete edit and management workflows", () => {
     "fingerprintSchemaFromForm",
     "validateAllWizardSteps",
     "renderSettingsCard",
-    "renderOperationsView",
+    "renderStatusStrip",
+    "renderLaunchLogsView",
+    "renderAuditView",
+    "renderProxiesView",
+    "renderProxyStatusPill",
+    "isCheckableProxy",
+    "lastCheckStatus",
+    "lastCheckMessage",
+    "lastCheckExitIp",
+    "data-proxy-select",
+    "selectedIdsView",
+    "activeSelectedIds",
+    "proxy.batchCheck",
+    "proxy.delete",
+    "proxyUsage",
+    "data-refresh-view",
+    "ui.proxy.column.lastCheck",
+    "ui.proxy.exitIp",
+    "ui.proxy.status.direct",
+    "ui.settings.language",
+    "ui.logs.runtimeHelp",
+    "ui.audit.controlledHelp",
     "data-cookie-profile-select",
+    "data-cookie-set-select",
+    "data-cookie-search",
+    "data-cookie-buffer",
+    "data-cookie-empty",
     "data-template-duplicate",
     "data-profile-randomize",
     "data-diagnostics-filter"
@@ -193,6 +229,67 @@ test("desktop ui covers complete edit and management workflows", () => {
   }
   assert.equal(appSource.includes("novalidate"), true, "Profile wizard must route invalid submit through the renderer validation flow");
   assert.equal(css.includes(".field-error"), true, "Profile wizard must provide visible field-level errors");
+});
+
+test("desktop proxies view uses proxy-specific state and layout", () => {
+  assert.equal(appSource.includes('if (view.id === "proxies") return renderProxiesView'), true, "Proxies must not fall through to the generic resource table");
+  assert.equal(appSource.includes("renderProxyStatusPill"), true, "Proxies must render proxy-specific status semantics");
+  assert.equal(appSource.includes("proxyLastCheck"), true, "Direct proxy rows must not reuse generic updatedAt as a check timestamp");
+  assert.equal(appSource.includes("ui.proxy.column.lastCheck"), true, "Proxies must label updatedAt as Last check");
+  assert.equal(appSource.includes("ui.proxy.status.direct"), true, "Direct proxy rows must not display as healthy checked proxies");
+  assert.equal(appSource.includes("item.lastCheck?.status ?? item.status"), true, "Proxy row status must prefer the last check result over configuration status");
+  assert.equal(appSource.includes("item.lastCheck?.checkedAt"), true, "Proxy Last check must render the latest check timestamp");
+  assert.equal(appSource.includes("item.lastCheck?.exitIp"), true, "Proxy detail must render observed exit IP evidence when checks return it");
+  assert.equal(localesSource.includes("ui.status.failed"), true, "Proxy failed checks must have a visible failed state");
+  assert.equal(appSource.includes('action.id === "proxy.batchCheck"'), true, "Batch proxy check must use explicit selected rows");
+  assert.equal(appSource.includes('action.id === "proxy.check" && !isCheckableProxy(row)'), true, "Direct proxy rows must disable row Check");
+  assert.equal(appSource.includes('renderInlineAction("proxy.delete", row, "secondary")'), true, "Proxies must expose row-bound Delete");
+  assert.equal(appSource.includes("proxyUsage(row.id)"), true, "Proxies must show profile usage");
+  assert.equal(modelSource.includes('type: "direct"'), true, "Proxy samples must cover Direct state");
+  assert.equal(css.includes(".proxy-identity"), true, "Proxy rows must have a dedicated identity layout");
+});
+
+test("desktop ui scopes topbar utilities and separates logs from audit", () => {
+  assert.equal(appSource.includes('data-action="ui.refresh"'), false, "Refresh must not be a global Automation API action");
+  assert.equal(appSource.includes("data-refresh-view"), true, "Refresh must be scoped to the active view header");
+  assert.equal(appSource.includes("renderStatusStrip"), true, "Action feedback must render in the persistent status strip");
+  assert.equal(appSource.includes("data-locale-select"), true, "Language selector must remain available");
+  assert.equal(appSource.includes("ui.settings.language"), true, "Language selector belongs in Settings");
+  assert.equal(appSource.includes("renderLaunchLogsView"), true, "Launch Logs must have a dedicated renderer");
+  assert.equal(appSource.includes("renderAuditView"), true, "Audit must have a dedicated renderer");
+  assert.equal(appSource.includes("ui.logs.runtimeHelp"), true, "Launch Logs must explain runtime evidence");
+  assert.equal(appSource.includes("ui.audit.controlledHelp"), true, "Audit must explain controlled actions");
+  assert.equal(modelSource.includes("operation: \"launch\""), true, "Launch sample rows must carry runtime operation semantics");
+  assert.equal(modelSource.includes("actor: \"Desktop UI / Local API\""), true, "Audit sample rows must carry actor semantics");
+  assert.equal(css.includes(".status-strip"), true, "Status strip styling must exist");
+  assert.equal(css.includes(".topbar-context"), true, "Topbar must show contextual view summary");
+});
+
+test("desktop cookie manager has stateful local snapshot controls", () => {
+  for (const requiredTerm of [
+    "cookieSnapshotsByProfile",
+    "activeCookieSnapshotId",
+    "cookieDirty",
+    "cookieBufferDirty",
+    "cookieSearch",
+    "ensureCookieStore",
+    "persistActiveCookieRows",
+    "filterCookieRows",
+    "data-cookie-set-select",
+    "data-cookie-search",
+    "data-cookie-buffer",
+    "data-cookie-empty",
+    "ui.cookie.saved",
+    "ui.cookie.unsaved",
+    "ui.cookie.noMatchingRows"
+  ]) {
+    assert.equal(appSource.includes(requiredTerm) || localesSource.includes(requiredTerm), true, `Cookie manager must include ${requiredTerm}`);
+  }
+
+  assert.equal(appSource.includes('if (state.cookieBufferDirty && buffer)'), true, "Cookie Save must not let a stale raw buffer overwrite row edits");
+  assert.equal(appSource.includes('store.snapshots.push({ id: snapshotId, name: "New Cookie Snapshot", cookies: [] })'), true, "Cookie New Snapshot must create a selectable local snapshot");
+  assert.equal(appSource.includes('store.snapshots = store.snapshots.filter'), true, "Cookie Delete Snapshot must remove the active local snapshot");
+  assert.equal(appSource.includes('snapshot.cookies = cloneCookieRows(state.cookieRows)'), true, "Cookie Save must persist rows into the active local snapshot");
 });
 
 test("desktop profile rows carry bound resource projections", () => {

@@ -14,6 +14,9 @@ const readyFile = join(runtimeDir, "desktop-ready.json");
 const phaseFile = join(runtimeDir, "desktop-phase.json");
 const timeoutMs = Number(process.env.MASKPILOT_DESKTOP_REAL_ACTIONS_TIMEOUT_MS ?? 90000);
 const profileId = "profile-1";
+const proxySmokeHost = process.env.MASKPILOT_PROXY_SMOKE_HOST ?? "127.0.0.1";
+const proxySmokePort = process.env.MASKPILOT_PROXY_SMOKE_PORT ?? "18080";
+const requireProxySmokePass = process.env.MASKPILOT_PROXY_SMOKE_REQUIRE_PASS === "1";
 
 const preflight = spawnSync(process.execPath, ["scripts/desktop/verify-electron.mjs"], {
   cwd: repoRoot,
@@ -225,6 +228,63 @@ try {
   const createdFingerprints = await readFingerprints(connection);
   expect(createdFingerprints.some((fingerprint) => fingerprint.name === "Formal Created Fingerprint"), "Local API must persist formal UI Fingerprint New Template");
 
+  await evaluate(debugPort, `document.querySelector('[data-view-target="proxies"]').click(); true`);
+  await waitFor(() => evaluateBoolean(
+    debugPort,
+    `document.querySelector('[data-view-target="proxies"]')?.getAttribute("aria-current") === "page"`
+  ), "Proxies view in formal Desktop UI", 10000);
+  await evaluate(debugPort, `document.querySelector('[data-action="proxy.create"]').click(); true`);
+  await waitFor(() => evaluateBoolean(
+    debugPort,
+    `Boolean(document.querySelector('#asset-drawer.open [data-editor-kind="proxy"] input[name="name"]'))`
+  ), "Proxy Create drawer in formal Desktop UI", 10000);
+  await insertText(debugPort, '#asset-drawer.open [name="name"]', "Formal Created Proxy");
+  await replaceInputText(debugPort, '#asset-drawer.open [name="host"]', proxySmokeHost);
+  await replaceInputText(debugPort, '#asset-drawer.open [name="port"]', proxySmokePort);
+  await evaluate(debugPort, `document.querySelector('#asset-drawer.open [data-editor-save]').click(); true`);
+  await waitFor(async () => {
+    const proxies = await readProxies(connection);
+    return proxies.some((proxy) => proxy.name === "Formal Created Proxy");
+  }, "Local API proxy create after formal UI Proxy Create save", 10000);
+  const createdProxy = (await readProxies(connection)).find((proxy) => proxy.name === "Formal Created Proxy");
+  expect(Boolean(createdProxy?.id), "Local API must persist formal UI Proxy Create");
+
+  await waitFor(() => evaluateBoolean(
+    debugPort,
+    `Boolean(document.querySelector('[data-proxy-select="${createdProxy?.id}"]'))`
+  ), "created proxy row in formal Desktop UI", 10000);
+  await evaluate(debugPort, `document.querySelector('[data-proxy-select="${createdProxy?.id}"]').click(); true`);
+  await waitFor(() => evaluateBoolean(
+    debugPort,
+    `document.querySelector('[data-action="proxy.batchCheck"]')?.disabled === false`
+  ), "Proxy Check selected enabled in formal Desktop UI", 10000);
+  await evaluate(debugPort, `document.querySelector('[data-action="proxy.batchCheck"]').click(); true`);
+  await waitFor(() => evaluateBoolean(
+    debugPort,
+    `document.querySelector('.status-strip')?.textContent?.includes('Check selected completed')`
+  ), "Proxy Check selected status in formal Desktop UI", 10000);
+  const proxyBatchUi = await evaluateJson(debugPort, `({
+    batchEnabled: document.querySelector('[data-action="proxy.batchCheck"]')?.disabled === false,
+    directCheckDisabled: document.querySelector('[data-row-id="proxy-2"] [data-inline-action="proxy.check"]')?.disabled !== false,
+    rowText: document.querySelector('[data-row-id="${createdProxy?.id}"]')?.innerText || "",
+    detailText: document.querySelector('[data-view="proxies"] aside')?.innerText || ""
+  })`);
+  expect(proxyBatchUi.batchEnabled === true, "formal Proxies view must enable Check selected only after selecting a checkable proxy");
+  expect(proxyBatchUi.directCheckDisabled === true, "formal Proxies view must not enable Check for Direct or unconfigured proxy rows");
+  expect(String(proxyBatchUi.rowText).includes(proxySmokeHost), "formal Proxies view must show the checked proxy endpoint");
+  if (requireProxySmokePass) {
+    expect(String(proxyBatchUi.rowText).includes("Ready"), `formal Proxies check must pass for ${proxySmokeHost}:${proxySmokePort}`);
+    expect(hasPublicIpv4(String(proxyBatchUi.detailText)), "formal Proxies detail must show observed public exit IP evidence");
+  }
+
+  await evaluate(debugPort, `document.querySelector('[data-inline-row="${createdProxy?.id}"][data-inline-action="proxy.delete"]').click(); true`);
+  await waitFor(async () => {
+    const proxies = await readProxies(connection);
+    return !proxies.some((proxy) => proxy.id === createdProxy?.id);
+  }, "Local API proxy delete after formal UI row Delete", 10000);
+  const deletedProxyStillVisible = await evaluateBoolean(debugPort, `Boolean(document.querySelector('[data-row-id="${createdProxy?.id}"]'))`);
+  expect(deletedProxyStillVisible === false, "formal Proxies view must remove a proxy after row Delete");
+
   if (failures.length > 0) {
     fail("Desktop UI formal real profile actions smoke failed.", {
       failures,
@@ -239,7 +299,10 @@ try {
       stoppedUi,
       resourceNavigation,
       fingerprintControls,
-      createdFingerprints
+      createdFingerprints,
+      createdProxy,
+      proxyBatchUi,
+      deletedProxyStillVisible
     });
   }
 
@@ -252,6 +315,20 @@ try {
 
 function expect(condition, message) {
   if (!condition) failures.push(message);
+}
+
+function hasPublicIpv4(text) {
+  const matches = String(text).match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/gu) || [];
+  return matches.some((value) => {
+    const parts = value.split(".").map((part) => Number(part));
+    if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
+    const [a, b] = parts;
+    if (a === 10 || a === 127 || a === 0 || a >= 224) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 169 && b === 254) return false;
+    return true;
+  });
 }
 
 async function readConnectionFromFormalDesktop(debugPort) {
@@ -293,6 +370,14 @@ async function readFingerprints(connection) {
   });
   const payload = await response.json();
   return payload.fingerprints ?? payload.items ?? [];
+}
+
+async function readProxies(connection) {
+  const response = await fetch(`${connection.url}/v1/proxies`, {
+    headers: { "X-MaskPilot-Token": connection.token }
+  });
+  const payload = await response.json();
+  return payload.proxies ?? payload.items ?? [];
 }
 
 async function evaluateBoolean(debugPort, expression) {
@@ -379,6 +464,20 @@ async function insertText(debugPort, selector, text) {
   } finally {
     cdp.close();
   }
+}
+
+async function replaceInputText(debugPort, selector, text) {
+  await evaluate(debugPort, `
+    (() => {
+      const input = document.querySelector(${JSON.stringify(selector)});
+      if (!input) throw new Error(${JSON.stringify(`Missing input selector: ${selector}`)});
+      input.value = "";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.value = ${JSON.stringify(text)};
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      return true;
+    })()
+  `);
 }
 
 async function connectRenderer(debugPort) {
