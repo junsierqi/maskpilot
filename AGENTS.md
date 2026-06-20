@@ -22,6 +22,23 @@ The agent must use this authority order:
 
 `roadmap-and-backlog.md` must never be used as the source of behavior policy. If a task record appears to define a new rule, promote the rule to the authoritative governance document before relying on it.
 
+`AGENTS.md` and `CONTRIBUTING.md` are audience-specific entry points. Their first steps may differ for AI agents and human contributors, but shared mandatory behavior policy must stay synchronized through the `GOV-*` anchors and policy ownership rules.
+
+## Policy Ownership
+
+Use this ownership split when reading, changing, or applying governance:
+
+- `AGENTS.md` owns AI execution protocol, required preflight, stop conditions, and closeout gates.
+- `CONTRIBUTING.md` owns human contributor entry protocol and commit expectations.
+- `docs/engineering/00-project-charter.md` owns product purpose, product priorities, non-goals, stable module vocabulary, and expansion policy.
+- `docs/engineering/01-architecture-overview.md` owns the approved product path, responsibility chain, dependency direction, and forbidden architecture drift.
+- `docs/engineering/02-module-boundaries.md` owns module data, lifecycle, validation, execution, and acceptance boundaries.
+- `docs/engineering/03-development-rules.md` owns standing development behavior, implementation constraints, documentation rules, and governance failure handling.
+- `docs/engineering/04-testing-and-acceptance.md` owns validation types, acceptance evidence, Done gates, acceptance matrices, and closeout evidence.
+- `docs/engineering/roadmap-and-backlog.md` owns task status, acceptance records, validation records, risk, and related commits only.
+
+Do not copy a detailed rule into multiple files to make it seem more important. Put the detailed rule in its owning document, keep only short entry-point summaries or matching `GOV-*` anchors where needed, and update tests so the ownership stays enforceable.
+
 ## Mandatory Execution Protocol
 
 Before changing files, the agent must explicitly confirm:
@@ -46,6 +63,15 @@ Before claiming completion, marking a task Done, or committing, the agent must e
 
 If the user reports that a claimed feature does not work, that validation was fake or insufficient, that a rule was ignored, or that the agent relied on `roadmap-and-backlog.md` as policy, the agent must stop feature work and run a governance and validation audit before changing product code.
 
+The feedback audit record must include:
+
+- Claimed validation.
+- User-reported failure.
+- Actual reproduction path.
+- Gap classification: rule gap, test gap, implementation gap, or environment gap.
+- Governance update needed: yes or no.
+- Product work resume condition.
+
 ## Governance Policy Anchors
 
 These anchors are consistency markers. Any change to an anchor in this file must be mirrored in `CONTRIBUTING.md`, `docs/engineering/03-development-rules.md`, and `docs/engineering/04-testing-and-acceptance.md`.
@@ -54,23 +80,30 @@ These anchors are consistency markers. Any change to an anchor in this file must
 - [GOV-MANDATORY-PROTOCOL] Agents must satisfy the Mandatory Execution Protocol before editing, completing, or committing.
 - [GOV-VALIDATION-TYPE] Agents must name the validation type before any completion or commit claim: real product-path, mock-only, fixture-only, source-only, DOM-only, manual inspection, or unverified.
 - [GOV-REAL-PRODUCT-PATH] Mock-only, fixture-only, source-only, and DOM-only validation cannot prove real product-path behavior.
-- [GOV-USER-FEEDBACK-AUDIT] If user feedback contradicts a validation or completion claim, agents must stop product work and audit validation and governance before changing product code.
-- [GOV-DOC-CONSISTENCY] Mandatory behavior policy must stay synchronized across `AGENTS.md`, `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`.
+- [GOV-USER-FEEDBACK-AUDIT] If user feedback contradicts a validation or completion claim, agents must stop product work and audit validation and governance before changing product code. The audit record must name the claimed validation, user-reported failure, actual reproduction path, gap classification, whether governance must change, and the condition for resuming product work.
+- [GOV-DOC-CONSISTENCY] Mandatory behavior policy anchors, ownership references, and entry summaries must stay synchronized across `AGENTS.md`, `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`; detailed rules should live in their owning governance document instead of being copied across files.
 - [GOV-USER-PATH-EQUIVALENCE] Real product-path validation must use the same entry point and user-observable path affected by the task. A helper harness, forced process kill, direct API call, or lower-level shortcut cannot be claimed as validation for a formal Desktop UI workflow unless the task explicitly targets that lower-level path.
+- [GOV-COMPLETE-HANDOFF] Agents may decompose work into internal steps and make incremental verified commits when useful, but user-facing delivery or completion claims must not present an intermediate or transitional implementation as the finished task. A completed handoff is allowed only after all stated acceptance criteria are validated. If any acceptance item is incomplete, failed, unverified, or blocked, the response must be labeled Progress or Blocked and must not claim the task is complete, done, fixed, or implemented.
+- [GOV-CURRENT-TASK-PREFLIGHT] Before editing after any user correction, interruption, context transition, or resumed work, agents must re-confirm the latest user request, inspect workspace status and relevant diffs, and ensure the next action targets the current task rather than stale context.
+- [GOV-BEHAVIOR-MATRIX] Any behavior-changing engineering task must record an acceptance matrix before completion. The matrix must cover the expected path, negative and invalid inputs, boundary cases, permissions or unavailable dependencies, persistence or state transitions, cancellation or rollback where applicable, error reporting, observability, and real product-path effects when locally available. A single smoke path cannot satisfy completion for changed behavior.
+- [GOV-DONE-GATE] A tracked task may be marked Done only when each acceptance item is validated and each acceptance ID maps to validation evidence. If any acceptance item is incomplete, failed, unverified, or blocked, the task must remain In Progress, Blocked, or Deferred unless the task goal is explicitly to record unavailable facts and validation proves those facts were recorded.
 
 ## Required Reading
 
 Before any task, read:
 
 1. `docs/README.md`
-2. `docs/engineering/03-development-rules.md`
-3. `docs/engineering/04-testing-and-acceptance.md`
-4. `docs/engineering/roadmap-and-backlog.md`
+2. `docs/engineering/00-project-charter.md`
+3. `docs/engineering/01-architecture-overview.md`
+4. `docs/engineering/02-module-boundaries.md`
+5. `docs/engineering/03-development-rules.md`
+6. `docs/engineering/04-testing-and-acceptance.md`
+7. `docs/engineering/roadmap-and-backlog.md`
 
 If the task touches fingerprint schema, fingerprint behavior, browser-observable fields, Browser Bridge behavior, carrier behavior, or diagnostics for fingerprint evidence, also read:
 
-5. `docs/engineering/fingerprint-implementation-matrix.md`
-6. `docs/engineering/chromium-bridge-architecture.md`
+8. `docs/engineering/fingerprint-implementation-matrix.md`
+9. `docs/engineering/chromium-bridge-architecture.md`
 
 If any required file does not exist yet, state that clearly and do not invent a replacement rule.
 
@@ -92,6 +125,7 @@ In that case:
 - Browser Bridge and Browser Carriers rules belong in `docs/engineering/chromium-bridge-architecture.md`.
 - Stable architecture and module ownership belong in `docs/engineering/00-project-charter.md`, `docs/engineering/01-architecture-overview.md`, and `docs/engineering/02-module-boundaries.md`.
 - Do not create side TODO, phase, issue, decision, process, workflow, or planning documents.
+- For complex tracked tasks, record the local execution plan under the current `MP-000` task in `roadmap-and-backlog.md`; do not create a separate TODO, plan, issue, or workflow file.
 - Do not create, split, merge, rename, delete or repurpose engineering documents unless the maintainer explicitly asks for that documentation-structure change in the current task.
 - Use `MP-000` as the only global task ID format.
 - Row numbers, P0/P1/P2 labels, D1/D2 labels, phases, sprints, and chat-specific labels are references only. They are not task IDs.
@@ -139,11 +173,15 @@ For multi-session or exploratory work, keep the same `MP-000` task and record di
 - Desktop UI work must start from the user task model before layout or visual polish. For profile operations, Profile rows must make the primary state, bound resources, diagnostics state, and next valid action visible without requiring a separate selected-details panel.
 - Interactive Desktop UI work must include click-level interaction validation for the main controls. Source checks and visual presence are not enough when buttons, selection, forms, or navigation are changed.
 - Desktop UI work that restores, matches, or uses a reference UI must first record a reference UI parity inventory before product code changes. The inventory must cover screens, navigation, primary workflows, secondary workflows, forms, field groups, row actions, batch actions, empty states, disabled states, drawers, modals, storage workflows, fingerprint workflows, and critical visual structure. Completion cannot be claimed from a representative shell, partial workflow, or screenshot similarity. Every omitted reference behavior must be explicitly recorded as unverified with a concrete reason.
+- Desktop UI workflow tasks must record an interaction acceptance matrix before completion. The matrix must cover the happy path, empty input, invalid input, correction after invalid input, cancel/close, dirty state, disabled and enabled states, step or mode changes, rerenders, loading/error/empty states, keyboard or focus behavior, and real product-path effects where available. A single smoke path cannot satisfy completion for a changed workflow.
+- Desktop UI tasks must validate component and affordance consistency for repeated semantic actions across related surfaces. A close, save, cancel, delete, import, export, selection, tab, drawer, modal, or toolbar action must use the same component pattern, visible label strategy, icon treatment, disabled state, focus behavior, and accessible name unless the task records a concrete product reason for a variant.
 - Real product-path behavior must not be accepted, marked Done, committed as complete, or described as working from mock-only validation. If a change affects launch, stop, runtime status, persistence, diagnostics, API routing, Browser Bridge, Browser Carriers, or packaged Chromium behavior, validation must exercise the real product path when the local dependency exists. Mock, fixture, source, or DOM tests may support the change, but they cannot replace real product-path validation.
 - Desktop UI workflow validation must exercise the formal Desktop UI entry point when the task affects the running desktop product. A hidden temporary Electron harness may support debugging, but it cannot replace `desktop:electron` or the packaged desktop entry point for acceptance of visible user workflows.
+- Desktop UI form and wizard validation must exercise realistic field-level interaction before any completion or handoff claim. Tests must prove user-typed input is accepted, values survive step changes or rerenders, invalid submission gives visible feedback, and focus or navigation moves to the field or step requiring correction. Programmatic value assignment alone is supporting evidence only.
+- User input validation for Desktop UI must use browser/user input primitives such as keyboard events, browser automation typing, or the closest available OS/browser text input path. Directly setting DOM values, dispatching synthetic input events, or calling lower-level save functions is supporting evidence only. Forms and editors must also be validated while polling, auto-refresh, async loads, or rerenders are active when those mechanisms exist; input must remain editable, focused where appropriate, and persisted.
 - User-window close, click, edit, selection, navigation, import, export, and stop flows must be tested with the closest real user action available. Forced process termination, direct repository mutation, direct service calls, or synthetic lower-level shortcuts may only be supporting evidence and must be named as such.
 - Automation API must not bypass Profile Core, Fingerprint Core, or Browser Bridge.
-- Reference material is not product history. Public tasks, commits, and engineering docs must describe current MaskPilot goals, modules, and acceptance criteria, not implementation sourcing. They must not use source-origin labels, third-party comparison labels, copying-accusation labels, unauthorized-access labels, predecessor-source labels, or equivalent non-English terms.
+- Reference material is not product history. Public tasks, commits, and engineering docs must describe current MaskPilot goals, modules, and acceptance criteria, not reference provenance or comparison history. They must not use prohibited reference, comparison, unauthorized-access, predecessor, or equivalent non-English labels.
 
 ## Source Directory Guardrails
 
@@ -178,7 +216,9 @@ Do not create alias directories such as `carrier-layer/`, `carrier/`, `carriers/
 Before editing files:
 
 - Restate the current goal, constraints, and acceptance criteria.
+- Confirm the task is the current user request, not a stale task from earlier context.
 - Check the current workspace state.
+- Review relevant uncommitted diffs before deciding how to edit.
 - Read relevant code, docs, tests, and existing implementation.
 - Classify the task by affected module.
 - Check `roadmap-and-backlog.md` for an existing task, unless the file is being created during bootstrap.
@@ -189,6 +229,9 @@ Before editing files:
 Before closing a task:
 
 - Validate the acceptance criteria.
+- Map each acceptance ID to validation evidence before marking a tracked task Done.
+- Do not present intermediate work, transitional UI, partial migrations, partial refactors, or representative implementations as the completed user task.
+- A user-facing delivery or completion response must use the closeout report fields: Changes, Completed items, Incomplete items, Validation results, Unverified items with reasons, Residual risks, and Key technical details. If any acceptance item remains incomplete, failed, unverified, or blocked, label the response as Progress or Blocked instead of a completed handoff.
 - If validation, review, or user feedback exposes a repeatable process failure, fix the root governance rule in `AGENTS.md`, `CONTRIBUTING.md`, `docs/engineering/03-development-rules.md`, or `docs/engineering/04-testing-and-acceptance.md` before closing the task. Do not only patch the immediate symptom.
 - Do not mark a task Done unless validation passed or every unverified item has a concrete reason.
 - Do not commit product-path behavior as complete unless the real product path was tested, or the commit and task explicitly mark the product-path item unverified with the concrete missing dependency.

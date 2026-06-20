@@ -4803,13 +4803,13 @@ Discoveries:
 
 - MP-071/D1: MP-070 validation proved button and API paths, but it did not prove acceptable information architecture or workflow ergonomics.
 - MP-071/D2: Treating a detached bottom editor as completion evidence violated the product expectation that profile operations keep primary state, bound resources, diagnostics state, and next actions visible in one coherent path.
-- MP-071/D3: The existing source-recording rule was present but not closed by automated scanning, so public engineering records could still include source-origin wording.
+- MP-071/D3: The existing reference-wording rule was present but not closed by automated scanning, so public engineering records could still include prohibited reference wording.
 
 Iterations:
 
 - MP-071/I1: Restore the contextual detail area and move edit/management rendering into that context.
 - MP-071/I2: Added interaction-smoke assertions that Profile, Fingerprint, Proxy, and Browser Storage panels render inside the active workspace detail context and that detached workspace-level editors do not return.
-- MP-071/I3: Tightened governance rules and tests so public engineering records avoid source-origin wording instead of relying on agent memory.
+- MP-071/I3: Tightened governance rules and tests so public engineering records avoid prohibited reference wording instead of relying on agent memory.
 
 Risks:
 
@@ -4841,7 +4841,7 @@ Related Commits:
 
 ### MP-072 Rebuild Desktop UI artifact from prior workspace baseline
 
-Status: Done
+Status: In Progress
 
 Primary Module: Desktop UI
 
@@ -4872,12 +4872,27 @@ Acceptance:
 - MP-072/A7: Interaction validation clicks the main controls and verifies supported PATCH/POST requests.
 - MP-072/A8: Formal Desktop UI real product-path validation preserves Profile edit, Start, Stop, and browser-close reconciliation.
 - MP-072/A9: Screenshot/manual visual inspection confirms the rebuilt UI materially matches the prior workspace baseline and is not the MP-071 table-with-bottom-editor layout.
+- MP-072/A10: Reference UI parity inventory is implemented or every omitted item is explicitly recorded as unverified with a concrete missing dependency.
+- MP-072/A11: Profile wizard parity includes Account, Proxy, Fingerprint, Cookies, and Review steps with drawer navigation, previous/next controls, randomize/reset, save, close, invalid-field routing, and unsaved-change guard behavior.
+- MP-072/A12: Fingerprint workflow parity includes template list, template detail, duplicate, edit, create, template editor sections, Profile fingerprint section rail, six fingerprint surface cards, advanced controls, and visible diagnostics/context metadata.
+- MP-072/A13: Browser Storage workflow parity includes profile selector, cookie snapshot selector, snapshot rename, new snapshot, clear profile cookies, cookie summary, cookie row editor, add/remove/revert/save row actions, raw buffer editor, import/export/delete snapshot, and storage clear controls where a real path exists or an unverified state is explicit.
+- MP-072/A14: Proxy workflow parity includes create, edit, check, delete, batch check, region/status/usage columns, and profile quick-add proxy from the Profile wizard where a real path exists or an unverified state is explicit.
+- MP-072/A15: Diagnostics, Logs, and Settings parity includes runtime status, diagnostic report filters, export/compare controls, audit and launch log panels, and runtime/profile/network/safety settings panels with save behavior where a real path exists or an unverified state is explicit.
+- MP-072/A16: Profile create interaction acceptance matrix covers expected create, empty Account submit, invalid Account correction, browser-level keyboard Profile Name input, Profile Name persistence across wizard step changes and active polling, cancel/close dirty state, disabled/enabled action state, loading/error feedback where the Local API responds, keyboard/focus routing to the invalid field or Account step, and real product-path create effects where available.
 
 Discoveries:
 
 - MP-072/D1: Desktop UI replacement is architecturally valid because the artifact continues to consume Automation API projections and Local API connection metadata only; it does not import Profile Core, Fingerprint Core, Browser Bridge, Browser Carriers, Runtime Adapter, or Persistence Infrastructure.
 - MP-072/D2: The MP-071 implementation was structurally swappable but still mixed renderer state, request loading, layout, and edit behavior in a single table-oriented surface, which made broad UI replacement possible but easy to under-deliver through small patches.
 - MP-072/D3: Maintainer feedback invalidated the completion claim because reference UI parity was not validated. Browser Storage and fingerprint workflows were under-covered even though the workspace shell, profile table, and bounded edit paths passed validation.
+- MP-072/D4: Reference UI parity inventory: navigation includes Profiles, Proxies, Fingerprints, Browser Storage, Diagnostics, Logs, and Settings; Profiles include summary metrics, searchable account table, profile lifecycle actions, profile drawer wizard, proxy quick-add, fingerprint overrides, cookie initialization, and review; Proxies include asset table, create/edit/check/delete, batch check, region/status/usage; Fingerprints include template list, template detail metrics, duplicate/edit/create, template editor sections, and profile-level fingerprint surface editor; Browser Storage includes per-profile cookie snapshots, snapshot name save, new snapshot, clear profile cookies, cookie row editor, add/remove/revert/save, raw buffer, import/export/delete, and storage clear controls; Diagnostics include runtime status, report filters, export, and compare; Logs include audit and launch panels; Settings include runtime, profile defaults, network, and safety panels.
+- MP-072/D5: Maintainer feedback invalidated the Profile create interaction validation because the prior smoke test proved only drawer opening and request dispatch. It did not prove realistic field input, invalid Account step feedback, focus movement to the required field, or value persistence across wizard rerenders.
+- MP-072/D6: Profile create must use renderer-owned validation rather than relying on browser-native required-field behavior, because native form blocking can prevent the app from routing users to the correct wizard step and visible error state.
+- MP-072/D7: Profile create input can be interrupted by active status polling if silent refresh rerenders the open drawer. Input validation must prove text entry remains editable, focused, and persisted while polling is active.
+- MP-072/D8: Maintainer feedback invalidated Browser Storage button validation. The previous interaction smoke asserted live Import, Export, and Clear were enabled and only proved POST dispatch, while Local API did not wire a Browser Storage runtime port and Browser Storage live operations require a running profile storage runtime path.
+- MP-072/D9: Maintainer feedback exposed that local Browser Storage snapshot actions were not tested. `runCookieAction` could throw during Add, Save, Delete Snapshot, or similar local cookie actions because it referenced an undefined options object.
+- MP-072/D10: Maintainer feedback exposed a component consistency gap: Profile and asset drawer close controls used different visible components for the same close action.
+- MP-072/D11: Maintainer feedback exposed that the Fingerprints page workflow validation was incomplete. The edit action was not visible at the template-list level, and New Template save could submit empty schema fields that invalidated Fingerprint Core validation.
 
 Iterations:
 
@@ -4887,11 +4902,27 @@ Iterations:
 - MP-072/I4: Added compact Browser Storage and Runtime Settings resource entry points in profile rows so bound resources remain visible and directly reachable from the user task model.
 - MP-072/I5: Adjusted profile table panel spacing after visual inspection showed the header area was too tight in the rebuilt workspace screenshot.
 - MP-072/I6: Reopened after maintainer feedback because the task must restore workflow parity, not only a representative workspace shell.
+- MP-072/I7: Added functional Desktop UI coverage for Profile create wizard, Proxy create/check, Browser Storage import/export/clear actions, cookie row editing, raw cookie buffer handling, Fingerprint template create/update payloads, diagnostics filters, logs/audit workspaces, and runtime settings read-only panels.
+- MP-072/I8: Added bounded Fingerprint create support to Automation API and Local API composition so Fingerprint template create/duplicate UI can route through Fingerprint Core rather than local UI state.
+- MP-072/I9: Added a repeatable Desktop UI visual smoke entry point that renders current Profile, Profile create, Browser Storage, and Fingerprint editor states in Electron and writes screenshot evidence under `runtime/desktop-ui-visual-smoke/screenshots`.
+- MP-072/I10: Fixed Profile create wizard validation so empty Account submit remains in the Account step, shows a field-level Profile Name error, marks the field invalid, and preserves user-typed values across wizard rerenders and step changes.
+- MP-072/I11: Expanded Desktop UI interaction smoke to validate the Profile create acceptance matrix for empty submit blocking, visible error feedback, invalid-field routing, user-typed Profile Name input, step advancement, and value persistence.
+- MP-072/I12: Prevented silent status polling from rerendering an open editor drawer, preserving active user input while background profile status refresh continues.
+- MP-072/I13: Expanded formal Desktop UI real-actions smoke to use mouse click plus browser keyboard events for Profile Name input and to verify the input remains focused and persisted across active polling before saving.
+- MP-072/I14: Corrected Browser Storage live Import, Export, and Clear actions to remain visibly disabled until a running Browser Storage runtime path exists; added an inline unavailable reason while keeping local snapshot editing controls available.
+- MP-072/I15: Fixed local Browser Storage cookie snapshot actions so Add, Save Changes, Delete Snapshot, New Snapshot, Rename, and Revert no longer throw during UI interaction.
+- MP-072/I16: Unified Profile and asset drawer close controls through one icon-button helper with the same icon treatment and accessible name.
+- MP-072/I17: Made Fingerprint template edit and duplicate actions visible on each template card and fixed Fingerprint New Template save so empty advanced fields do not overwrite valid default schema values.
 
 Risks:
 
 - MP-072/R1: Full cookie row editing and Runtime Settings save workflows still require dedicated real product-path work before they can be claimed complete.
 - MP-072/R2: Fingerprint template management, Profile wizard fingerprint sections, and Browser Storage cookie snapshot workflows must be restored or explicitly marked unverified before MP-072 can close.
+- MP-072/R3: Runtime Settings save remains planned because the current Local API exposes list/read projection but not a validated runtime settings write path.
+- MP-072/R4: The current visual smoke confirms the rebuilt key screens render without obvious blank, overlapped, or unusable states, but complete same-state reference UI parity still needs a full screen-by-screen comparison before MP-072 can close.
+- MP-072/R5: Profile create field-level validation now covers the reported empty-submit, Account step navigation, required-field feedback, user-typed Profile Name input, step-change persistence, and formal Desktop UI create persistence paths, but MP-072 still cannot close until the broader reference UI parity matrix is completed.
+- MP-072/R6: Browser Storage live Import, Export, and Clear remain incomplete product capabilities until Browser Storage is wired to a running Runtime Adapter storage port. The current UI no longer presents those actions as available.
+- MP-072/R7: Fingerprint New Template is now validated through formal Desktop UI and Local API persistence, but full fingerprint surface-by-surface editor parity still needs broader same-state reference validation before MP-072 can close.
 
 Validation:
 
@@ -4901,6 +4932,19 @@ Validation:
 - MP-072/V4: Passed. Real product-path Desktop UI validation: `npm run desktop:real-actions-smoke`.
 - MP-072/V5: Passed. Real product-path Desktop startup validation: `npm run desktop:smoke`.
 - MP-072/V6: Passed. Manual visual inspection from `runtime/desktop-ui-visual-check/desktop-ui.png`, generated with headless Chrome from the Desktop UI artifact harness at 1440x960.
+- MP-072/V7: Passed. Source-only and fixture-backed validation: `npm test` completed with 173 passing tests.
+- MP-072/V8: Passed. DOM-only/click-level Electron harness validation: `npm run desktop:interaction-smoke`.
+- MP-072/V9: Passed. Real product-path Desktop UI validation: `npm run desktop:real-actions-smoke`.
+- MP-072/V10: Passed. Real product-path Desktop startup validation: `npm run desktop:smoke`.
+- MP-072/V11: Passed. DOM-only Electron visual smoke and manual screenshot inspection: `npm run desktop:visual-smoke` generated `profiles.png`, `profile-create.png`, `browser-storage.png`, and `fingerprint-editor.png` under `runtime/desktop-ui-visual-smoke/screenshots`.
+- MP-072/V12: Unverified. Full same-state reference UI parity comparison across every view, workflow state, drawer, modal, disabled state, and narrow viewport has not been completed.
+- MP-072/V13: Passed. DOM-only/click-level Electron harness validation: `npm run desktop:interaction-smoke` validates the Profile create matrix for empty Account submit blocking, visible Profile Name error, invalid-field routing, user-typed Profile Name input, step advancement, value persistence across step changes, and bounded Profile create POST.
+- MP-072/V14: Passed. Real product-path Desktop UI validation: `npm run desktop:real-actions-smoke` validates formal Desktop UI Profile create empty-submit feedback, mouse-click plus browser keyboard input, input focus and persistence across active polling, and successful Profile create persistence through Local API.
+- MP-072/V15: Passed. Source-only and fixture-backed validation: `npm test` completed with 179 passing tests.
+- MP-072/V16: Passed. Real product-path Desktop startup validation: `npm run desktop:smoke`.
+- MP-072/V17: Passed. DOM-only Electron visual validation: `npm run desktop:visual-smoke` generated current Desktop UI screenshots under `runtime/desktop-ui-visual-smoke/screenshots`.
+- MP-072/V18: Passed. DOM-only/click-level Electron harness validation: `npm run desktop:interaction-smoke` validates Fingerprint per-card edit/duplicate visibility, Fingerprint New Template save and visible refresh, Browser Storage local Add/Save/Delete Snapshot actions, Browser Storage live action disabled states, unavailable reason text, and drawer close control consistency.
+- MP-072/V19: Passed. Real product-path Desktop UI validation: `npm run desktop:real-actions-smoke` validates Fingerprint New Template from the formal Desktop UI through browser keyboard input and Local API persistence, in addition to Profile edit/create/start/stop and resource navigation.
 
 Follow-up Tasks:
 
@@ -4919,6 +4963,7 @@ Related Architecture Docs:
 Related Commits:
 
 - `fix(desktop): rebuild workspace UI MP-072`
+- `6dba27b` feat(desktop): expand real workflow coverage MP-072
 
 ### MP-073 Require reference UI parity governance
 
@@ -4983,3 +5028,128 @@ Related Architecture Docs:
 Related Commits:
 
 - `test(governance): require reference ui parity MP-073`
+
+### MP-074 Require complete task handoff protocol
+
+Status: In Progress
+
+Primary Module: Governance
+
+Affected Modules:
+
+- Governance
+- Desktop UI
+
+Source:
+
+- Maintainer clarified that tasks may be decomposed internally, but user-facing delivery must not expose intermediate work as the completed task.
+- Maintainer clarified that final responses must state what changed, what is complete, what is incomplete, validation results, unverified items, residual risks, and key technical details.
+- Existing rules covered validation and task ledger requirements, but did not explicitly forbid intermediate handoff as completion.
+
+Goal:
+
+Strengthen the mandatory execution protocol so complex work can be planned and committed incrementally while final user-facing handoff remains complete, structured, and acceptance-based.
+
+Acceptance:
+
+- MP-074/A1: Behavior policy docs define a complete handoff rule that rejects intermediate or transitional implementation as completed delivery.
+- MP-074/A2: Behavior policy docs require complex task execution plans and progress to be recorded under the current `MP-000` task instead of side TODO, plan, issue, or workflow files.
+- MP-074/A3: Behavior policy docs require final handoff content to include changes, completed items, incomplete items, validation results, unverified items with reasons, residual risks, and key technical details.
+- MP-074/A4: Automated governance tests enforce the complete handoff rule and final handoff content requirement.
+- MP-074/A5: Behavior policy docs require current-task preflight after corrections, interruptions, context transitions, or resumed work.
+- MP-074/A6: Behavior policy docs require every behavior-changing engineering task to define and validate an acceptance matrix before completion, not only Desktop UI tasks.
+- MP-074/A7: Behavior policy docs require Desktop UI component and affordance consistency validation for repeated semantic actions across related surfaces.
+- MP-074/A8: `AGENTS.md` required reading includes project charter, architecture overview, and module boundaries before development rules, acceptance, and backlog.
+- MP-074/A9: Behavior policy docs distinguish completed handoff from Progress or Blocked handoff when any acceptance item is incomplete, failed, unverified, or blocked.
+- MP-074/A10: Automated governance tests enforce the fixed closeout report fields and reject completion wording when acceptance is incomplete.
+- MP-074/A11: Behavior policy docs require tracked tasks to map each acceptance ID to validation evidence before marking Done.
+- MP-074/A12: Behavior policy docs require contradicted validation feedback audits to record claimed validation, user-reported failure, actual reproduction path, gap classification, governance-change decision, and product-work resume condition.
+- MP-074/A13: Governance docs define policy ownership so future agents know which document owns product direction, architecture flow, module boundaries, development behavior, acceptance evidence, entry protocol, and task records.
+- MP-074/A14: Automated governance tests enforce policy ownership and reject repeated copies as a substitute for an owning source.
+- MP-074/A15: Governance docs separate reusable execution and acceptance policy from MaskPilot-specific product, module, runtime, diagnostics, terminology, and validation replacement points.
+- MP-074/A16: Automated governance tests enforce portability guidance and audience-specific entry point synchronization.
+
+Discoveries:
+
+- MP-074/D1: The repository already required validation types, backlog records, and closeout fields, but it did not make the no-intermediate-handoff rule explicit across all behavior policy docs.
+- MP-074/D2: A literal side TODO or plan file requirement conflicts with existing repository policy. The repository-compatible rule is to record complex task plans under the current `MP-000` task in `roadmap-and-backlog.md`.
+- MP-074/D3: Current-task preflight needs to be explicit because resumed sessions and context transitions can otherwise continue an earlier task after the maintainer has redirected the work.
+- MP-074/D4: Maintainer feedback exposed that click-level validation was still too coarse for Desktop UI forms. Programmatic input assignment and request-dispatch checks can miss broken user typing, invalid-field feedback, focus routing, and value persistence across wizard rerenders.
+- MP-074/D5: Maintainer feedback clarified that a single missed field case is only one example of a broader risk: UI workflow validation can miss other detailed states unless every changed workflow has an explicit interaction acceptance matrix before completion.
+- MP-074/D6: Maintainer clarified that the rule must be portable to other engineering work. The generic failure mode is claiming behavior complete from a narrow smoke path without covering negative inputs, boundary cases, permissions, unavailable dependencies, state transitions, cancellation or rollback, error reporting, observability, and real product-path effects.
+- MP-074/D7: Maintainer feedback exposed that "user-typed input" was still too ambiguous. Tests that directly assign DOM values or synthesize input events can miss the actual browser text input path, especially when polling, auto-refresh, async loads, or rerenders are active.
+- MP-074/D8: Maintainer feedback exposed that visual consistency rules were too implicit. The same close action could render as different components across Profile and asset drawers because acceptance did not require cross-surface component and affordance consistency checks.
+- MP-074/D9: Governance review found that `AGENTS.md` required reading did not list `00-project-charter.md`, `01-architecture-overview.md`, or `02-module-boundaries.md`, even though the authority order requires those documents before development and acceptance rules.
+- MP-074/D10: The previous complete handoff wording could be misread as allowing completed delivery when remaining items were merely labeled unverified or blocked.
+- MP-074/D11: A task can pass broad tests while still failing to prove each acceptance criterion. Done-state governance needs acceptance-to-validation traceability, not only a generic passed validation note.
+- MP-074/D12: User feedback audits need a fixed record shape so agents cannot resume product implementation after a contradicted claim without classifying the validation gap and stating the resume condition.
+- MP-074/D13: Repeating the same behavior rule across many documents does not reliably make future agents follow it. It increases drift risk unless each rule has a clear owning document and synchronized entry summaries.
+- MP-074/D14: `00`, `01`, and `02` are also behavior policy documents: `00` owns product direction, `01` owns the product path, and `02` owns module boundaries.
+- MP-074/D15: The governance model can be reused in other repositories, but only if reusable process rules are separated from MaskPilot-specific module names, runtime targets, design records, terminology limits, and validation commands.
+- MP-074/D16: `AGENTS.md` and `CONTRIBUTING.md` are intentionally audience-specific entry points. Their first steps may differ while shared mandatory policy remains synchronized through anchors and ownership rules.
+
+Iterations:
+
+- MP-074/I1: Added the complete handoff governance anchor to `AGENTS.md`, `CONTRIBUTING.md`, `docs/engineering/03-development-rules.md`, and `docs/engineering/04-testing-and-acceptance.md`.
+- MP-074/I2: Added execution-plan and structured final handoff requirements to behavior policy docs.
+- MP-074/I3: Added governance tests for complete handoff and structured final handoff requirements.
+- MP-074/I4: Added current-task preflight requirements and governance tests for latest request, workspace status, relevant diff, and stale-context checks.
+- MP-074/I5: Added realistic Desktop UI form and wizard interaction validation rules to behavior policy docs and governance tests.
+- MP-074/I6: Added Desktop UI interaction acceptance matrix requirements covering happy path, empty input, invalid input, correction, cancel/close, dirty state, disabled/enabled states, step or mode changes, rerenders, loading/error/empty states, keyboard/focus behavior, and real product-path effects where available.
+- MP-074/I7: Added the general `GOV-BEHAVIOR-MATRIX` rule and governance tests requiring acceptance matrices for all behavior-changing engineering tasks.
+- MP-074/I8: Added explicit Desktop UI input validation rules requiring browser/user input primitives and active polling/auto-refresh/rerender coverage before input behavior can be accepted.
+- MP-074/I9: Added Desktop UI component and affordance consistency requirements to behavior policy docs and governance tests.
+- MP-074/I10: Added `00-project-charter.md`, `01-architecture-overview.md`, and `02-module-boundaries.md` to `AGENTS.md` required reading.
+- MP-074/I11: Tightened complete handoff wording so incomplete, failed, unverified, or blocked acceptance items require a Progress or Blocked handoff and forbid complete, done, fixed, or implemented claims.
+- MP-074/I12: Standardized the closeout report fields across behavior policy docs and governance tests.
+- MP-074/I13: Added `GOV-DONE-GATE` to behavior policy docs and governance tests, requiring acceptance ID to validation evidence mapping before Done.
+- MP-074/I14: Added fixed contradicted-feedback audit fields to behavior policy docs and governance tests.
+- MP-074/I15: Added Policy Ownership sections to `AGENTS.md`, `CONTRIBUTING.md`, `docs/README.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`.
+- MP-074/I16: Tightened `GOV-DOC-CONSISTENCY` so anchors, ownership references, and entry summaries stay synchronized while detailed rules live in their owning governance document.
+- MP-074/I17: Added reusable governance and acceptance guidance to `docs/README.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`.
+- MP-074/I18: Clarified that `AGENTS.md` and `CONTRIBUTING.md` are audience-specific entry points whose shared mandatory behavior policy stays synchronized through `GOV-*` anchors and policy ownership.
+- MP-074/I19: Added governance tests for portability guidance and audience-specific entry point synchronization.
+
+Risks:
+
+- MP-074/R1: The rule prevents false completion claims, but the active Desktop UI implementation remains incomplete until MP-072 validation passes.
+- MP-074/R2: Portability guidance is source-only governance. It does not package a reusable template or generator, and each target repository still needs its own product charter, module map, and validation commands.
+
+Validation:
+
+- MP-074/V1: Passed. Source-only governance validation: `node --test tests\backlog-closeout.test.mjs`.
+- MP-074/V2: Passed. Source-only and fixture-backed validation: `npm test` completed with 173 passing tests.
+- MP-074/V3: Passed. Real product-path Desktop UI validation remained healthy after the governance and UI/API changes: `npm run desktop:real-actions-smoke`.
+- MP-074/V4: Passed. Real product-path Desktop startup validation remained healthy after the governance and UI/API changes: `npm run desktop:smoke`.
+- MP-074/V5: Passed. DOM-only Electron visual validation remained runnable after the governance and UI/API changes: `npm run desktop:visual-smoke`.
+- MP-074/V6: Passed. Source-only governance validation: `node --test tests\backlog-closeout.test.mjs` now includes the general `GOV-BEHAVIOR-MATRIX` rule, browser-level Desktop input validation during refresh, and 21 passing governance tests.
+- MP-074/V7: Passed. Source-only and fixture-backed validation: `npm test` completed with 177 passing tests after adding the general behavior matrix rule and browser-level Desktop input validation rule.
+- MP-074/V8: Passed. Real product-path Desktop UI validation: `npm run desktop:real-actions-smoke` validates Profile create empty-submit feedback, browser keyboard input, focus and persistence across active polling, and Local API persistence.
+- MP-074/V9: Passed. DOM-only support validation: `npm run desktop:interaction-smoke` validates the Profile create interaction matrix in the Electron harness.
+- MP-074/V10: Passed. Source-only governance validation: `node --test tests\backlog-closeout.test.mjs` now includes Desktop component consistency validation and 22 passing governance tests.
+- MP-074/V11: Passed. Source-only and fixture-backed validation: `npm test` completed with 179 passing tests after adding component consistency rules and UI workflow coverage.
+- MP-074/V12: Passed. Source-only governance validation: `node --test tests\backlog-closeout.test.mjs` now enforces `AGENTS.md` mandatory architecture required reading, Progress or Blocked handoff labels for incomplete acceptance, fixed closeout report fields, and rejection of complete/done/fixed/implemented wording when acceptance is incomplete; 23 governance tests passed.
+- MP-074/V13: Passed. Source-only and fixture-backed validation: `npm test` completed with 180 passing tests after tightening handoff semantics and required-reading governance.
+- MP-074/V14: Passed. Source-only governance validation: `node --test tests\backlog-closeout.test.mjs` now enforces `GOV-DONE-GATE`, acceptance ID to validation evidence mapping, In Progress/Blocked/Deferred handling for incomplete acceptance, and fixed contradicted-feedback audit records; 25 governance tests passed.
+- MP-074/V15: Passed. Source-only and fixture-backed validation: `npm test` completed with 182 passing tests after adding Done gate and feedback-audit governance.
+- MP-074/V16: Passed. Source-only governance validation: `node --test tests\backlog-closeout.test.mjs` now enforces policy ownership across entry docs, `docs/README.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`; 26 governance tests passed.
+- MP-074/V17: Passed. Source-only and fixture-backed validation: `npm test` completed with 183 passing tests after adding policy ownership governance.
+- MP-074/V18: Passed. Source-only governance validation: `node --test tests\backlog-closeout.test.mjs` now enforces reusable governance guidance, project-specific replacement points, and audience-specific entry point synchronization; 28 governance tests passed.
+- MP-074/V19: Passed. Source-only and fixture-backed validation: `npm test` completed with 185 passing tests after adding portability guidance and audience-specific entry point synchronization.
+
+Follow-up Tasks:
+
+- MP-072/F1: Complete the Desktop UI functional parity implementation before claiming UI delivery.
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `CONTRIBUTING.md`
+- `docs/README.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `docs(governance): tighten completion protocol MP-074`

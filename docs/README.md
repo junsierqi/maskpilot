@@ -15,6 +15,43 @@ Engineering documentation is English-only and is the source of truth for archite
 - [Chromium Bridge Architecture](engineering/chromium-bridge-architecture.md)
 - [Roadmap and Backlog](engineering/roadmap-and-backlog.md)
 
+## Policy Ownership
+
+Governance rules are mandatory, but each document has a different owner role:
+
+- `AGENTS.md`: AI execution protocol, required preflight, stop conditions, and closeout gates.
+- `CONTRIBUTING.md`: human contributor entry protocol and commit expectations.
+- `00-project-charter.md`: product purpose, product priorities, non-goals, stable module vocabulary, and expansion policy.
+- `01-architecture-overview.md`: approved product path, responsibility chain, dependency direction, and forbidden architecture drift.
+- `02-module-boundaries.md`: module data, lifecycle, validation, execution, and acceptance boundaries.
+- `03-development-rules.md`: standing development behavior, implementation constraints, documentation rules, and governance failure handling.
+- `04-testing-and-acceptance.md`: validation types, acceptance evidence, Done gates, acceptance matrices, and closeout evidence.
+- `roadmap-and-backlog.md`: task status, acceptance records, validation records, risk, and related commits only.
+
+Detailed rules should live in the document that owns them. Entry documents may repeat short summaries or `GOV-*` anchors, but repeated copies are not a substitute for a clear owning source.
+
+## Reusable Governance Profile
+
+This documentation model is reusable in other engineering projects when the project-specific vocabulary is replaced deliberately. Keep the reusable governance pattern separate from MaskPilot-specific module names and product-runtime rules.
+
+Reusable pattern:
+
+- Audience-specific entry files can exist, such as `AGENTS.md` for AI agents and `CONTRIBUTING.md` for human contributors.
+- Stable product direction, architecture flow, module boundaries, development rules, acceptance rules, and task records should have separate owners.
+- The task ledger records status, acceptance, validation, risks, and commits only. It must not become behavior policy.
+- Behavior-changing work needs acceptance criteria, an acceptance matrix, validation type, and closeout evidence.
+- Mock, fixture, source, or DOM validation cannot prove a real user or runtime path when that path is locally available.
+- Repeated process failures should update the owning governance rule and, when practical, an automated governance test.
+
+Project-specific replacement points:
+
+- Product purpose and non-goals.
+- Official module names and source paths.
+- Real product path and runtime dependencies.
+- Required specialist design records.
+- Validation commands and local dependency names.
+- Public terminology restrictions.
+
 ## Living Engineering Documents
 
 These documents change during normal development:
