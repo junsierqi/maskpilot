@@ -88,6 +88,7 @@ For multi-session or exploratory work, keep the same `MP-000` task and record di
 - Desktop UI renders view models or API projections only.
 - Desktop UI work must start from the user task model before layout or visual polish. For profile operations, Profile rows must make the primary state, bound resources, diagnostics state, and next valid action visible without requiring a separate selected-details panel.
 - Interactive Desktop UI work must include click-level interaction validation for the main controls. Source checks and visual presence are not enough when buttons, selection, forms, or navigation are changed.
+- Real product-path behavior must not be accepted, marked Done, committed as complete, or described as working from mock-only validation. If a change affects launch, stop, runtime status, persistence, diagnostics, API routing, Browser Bridge, Browser Carriers, or packaged Chromium behavior, validation must exercise the real product path when the local dependency exists. Mock, fixture, source, or DOM tests may support the change, but they cannot replace real product-path validation.
 - Automation API must not bypass Profile Core, Fingerprint Core, or Browser Bridge.
 - Reference material is not product history. Public tasks, commits, and engineering docs must describe current MaskPilot goals, modules, and acceptance criteria, not implementation sourcing.
 
@@ -137,6 +138,7 @@ Before closing a task:
 - Validate the acceptance criteria.
 - If validation, review, or user feedback exposes a repeatable process failure, fix the root governance rule in `AGENTS.md`, `CONTRIBUTING.md`, `docs/engineering/03-development-rules.md`, or `docs/engineering/04-testing-and-acceptance.md` before closing the task. Do not only patch the immediate symptom.
 - Do not mark a task Done unless validation passed or every unverified item has a concrete reason.
+- Do not commit product-path behavior as complete unless the real product path was tested, or the commit and task explicitly mark the product-path item unverified with the concrete missing dependency.
 - Update `roadmap-and-backlog.md` for tracked tasks before committing the task implementation.
 - Do not commit a completed tracked task while its backlog entry still says `In Progress`, `pending`, or lacks validation results.
 - Update `fingerprint-implementation-matrix.md` when fingerprint implementation schemes changed.

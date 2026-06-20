@@ -4264,3 +4264,70 @@ Related Architecture Docs:
 Related Commits:
 
 - `test(desktop): add click interaction smoke MP-063`
+
+### MP-064 Harden real product-path acceptance governance
+
+Status: Done
+
+Primary Module: Governance
+
+Affected Modules:
+
+- Governance
+- Desktop UI
+- Automation API
+
+Source:
+
+- Maintainer stated that code without real testing must not be accepted or committed, and that behavior rules must be enforced from authoritative governance documents rather than task ledger notes.
+
+Goal:
+
+Strengthen authoritative governance so mock-only validation cannot be used to accept, mark Done, commit as complete, or describe real product-path behavior as working.
+
+Acceptance:
+
+- MP-064/A1: `AGENTS.md`, `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md` explicitly reject mock-only validation for real product-path behavior.
+- MP-064/A2: The rules require real product-path validation for launch, stop, runtime status, persistence, diagnostics, API routing, Browser Bridge, Browser Carriers, and packaged Chromium behavior when the local dependency exists.
+- MP-064/A3: The rules state that unavailable real paths must be recorded as explicitly unverified with the concrete missing dependency.
+- MP-064/A4: Automated tests protect the governance rule across the authoritative documents.
+
+Discoveries:
+
+- MP-064/D1: MP-063 proved renderer click wiring with mocked API responses, but that was not sufficient evidence for actual Start/Stop product behavior.
+- MP-064/D2: A real Local API audit showed Start/Stop works through the Local API when called in the correct state sequence, while the Desktop UI can still display stale sample fallback data if its projection parser does not understand the real API payload shape.
+- MP-064/D3: `roadmap-and-backlog.md` is a task ledger only. Durable behavior rules must live in `AGENTS.md`, `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`.
+
+Iterations:
+
+- MP-064/I1: Added authoritative rules that reject mock-only acceptance for real product-path behavior.
+- MP-064/I2: Added governance tests that require the mock-only and real product-path rules across all authoritative governance documents.
+- MP-064/I3: Kept this task record limited to traceability and validation evidence rather than treating the roadmap as the rule source.
+
+Risks:
+
+- MP-064/R1: The governance rule is now documented and tested, but future product work still needs concrete real-path smoke scripts for affected workflows such as Desktop UI Start/Stop.
+- MP-064/R2: This task does not fix the Desktop UI projection mismatch discovered during audit; that must be handled as a separate product code task with real product-path validation.
+
+Validation:
+
+- MP-064/V1: Passed. `npm test` completed successfully with 154 passing tests.
+- MP-064/V2: Passed. Governance tests confirm authoritative docs reject mock-only real product-path acceptance and require real product-path validation for launch, stop, or runtime status behavior.
+- MP-064/V3: Passed. Real Local API audit manually verified `GET /v1/profiles`, failed `POST /v1/profiles/profile-1/stop` from non-active state with `400 Profile is not active`, successful `POST /v1/profiles/profile-1/launch`, runtime status `running`, successful `POST /v1/profiles/profile-1/stop`, and runtime status `stopped`.
+
+Follow-up Tasks:
+
+- MP-064/F1: Add a formal real product-path Desktop UI Start/Stop smoke that uses the running Local API payload and prevents sample fallback data from being accepted as product behavior.
+- MP-064/F2: Fix the Desktop UI projection parser so real `/v1/profiles` payloads are rendered instead of falling back to sample rows.
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `CONTRIBUTING.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `docs(governance): require real product path validation MP-064`

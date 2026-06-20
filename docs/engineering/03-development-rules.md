@@ -31,6 +31,7 @@ Localized user documentation must live under `docs/user/<locale>`.
 - No new top-level concept without ownership review.
 - No completion claim without validation or explicit unverified status.
 - No commit without diff review and validation summary.
+- No real product-path behavior may be accepted, marked Done, committed as complete, or described as working from mock-only validation.
 - No imported unapproved terminology or implementation shortcut without architecture classification.
 - No tracked task without `roadmap-and-backlog.md` status and validation updates.
 - No completed tracked task commit while its backlog entry still says `In Progress`, `pending`, or lacks validation results.
@@ -72,6 +73,8 @@ Desktop UI work must start from the user's task model before layout, styling, or
 - What information must be visible without opening a details panel.
 
 Interactive Desktop UI work must prove the interaction, not only the DOM structure. If a task changes buttons, row actions, batch selection, forms, navigation, or mode controls, validation must include click-level interaction validation evidence that the control can be clicked and dispatches the expected bounded Automation API request or state transition.
+
+When Desktop UI controls affect real product behavior, click-level validation must reach the real product path when that path is locally available. For example, Profile Start and Stop validation must exercise Desktop UI or Local API through Profile Core and Runtime Adapter. A mocked fetch response can prove renderer event wiring, but it cannot prove Start or Stop works in the product.
 
 Desktop UI may own:
 
@@ -214,6 +217,8 @@ Automation must not:
 - Hide security or audit risks.
 
 Agent tools must be bounded, schema-defined and auditable.
+
+Automation API behavior that routes product actions must be validated against the real service path when locally available. Contract tests, source checks, and mock ports are supporting evidence only; they do not prove the running Local API, profile lifecycle, runtime status, diagnostics, or packaged Chromium behavior works.
 
 ## Diagnostics Rules
 

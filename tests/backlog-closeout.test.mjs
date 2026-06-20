@@ -144,3 +144,21 @@ test("governance docs require user-task-model UI work", () => {
     assert.match(content, /click-level interaction validation/i, `${relativePath} must require click-level interaction validation`);
   }
 });
+
+test("governance docs reject mock-only real product path acceptance", () => {
+  const governanceDocs = [
+    ["AGENTS.md"],
+    ["CONTRIBUTING.md"],
+    ["docs", "engineering", "03-development-rules.md"],
+    ["docs", "engineering", "04-testing-and-acceptance.md"]
+  ];
+
+  for (const pathParts of governanceDocs) {
+    const relativePath = pathParts.join("/");
+    const content = readProjectFile(...pathParts);
+
+    assert.match(content, /mock-only validation/i, `${relativePath} must reject mock-only validation for product behavior`);
+    assert.match(content, /real product-path|real product path/i, `${relativePath} must require real product-path validation`);
+    assert.match(content, /launch|stop|runtime status/i, `${relativePath} must cover launch, stop, or runtime status behavior`);
+  }
+});

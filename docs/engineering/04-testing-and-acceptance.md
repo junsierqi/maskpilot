@@ -6,6 +6,8 @@ A feature is complete only when it is implemented, verified, and explainable thr
 
 Evidence matters. A browser fingerprint capability is not complete because a field exists. It is complete when the system can show the expected value, the execution plan, the carrier behavior, and the observed browser evidence or a clearly documented limitation.
 
+Mock-only validation is not acceptance for real product-path behavior. Mock, fixture, source, and DOM tests can support development, but launch, stop, runtime status, persistence, diagnostics, API routing, Browser Bridge, Browser Carriers, and packaged Chromium behavior require real product-path validation when the local dependency exists.
+
 Acceptance must be recorded in `roadmap-and-backlog.md` for tracked tasks.
 
 If a task cannot be fully verified, the unverified item must name the missing fact. Vague deferrals are not acceptable.
@@ -171,6 +173,8 @@ Profile workspace acceptance must verify:
 
 Source checks, DOM presence, and visual presence are not enough for interactive Desktop UI acceptance. When a task changes an interactive control, validation must include a renderer interaction smoke, browser automation, or equivalent click-level interaction evidence.
 
+If an interactive Desktop UI control triggers real product behavior, acceptance must also validate the real product path when locally available. For Profile Start and Stop, this means exercising Desktop UI or Local API against Profile Core and Runtime Adapter instead of relying only on mocked renderer requests.
+
 Electron desktop startup validation must not pass on process liveness alone. A valid desktop startup smoke must prove:
 
 - Electron binary preflight passed.
@@ -213,6 +217,8 @@ For tracked tasks, the task entry must include:
 ## Validation Preference
 
 Prefer direct automated tests.
+
+Prefer real product-path validation over mock-only validation for behavior that users execute in the running product. If the real path is unavailable, the validation record must name the missing dependency and the behavior must remain explicitly unverified.
 
 When automated tests are not available, use the closest practical validation:
 

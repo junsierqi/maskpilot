@@ -136,6 +136,7 @@ Do not create alias directories such as `carrier-layer/`, `carrier/`, `carriers/
 - Start UI work from the user task model before layout or visual polish. UI acceptance must validate the primary user job, object state, valid next actions, and primary/secondary/batch action separation.
 - For Profile workspace UI, Profile rows must show the profile identity, runtime state, bound Fingerprint, Proxy, Browser Storage, Runtime Settings, diagnostics state, and the next valid runtime action directly in the row. Start and Stop must not appear together as equivalent row actions.
 - Interactive Desktop UI work must include click-level interaction validation for the main controls. Source checks and visual presence are not enough when buttons, selection, forms, navigation, or mode controls are changed.
+- Real product-path behavior must not be accepted, marked Done, committed as complete, or described as working from mock-only validation. If a change affects launch, stop, runtime status, persistence, diagnostics, API routing, Browser Bridge, Browser Carriers, or packaged Chromium behavior, validation must exercise the real product path when the local dependency exists. Mock, fixture, source, or DOM tests may support the change, but they cannot replace real product-path validation.
 - Do not let carrier mechanisms shape the fingerprint data model.
 - Treat Browser Carriers as the implementation carriers selected by Browser Bridge, not as an independent product path.
 - Do not bypass Profile Core, Fingerprint Core, or Browser Bridge from Automation API.
@@ -167,6 +168,8 @@ In these cases, contributors must stop and ask for maintainer confirmation befor
 Every contribution must validate the defined acceptance criteria.
 
 Do not mark a task Done unless validation passed or every unverified item has a concrete reason.
+
+Mock-only validation cannot satisfy acceptance for real product-path behavior. A product path includes the concrete modules and adapters used by the running product, such as Desktop UI, Local API, Profile Core, Browser Bridge, Browser Carriers, Runtime Adapter, Diagnostics Center, Persistence Infrastructure, and the packaged MaskPilot Chromium runtime. If that path is locally available, test it before claiming completion or committing the behavior as complete. If it is not locally available, record the exact missing dependency and do not describe the behavior as working.
 
 If validation, review, or maintainer feedback exposes a repeatable process failure, update the root governance rule in `AGENTS.md`, `CONTRIBUTING.md`, `docs/engineering/03-development-rules.md`, or `docs/engineering/04-testing-and-acceptance.md` before closing the task. Do not only patch the immediate symptom.
 
@@ -200,6 +203,7 @@ Before committing:
 
 - Review the diff.
 - Confirm validation results.
+- Confirm real product-path validation for launch, stop, runtime status, persistence, diagnostics, API routing, Browser Bridge, Browser Carriers, and packaged Chromium behavior when those paths are affected and locally available.
 - Update the relevant task entry in `roadmap-and-backlog.md`.
 - Confirm that repeatable process failures discovered during the task are fixed in the authoritative governance docs, not only in the local implementation.
 - Do not commit a completed tracked task while its backlog entry still says `In Progress`, `pending`, or lacks validation results.
