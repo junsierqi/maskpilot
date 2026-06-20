@@ -81,8 +81,9 @@ expect(result.allButtonAudit.storageImportDisabled === true, "storage Import mus
 expect(result.allButtonAudit.storageExportDisabled === true, "storage Export must stay disabled until the running Browser Storage runtime path exists");
 expect(result.allButtonAudit.storageClearDisabled === true, "storage Clear must stay disabled until the running Browser Storage runtime path exists");
 expect(result.allButtonAudit.settingsSaveDisabled === true, "settings Save must be disabled until runtime settings edit support exists");
-expect(result.allButtonAudit.diagnosticsExportDisabled === true, "diagnostics Export must be disabled until export support exists");
-expect(result.allButtonAudit.diagnosticsCompareDisabled === true, "diagnostics Compare must be disabled until compare support exists");
+expect(result.allButtonAudit.diagnosticsExportDisabled === false, "diagnostics Export must be enabled as a UI-only projection export");
+expect(result.allButtonAudit.diagnosticsCompareDisabledBeforeSelection === true, "diagnostics Compare must stay disabled until two reports are selected");
+expect(result.allButtonAudit.diagnosticsCompareDisabledAfterSelection === false, "diagnostics Compare must enable after selecting two reports");
 expect(result.profileCreateOpened === true, "profile Create must open the profile wizard");
 expect(result.profileCreateEmptyBlocked === true, "profile Create empty Account submit must not dispatch a create request");
 expect(result.profileCreateAccountStillActive === true, "profile Create empty submit must stay on or return to the Account step");
@@ -113,6 +114,9 @@ expect(result.topbarUtilityScoped === true, "topbar must not keep Language or gl
 expect(result.viewRefreshWorked === true, "active view Refresh must be clickable from the view header");
 expect(result.settingsLanguageVisible === true, "Language must be available from Settings");
 expect(result.statusStripSpecific === true, "status strip must show specific action feedback");
+expect(result.diagnosticsFilterWorked === true, "diagnostics filter must narrow visible reports by status");
+expect(result.diagnosticsCompareWorked === true, "diagnostics Compare must show selected evidence side by side");
+expect(result.diagnosticsExportWorked === true, "diagnostics Export must generate a UI-side diagnostics payload and status");
 expect(result.launchAuditSeparated === true, "Launch Logs and Audit must render distinct evidence surfaces");
 expect(result.proxyLayoutImproved === true, "Proxies must show proxy-specific endpoint, usage, and Last check columns");
 expect(result.proxyDirectNotReady === true, "Direct proxy rows must not display as healthy Ready proxy checks");
@@ -332,6 +336,19 @@ function renderHarnessHtml() {
             })
           };
         }
+        if (method === "GET" && String(url).endsWith("/v1/diagnostics")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              items: [
+                { id: "diagnostics-ready", name: "Runtime Evidence", status: "ready", detail: "Observed runtime evidence is available.", updatedAt: "2026-06-20T10:10:00.000Z" },
+                { id: "diagnostics-partial", name: "Carrier Evidence", status: "partial", detail: "Carrier evidence is partial.", updatedAt: "2026-06-20T10:11:00.000Z" },
+                { id: "diagnostics-unverified", name: "Browser Evidence", status: "unverified", detail: "Observed browser evidence is missing.", updatedAt: "2026-06-20T10:12:00.000Z" }
+              ]
+            })
+          };
+        }
         return { ok: true, status: 200, json: async () => ({ ok: true }) };
       };
     </script>
@@ -469,8 +486,13 @@ async function bootstrap() {
           storageClearDisabled: Boolean(query('[data-action="browserStorage.clear"]')?.disabled),
           settingsSaveDisabled: await disabledInView("settings", '[data-action="settings.update"]'),
           diagnosticsExportDisabled: await disabledInView("diagnostics", '[data-action="diagnostics.export"]'),
-          diagnosticsCompareDisabled: Boolean(query('[data-action="diagnostics.compare"]')?.disabled)
+          diagnosticsCompareDisabledBeforeSelection: Boolean(query('[data-action="diagnostics.compare"]')?.disabled)
         };
+        await click('[data-report-select="diagnostics-ready"]');
+        await delay(100);
+        await click('[data-report-select="diagnostics-partial"]');
+        await delay(100);
+        allButtonAudit.diagnosticsCompareDisabledAfterSelection = Boolean(query('[data-action="diagnostics.compare"]')?.disabled);
         await click('[data-view-target="proxies"]');
         await delay(300);
         await click('[data-proxy-select="proxy-1"]');
@@ -634,6 +656,28 @@ async function bootstrap() {
         await click('[data-view-target="settings"]');
         await delay(150);
         const settingsLanguageVisible = Boolean(query('[data-view="settings"] [data-locale-select]'));
+        await click('[data-view-target="diagnostics"]');
+        await delay(300);
+        const diagnosticsFilter = query('[data-diagnostics-filter]');
+        diagnosticsFilter.value = "partial";
+        diagnosticsFilter.dispatchEvent(new Event("change", { bubbles: true }));
+        await delay(150);
+        const diagnosticsFilterText = query('[data-view="diagnostics"]')?.textContent || "";
+        const diagnosticsFilterWorked = diagnosticsFilterText.includes("Carrier Evidence") && !diagnosticsFilterText.includes("Runtime Evidence");
+        diagnosticsFilter.value = "";
+        diagnosticsFilter.dispatchEvent(new Event("change", { bubbles: true }));
+        await delay(150);
+        await click('[data-report-select="diagnostics-ready"]');
+        await delay(100);
+        await click('[data-report-select="diagnostics-partial"]');
+        await delay(100);
+        await click('[data-action="diagnostics.compare"]');
+        await delay(150);
+        const diagnosticsCompareText = query('[data-diagnostics-compare]')?.textContent || "";
+        const diagnosticsCompareWorked = diagnosticsCompareText.includes("Runtime Evidence") && diagnosticsCompareText.includes("Carrier Evidence");
+        await click('[data-action="diagnostics.export"]');
+        await delay(150);
+        const diagnosticsExportWorked = Boolean(query('[data-diagnostics-exported]')?.textContent.includes("Diagnostics exported"));
         await click('[data-view-target="logs"]');
         await delay(150);
         const launchText = query('[data-view="logs"]')?.textContent || '';
@@ -692,6 +736,9 @@ async function bootstrap() {
           viewRefreshWorked,
           settingsLanguageVisible,
           statusStripSpecific,
+          diagnosticsFilterWorked,
+          diagnosticsCompareWorked,
+          diagnosticsExportWorked,
           launchAuditSeparated,
           proxyLayoutImproved,
           proxyDirectNotReady,

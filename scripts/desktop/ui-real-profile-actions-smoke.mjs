@@ -14,6 +14,7 @@ const readyFile = join(runtimeDir, "desktop-ready.json");
 const phaseFile = join(runtimeDir, "desktop-phase.json");
 const timeoutMs = Number(process.env.MASKPILOT_DESKTOP_REAL_ACTIONS_TIMEOUT_MS ?? 90000);
 const profileId = "profile-1";
+const expectedProfileProxyArg = "--proxy-server=http://127.0.0.1:18080";
 const proxySmokeHost = process.env.MASKPILOT_PROXY_SMOKE_HOST ?? "127.0.0.1";
 const proxySmokePort = process.env.MASKPILOT_PROXY_SMOKE_PORT ?? "18080";
 const requireProxySmokePass = process.env.MASKPILOT_PROXY_SMOKE_REQUIRE_PASS === "1";
@@ -151,6 +152,15 @@ try {
   expect(runningUi.stop === true, "formal Desktop UI must render Stop after launch");
   expect(runningUi.row.includes("Running"), "formal Desktop UI must render the running profile state after launch");
 
+  let launchCommandLine = "";
+  await waitFor(() => {
+    launchCommandLine = findProfileMainProcessCommandLine(profileId);
+    return launchCommandLine.includes(expectedProfileProxyArg);
+  }, "profile Chromium launch command with bound proxy argument", 10000);
+  expect(launchCommandLine.includes(expectedProfileProxyArg), `profile browser command line must include ${expectedProfileProxyArg}`);
+  const browserNetworkProbe = await probeProfileBrowserNetwork(launchCommandLine, "http://api.ipify.org?format=json");
+  expect(browserNetworkProbe.blockedByProxy === true, "profile browser navigation through dead default proxy must fail instead of bypassing proxy settings");
+
   const closedWindowCount = closeProfileWindowWithUserAction(profileId);
   expect(closedWindowCount > 0, "real user-window close validation must post WM_CLOSE to a visible profile browser window");
 
@@ -277,6 +287,48 @@ try {
     expect(hasPublicIpv4(String(proxyBatchUi.detailText)), "formal Proxies detail must show observed public exit IP evidence");
   }
 
+  let realProxyLaunchCommandLine = "";
+  let realProxyBrowserProbe = undefined;
+  if (requireProxySmokePass) {
+    await updateProfileProxy(connection, createdProxy.id);
+    await waitFor(async () => {
+      const profile = await readProfile(connection);
+      return profile?.references?.proxyId === createdProxy.id || profile?.proxyId === createdProxy.id;
+    }, "Local API profile bound to created proxy", 10000);
+    await evaluate(debugPort, `document.querySelector('[data-view-target="profiles"]').click(); true`);
+    await evaluate(debugPort, `document.querySelector('[data-refresh-view]')?.click(); true`);
+    await waitFor(() => evaluateBoolean(
+      debugPort,
+      `Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]'))`
+    ), "formal Desktop UI Start action with created proxy binding", 10000);
+    await evaluate(debugPort, `document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]').click(); true`);
+    await waitFor(() => evaluateBoolean(
+      debugPort,
+      `Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.stop"]'))`
+    ), "Stop action after formal UI Start click with created proxy", 30000);
+
+    const expectedCreatedProxyArg = `--proxy-server=http://${proxySmokeHost}:${proxySmokePort}`;
+    await waitFor(() => {
+      realProxyLaunchCommandLine = findProfileMainProcessCommandLine(profileId);
+      return realProxyLaunchCommandLine.includes(expectedCreatedProxyArg);
+    }, "profile Chromium launch command with created proxy argument", 10000);
+    expect(realProxyLaunchCommandLine.includes(expectedCreatedProxyArg), `profile browser command line must include ${expectedCreatedProxyArg}`);
+    realProxyBrowserProbe = await probeProfileBrowserNetwork(realProxyLaunchCommandLine, "http://api.ipify.org?format=json");
+    expect(hasPublicIpv4(String(realProxyBrowserProbe.bodyText)), "profile browser navigation through the created proxy must show a public exit IP");
+
+    await evaluate(debugPort, `document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.stop"]').click(); true`);
+    await waitFor(async () => {
+      const status = await readRuntimeStatus(connection);
+      return status.status === "stopped";
+    }, "Local API stopped status after formal UI Stop click with created proxy", 15000);
+    await updateProfileProxy(connection, "proxy-1");
+    await evaluate(debugPort, `document.querySelector('[data-view-target="proxies"]').click(); true`);
+    await waitFor(() => evaluateBoolean(
+      debugPort,
+      `document.querySelector('[data-view-target="proxies"]')?.getAttribute("aria-current") === "page"`
+    ), "Proxies view after created-proxy browser validation", 10000);
+  }
+
   await evaluate(debugPort, `document.querySelector('[data-inline-row="${createdProxy?.id}"][data-inline-action="proxy.delete"]').click(); true`);
   await waitFor(async () => {
     const proxies = await readProxies(connection);
@@ -293,6 +345,8 @@ try {
       editedUi,
       runningStatus,
       runningUi,
+      launchCommandLine,
+      browserNetworkProbe,
       closedStatus,
       closedUi,
       stoppedStatus,
@@ -302,6 +356,8 @@ try {
       createdFingerprints,
       createdProxy,
       proxyBatchUi,
+      realProxyLaunchCommandLine,
+      realProxyBrowserProbe,
       deletedProxyStillVisible
     });
   }
@@ -378,6 +434,30 @@ async function readProxies(connection) {
   });
   const payload = await response.json();
   return payload.proxies ?? payload.items ?? [];
+}
+
+async function updateProfileProxy(connection, proxyId) {
+  const profile = await readProfile(connection);
+  const response = await fetch(`${connection.url}/v1/profiles/${profileId}`, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      "X-MaskPilot-Token": connection.token
+    },
+    body: JSON.stringify({
+      profile: {
+        name: profile?.name ?? "Research Desktop Edited",
+        fingerprintId: profile?.fingerprintId ?? "fingerprint-1",
+        proxyId,
+        browserStorageId: profile?.browserStorageId ?? "browser-storage-1",
+        runtimeSettingsId: profile?.runtimeSettingsId ?? "runtime-settings-1"
+      }
+    })
+  });
+
+  if (!response.ok) {
+    throw new Error(`Profile proxy update failed: ${response.status} ${await response.text()}`);
+  }
 }
 
 async function evaluateBoolean(debugPort, expression) {
@@ -496,7 +576,11 @@ async function connectRenderer(debugPort) {
     throw new Error("Formal Desktop UI DevTools target was not found.");
   }
 
-  const socket = new WebSocket(page.webSocketDebuggerUrl);
+  return connectCdpWebSocket(page.webSocketDebuggerUrl);
+}
+
+async function connectCdpWebSocket(webSocketDebuggerUrl) {
+  const socket = new WebSocket(webSocketDebuggerUrl);
   let id = 0;
   const pending = new Map();
   socket.onmessage = (event) => {
@@ -574,20 +658,87 @@ Write-Output $count`;
 }
 
 function findProfileMainProcessId(targetProfileId) {
+  const processInfo = findProfileMainProcess(targetProfileId);
+  return processInfo?.processId ?? "";
+}
+
+function findProfileMainProcessCommandLine(targetProfileId) {
+  const processInfo = findProfileMainProcess(targetProfileId);
+  return processInfo?.commandLine ?? "";
+}
+
+function findProfileMainProcess(targetProfileId) {
   const command = [
     "$p = Get-CimInstance Win32_Process | Where-Object {",
     "$_.Name -eq 'chrome.exe'",
     `-and $_.CommandLine -like '*--maskpilot-profile-id=${targetProfileId}*'`,
     "-and $_.CommandLine -notlike '*--type=*'",
     "} | Select-Object -First 1;",
-    "if ($p) { Write-Output $p.ProcessId }"
+    "if ($p) { [Console]::Out.WriteLine(($p.ProcessId.ToString() + \"`t\" + $p.CommandLine)) }"
   ].join(" ");
   const result = spawnSync("powershell", ["-NoProfile", "-Command", command], {
     encoding: "utf8",
     windowsHide: true
   });
 
-  return result.stdout.trim();
+  const line = result.stdout.trim();
+  if (!line) return undefined;
+  const [processId, ...commandLineParts] = line.split("\t");
+  return { processId, commandLine: commandLineParts.join("\t") };
+}
+
+async function probeProfileBrowserNetwork(commandLine, url) {
+  const cdpPort = extractChromiumDebugPort(commandLine);
+  const cdp = await connectProfileBrowserPage(cdpPort);
+  try {
+    await cdp.send("Page.enable");
+    await cdp.send("Runtime.enable");
+    const navigation = await cdp.send("Page.navigate", { url });
+    await delay(2500);
+    const bodyResult = await cdp.send("Runtime.evaluate", {
+      expression: "document.body ? document.body.innerText : ''",
+      awaitPromise: true,
+      returnByValue: true
+    });
+    const bodyText = bodyResult.result?.result?.value ?? bodyResult.result?.value ?? "";
+    const errorText = navigation.result?.errorText ?? "";
+    return {
+      cdpPort,
+      errorText,
+      bodyText: String(bodyText).slice(0, 500),
+      blockedByProxy: /ERR_PROXY|PROXY_CONNECTION|proxy/i.test(`${errorText}\n${bodyText}`)
+    };
+  } finally {
+    cdp.close();
+  }
+}
+
+function extractChromiumDebugPort(commandLine) {
+  const match = String(commandLine).match(/--remote-debugging-port=(\d+)/u);
+  if (!match) {
+    throw new Error(`Profile browser command line does not include a remote debugging port: ${commandLine}`);
+  }
+
+  return Number(match[1]);
+}
+
+async function connectProfileBrowserPage(cdpPort) {
+  await waitFor(async () => {
+    try {
+      const pages = await fetch(`http://127.0.0.1:${cdpPort}/json/list`).then((response) => response.json());
+      return pages.some((page) => page.type === "page" && page.webSocketDebuggerUrl);
+    } catch {
+      return false;
+    }
+  }, "profile browser DevTools page target", 10000);
+
+  const pages = await fetch(`http://127.0.0.1:${cdpPort}/json/list`).then((response) => response.json());
+  const page = pages.find((entry) => entry.type === "page" && entry.webSocketDebuggerUrl);
+  if (!page?.webSocketDebuggerUrl) {
+    throw new Error("Profile browser DevTools page target was not found.");
+  }
+
+  return connectCdpWebSocket(page.webSocketDebuggerUrl);
 }
 
 async function waitFor(predicate, label, limitMs) {

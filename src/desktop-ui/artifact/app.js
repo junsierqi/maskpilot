@@ -132,6 +132,9 @@
     cookieDirty: false,
     cookieBufferDirty: false,
     cookieSearch: "",
+    diagnosticsFilter: "",
+    diagnosticsCompareRows: [],
+    diagnosticsExportedAt: "",
     dirtyEditor: false,
     lastFocusedInvalid: "",
     validationErrors: {},
@@ -878,36 +881,39 @@
   }
 
   function renderDiagnosticsView(view, rows) {
-    const selected = rows.find((row) => row.id === state.selectedId) ?? rows[0];
+    const filteredRows = filterDiagnosticsRows(rows);
+    const selected = filteredRows.find((row) => row.id === state.selectedId) ?? filteredRows[0] ?? rows[0];
     return `
       <div class="logs-grid">
         <section class="panel">
           <div class="table-toolbar">
             <div>
               <h3>${escapeHtml(t(view.titleKey))}</h3>
-              <p class="sub">Filter reports, compare selected evidence, and export diagnostic records.</p>
+              <p class="sub">${escapeHtml(t("ui.diagnostics.help"))}</p>
             </div>
             <div class="actions">
               <select data-diagnostics-filter aria-label="Diagnostic status filter">
-                <option value="">All status</option>
-                <option value="ready">Ready</option>
-                <option value="partial">Partial</option>
-                <option value="unverified">Unverified</option>
+                <option value="" ${state.diagnosticsFilter === "" ? "selected" : ""}>${escapeHtml(t("ui.diagnostics.filter.all"))}</option>
+                <option value="ready" ${state.diagnosticsFilter === "ready" ? "selected" : ""}>${escapeHtml(t("ui.status.ready"))}</option>
+                <option value="partial" ${state.diagnosticsFilter === "partial" ? "selected" : ""}>${escapeHtml(t("ui.status.partial"))}</option>
+                <option value="unverified" ${state.diagnosticsFilter === "unverified" ? "selected" : ""}>${escapeHtml(t("ui.status.unverified"))}</option>
+                <option value="failed" ${state.diagnosticsFilter === "failed" ? "selected" : ""}>${escapeHtml(t("ui.status.failed"))}</option>
               </select>
               ${renderActionButton("diagnostics.export")}
               ${renderActionButton("diagnostics.compare")}
             </div>
           </div>
           <div class="table">
-            ${rows.map((row) => `
+            ${filteredRows.length > 0 ? filteredRows.map((row) => `
               <div class="row log" data-row-id="${escapeHtml(row.id)}" aria-pressed="${String(row.id === state.selectedId)}">
-                <label class="select-cell"><input type="checkbox" data-report-select="${escapeHtml(row.id)}"></label>
+                <label class="select-cell"><input type="checkbox" data-report-select="${escapeHtml(row.id)}" ${activeSelectedIds("diagnostics").includes(row.id) ? "checked" : ""}></label>
                 <span class="cell-title">${escapeHtml(row.name)}</span>
                 ${renderStatusPill(row.statusKey)}
                 <span class="cell-sub">${escapeHtml(row.detailText || t(row.detailKey))}</span>
               </div>
-            `).join("")}
+            `).join("") : `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`}
           </div>
+          ${state.diagnosticsExportedAt ? `<p class="status-line-inline" data-diagnostics-exported>${escapeHtml(t("ui.diagnostics.exported").replace("{time}", state.diagnosticsExportedAt))}</p>` : ""}
         </section>
         <section class="panel">
           <h3>Evidence Detail</h3>
@@ -919,7 +925,36 @@
               <div><dt>Observed</dt><dd>${escapeHtml(selected.detailText || t(selected.detailKey))}</dd></div>
             </dl>
           ` : `<p class="empty">${escapeHtml(t("ui.app.noSelection"))}</p>`}
+          ${renderDiagnosticsComparePanel()}
         </section>
+      </div>
+    `;
+  }
+
+  function filterDiagnosticsRows(rows) {
+    const filter = state.diagnosticsFilter;
+    if (!filter) return rows;
+    return rows.filter((row) => (row.statusKey?.split(".").pop() || "unverified") === filter);
+  }
+
+  function renderDiagnosticsComparePanel() {
+    if (state.diagnosticsCompareRows.length < 2) return "";
+    return `
+      <div class="diagnostics-compare" data-diagnostics-compare>
+        <h4>${escapeHtml(t("ui.diagnostics.compareTitle"))}</h4>
+        <div class="diagnostics-compare-grid">
+          ${state.diagnosticsCompareRows.map((row) => `
+            <div class="diagnostics-compare-card">
+              <div class="cell-title">${escapeHtml(row.name)}</div>
+              <div class="cell-sub">${escapeHtml(row.id)}</div>
+              ${renderStatusPill(row.statusKey)}
+              <dl class="meta-list">
+                <div><dt>${escapeHtml(t("ui.panel.detail"))}</dt><dd>${escapeHtml(row.detailText || t(row.detailKey))}</dd></div>
+                <div><dt>${escapeHtml(t("ui.table.updated"))}</dt><dd>${escapeHtml(row.updatedAt || "")}</dd></div>
+              </dl>
+            </div>
+          `).join("")}
+        </div>
       </div>
     `;
   }
@@ -1445,6 +1480,28 @@
       });
     });
 
+    document.querySelectorAll("[data-report-select]").forEach((checkbox) => {
+      checkbox.addEventListener("click", (event) => event.stopPropagation());
+      checkbox.addEventListener("change", (event) => {
+        event.stopPropagation();
+        const reportId = checkbox.getAttribute("data-report-select");
+        state.selectedId = reportId;
+        state.selectedIdsView = "diagnostics";
+        state.selectedIds = checkbox.checked
+          ? Array.from(new Set([...state.selectedIds, reportId]))
+          : state.selectedIds.filter((id) => id !== reportId);
+        render();
+      });
+    });
+
+    document.querySelector("[data-diagnostics-filter]")?.addEventListener("change", (event) => {
+      state.diagnosticsFilter = event.target.value || "";
+      state.selectedIds = [];
+      state.selectedIdsView = "diagnostics";
+      state.diagnosticsCompareRows = [];
+      render();
+    });
+
     document.querySelector("[data-locale-select]")?.addEventListener("change", (event) => {
       state.locale = event.target.value;
       render();
@@ -1735,6 +1792,11 @@
     const rows = getViewState(activeView.id).rows;
     const selectedRow = rows.find((row) => row.id === state.selectedId);
 
+    if (action.behavior === "ui-only") {
+      if (action.id === "diagnostics.compare") return activeSelectedIds("diagnostics").length < 2;
+      return false;
+    }
+
     if (action.batch) {
       const selectedRows = activeSelectedIds(activeView.id).map((id) => rows.find((row) => row.id === id)).filter(Boolean);
       if (selectedRows.length === 0) return true;
@@ -1809,6 +1871,11 @@
 
     if (!action || action.status !== "active") return;
 
+    if (action.behavior === "ui-only") {
+      runUiOnlyAction(action.id);
+      return;
+    }
+
     if (action.editor) {
       openDrawer(action.editor, action.requiresSelection ? selectedRow : createDraftRow(action.editor));
       return;
@@ -1834,6 +1901,48 @@
     }
 
     render();
+  }
+
+  function runUiOnlyAction(actionId) {
+    if (actionId === "diagnostics.export") {
+      exportDiagnosticsRows();
+      state.actionState = { status: "ready", messageText: t("ui.diagnostics.exported").replace("{time}", state.diagnosticsExportedAt) };
+      render();
+      return;
+    }
+
+    if (actionId === "diagnostics.compare") {
+      const rows = getViewState("diagnostics").rows;
+      const selectedRows = activeSelectedIds("diagnostics")
+        .map((id) => rows.find((row) => row.id === id))
+        .filter(Boolean);
+      state.diagnosticsCompareRows = selectedRows;
+      state.actionState = { status: "ready", messageText: t("ui.diagnostics.compared").replace("{count}", String(selectedRows.length)) };
+      render();
+    }
+  }
+
+  function exportDiagnosticsRows() {
+    const rows = filterDiagnosticsRows(getViewState("diagnostics").rows);
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      filter: state.diagnosticsFilter || "all",
+      reports: rows
+    };
+    state.diagnosticsExportedAt = new Date().toLocaleTimeString();
+    state.lastDiagnosticsExport = payload;
+
+    if (typeof Blob !== "function" || typeof URL === "undefined" || typeof document === "undefined") return;
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const href = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = href;
+    link.download = `maskpilot-diagnostics-${Date.now()}.json`;
+    link.dataset.diagnosticsExportDownload = "true";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(href), 0);
   }
 
   function storageActionBody(actionId, options) {

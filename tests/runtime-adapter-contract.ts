@@ -4,8 +4,10 @@ import { createFingerprint } from "../src/fingerprint-core/index.js";
 import {
   applyExecutionPlanWithCarriers,
   attachRuntimeCdp,
+  buildChromiumLaunchArgs,
   createRuntimeSession,
   failRuntimeSession,
+  proxyLaunchArgs,
   runtimeEvent,
   stopRuntimeSession,
   type RuntimeCdpAttachment,
@@ -22,6 +24,26 @@ const plan = createExecutionPlan({
     id: fingerprint.id,
     schemaVersion: fingerprint.schemaVersion,
     schema: fingerprint.schema
+  },
+  runtimeSettings: {
+    id: "runtime-settings-1",
+    target: "chromium",
+    headless: false,
+    allowedCarriers: ["patch", "hook", "inject", "cdp", "args", "proxy", "config-only", "diagnostic-only"]
+  },
+  requestedAt: now
+});
+const proxiedPlan = createExecutionPlan({
+  profileId: "profile-1",
+  fingerprint: {
+    id: fingerprint.id,
+    schemaVersion: fingerprint.schemaVersion,
+    schema: fingerprint.schema
+  },
+  proxy: {
+    id: "proxy-1",
+    mode: "http",
+    endpoint: "http://127.0.0.1:18080"
   },
   runtimeSettings: {
     id: "runtime-settings-1",
@@ -60,3 +82,15 @@ const registry = createCarrierExecutorRegistry([
 ]);
 
 await applyExecutionPlanWithCarriers({ session, plan, registry }) satisfies RuntimeLaunchResult;
+const proxiedArgs = buildChromiumLaunchArgs({
+  plan: proxiedPlan,
+  profileId: "profile-1",
+  userDataDir: "/tmp/profile-1",
+  cdpPort: 9222,
+  startupUrl: "about:blank"
+});
+proxiedArgs satisfies readonly string[];
+proxyLaunchArgs(proxiedPlan) satisfies readonly string[];
+if (!proxiedArgs.includes("--proxy-server=http://127.0.0.1:18080")) {
+  throw new Error("Runtime Adapter must launch Chromium with the Browser Bridge proxy endpoint.");
+}

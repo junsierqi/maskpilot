@@ -173,6 +173,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
       }
 
       const args = buildChromiumLaunchArgs({
+        plan: request.plan,
         profileId: request.plan.profileId,
         userDataDir,
         cdpPort,
@@ -347,6 +348,7 @@ export function createRuntimeSession(input: {
 }
 
 export function buildChromiumLaunchArgs(input: {
+  readonly plan?: ExecutionPlan;
   readonly profileId: string;
   readonly userDataDir: string;
   readonly cdpPort: number;
@@ -362,9 +364,37 @@ export function buildChromiumLaunchArgs(input: {
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-background-networking",
+    ...proxyLaunchArgs(input.plan),
     ...(input.extraArgs ?? []),
     input.startupUrl
   ];
+}
+
+export function proxyLaunchArgs(plan: ExecutionPlan | undefined): readonly string[] {
+  const requirement = plan?.requirements.find((entry) => entry.id === "network.proxy" && entry.kind === "proxy");
+  const endpoint = proxyEndpointFromRequirement(requirement?.expectedValue);
+  return endpoint ? [`--proxy-server=${endpoint}`] : [];
+}
+
+function proxyEndpointFromRequirement(value: unknown): string | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const endpoint = (value as { readonly endpoint?: unknown }).endpoint;
+  if (typeof endpoint !== "string") return undefined;
+  const trimmed = endpoint.trim();
+  if (!trimmed) return undefined;
+
+  try {
+    const parsed = new URL(trimmed);
+    if (!["http:", "https:", "socks5:"].includes(parsed.protocol) || !parsed.hostname || !parsed.port) return undefined;
+    parsed.username = "";
+    parsed.password = "";
+    parsed.pathname = "";
+    parsed.search = "";
+    parsed.hash = "";
+    return parsed.toString().replace(/\/$/u, "");
+  } catch {
+    return undefined;
+  }
 }
 
 export async function applyExecutionPlanWithCarriers(input: {

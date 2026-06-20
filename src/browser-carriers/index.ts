@@ -143,7 +143,7 @@ export function createDefaultCarrierExecutorRegistry(): CarrierExecutorRegistry 
     createRuntimeScriptCarrierExecutor("inject"),
     createBaselineCarrierExecutor("cdp", "unsupported", "CDP carrier requires Runtime Adapter CDP command integration."),
     createBaselineCarrierExecutor("args", "skipped", "Args requirements are applied by Runtime Adapter during Chromium launch."),
-    createBaselineCarrierExecutor("proxy", "unsupported", "Proxy carrier requires Runtime Adapter network integration and endpoint evidence."),
+    createBaselineCarrierExecutor("proxy", "applied", "Proxy requirement is applied by Runtime Adapter during Chromium launch; endpoint evidence remains required."),
     createBaselineCarrierExecutor("config-only", "skipped", "Config-only requirement does not require a browser carrier action."),
     createBaselineCarrierExecutor("diagnostic-only", "diagnostic-only", "Diagnostic-only requirement collects evidence without spoofing or enforcement.")
   ]);

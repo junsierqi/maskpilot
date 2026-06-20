@@ -435,6 +435,32 @@ input.attention, select.attention, textarea.attention {
   background: var(--surface-2);
 }
 
+.diagnostics-compare {
+  display: grid;
+  gap: 12px;
+  margin-top: 18px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+
+.diagnostics-compare h4 {
+  font-size: 14px;
+}
+
+.diagnostics-compare-grid {
+  display: grid;
+  gap: 10px;
+}
+
+.diagnostics-compare-card {
+  display: grid;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 10px;
+  background: var(--surface-2);
+}
+
 .split { display: grid; grid-template-columns: minmax(300px, 380px) 1fr; gap: 16px; }
 .split.equal { grid-template-columns: 1fr 1fr; }
 .panel {

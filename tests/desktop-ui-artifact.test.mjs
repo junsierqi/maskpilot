@@ -141,7 +141,9 @@ test("desktop ui enables only actions with bounded product paths", () => {
     "proxy.create",
     "proxy.check",
     "proxy.delete",
-    "proxy.batchCheck"
+    "proxy.batchCheck",
+    "diagnostics.export",
+    "diagnostics.compare"
   ];
 
   for (const actionId of activeActions) {
@@ -166,6 +168,8 @@ test("desktop ui enables only actions with bounded product paths", () => {
     assert.equal(action?.status, "planned", `${action?.id} must stay planned until a running Browser Storage runtime path is wired`);
   }
   assert.equal(settingsUpdate?.status, "planned", "settings.update must remain planned until runtime settings write support exists");
+  assert.equal(model.actions.find((entry) => entry.id === "diagnostics.export")?.behavior, "ui-only", "diagnostics export must stay UI-only over loaded report projections");
+  assert.equal(model.actions.find((entry) => entry.id === "diagnostics.compare")?.behavior, "ui-only", "diagnostics compare must stay UI-only over loaded report projections");
   assert.equal(appSource.includes('action.status !== "active"'), true);
   assert.equal(appSource.includes("data-action-status"), true);
   assert.equal(appSource.includes("disabled ? \"disabled\""), true);
@@ -223,7 +227,13 @@ test("desktop ui covers complete edit and management workflows", () => {
     "data-cookie-empty",
     "data-template-duplicate",
     "data-profile-randomize",
-    "data-diagnostics-filter"
+    "data-diagnostics-filter",
+    "data-report-select",
+    "diagnosticsCompareRows",
+    "exportDiagnosticsRows",
+    "renderDiagnosticsComparePanel",
+    "ui.diagnostics.compareTitle",
+    "ui.diagnostics.exported"
   ]) {
     assert.equal(appSource.includes(requiredTerm), true, `Desktop UI must include ${requiredTerm}`);
   }

@@ -15,6 +15,7 @@ const requiredScreenshots = [
   "profiles.png",
   "profile-create.png",
   "proxies.png",
+  "diagnostics.png",
   "browser-storage.png",
   "fingerprint-editor.png"
 ];
@@ -77,6 +78,7 @@ for (const [name, textLength] of Object.entries(result.textLengths ?? {})) {
 }
 
 if (result.profileDrawerOpen !== true) failures.push("profile create drawer did not open");
+if (result.diagnosticsVisible !== true) failures.push("diagnostics workspace did not render");
 if (result.storageVisible !== true) failures.push("browser storage workspace did not render");
 if (result.fingerprintDrawerOpen !== true) failures.push("fingerprint editor drawer did not open");
 
@@ -183,10 +185,11 @@ function renderHarnessHtml() {
             ]
           });
         }
-        if (method === "GET" && String(url).endsWith("/v1/diagnostics/reports")) {
+        if (method === "GET" && String(url).endsWith("/v1/diagnostics")) {
           return response({
-            reports: [
-              { id: "report-1", name: "Runtime evidence", status: "partial", updatedAt: "2026-06-20 07:00" }
+            items: [
+              { id: "diagnostics-ready", name: "Runtime evidence", status: "ready", detail: "Runtime evidence is available.", updatedAt: "2026-06-20 07:00" },
+              { id: "diagnostics-partial", name: "Carrier evidence", status: "partial", detail: "Carrier evidence is partial.", updatedAt: "2026-06-20 07:10" }
             ]
           });
         }
@@ -255,6 +258,18 @@ async function bootstrap() {
     await capture(window, "proxies.png");
     textLengths.proxies = await visibleTextLength(window);
 
+    await click(window, '[data-view-target="diagnostics"]');
+    await delay(500);
+    const diagnosticsVisible = await exists(window, '[data-view-target="diagnostics"][aria-current="page"]');
+    await click(window, '[data-report-select="diagnostics-ready"]');
+    await delay(100);
+    await click(window, '[data-report-select="diagnostics-partial"]');
+    await delay(100);
+    await click(window, '[data-action="diagnostics.compare"]');
+    await delay(200);
+    await capture(window, "diagnostics.png");
+    textLengths.diagnostics = await visibleTextLength(window);
+
     await click(window, '[data-view-target="browserStorage"]');
     await delay(500);
     const storageVisible = await exists(window, '[data-view-target="browserStorage"][aria-current="page"]');
@@ -272,6 +287,7 @@ async function bootstrap() {
     await writeFile(process.env.MASKPILOT_UI_VISUAL_RESULT, JSON.stringify({
       profileDrawerOpen,
       proxiesVisible,
+      diagnosticsVisible,
       storageVisible,
       fingerprintDrawerOpen,
       textLengths

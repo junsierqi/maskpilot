@@ -33,6 +33,7 @@ test("default browser carriers registry exposes explicit carrier outcomes", () =
 
   assert.equal(source.includes("Patch carrier requires a version-scoped Chromium patchset artifact."), true);
   assert.equal(source.includes("Args requirements are applied by Runtime Adapter during Chromium launch."), true);
+  assert.equal(source.includes("Proxy requirement is applied by Runtime Adapter during Chromium launch; endpoint evidence remains required."), true);
   assert.equal(source.includes("Diagnostic-only requirement collects evidence without spoofing or enforcement."), true);
 });
 

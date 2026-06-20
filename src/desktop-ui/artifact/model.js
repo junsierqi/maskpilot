@@ -60,8 +60,8 @@ window.MaskPilotDesktopModel = {
     { id: "browserStorage.exportCookies", labelKey: "ui.actions.browserStorage.exportCookies", icon: "download", endpoint: "/v1/browser-storage/{browserStorageId}/export-cookies", method: "POST", status: "planned", requiresSelection: true },
     { id: "browserStorage.clear", labelKey: "ui.actions.browserStorage.clear", icon: "trash", endpoint: "/v1/browser-storage/{browserStorageId}/clear", method: "POST", status: "planned", requiresSelection: true },
     { id: "settings.update", labelKey: "ui.actions.settings.update", icon: "save", endpoint: "/v1/runtime-settings", method: "PATCH", status: "planned", requiresSelection: false },
-    { id: "diagnostics.export", labelKey: "ui.actions.diagnostics.export", icon: "download", endpoint: "", method: "GET", status: "ui-only", requiresSelection: false },
-    { id: "diagnostics.compare", labelKey: "ui.actions.diagnostics.compare", icon: "compare", endpoint: "", method: "GET", status: "ui-only", requiresSelection: true }
+    { id: "diagnostics.export", labelKey: "ui.actions.diagnostics.export", icon: "download", endpoint: "", method: "GET", status: "active", behavior: "ui-only", requiresSelection: false },
+    { id: "diagnostics.compare", labelKey: "ui.actions.diagnostics.compare", icon: "compare", endpoint: "", method: "GET", status: "active", behavior: "ui-only", requiresSelection: true }
   ],
   statusPolls: [
     { id: "profiles.runtime", labelKey: "ui.statusPolls.profiles.runtime", endpoint: "/v1/profiles/{profileId}/runtime-status", intervalMs: 1000, viewIds: ["profiles", "diagnostics"] },

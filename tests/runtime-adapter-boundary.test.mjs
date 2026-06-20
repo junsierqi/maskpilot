@@ -42,7 +42,9 @@ test("runtime adapter records process, cdp, shutdown, crash, timeout, and events
     "crash",
     "timeout",
     "RuntimeEvent",
-    "CarrierExecutionResult"
+    "CarrierExecutionResult",
+    "proxyLaunchArgs",
+    "--proxy-server="
   ];
 
   for (const requiredTerm of requiredTerms) {
