@@ -40,8 +40,8 @@ test("desktop interaction smoke clicks renderer controls", () => {
   assert.equal(desktopInteractionSmokeSource.includes('[data-action="profile.batchStart"]'), true);
   assert.equal(desktopInteractionSmokeSource.includes("profileCreateDisabled"), true);
   assert.equal(desktopInteractionSmokeSource.includes("profileEditDisabled"), true);
-  assert.equal(desktopInteractionSmokeSource.includes("toolbarStartDisabledOnRunning"), true);
-  assert.equal(desktopInteractionSmokeSource.includes("toolbarStopDisabledOnStopped"), true);
+  assert.equal(desktopInteractionSmokeSource.includes("profileToolbarSingleActionsAbsent"), true);
+  assert.equal(desktopInteractionSmokeSource.includes("profileToolbarSingleActionsStillAbsent"), true);
   assert.equal(desktopInteractionSmokeSource.includes("allButtonAudit"), true);
   assert.equal(desktopInteractionSmokeSource.includes("MASKPILOT_DESKTOP_UI_INTERACTION_SMOKE_OK"), true);
   assert.match(testingAcceptanceSource, /click-level interaction validation/);

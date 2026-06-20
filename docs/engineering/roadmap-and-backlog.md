@@ -4879,6 +4879,8 @@ Acceptance:
 - MP-072/A14: Proxy workflow parity includes create, edit, check, delete, batch check, region/status/usage columns, and profile quick-add proxy from the Profile wizard where a real path exists or an unverified state is explicit.
 - MP-072/A15: Diagnostics, Logs, and Settings parity includes runtime status, diagnostic report filters, export/compare controls, audit and launch log panels, and runtime/profile/network/safety settings panels with save behavior where a real path exists or an unverified state is explicit.
 - MP-072/A16: Profile create interaction acceptance matrix covers expected create, empty Account submit, invalid Account correction, browser-level keyboard Profile Name input, Profile Name persistence across wizard step changes and active polling, cancel/close dirty state, disabled/enabled action state, loading/error feedback where the Local API responds, keyboard/focus routing to the invalid field or Account step, and real product-path create effects where available.
+- MP-072/A17: Profiles toolbar separates object-scoped row actions from batch actions. Edit, Start, Stop, and Diagnose are not rendered as ambiguous single-profile toolbar actions; each Profile row keeps its own state-driven Start or Stop action plus Edit and Diagnose, and the toolbar keeps only Create and explicit selected-profile batch actions.
+- MP-072/A18: Drawer close controls use one visible text component pattern across Profile and asset drawers, with the same label, accessible name, disabled behavior, and close interaction.
 
 Discoveries:
 
@@ -4893,6 +4895,8 @@ Discoveries:
 - MP-072/D9: Maintainer feedback exposed that local Browser Storage snapshot actions were not tested. `runCookieAction` could throw during Add, Save, Delete Snapshot, or similar local cookie actions because it referenced an undefined options object.
 - MP-072/D10: Maintainer feedback exposed a component consistency gap: Profile and asset drawer close controls used different visible components for the same close action.
 - MP-072/D11: Maintainer feedback exposed that the Fingerprints page workflow validation was incomplete. The edit action was not visible at the template-list level, and New Template save could submit empty schema fields that invalidated Fingerprint Core validation.
+- MP-072/D12: Maintainer feedback exposed that Profiles toolbar single-object Edit, Start, Stop, and Diagnose actions made the operation target dependent on selection state even though each row already has target-bound actions. The safer Desktop UI task model is row-bound single-object actions plus explicit selected-profile batch actions.
+- MP-072/D13: Maintainer feedback clarified that a text Close control is preferable to an icon-only close button in these drawers because it is easier to recognize and keeps repeated close affordances consistent for low-vision and hurried users.
 
 Iterations:
 
@@ -4913,6 +4917,13 @@ Iterations:
 - MP-072/I15: Fixed local Browser Storage cookie snapshot actions so Add, Save Changes, Delete Snapshot, New Snapshot, Rename, and Revert no longer throw during UI interaction.
 - MP-072/I16: Unified Profile and asset drawer close controls through one icon-button helper with the same icon treatment and accessible name.
 - MP-072/I17: Made Fingerprint template edit and duplicate actions visible on each template card and fixed Fingerprint New Template save so empty advanced fields do not overwrite valid default schema values.
+- MP-072/I18: Planner gate: current request is to apply the latest governance rules and improve Desktop UI Profiles action ergonomics. Acceptance requires removing ambiguous single-profile Edit, Start, Stop, and Diagnose toolbar actions, preserving row-bound single-profile actions and selected-profile batch actions, making Profile and asset drawer Close controls visually and semantically identical, and validating with source-only, DOM-only click-level, real product-path Desktop UI, startup, visual, and full repository test evidence.
+- MP-072/I19: Interaction acceptance matrix for this iteration: expected path keeps Create plus selected-profile batch actions in the Profiles toolbar; negative/invalid path prevents single-profile actions without a clearly bound row target; boundary cases cover running and stopped row runtime states; unavailable dependencies are not introduced; state transitions cover row selection and batch selection independently; cancellation/rollback covers Close on Profile and asset drawers; error reporting remains existing action status behavior; observability is via source assertions and click-level smoke results; real product-path effects are covered by formal Desktop UI smoke for Profile edit/create/start/stop and resource navigation.
+- MP-072/I20: Implementer gate: removed ambiguous single-profile Edit, Start, Stop, and Diagnose from the Profiles toolbar model and source Desktop UI projection while keeping row-bound Profile Edit, Diagnose, and state-driven Start/Stop actions. Kept selected-profile batch Start, Stop, and Diagnose in the toolbar.
+- MP-072/I21: Implementer gate: changed Profile and asset drawer close controls to one shared localized text Close button component and updated CSS, source assertions, and Electron interaction smoke expectations to protect the visible label strategy.
+- MP-072/I22: Validator gate: source-only validation, DOM-only click-level Electron validation, real product-path Desktop UI validation, real product-path startup validation, DOM-only visual smoke, and fixture-backed full repository validation all passed for this iteration.
+- MP-072/I23: Reviewer gate: reviewed the diff scope as Desktop UI, tests, smoke script, and MP-072 task ledger only. Confirmed no Profile Core, Fingerprint Core, Browser Bridge, Browser Carriers, Runtime Adapter, Persistence Infrastructure, fingerprint implementation scheme, or Browser Bridge design change was introduced. Confirmed validation covers the changed user-observable controls and does not use mock-only evidence to claim real product-path behavior.
+- MP-072/I24: Closer gate: this iteration satisfies MP-072/A17 and MP-072/A18, but MP-072 remains In Progress because MP-072/V12 and the broader workflow parity risks remain open.
 
 Risks:
 
@@ -4945,6 +4956,14 @@ Validation:
 - MP-072/V17: Passed. DOM-only Electron visual validation: `npm run desktop:visual-smoke` generated current Desktop UI screenshots under `runtime/desktop-ui-visual-smoke/screenshots`.
 - MP-072/V18: Passed. DOM-only/click-level Electron harness validation: `npm run desktop:interaction-smoke` validates Fingerprint per-card edit/duplicate visibility, Fingerprint New Template save and visible refresh, Browser Storage local Add/Save/Delete Snapshot actions, Browser Storage live action disabled states, unavailable reason text, and drawer close control consistency.
 - MP-072/V19: Passed. Real product-path Desktop UI validation: `npm run desktop:real-actions-smoke` validates Fingerprint New Template from the formal Desktop UI through browser keyboard input and Local API persistence, in addition to Profile edit/create/start/stop and resource navigation.
+- MP-072/V20: Passed. Source-only validation: `node --test tests\desktop-ui-artifact.test.mjs` validates Profiles toolbar action separation, row-bound Profile actions, and shared text Close drawer controls.
+- MP-072/V21: Passed. Source-only validation: `node --test tests\desktop-product-launch-path.test.mjs` validates that the interaction smoke protects row-bound Profile actions, explicit batch selection, and the absence of ambiguous single-profile toolbar actions.
+- MP-072/V22: Passed. Source-only governance validation: `node --test tests\backlog-closeout.test.mjs`.
+- MP-072/V23: Passed. DOM-only/click-level Electron harness validation: `npm run desktop:interaction-smoke` validates row-level Start/Stop/Diagnose/Edit clicks, batch selection enablement, absence of single-profile toolbar actions before and after row selection changes, and consistent text Close controls across Profile and asset drawers.
+- MP-072/V24: Passed. Real product-path Desktop UI validation: `npm run desktop:real-actions-smoke` preserves formal Desktop UI Profile edit, create, Start, Stop, browser-close reconciliation, Fingerprint create, and Local API persistence.
+- MP-072/V25: Passed. Real product-path Desktop startup validation: `npm run desktop:smoke`.
+- MP-072/V26: Passed. DOM-only Electron visual validation: `npm run desktop:visual-smoke` generated current Desktop UI screenshots under `runtime/desktop-ui-visual-smoke/screenshots`.
+- MP-072/V27: Passed. Source-only and fixture-backed full repository validation: `npm test` completed with 186 passing tests.
 
 Follow-up Tasks:
 

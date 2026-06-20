@@ -854,8 +854,8 @@
 
   function renderDrawerCloseButton() {
     return `
-      <button class="icon-button drawer-close" type="button" data-editor-close aria-label="${escapeHtml(t("ui.editor.close"))}" title="${escapeHtml(t("ui.editor.close"))}">
-        ${icon("close")}
+      <button class="button secondary drawer-close" type="button" data-editor-close aria-label="${escapeHtml(t("ui.editor.close"))}" title="${escapeHtml(t("ui.editor.close"))}">
+        ${escapeHtml(t("ui.editor.close"))}
       </button>
     `;
   }

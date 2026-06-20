@@ -172,7 +172,7 @@ export function renderDesktopShell(input: DesktopShellRenderInput = {}): Desktop
 
 function buildDesktopViews(): readonly DesktopViewModel[] {
   return [
-    view("profiles", "ui.views.profiles", "profiles", ["profile.create", "profile.edit", "profile.start", "profile.stop", "profile.diagnose"]),
+    view("profiles", "ui.views.profiles", "profiles", ["profile.create"]),
     view("fingerprints", "ui.views.fingerprints", "fingerprints", ["fingerprint.edit"], "ui.empty.fingerprints"),
     view("proxies", "ui.views.proxies", "proxies", ["proxy.create", "proxy.edit", "proxy.check"]),
     view("browserStorage", "ui.views.browserStorage", "browserStorage", ["browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"]),

@@ -272,6 +272,9 @@ input.attention, select.attention, textarea.attention {
 .button.primary:hover { background: var(--primary-2); }
 .button.secondary { color: var(--text); border-color: var(--line-strong); background: var(--surface); }
 .button.danger { color: #fff; background: var(--danger); }
+.drawer-close {
+  min-width: 72px;
+}
 
 .icon-button {
   display: inline-grid;

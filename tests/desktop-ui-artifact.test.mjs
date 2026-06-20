@@ -77,6 +77,10 @@ test("desktop profiles view is a multi-profile workspace", () => {
   const profileEdit = model.actions.find((action) => action.id === "profile.edit");
   const batchActions = model.actions.filter((action) => action.batch).map((action) => action.id);
 
+  assert.deepEqual(Array.from(profileView.actions), ["profile.create", "profile.batchStart", "profile.batchStop", "profile.batchDiagnose"]);
+  for (const actionId of ["profile.edit", "profile.start", "profile.stop", "profile.diagnose"]) {
+    assert.equal(profileView.actions.includes(actionId), false, `${actionId} must stay row-bound instead of rendering as an ambiguous toolbar action`);
+  }
   assert.equal(profileView.actions.includes("profile.batchStart"), true);
   assert.equal(profileView.actions.includes("profile.batchStop"), true);
   assert.equal(profileView.actions.includes("profile.batchDiagnose"), true);
@@ -251,9 +255,9 @@ test("desktop profile actions use icon-only controls instead of placeholder glyp
 
 test("desktop drawer close controls use one component pattern", () => {
   assert.equal(appSource.includes("renderDrawerCloseButton"), true, "Drawers must render close controls through one helper");
-  assert.equal(appSource.includes('class="icon-button drawer-close"'), true, "Drawer close controls must use the shared icon-button close component");
-  assert.equal(appSource.includes('icon("close")'), true, "Drawer close controls must use the same close icon");
-  assert.equal(appSource.includes('data-editor-close>Close</button>'), false, "Profile drawer must not use a separate text-only Close button");
+  assert.equal(appSource.includes('class="button secondary drawer-close"'), true, "Drawer close controls must use the shared text button close component");
+  assert.equal(appSource.includes('${escapeHtml(t("ui.editor.close"))}'), true, "Drawer close controls must render the localized Close label");
+  assert.equal(appSource.includes('icon("close")'), false, "Drawer close controls must not mix text Close with a separate close icon treatment");
   assert.equal(appSource.includes(">x</button>"), false, "Asset drawer must not use a raw x text close control");
 });
 

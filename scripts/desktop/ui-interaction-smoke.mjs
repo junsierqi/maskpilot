@@ -70,10 +70,8 @@ expect(result.storagePanelInDrawer === true, "browser storage panel must render 
 expectRequest("PATCH", "http://maskpilot.test/v1/profiles/profile-2");
 expectRequest("PATCH", "http://maskpilot.test/v1/fingerprints/fingerprint-1");
 expectRequest("PATCH", "http://maskpilot.test/v1/proxies/proxy-1");
-expect(result.toolbarStartDisabledOnRunning === true, "toolbar Start must be disabled for a running selected profile");
-expect(result.toolbarStopDisabledOnRunning === false, "toolbar Stop must be enabled for a running selected profile");
-expect(result.toolbarStartDisabledOnStopped === false, "toolbar Start must be enabled for a stopped selected profile");
-expect(result.toolbarStopDisabledOnStopped === true, "toolbar Stop must be disabled for a stopped selected profile");
+expect(result.profileToolbarSingleActionsAbsent === true, "Profiles toolbar must not render ambiguous single-profile actions before row selection changes");
+expect(result.profileToolbarSingleActionsStillAbsent === true, "Profiles toolbar must not render ambiguous single-profile actions after row selection changes");
 expect(result.allButtonAudit.proxyCreateDisabled === false, "proxy Create must be enabled because proxy form support exists");
 expect(result.allButtonAudit.proxyCheckDisabled === false, "proxy Check must be enabled because Local API proxy check is wired");
 expect(result.allButtonAudit.storageImportDisabled === true, "storage Import must stay disabled until the running Browser Storage runtime path exists");
@@ -338,12 +336,12 @@ async function bootstrap() {
         const stoppedStopExists = Boolean(query('[data-inline-row="profile-2"][data-inline-action="profile.stop"]'));
         const batchButton = query('[data-action="profile.batchStart"]');
         const batchDisabledBeforeSelection = Boolean(batchButton?.disabled);
-        const toolbarStartDisabledOnRunning = Boolean(query('[data-action="profile.start"]')?.disabled);
-        const toolbarStopDisabledOnRunning = Boolean(query('[data-action="profile.stop"]')?.disabled);
+        const profileToolbarSingleActionsAbsent = ["profile.edit", "profile.start", "profile.stop", "profile.diagnose"]
+          .every((actionId) => !query('[data-action="' + actionId + '"]'));
 
         await click('button.profileName[data-row-id="profile-2"]');
-        const toolbarStartDisabledOnStopped = Boolean(query('[data-action="profile.start"]')?.disabled);
-        const toolbarStopDisabledOnStopped = Boolean(query('[data-action="profile.stop"]')?.disabled);
+        const profileToolbarSingleActionsStillAbsent = ["profile.edit", "profile.start", "profile.stop", "profile.diagnose"]
+          .every((actionId) => !query('[data-action="' + actionId + '"]'));
 
         await click('[data-inline-row="profile-1"][data-inline-action="profile.stop"]');
         await click('[data-inline-row="profile-2"][data-inline-action="profile.start"]');
@@ -454,8 +452,9 @@ async function bootstrap() {
           profileCloseDescriptor.className === assetCloseDescriptor.className &&
           profileCloseDescriptor.ariaLabel === assetCloseDescriptor.ariaLabel &&
           profileCloseDescriptor.text === assetCloseDescriptor.text &&
-          profileCloseDescriptor.hasSvg === true &&
-          assetCloseDescriptor.hasSvg === true
+          profileCloseDescriptor.text === "Close" &&
+          profileCloseDescriptor.hasSvg === false &&
+          assetCloseDescriptor.hasSvg === false
         );
         await click('#asset-drawer.open [data-editor-close]');
         await delay(150);
@@ -523,10 +522,8 @@ async function bootstrap() {
           proxyEditorInDrawer,
           storagePanelReadOnly,
           storagePanelInDrawer,
-          toolbarStartDisabledOnRunning,
-          toolbarStopDisabledOnRunning,
-          toolbarStartDisabledOnStopped,
-          toolbarStopDisabledOnStopped,
+          profileToolbarSingleActionsAbsent,
+          profileToolbarSingleActionsStillAbsent,
           profileCreateOpened,
           profileCreateEmptyBlocked,
           profileCreateAccountStillActive,

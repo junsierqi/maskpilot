@@ -32,7 +32,7 @@ window.MaskPilotDesktopModel = {
     { id: "audit", labelKey: "ui.views.audit", resource: "auditEvents", icon: "audit" }
   ],
   views: [
-    { id: "profiles", titleKey: "ui.views.profiles", resource: "profiles", actions: ["profile.create", "profile.edit", "profile.start", "profile.stop", "profile.diagnose", "profile.batchStart", "profile.batchStop", "profile.batchDiagnose"], emptyKey: "ui.empty.profiles" },
+    { id: "profiles", titleKey: "ui.views.profiles", resource: "profiles", actions: ["profile.create", "profile.batchStart", "profile.batchStop", "profile.batchDiagnose"], emptyKey: "ui.empty.profiles" },
     { id: "fingerprints", titleKey: "ui.views.fingerprints", resource: "fingerprints", actions: ["fingerprint.edit"], emptyKey: "ui.empty.fingerprints" },
     { id: "proxies", titleKey: "ui.views.proxies", resource: "proxies", actions: ["proxy.create", "proxy.edit", "proxy.check"], emptyKey: "ui.empty.proxies" },
     { id: "browserStorage", titleKey: "ui.views.browserStorage", resource: "browserStorage", actions: ["browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"], emptyKey: "ui.empty.browserStorage" },
