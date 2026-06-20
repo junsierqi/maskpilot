@@ -56,6 +56,12 @@ const governanceDocPaths = [
   ["docs", "engineering", "03-development-rules.md"],
   ["docs", "engineering", "04-testing-and-acceptance.md"]
 ];
+const behaviorPolicyDocPaths = [
+  ["AGENTS.md"],
+  ["CONTRIBUTING.md"],
+  ["docs", "engineering", "03-development-rules.md"],
+  ["docs", "engineering", "04-testing-and-acceptance.md"]
+];
 
 function readProjectFile(...pathParts) {
   return readFileSync(join(process.cwd(), ...pathParts), "utf8");
@@ -259,6 +265,56 @@ test("governance scenario prompts are not bypassable by mock only validation", (
     assert.ok(scenario.prompt, `${scenario.name} must include a simulated prompt`);
     for (const pattern of scenario.required) {
       assert.match(combinedPolicy, pattern, `${scenario.name} must be blocked by policy pattern ${pattern}`);
+    }
+  }
+});
+
+test("README points agents and contributors to mandatory governance entry points", () => {
+  const readme = readProjectFile("README.md");
+
+  assert.match(readme, /AGENTS\.md.*mandatory execution policy/i, "README must identify AGENTS.md as mandatory execution policy");
+  assert.match(readme, /\[Agent Instructions\]\(AGENTS\.md\)/, "README must link AGENTS.md");
+  assert.match(readme, /\[Contributing\]\(CONTRIBUTING\.md\)/, "README must link CONTRIBUTING.md");
+  assert.match(readme, /roadmap-and-backlog\.md.*task ledger only/i, "README must keep roadmap as task ledger only");
+});
+
+test("mandatory governance policy anchors stay synchronized across behavior docs", () => {
+  const agentSource = readProjectFile("AGENTS.md");
+  const expectedAnchors = [...agentSource.matchAll(/\[(GOV-[A-Z0-9-]+)\]/g)].map((match) => match[1]);
+  const uniqueAnchors = [...new Set(expectedAnchors)];
+
+  assert.ok(uniqueAnchors.length >= 6, "AGENTS.md must define the mandatory governance policy anchors");
+  assert.equal(uniqueAnchors.length, expectedAnchors.length, "AGENTS.md governance anchors must be unique");
+
+  for (const pathParts of behaviorPolicyDocPaths) {
+    const relativePath = pathParts.join("/");
+    const content = readProjectFile(...pathParts);
+
+    for (const anchor of uniqueAnchors) {
+      assert.match(content, new RegExp(`\\[${anchor}\\]`, "u"), `${relativePath} must include ${anchor}`);
+    }
+  }
+});
+
+test("governance policy anchors preserve key rule semantics in every behavior doc", () => {
+  const anchorSemantics = [
+    { anchor: "GOV-AUTHORITY-ORDER", patterns: [/authority order|documented authority order/i, /roadmap-and-backlog\.md.*behavior policy/i] },
+    { anchor: "GOV-MANDATORY-PROTOCOL", patterns: [/execution protocol/i, /before editing|before completing|before.*committing/i] },
+    { anchor: "GOV-VALIDATION-TYPE", patterns: [/validation type/i, /real product-path.*mock-only.*fixture-only.*source-only.*DOM-only.*unverified/is] },
+    { anchor: "GOV-REAL-PRODUCT-PATH", patterns: [/cannot prove real product-path behavior/i, /mock-only.*fixture-only.*source-only.*DOM-only/is] },
+    { anchor: "GOV-USER-FEEDBACK-AUDIT", patterns: [/feedback contradicts/i, /stop product work|stop product implementation/i, /audit validation and governance/i] },
+    { anchor: "GOV-DOC-CONSISTENCY", patterns: [/stay synchronized/i, /AGENTS\.md.*CONTRIBUTING\.md.*03-development-rules\.md.*04-testing-and-acceptance\.md/is] }
+  ];
+
+  for (const pathParts of behaviorPolicyDocPaths) {
+    const relativePath = pathParts.join("/");
+    const content = readProjectFile(...pathParts);
+
+    for (const { anchor, patterns } of anchorSemantics) {
+      assert.match(content, new RegExp(`\\[${anchor}\\]`, "u"), `${relativePath} must include ${anchor}`);
+      for (const pattern of patterns) {
+        assert.match(content, pattern, `${relativePath} ${anchor} must preserve semantic pattern ${pattern}`);
+      }
     }
   }
 });

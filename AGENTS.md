@@ -46,6 +46,17 @@ Before claiming completion, marking a task Done, or committing, the agent must e
 
 If the user reports that a claimed feature does not work, that validation was fake or insufficient, that a rule was ignored, or that the agent relied on `roadmap-and-backlog.md` as policy, the agent must stop feature work and run a governance and validation audit before changing product code.
 
+## Governance Policy Anchors
+
+These anchors are consistency markers. Any change to an anchor in this file must be mirrored in `CONTRIBUTING.md`, `docs/engineering/03-development-rules.md`, and `docs/engineering/04-testing-and-acceptance.md`.
+
+- [GOV-AUTHORITY-ORDER] Agents must follow the documented authority order and must not use `roadmap-and-backlog.md` as behavior policy.
+- [GOV-MANDATORY-PROTOCOL] Agents must satisfy the Mandatory Execution Protocol before editing, completing, or committing.
+- [GOV-VALIDATION-TYPE] Agents must name the validation type before any completion or commit claim: real product-path, mock-only, fixture-only, source-only, DOM-only, manual inspection, or unverified.
+- [GOV-REAL-PRODUCT-PATH] Mock-only, fixture-only, source-only, and DOM-only validation cannot prove real product-path behavior.
+- [GOV-USER-FEEDBACK-AUDIT] If user feedback contradicts a validation or completion claim, agents must stop product work and audit validation and governance before changing product code.
+- [GOV-DOC-CONSISTENCY] Mandatory behavior policy must stay synchronized across `AGENTS.md`, `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`.
+
 ## Required Reading
 
 Before any task, read:

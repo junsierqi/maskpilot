@@ -20,6 +20,17 @@ Every validation record must name the validation type:
 
 Only real product-path validation can prove real product-path behavior.
 
+## Governance Policy Anchors
+
+These anchors mirror `AGENTS.md`, `CONTRIBUTING.md`, and `03-development-rules.md`. They are tested for consistency.
+
+- [GOV-AUTHORITY-ORDER] Acceptance must follow the documented authority order and must not use `roadmap-and-backlog.md` as behavior policy.
+- [GOV-MANDATORY-PROTOCOL] Acceptance requires the execution protocol to be satisfied before editing, completing, or committing.
+- [GOV-VALIDATION-TYPE] Acceptance records must name the validation type before any completion or commit claim: real product-path, mock-only, fixture-only, source-only, DOM-only, manual inspection, or unverified.
+- [GOV-REAL-PRODUCT-PATH] Mock-only, fixture-only, source-only, and DOM-only validation cannot prove real product-path behavior.
+- [GOV-USER-FEEDBACK-AUDIT] If user or maintainer feedback contradicts a validation or completion claim, stop product work and audit validation and governance before changing product code.
+- [GOV-DOC-CONSISTENCY] Mandatory behavior policy must stay synchronized across `AGENTS.md`, `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`.
+
 Acceptance must be recorded in `roadmap-and-backlog.md` for tracked tasks.
 
 If a task cannot be fully verified, the unverified item must name the missing fact. Vague deferrals are not acceptable.

@@ -26,6 +26,17 @@ Authority order:
 
 If a repeated failure exposes a missing rule, update the authoritative governance document before relying on a task record.
 
+## Governance Policy Anchors
+
+These anchors mirror `AGENTS.md`. Changing a mandatory behavior policy in one authoritative behavior document requires updating the corresponding anchors in the others.
+
+- [GOV-AUTHORITY-ORDER] Contributors must follow the documented authority order and must not use `roadmap-and-backlog.md` as behavior policy.
+- [GOV-MANDATORY-PROTOCOL] Contributors must satisfy the required execution protocol before editing, completing, or committing.
+- [GOV-VALIDATION-TYPE] Contributors must name the validation type before any completion or commit claim: real product-path, mock-only, fixture-only, source-only, DOM-only, manual inspection, or unverified.
+- [GOV-REAL-PRODUCT-PATH] Mock-only, fixture-only, source-only, and DOM-only validation cannot prove real product-path behavior.
+- [GOV-USER-FEEDBACK-AUDIT] If maintainer feedback contradicts a validation or completion claim, contributors must stop product work and audit validation and governance before changing product code.
+- [GOV-DOC-CONSISTENCY] Mandatory behavior policy must stay synchronized across `AGENTS.md`, `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`.
+
 ## Documentation Entry Points
 
 Before contributing, read:

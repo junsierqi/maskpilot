@@ -43,6 +43,17 @@ Localized user documentation must live under `docs/user/<locale>`.
 - No Browser Bridge or Browser Carriers design change without `chromium-bridge-architecture.md` updates.
 - No engineering document creation, split, merge, rename, deletion or responsibility change unless the maintainer explicitly asks for that documentation-structure change in the current task.
 
+## Governance Policy Anchors
+
+These anchors mirror `AGENTS.md` and `CONTRIBUTING.md`. They are tested for consistency.
+
+- [GOV-AUTHORITY-ORDER] Development must follow the documented authority order and must not use `roadmap-and-backlog.md` as behavior policy.
+- [GOV-MANDATORY-PROTOCOL] Development work must satisfy the required execution protocol before editing, completing, or committing.
+- [GOV-VALIDATION-TYPE] Development work must name the validation type before any completion or commit claim: real product-path, mock-only, fixture-only, source-only, DOM-only, manual inspection, or unverified.
+- [GOV-REAL-PRODUCT-PATH] Mock-only, fixture-only, source-only, and DOM-only validation cannot prove real product-path behavior.
+- [GOV-USER-FEEDBACK-AUDIT] If user or maintainer feedback contradicts a validation or completion claim, stop product work and audit validation and governance before changing product code.
+- [GOV-DOC-CONSISTENCY] Mandatory behavior policy must stay synchronized across `AGENTS.md`, `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`.
+
 Small changes do not need a backlog task only when they do not affect behavior, architecture, schema, API, UI workflow, runtime execution, persistence, diagnostics, acceptance, or release output.
 
 Reference material is not product history. Public tasks, commits, and engineering docs must describe current MaskPilot goals, modules, and acceptance criteria, not implementation sourcing.

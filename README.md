@@ -18,8 +18,12 @@ This repository starts from a clean architecture baseline. The project uses a sm
 
 ## Documentation
 
+`AGENTS.md` is mandatory execution policy for AI coding agents. Agents and contributors must not treat `roadmap-and-backlog.md` as behavior policy; it is the task ledger only.
+
 Read these documents before changing code:
 
+- [Agent Instructions](AGENTS.md)
+- [Contributing](CONTRIBUTING.md)
 - [Documentation Index](docs/README.md)
 - [Project Charter](docs/engineering/00-project-charter.md)
 - [Architecture Overview](docs/engineering/01-architecture-overview.md)

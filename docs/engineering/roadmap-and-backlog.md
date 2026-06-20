@@ -4401,3 +4401,69 @@ Related Architecture Docs:
 Related Commits:
 
 - `docs(governance): stabilize agent execution policy MP-065`
+
+### MP-066 Add governance policy anchor consistency checks
+
+Status: Done
+
+Primary Module: Governance
+
+Affected Modules:
+
+- Governance
+
+Source:
+
+- Maintainer asked whether the governance tests were sufficient and whether mandatory `AGENTS.md` behavior is guaranteed to stay mirrored in `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`.
+
+Goal:
+
+Reduce governance drift by adding stable policy anchors and automated consistency checks across the authoritative behavior-policy documents.
+
+Acceptance:
+
+- MP-066/A1: `README.md` identifies `AGENTS.md` as mandatory execution policy and keeps `roadmap-and-backlog.md` as task ledger only.
+- MP-066/A2: `AGENTS.md`, `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md` share mandatory governance policy anchors.
+- MP-066/A3: Tests parse the anchors from `AGENTS.md` and require every anchor to exist in the other behavior-policy documents.
+- MP-066/A4: Tests verify each anchor preserves its core semantics across the behavior-policy documents.
+
+Discoveries:
+
+- MP-066/D1: MP-065 strengthened governance behavior, but did not yet enforce the specific consistency rule that mandatory `AGENTS.md` behavior must be mirrored in the other behavior-policy documents.
+- MP-066/D2: Agents that ignore all repository files cannot be fully controlled by repository governance, but putting mandatory policy in `README.md` and `AGENTS.md` reduces the chance that normal repo-aware tools miss it.
+- MP-066/D3: Stable policy anchors make future governance drift easier to detect than prose-only keyword checks.
+
+Iterations:
+
+- MP-066/I1: Added `GOV-*` policy anchors to `AGENTS.md`, `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`.
+- MP-066/I2: Added README entry-point language for AI agents and contributors.
+- MP-066/I3: Added tests that parse `AGENTS.md` anchors and enforce matching anchors plus core semantics in the other behavior-policy documents.
+
+Risks:
+
+- MP-066/R1: Repository tests can enforce committed docs, but cannot force an external agent that refuses to read any repository instruction to comply.
+- MP-066/R2: Anchor consistency prevents silent drift, but future rule changes still need thoughtful wording review.
+
+Validation:
+
+- MP-066/V1: Passed. `npm test` completed successfully with 161 passing tests.
+- MP-066/V2: Passed. Tests confirm README points to mandatory governance entry points.
+- MP-066/V3: Passed. Tests confirm all `AGENTS.md` governance anchors are synchronized across `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`.
+- MP-066/V4: Passed. Tests confirm the anchors preserve core semantics for authority order, mandatory execution protocol, validation type, real product-path evidence, feedback audit, and document consistency.
+
+Follow-up Tasks:
+
+- None.
+
+Related Architecture Docs:
+
+- `README.md`
+- `AGENTS.md`
+- `CONTRIBUTING.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `docs(governance): enforce policy anchor consistency MP-066`
