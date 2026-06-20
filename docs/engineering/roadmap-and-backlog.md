@@ -4598,7 +4598,7 @@ Validation:
 
 - MP-068/V1: Passed. Source validation. `npm test` completed successfully with 167 passing tests.
 - MP-068/V2: Passed. Button interaction validation. `npm run desktop:interaction-smoke` emitted `MASKPILOT_DESKTOP_UI_INTERACTION_SMOKE_OK` after auditing active and disabled buttons across visible Desktop UI views.
-- MP-068/V3: Passed. Real product-path validation. `npm run desktop:real-actions-smoke` emitted `MASKPILOT_DESKTOP_REAL_ACTIONS_SMOKE_OK` after Start, forced browser close, UI polling reconciliation to Start, second Start/Stop, and resource navigation.
+- MP-068/V3: Invalidated by MP-069 audit. `npm run desktop:real-actions-smoke` used forced process termination for the browser-close step, so it was not path-equivalent validation for a user closing the visible browser window.
 - MP-068/V4: Passed. Real product-path validation. `npm run desktop:smoke` emitted `MASKPILOT_DESKTOP_SMOKE_OK`.
 
 Follow-up Tasks:
@@ -4618,3 +4618,78 @@ Related Architecture Docs:
 Related Commits:
 
 - `fix(desktop): reconcile profile controls MP-068`
+
+### MP-069 Enforce formal Desktop UI user-path validation for browser close
+
+Status: Done
+
+Primary Module: Desktop UI
+
+Affected Modules:
+
+- Desktop UI
+- Automation API
+- Runtime Adapter
+- Governance
+
+Source:
+
+- Maintainer reported that closing the browser after `npm run desktop:electron` still leaves the Profile row showing running.
+- Maintainer challenged the prior validation because the smoke used forced process termination instead of the real user close path.
+- Maintainer asked whether Automation API and agent-control interfaces are sufficient to control and validate real UI operations.
+
+Goal:
+
+Correct the governance and product validation gap so Profile Start, user-window close, runtime status reconciliation, and resource navigation are validated through the formal Desktop UI entry point and bounded Automation API path.
+
+Acceptance:
+
+- MP-069/A1: Governance rules require user-path-equivalent validation and reject helper harnesses, forced process kills, direct API calls, or lower-level shortcuts as acceptance for formal Desktop UI workflows.
+- MP-069/A2: The formal Desktop UI entry point can be automated for click-level validation without bypassing Desktop UI behavior.
+- MP-069/A3: `desktop:real-actions-smoke` exercises the formal Desktop UI entry point, clicks Profile Start, closes the visible browser window with a user-window-close equivalent, and waits for the UI to return to Start.
+- MP-069/A4: Profile runtime status refreshes quickly enough that users are not left in a stale running state after the backend observes the browser is stopped.
+- MP-069/A5: The smoke proves the API path is sufficient for UI operations by checking Desktop UI action dispatch, Local API runtime status, and UI row state after each operation.
+- MP-069/A6: The prior MP-068 validation gap is recorded and no longer described as accepted browser-close evidence.
+
+Discoveries:
+
+- MP-069/D1: MP-068 claimed real browser-close validation, but the smoke used forced process termination rather than a user-window-close equivalent.
+- MP-069/D2: A direct Local API audit shows the backend can reconcile a WM_CLOSE browser exit to `stopped`.
+- MP-069/D3: Formal `desktop:electron` UI audit shows the backend can report `stopped` while the UI can remain stale until the next profile poll.
+- MP-069/D4: Existing Automation API is sufficient for Profile launch, stop, runtime status, and diagnostics operations, but API calls alone cannot prove a visible Desktop UI workflow.
+
+Iterations:
+
+- MP-069/I1: Added user-path-equivalence governance rules to authoritative behavior-policy documents.
+- MP-069/I2: Reduced Profile runtime polling interval for Desktop UI status reconciliation.
+- MP-069/I3: Replaced the helper Electron real-actions smoke with formal Desktop UI entry-point automation.
+- MP-069/I4: Added source tests that require formal Desktop UI automation, WM_CLOSE user-window close validation, and governance anchor consistency.
+
+Risks:
+
+- MP-069/R1: Formal Desktop UI automation depends on Electron DevTools availability during local validation.
+- MP-069/R2: The current smoke validates one seeded profile. Multi-profile concurrent runtime UX still needs a separate task.
+- MP-069/R3: Browser-close reconciliation still uses polling rather than a push event channel. The polling interval is now shorter, but future runtime event streaming would improve responsiveness further.
+
+Validation:
+
+- MP-069/V1: Passed. Source and governance validation. `npm test` completed successfully with 167 passing tests.
+- MP-069/V2: Passed. Real product-path validation. `npm run desktop:real-actions-smoke` emitted `MASKPILOT_DESKTOP_REAL_ACTIONS_SMOKE_OK` after launching the formal Desktop UI entry point, clicking Profile Start, posting WM_CLOSE to the visible profile browser window, verifying Local API runtime status `stopped`, verifying the formal UI returned to Start, running a second Start/Stop cycle, and validating resource navigation.
+- MP-069/V3: Passed. Button interaction validation. `npm run desktop:interaction-smoke` emitted `MASKPILOT_DESKTOP_UI_INTERACTION_SMOKE_OK`.
+- MP-069/V4: Passed. Desktop startup validation. `npm run desktop:smoke` emitted `MASKPILOT_DESKTOP_SMOKE_OK`.
+
+Follow-up Tasks:
+
+- MP-069/F1: Restore full profile, fingerprint, proxy, and browser storage editors through formal Desktop UI workflows.
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `CONTRIBUTING.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `fix(desktop): validate formal browser close path MP-069`

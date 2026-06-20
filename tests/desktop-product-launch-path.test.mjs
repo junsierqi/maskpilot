@@ -49,15 +49,20 @@ test("desktop interaction smoke clicks renderer controls", () => {
 
 test("desktop real profile actions smoke uses the product path", () => {
   const requiredTerms = [
-    "npm run local-api:start",
-    "MASKPILOT_LOCAL_API",
-    "src\", \"desktop-ui\", \"artifact\", \"index.html",
+    "--remote-debugging-port",
+    "apps/desktop",
+    "window.maskPilotDesktop",
+    "data-inline-action=\"profile.start\"",
     "profile.start",
     "profile.stop",
     "runtime-status",
-    "--maskpilot-profile-id=profile-1",
-    "statusAfterBrowserClose",
-    "resourceNavigationSelection",
+    "const profileId = \"profile-1\"",
+    "--maskpilot-profile-id=",
+    "PostMessage",
+    "0x0010",
+    "formal Desktop UI",
+    "closedUi",
+    "resourceNavigation",
     "MASKPILOT_DESKTOP_REAL_ACTIONS_SMOKE_OK"
   ];
 
@@ -65,9 +70,9 @@ test("desktop real profile actions smoke uses the product path", () => {
     assert.equal(desktopRealActionsSmokeSource.includes(term), true, `real actions smoke must include ${term}`);
   }
 
-  assert.equal(desktopRealActionsSmokeSource.includes("window.maskPilotDesktop"), true);
-  assert.equal(desktopRealActionsSmokeSource.includes("Clean Checkout"), true);
+  assert.equal(desktopRealActionsSmokeSource.includes("Stop-Process"), false, "real actions smoke must not validate user close by forced process termination");
   assert.equal(desktopRealActionsSmokeSource.includes("Mock"), false);
+  assert.match(testingAcceptanceSource, /forced process termination is not equivalent to a user closing the browser window/i);
 });
 
 test("desktop electron startup has an explicit binary preflight", () => {

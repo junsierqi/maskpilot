@@ -167,7 +167,10 @@ test("desktop profile rows carry bound resource projections", () => {
 });
 
 test("desktop profile workspace refreshes live status and exposes resource entry points", () => {
-  const { locales } = loadArtifactData();
+  const { model, locales } = loadArtifactData();
+  const profileRuntimePoll = model.statusPolls.find((poll) => poll.id === "profiles.runtime");
+
+  assert.equal(profileRuntimePoll?.intervalMs, 1000, "Profile runtime status must refresh quickly after user-visible lifecycle changes");
 
   for (const requiredTerm of [
     "syncStatusPolling",

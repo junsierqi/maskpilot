@@ -1,17 +1,18 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
+import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const runtimeDir = resolve(repoRoot, "runtime", "desktop-real-profile-actions-smoke");
 const appData = join(runtimeDir, "app-data");
-const electronMainPath = join(runtimeDir, "electron-main.mjs");
-const electronPreloadPath = join(runtimeDir, "electron-preload.cjs");
-const resultPath = join(runtimeDir, "result.json");
+const readyFile = join(runtimeDir, "desktop-ready.json");
+const phaseFile = join(runtimeDir, "desktop-phase.json");
 const timeoutMs = Number(process.env.MASKPILOT_DESKTOP_REAL_ACTIONS_TIMEOUT_MS ?? 90000);
+const profileId = "profile-1";
 
 const preflight = spawnSync(process.execPath, ["scripts/desktop/verify-electron.mjs"], {
   cwd: repoRoot,
@@ -27,114 +28,303 @@ if (preflight.status !== 0) {
 await rm(runtimeDir, { recursive: true, force: true });
 await mkdir(runtimeDir, { recursive: true });
 
-const localApi = await startLocalApi();
+const debugPort = await getAvailablePort();
+const electronPath = resolveElectronPath();
+const electron = spawn(electronPath, [`--remote-debugging-port=${debugPort}`, "apps/desktop"], {
+  cwd: repoRoot,
+  encoding: "utf8",
+  env: {
+    ...process.env,
+    MASKPILOT_APP_DATA: appData,
+    MASKPILOT_DESKTOP_READY_FILE: readyFile,
+    MASKPILOT_DESKTOP_PHASE_FILE: phaseFile
+  },
+  stdio: ["ignore", "pipe", "pipe"],
+  windowsHide: false
+});
+
+let stdout = "";
+let stderr = "";
+const failures = [];
+
+electron.stdout.on("data", (chunk) => {
+  stdout += String(chunk);
+});
+
+electron.stderr.on("data", (chunk) => {
+  stderr += String(chunk);
+});
 
 try {
-  await writeFile(electronPreloadPath, renderElectronPreload(localApi.connection));
-  await writeFile(electronMainPath, renderElectronMain());
+  await waitFor(() => existsSync(readyFile), "formal desktop ready marker", 45000);
+  const connection = await readConnectionFromFormalDesktop(debugPort);
 
-  const electronPath = resolveElectronPath();
-  const electronRun = spawnSync(electronPath, [electronMainPath], {
-    cwd: repoRoot,
-    encoding: "utf8",
-    env: {
-      ...process.env,
-      MASKPILOT_REAL_ACTIONS_PRELOAD: electronPreloadPath,
-      MASKPILOT_REAL_ACTIONS_RESULT: resultPath,
-      MASKPILOT_REAL_ACTIONS_ARTIFACT: resolve(repoRoot, "src", "desktop-ui", "artifact", "index.html"),
-      MASKPILOT_REAL_ACTIONS_APP_DATA: appData
-    },
-    timeout: timeoutMs,
-    windowsHide: true
-  });
+  await waitFor(() => evaluateBoolean(
+    debugPort,
+    `Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]'))`
+  ), "initial Start action in formal Desktop UI", 20000);
 
-  if (electronRun.status !== 0) {
-    process.stderr.write(electronRun.stdout ?? "");
-    process.stderr.write(electronRun.stderr ?? "");
-    process.exit(electronRun.status ?? 1);
-  }
+  const initialUi = await readProfileUiState(debugPort);
+  expect(initialUi.start === true, "formal Desktop UI must render Start before launch");
+  expect(initialUi.stop === false, "formal Desktop UI must not render Stop before launch");
+  expect(initialUi.row.includes("Ready"), "formal Desktop UI must render the ready profile state before launch");
 
-  const result = JSON.parse(readFileSync(resultPath, "utf8"));
-  const failures = [];
+  await evaluate(debugPort, `document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]').click(); true`);
+  await waitFor(() => evaluateBoolean(
+    debugPort,
+    `Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.stop"]'))`
+  ), "Stop action after formal UI Start click", 30000);
 
-  expect(result.offlineBefore === false, "UI must not use offline sample fallback before Start");
-  expect(result.sampleFallbackBefore === false, "UI must not render sample fallback rows before Start");
-  expect(result.startBefore === true, "ready profile must render Start before launch");
-  expect(result.stopBefore === false, "ready profile must not render Stop before launch");
-  expect(result.runningStatus === "running", "runtime-status must be running after Start");
-  expect(result.startAfterLaunch === false, "running profile must not render Start after launch");
-  expect(result.stopAfterLaunch === true, "running profile must render Stop after launch");
-  expect(result.statusAfterBrowserClose === "stopped", "runtime-status must be stopped after manually closing the browser");
-  expect(result.startAfterBrowserClose === true, "closed browser profile must render Start after poll reconciliation");
-  expect(result.stopAfterBrowserClose === false, "closed browser profile must not keep rendering Stop");
-  expect(result.stoppedStatus === "stopped", "runtime-status must be stopped after Stop");
-  expect(result.startAfterStop === true, "stopped profile must render Start after Stop");
-  expect(result.stopAfterStop === false, "stopped profile must not render Stop after Stop");
-  expect(result.resourceNavigationView === "fingerprints", "fingerprint resource action must navigate to the fingerprint view");
-  expect(result.resourceNavigationSelection === "fingerprint-1", "fingerprint resource action must select the bound fingerprint");
+  const runningStatus = await readRuntimeStatus(connection);
+  const runningUi = await readProfileUiState(debugPort);
+  expect(runningStatus.status === "running", "runtime-status must be running after formal Desktop UI Start click");
+  expect(runningUi.start === false, "formal Desktop UI must hide Start after launch");
+  expect(runningUi.stop === true, "formal Desktop UI must render Stop after launch");
+  expect(runningUi.row.includes("Running"), "formal Desktop UI must render the running profile state after launch");
+
+  const closedWindowCount = closeProfileWindowWithUserAction(profileId);
+  expect(closedWindowCount > 0, "real user-window close validation must post WM_CLOSE to a visible profile browser window");
+
+  await waitFor(async () => {
+    const status = await readRuntimeStatus(connection);
+    return status.status === "stopped";
+  }, "Local API stopped status after user-window close", 15000);
+
+  await waitFor(async () => {
+    const ui = await readProfileUiState(debugPort);
+    return ui.start === true && ui.stop === false && ui.row.includes("Stopped");
+  }, "formal Desktop UI Start action after user-window close", 6000);
+
+  const closedStatus = await readRuntimeStatus(connection);
+  const closedUi = await readProfileUiState(debugPort);
+  expect(closedStatus.status === "stopped", "runtime-status must be stopped after user-window close");
+  expect(closedUi.start === true, "formal Desktop UI must render Start after user-window close reconciliation");
+  expect(closedUi.stop === false, "formal Desktop UI must not keep rendering Stop after user-window close reconciliation");
+
+  await evaluate(debugPort, `document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]').click(); true`);
+  await waitFor(() => evaluateBoolean(
+    debugPort,
+    `Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.stop"]'))`
+  ), "Stop action after second formal UI Start click", 30000);
+  await evaluate(debugPort, `document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.stop"]').click(); true`);
+  await waitFor(async () => {
+    const ui = await readProfileUiState(debugPort);
+    return ui.start === true && ui.stop === false;
+  }, "Start action after formal UI Stop click", 15000);
+
+  const stoppedStatus = await readRuntimeStatus(connection);
+  const stoppedUi = await readProfileUiState(debugPort);
+  expect(stoppedStatus.status === "stopped", "runtime-status must be stopped after formal Desktop UI Stop click");
+  expect(stoppedUi.start === true, "formal Desktop UI must render Start after Stop");
+  expect(stoppedUi.stop === false, "formal Desktop UI must hide Stop after Stop");
+
+  await evaluate(debugPort, `document.querySelector('[data-resource-action="fingerprint"][data-resource-id="fingerprint-1"]').click(); true`);
+  await waitFor(() => evaluateBoolean(
+    debugPort,
+    `document.querySelector('[data-view-target="fingerprints"]')?.getAttribute("aria-current") === "page"`
+  ), "fingerprint resource navigation in formal Desktop UI", 10000);
+  const resourceNavigation = await evaluateJson(debugPort, `({
+    view: document.querySelector('[data-view-target="fingerprints"]')?.getAttribute("aria-current") === "page" ? "fingerprints" : "",
+    selection: document.querySelector('[data-row-id="fingerprint-1"][aria-pressed="true"]') ? "fingerprint-1" : ""
+  })`);
+  expect(resourceNavigation.view === "fingerprints", "fingerprint resource action must navigate to the fingerprint view");
+  expect(resourceNavigation.selection === "fingerprint-1", "fingerprint resource action must select the bound fingerprint");
 
   if (failures.length > 0) {
-    process.stderr.write([
-      "Desktop UI real profile actions smoke failed.",
-      ...failures.map((failure) => `- ${failure}`),
-      "",
-      "Result:",
-      JSON.stringify(result, null, 2)
-    ].join("\n"));
-    process.exit(1);
+    fail("Desktop UI formal real profile actions smoke failed.", {
+      failures,
+      initialUi,
+      runningStatus,
+      runningUi,
+      closedStatus,
+      closedUi,
+      stoppedStatus,
+      stoppedUi,
+      resourceNavigation
+    });
   }
 
   console.log("MASKPILOT_DESKTOP_REAL_ACTIONS_SMOKE_OK");
-
-  function expect(condition, message) {
-    if (!condition) failures.push(message);
-  }
+} catch (error) {
+  fail(error instanceof Error ? error.message : String(error));
 } finally {
-  stopProcessTree(localApi.child);
+  stopProcessTree(electron);
 }
 
-async function startLocalApi() {
-  const isWindows = /^win/u.test(process.platform);
-  const child = spawn(isWindows ? "cmd.exe" : "npm", isWindows ? ["/d", "/s", "/c", "npm run local-api:start"] : ["run", "local-api:start"], {
-    cwd: repoRoot,
-    env: {
-      ...process.env,
-      MASKPILOT_APP_DATA: appData
+function expect(condition, message) {
+  if (!condition) failures.push(message);
+}
+
+async function readConnectionFromFormalDesktop(debugPort) {
+  return evaluateJson(debugPort, "window.maskPilotDesktop?.getConnection?.()");
+}
+
+async function readProfileUiState(debugPort) {
+  return evaluateJson(debugPort, `({
+    start: Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]')),
+    stop: Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.stop"]')),
+    row: document.querySelector('[data-row-id="${profileId}"]')?.innerText || ""
+  })`);
+}
+
+async function readRuntimeStatus(connection) {
+  const response = await fetch(`${connection.url}/v1/profiles/${profileId}/runtime-status`, {
+    headers: { "X-MaskPilot-Token": connection.token }
+  });
+
+  return response.json();
+}
+
+async function evaluateBoolean(debugPort, expression) {
+  return Boolean(await evaluate(debugPort, expression));
+}
+
+async function evaluateJson(debugPort, expression) {
+  const value = await evaluate(debugPort, `JSON.stringify((${expression}))`);
+  return JSON.parse(value);
+}
+
+async function evaluate(debugPort, expression) {
+  const cdp = await connectRenderer(debugPort);
+  try {
+    await cdp.send("Runtime.enable");
+    const result = await cdp.send("Runtime.evaluate", {
+      expression,
+      awaitPromise: true,
+      returnByValue: true
+    });
+    if (result.result.exceptionDetails) {
+      throw new Error(JSON.stringify(result.result.exceptionDetails));
+    }
+
+    return result.result.result.value;
+  } finally {
+    cdp.close();
+  }
+}
+
+async function connectRenderer(debugPort) {
+  await waitFor(async () => {
+    try {
+      const pages = await fetch(`http://127.0.0.1:${debugPort}/json/list`).then((response) => response.json());
+      return pages.some((page) => String(page.url || "").includes("index.html"));
+    } catch {
+      return false;
+    }
+  }, "formal Desktop UI DevTools target", 20000);
+
+  const pages = await fetch(`http://127.0.0.1:${debugPort}/json/list`).then((response) => response.json());
+  const page = pages.find((entry) => String(entry.url || "").includes("index.html"));
+  if (!page?.webSocketDebuggerUrl) {
+    throw new Error("Formal Desktop UI DevTools target was not found.");
+  }
+
+  const socket = new WebSocket(page.webSocketDebuggerUrl);
+  let id = 0;
+  const pending = new Map();
+  socket.onmessage = (event) => {
+    const message = JSON.parse(event.data);
+    if (message.id && pending.has(message.id)) {
+      const callbacks = pending.get(message.id);
+      pending.delete(message.id);
+      if (message.error) callbacks.reject(new Error(JSON.stringify(message.error)));
+      else callbacks.resolve(message);
+    }
+  };
+
+  await new Promise((resolveOpen, rejectOpen) => {
+    socket.onopen = resolveOpen;
+    socket.onerror = rejectOpen;
+  });
+
+  return {
+    send(method, params = {}) {
+      return new Promise((resolveSend, rejectSend) => {
+        const messageId = ++id;
+        pending.set(messageId, { resolve: resolveSend, reject: rejectSend });
+        socket.send(JSON.stringify({ id: messageId, method, params }));
+      });
     },
-    stdio: ["ignore", "pipe", "pipe"],
+    close() {
+      socket.close();
+    }
+  };
+}
+
+function closeProfileWindowWithUserAction(targetProfileId) {
+  if (!/^win/u.test(process.platform)) {
+    throw new Error("User-window close smoke currently requires Windows WM_CLOSE support.");
+  }
+
+  const pid = findProfileMainProcessId(targetProfileId);
+  if (!pid) return 0;
+
+  const command = `Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public class W {
+  public delegate bool E(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(E e, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+}
+"@
+$target=[uint32]${pid}
+$count=0
+[W]::EnumWindows({ param($h,$l)
+  if ([W]::IsWindowVisible($h)) {
+    $windowPid=[uint32]0
+    [void][W]::GetWindowThreadProcessId($h,[ref]$windowPid)
+    if ($windowPid -eq $target) {
+      [void][W]::PostMessage($h,0x0010,[IntPtr]::Zero,[IntPtr]::Zero)
+      $script:count++
+    }
+  }
+  return $true
+},[IntPtr]::Zero) | Out-Null
+Write-Output $count`;
+  const result = spawnSync("powershell", ["-NoProfile", "-Command", command], {
+    encoding: "utf8",
     windowsHide: true
   });
 
-  let stdout = "";
-  let stderr = "";
+  if (result.status !== 0) {
+    throw new Error(`Failed to post WM_CLOSE to profile window: ${result.stderr || result.stdout}`);
+  }
+
+  return Number(result.stdout.trim() || 0);
+}
+
+function findProfileMainProcessId(targetProfileId) {
+  const command = [
+    "$p = Get-CimInstance Win32_Process | Where-Object {",
+    "$_.Name -eq 'chrome.exe'",
+    `-and $_.CommandLine -like '*--maskpilot-profile-id=${targetProfileId}*'`,
+    "-and $_.CommandLine -notlike '*--type=*'",
+    "} | Select-Object -First 1;",
+    "if ($p) { Write-Output $p.ProcessId }"
+  ].join(" ");
+  const result = spawnSync("powershell", ["-NoProfile", "-Command", command], {
+    encoding: "utf8",
+    windowsHide: true
+  });
+
+  return result.stdout.trim();
+}
+
+async function waitFor(predicate, label, limitMs) {
   const startedAt = Date.now();
-
-  child.stdout.on("data", (chunk) => {
-    stdout += String(chunk);
-  });
-
-  child.stderr.on("data", (chunk) => {
-    stderr += String(chunk);
-  });
-
-  while (Date.now() - startedAt < timeoutMs) {
-    const match = stdout.match(/MASKPILOT_LOCAL_API (\{[^\n]+\})/u);
-    if (match) {
-      return {
-        child,
-        connection: JSON.parse(match[1])
-      };
-    }
-
-    if (child.exitCode !== null) {
-      throw new Error(`local-api:start exited before metadata. exitCode=${child.exitCode}\n${stdout}\n${stderr}`);
+  while (Date.now() - startedAt < limitMs) {
+    if (await predicate()) return;
+    if (electron.exitCode !== null) {
+      fail(`desktop:electron exited while waiting for ${label}. exitCode=${electron.exitCode}`);
     }
 
     await delay(250);
   }
 
-  stopProcessTree(child);
-  throw new Error(`local-api:start did not emit MASKPILOT_LOCAL_API within ${timeoutMs}ms.\n${stdout}\n${stderr}`);
+  fail(`Timed out waiting for ${label}.`);
 }
 
 function resolveElectronPath() {
@@ -152,221 +342,28 @@ function resolveElectronPath() {
   return candidate;
 }
 
-function renderElectronPreload(connection) {
-  return `"use strict";
+async function getAvailablePort() {
+  return new Promise((resolvePort, rejectPort) => {
+    const server = createServer();
+    server.on("error", rejectPort);
+    server.listen(0, "127.0.0.1", () => {
+      const address = server.address();
+      const port = typeof address === "object" && address ? address.port : undefined;
+      server.close((error) => {
+        if (error) {
+          rejectPort(error);
+          return;
+        }
 
-const connection = ${JSON.stringify({ url: connection.url, token: connection.token })};
+        if (!port) {
+          rejectPort(new Error("Could not allocate an Electron debugging port."));
+          return;
+        }
 
-window.maskPilotDesktop = {
-  getConnection() {
-    return { ...connection };
-  }
-};
-`;
-}
-
-function renderElectronMain() {
-  return `import { spawnSync } from "node:child_process";
-import { app, BrowserWindow } from "electron";
-import { writeFile } from "node:fs/promises";
-
-void bootstrap();
-
-async function bootstrap() {
-  await app.whenReady();
-  const window = new BrowserWindow({
-    show: false,
-    webPreferences: {
-      contextIsolation: false,
-      nodeIntegration: false,
-      preload: process.env.MASKPILOT_REAL_ACTIONS_PRELOAD
-    }
-  });
-
-  try {
-    await window.loadFile(process.env.MASKPILOT_REAL_ACTIONS_ARTIFACT);
-    const startResult = await window.webContents.executeJavaScript(\`
-      (async () => {
-        const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-        const connection = window.maskPilotDesktop.getConnection();
-        const profileId = "profile-1";
-        const startSelector = '[data-inline-row="' + profileId + '"][data-inline-action="profile.start"]';
-        const stopSelector = '[data-inline-row="' + profileId + '"][data-inline-action="profile.stop"]';
-        const has = (selector) => Boolean(document.querySelector(selector));
-        const runtimeStatus = async () => {
-          const response = await fetch(connection.url + "/v1/profiles/" + profileId + "/runtime-status", {
-            headers: { "X-MaskPilot-Token": connection.token }
-          });
-          const body = await response.json();
-          return body.status;
-        };
-        const waitFor = async (predicate, label) => {
-          const startedAt = Date.now();
-          while (Date.now() - startedAt < 15000) {
-            if (await predicate()) return;
-            await delay(250);
-          }
-          throw new Error("Timed out waiting for " + label);
-        };
-        const click = async (selector) => {
-          const element = document.querySelector(selector);
-          if (!element) throw new Error("Missing clickable selector: " + selector);
-          element.click();
-          await delay(250);
-        };
-
-        await waitFor(() => document.body.innerText.includes("Research Desktop") && !document.body.innerText.includes("Clean Checkout"), "real profile projection");
-        await waitFor(() => has(startSelector) && !has(stopSelector), "initial Start action");
-
-        const offlineBefore = has('[data-ui-state="offline"]');
-        const sampleFallbackBefore = document.body.innerText.includes("Clean Checkout");
-        const startBefore = has(startSelector);
-        const stopBefore = has(stopSelector);
-
-        await click(startSelector);
-        await waitFor(async () => (await runtimeStatus()) === "running" && has(stopSelector), "running state after Start");
-        const runningStatus = await runtimeStatus();
-        const startAfterLaunch = has(startSelector);
-        const stopAfterLaunch = has(stopSelector);
-
-        return {
-          offlineBefore,
-          sampleFallbackBefore,
-          startBefore,
-          stopBefore,
-          runningStatus,
-          startAfterLaunch,
-          stopAfterLaunch
-        };
-      })()
-    \`);
-
-    closeLaunchedBrowserProcess();
-
-    const closedResult = await window.webContents.executeJavaScript(\`
-      (async () => {
-        const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-        const connection = window.maskPilotDesktop.getConnection();
-        const profileId = "profile-1";
-        const startSelector = '[data-inline-row="' + profileId + '"][data-inline-action="profile.start"]';
-        const stopSelector = '[data-inline-row="' + profileId + '"][data-inline-action="profile.stop"]';
-        const has = (selector) => Boolean(document.querySelector(selector));
-        const runtimeStatus = async () => {
-          const response = await fetch(connection.url + "/v1/profiles/" + profileId + "/runtime-status", {
-            headers: { "X-MaskPilot-Token": connection.token }
-          });
-          const body = await response.json();
-          return body.status;
-        };
-        const waitFor = async (predicate, label) => {
-          const startedAt = Date.now();
-          while (Date.now() - startedAt < 20000) {
-            if (await predicate()) return;
-            await delay(250);
-          }
-          throw new Error("Timed out waiting for " + label);
-        };
-
-        await waitFor(async () => (await runtimeStatus()) === "stopped" && has(startSelector) && !has(stopSelector), "poll reconciliation after browser close");
-        const statusAfterBrowserClose = await runtimeStatus();
-        const startAfterBrowserClose = has(startSelector);
-        const stopAfterBrowserClose = has(stopSelector);
-
-        return {
-          statusAfterBrowserClose,
-          startAfterBrowserClose,
-          stopAfterBrowserClose
-        };
-      })()
-    \`);
-
-    const stopResult = await window.webContents.executeJavaScript(\`
-      (async () => {
-        const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-        const connection = window.maskPilotDesktop.getConnection();
-        const profileId = "profile-1";
-        const startSelector = '[data-inline-row="' + profileId + '"][data-inline-action="profile.start"]';
-        const stopSelector = '[data-inline-row="' + profileId + '"][data-inline-action="profile.stop"]';
-        const has = (selector) => Boolean(document.querySelector(selector));
-        const runtimeStatus = async () => {
-          const response = await fetch(connection.url + "/v1/profiles/" + profileId + "/runtime-status", {
-            headers: { "X-MaskPilot-Token": connection.token }
-          });
-          const body = await response.json();
-          return body.status;
-        };
-        const waitFor = async (predicate, label) => {
-          const startedAt = Date.now();
-          while (Date.now() - startedAt < 15000) {
-            if (await predicate()) return;
-            await delay(250);
-          }
-          throw new Error("Timed out waiting for " + label);
-        };
-        const click = async (selector) => {
-          const element = document.querySelector(selector);
-          if (!element) throw new Error("Missing clickable selector: " + selector);
-          element.click();
-          await delay(250);
-        };
-
-        await click(startSelector);
-        await waitFor(async () => (await runtimeStatus()) === "running" && has(stopSelector), "running state after second Start");
-        await click(stopSelector);
-        await waitFor(async () => (await runtimeStatus()) === "stopped" && has(startSelector), "stopped state after Stop");
-        const stoppedStatus = await runtimeStatus();
-        const startAfterStop = has(startSelector);
-        const stopAfterStop = has(stopSelector);
-
-        await click('[data-resource-action="fingerprint"][data-resource-id="fingerprint-1"]');
-        await waitFor(() => document.querySelector('[data-view-target="fingerprints"]')?.getAttribute("aria-current") === "page", "fingerprint view navigation");
-        const resourceNavigationView = document.querySelector('[data-view-target="fingerprints"]')?.getAttribute("aria-current") === "page" ? "fingerprints" : "";
-        const resourceNavigationSelection = document.querySelector('[data-row-id="fingerprint-1"][aria-pressed="true"]') ? "fingerprint-1" : "";
-
-        return {
-          stoppedStatus,
-          startAfterStop,
-          stopAfterStop,
-          resourceNavigationView,
-          resourceNavigationSelection
-        };
-      })()
-    \`);
-    const result = { ...startResult, ...closedResult, ...stopResult };
-    await writeFile(process.env.MASKPILOT_REAL_ACTIONS_RESULT, JSON.stringify(result, null, 2));
-    app.exit(0);
-  } catch (error) {
-    await writeFile(process.env.MASKPILOT_REAL_ACTIONS_RESULT, JSON.stringify({
-      error: error instanceof Error ? error.message : String(error)
-    }, null, 2));
-    console.error(error);
-    app.exit(1);
-  }
-
-  function closeLaunchedBrowserProcess() {
-    if (process.platform === "win32") {
-      const command = [
-        "$processes = Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.Name -eq 'chrome.exe' -and ($_.CommandLine -like '*--maskpilot-profile-id=profile-1*' -or $_.CommandLine -like '*desktop-real-profile-actions-smoke*profiles*profile-1*') };",
-        "foreach ($process in $processes) { Stop-Process -Id $process.ProcessId -Force }"
-      ].join(" ");
-      const result = spawnSync("powershell", ["-NoProfile", "-Command", command], {
-        encoding: "utf8",
-        windowsHide: true
+        resolvePort(port);
       });
-      if (result.status !== 0) {
-        throw new Error("Failed to close launched browser process: " + (result.stderr || result.stdout));
-      }
-      return;
-    }
-
-    const result = spawnSync("pkill", ["-f", "--maskpilot-profile-id=profile-1"], {
-      encoding: "utf8"
     });
-    if (result.status !== 0 && result.status !== 1) {
-      throw new Error("Failed to close launched browser process: " + (result.stderr || result.stdout));
-    }
-  }
-}`;
+  });
 }
 
 function stopProcessTree(processHandle) {
@@ -383,4 +380,31 @@ function stopProcessTree(processHandle) {
   }
 
   processHandle.kill();
+}
+
+function fail(message, data = {}) {
+  stopProcessTree(electron);
+  process.stderr.write([
+    message,
+    "",
+    "Diagnostics:",
+    JSON.stringify({
+      ...data,
+      readyFile: readJsonFileIfPresent(readyFile),
+      phaseFile: readJsonFileIfPresent(phaseFile),
+      stdout: stdout.trim(),
+      stderr: stderr.trim()
+    }, null, 2)
+  ].join("\n"));
+  process.exit(1);
+}
+
+function readJsonFileIfPresent(path) {
+  if (!existsSync(path)) return undefined;
+
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return readFileSync(path, "utf8");
+  }
 }

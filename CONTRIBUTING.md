@@ -36,6 +36,7 @@ These anchors mirror `AGENTS.md`. Changing a mandatory behavior policy in one au
 - [GOV-REAL-PRODUCT-PATH] Mock-only, fixture-only, source-only, and DOM-only validation cannot prove real product-path behavior.
 - [GOV-USER-FEEDBACK-AUDIT] If maintainer feedback contradicts a validation or completion claim, contributors must stop product work and audit validation and governance before changing product code.
 - [GOV-DOC-CONSISTENCY] Mandatory behavior policy must stay synchronized across `AGENTS.md`, `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`.
+- [GOV-USER-PATH-EQUIVALENCE] Real product-path validation must use the same entry point and user-observable path affected by the task. A helper harness, forced process kill, direct API call, or lower-level shortcut cannot be claimed as validation for a formal Desktop UI workflow unless the task explicitly targets that lower-level path.
 
 ## Documentation Entry Points
 
@@ -163,6 +164,8 @@ Do not create alias directories such as `carrier-layer/`, `carrier/`, `carriers/
 - For Profile workspace UI, Profile rows must show the profile identity, runtime state, bound Fingerprint, Proxy, Browser Storage, Runtime Settings, diagnostics state, and the next valid runtime action directly in the row. Start and Stop must not appear together as equivalent row actions.
 - Interactive Desktop UI work must include click-level interaction validation for the main controls. Source checks and visual presence are not enough when buttons, selection, forms, navigation, or mode controls are changed.
 - Real product-path behavior must not be accepted, marked Done, committed as complete, or described as working from mock-only validation. If a change affects launch, stop, runtime status, persistence, diagnostics, API routing, Browser Bridge, Browser Carriers, or packaged Chromium behavior, validation must exercise the real product path when the local dependency exists. Mock, fixture, source, or DOM tests may support the change, but they cannot replace real product-path validation.
+- Desktop UI workflow validation must exercise the formal Desktop UI entry point when the task affects the running desktop product. A hidden temporary Electron harness may support debugging, but it cannot replace `desktop:electron` or the packaged desktop entry point for acceptance of visible user workflows.
+- User-window close, click, edit, selection, navigation, import, export, and stop flows must be tested with the closest real user action available. Forced process termination, direct repository mutation, direct service calls, or synthetic lower-level shortcuts may only be supporting evidence and must be named as such.
 - Do not let carrier mechanisms shape the fingerprint data model.
 - Treat Browser Carriers as the implementation carriers selected by Browser Bridge, not as an independent product path.
 - Do not bypass Profile Core, Fingerprint Core, or Browser Bridge from Automation API.

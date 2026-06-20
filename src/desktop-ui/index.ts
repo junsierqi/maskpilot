@@ -206,7 +206,7 @@ function buildStatusPolls(capabilities: AutomationApiCapabilities): readonly Des
   return [
     {
       id: "profiles.runtime",
-      intervalMs: 5000,
+      intervalMs: 1000,
       viewIds: ["profiles", "diagnostics"],
       endpointPath: profileList?.path ?? `${capabilities.namespace}/profiles`,
       routeThrough: profileList?.routeThrough ?? ["Profile Core"]

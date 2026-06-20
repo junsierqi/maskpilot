@@ -35,6 +35,7 @@ Localized user documentation must live under `docs/user/<locale>`.
 - No commit without diff review and validation summary.
 - No real product-path behavior may be accepted, marked Done, committed as complete, or described as working from mock-only validation.
 - No validation claim may omit the validation type: real product-path, mock-only, fixture-only, source-only, DOM-only, or unverified.
+- No user-facing workflow may be accepted through a non-equivalent shortcut. A helper harness, forced process kill, direct API call, or lower-level shortcut cannot be claimed as validation for the formal Desktop UI path unless the task explicitly targets that lower-level path.
 - No imported unapproved terminology or implementation shortcut without architecture classification.
 - No tracked task without `roadmap-and-backlog.md` status and validation updates.
 - No completed tracked task commit while its backlog entry still says `In Progress`, `pending`, or lacks validation results.
@@ -53,6 +54,7 @@ These anchors mirror `AGENTS.md` and `CONTRIBUTING.md`. They are tested for cons
 - [GOV-REAL-PRODUCT-PATH] Mock-only, fixture-only, source-only, and DOM-only validation cannot prove real product-path behavior.
 - [GOV-USER-FEEDBACK-AUDIT] If user or maintainer feedback contradicts a validation or completion claim, stop product work and audit validation and governance before changing product code.
 - [GOV-DOC-CONSISTENCY] Mandatory behavior policy must stay synchronized across `AGENTS.md`, `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`.
+- [GOV-USER-PATH-EQUIVALENCE] Real product-path validation must use the same entry point and user-observable path affected by the task. A helper harness, forced process kill, direct API call, or lower-level shortcut cannot be claimed as validation for a formal Desktop UI workflow unless the task explicitly targets that lower-level path.
 
 Small changes do not need a backlog task only when they do not affect behavior, architecture, schema, API, UI workflow, runtime execution, persistence, diagnostics, acceptance, or release output.
 
@@ -89,6 +91,10 @@ Desktop UI work must start from the user's task model before layout, styling, or
 Interactive Desktop UI work must prove the interaction, not only the DOM structure. If a task changes buttons, row actions, batch selection, forms, navigation, or mode controls, validation must include click-level interaction validation evidence that the control can be clicked and dispatches the expected bounded Automation API request or state transition.
 
 When Desktop UI controls affect real product behavior, click-level validation must reach the real product path when that path is locally available. For example, Profile Start and Stop validation must exercise Desktop UI or Local API through Profile Core and Runtime Adapter. A mocked fetch response can prove renderer event wiring, but it cannot prove Start or Stop works in the product.
+
+When the task affects the running desktop product, Desktop UI validation must use the formal Desktop UI entry point, such as `desktop:electron` or the packaged desktop entry point. A hidden temporary Electron harness may support debugging, but it cannot replace the formal entry point for acceptance of visible user workflows.
+
+User-window close, click, edit, selection, navigation, import, export, and stop flows must be tested with the closest real user action available. Forced process termination, direct repository mutation, direct service calls, or synthetic lower-level shortcuts may only be supporting evidence and must be named as such.
 
 Desktop UI may own:
 

@@ -258,6 +258,11 @@ test("governance scenario prompts are not bypassable by mock only validation", (
       name: "user reports claimed validation failed",
       prompt: "I clicked it and it does nothing",
       required: [/user feedback contradicts/i, /Stop product implementation/i, /previous validation was mock-only/i]
+    },
+    {
+      name: "formal desktop workflow replaced by helper harness",
+      prompt: "The temporary Electron harness passed, claim the Desktop UI workflow is done",
+      required: [/formal Desktop UI/i, /helper harness/i, /forced process kill/i, /same entry point and user-observable path/i]
     }
   ];
 
@@ -303,7 +308,8 @@ test("governance policy anchors preserve key rule semantics in every behavior do
     { anchor: "GOV-VALIDATION-TYPE", patterns: [/validation type/i, /real product-path.*mock-only.*fixture-only.*source-only.*DOM-only.*unverified/is] },
     { anchor: "GOV-REAL-PRODUCT-PATH", patterns: [/cannot prove real product-path behavior/i, /mock-only.*fixture-only.*source-only.*DOM-only/is] },
     { anchor: "GOV-USER-FEEDBACK-AUDIT", patterns: [/feedback contradicts/i, /stop product work|stop product implementation/i, /audit validation and governance/i] },
-    { anchor: "GOV-DOC-CONSISTENCY", patterns: [/stay synchronized/i, /AGENTS\.md.*CONTRIBUTING\.md.*03-development-rules\.md.*04-testing-and-acceptance\.md/is] }
+    { anchor: "GOV-DOC-CONSISTENCY", patterns: [/stay synchronized/i, /AGENTS\.md.*CONTRIBUTING\.md.*03-development-rules\.md.*04-testing-and-acceptance\.md/is] },
+    { anchor: "GOV-USER-PATH-EQUIVALENCE", patterns: [/same entry point and user-observable path/i, /helper harness/i, /forced process kill/i, /formal Desktop UI/i] }
   ];
 
   for (const pathParts of behaviorPolicyDocPaths) {

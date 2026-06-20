@@ -59,7 +59,7 @@ window.MaskPilotDesktopModel = {
     { id: "diagnostics.compare", labelKey: "ui.actions.diagnostics.compare", icon: "compare", endpoint: "", method: "GET", status: "ui-only", requiresSelection: true }
   ],
   statusPolls: [
-    { id: "profiles.runtime", labelKey: "ui.statusPolls.profiles.runtime", endpoint: "/v1/profiles/{profileId}/runtime-status", intervalMs: 5000, viewIds: ["profiles", "diagnostics"] },
+    { id: "profiles.runtime", labelKey: "ui.statusPolls.profiles.runtime", endpoint: "/v1/profiles/{profileId}/runtime-status", intervalMs: 1000, viewIds: ["profiles", "diagnostics"] },
     { id: "diagnostics.reports", labelKey: "ui.statusPolls.diagnostics.reports", endpoint: "/v1/profiles/{profileId}/diagnostics", intervalMs: 5000, viewIds: ["diagnostics"] }
   ],
   profileWorkspace: {
