@@ -1,10 +1,11 @@
 (function () {
   const model = window.MaskPilotDesktopModel;
   const locales = window.MaskPilotDesktopLocales;
+
   const icons = {
-    profiles: iconSvg("M4 5h16M4 12h16M4 19h16M7 5v14"),
-    fingerprints: iconSvg("M12 3v18M7 7c0-2 2-4 5-4s5 2 5 4v2c0 4-2 7-5 10-3-3-5-6-5-10V7Z"),
-    proxies: iconSvg("M5 12h14M12 5l7 7-7 7"),
+    profiles: iconSvg("M4 6h16M4 12h16M4 18h16M8 6v12"),
+    fingerprints: iconSvg("M12 3v18M7 8c0-3 2-5 5-5s5 2 5 5v2c0 4-2 7-5 10-3-3-5-6-5-10V8Z"),
+    proxies: iconSvg("M4 12h15M12 5l7 7-7 7"),
     storage: iconSvg("M4 7c0-2 4-4 8-4s8 2 8 4-4 4-8 4-8-2-8-4Zm0 0v10c0 2 4 4 8 4s8-2 8-4V7"),
     diagnostics: iconSvg("M4 19h16M7 16l3-7 4 4 3-8"),
     settings: iconSvg("M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0-5v3m0 12v3M3 12h3m12 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"),
@@ -20,7 +21,8 @@
     download: iconSvg("M12 4v12M7 11l5 5 5-5M5 20h14"),
     trash: iconSvg("M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"),
     save: iconSvg("M5 5h12l2 2v12H5zM8 5v6h8M8 19v-5h8v5"),
-    compare: iconSvg("M7 7h12M7 7l4-4M7 7l4 4M17 17H5M17 17l-4-4M17 17l-4 4")
+    compare: iconSvg("M7 7h12M7 7l4-4M7 7l4 4M17 17H5M17 17l-4-4M17 17l-4 4"),
+    refresh: iconSvg("M20 6v6h-6M4 18v-6h6M18 11a6 6 0 0 0-10-4L4 11m2 2a6 6 0 0 0 10 4l4-4")
   };
 
   const state = {
@@ -35,7 +37,7 @@
       { status: "idle", rows: model.sampleRows[view.id] ?? [], errorKey: "" }
     ])),
     actionState: { status: "idle", messageKey: "" },
-    editorState: { status: "closed", kind: "", rowId: "", sourceViewId: "", sourceProfileId: "", fields: {}, messageKey: "" }
+    drawer: { status: "closed", kind: "", rowId: "", sourceProfileId: "", fields: {} }
   };
 
   function t(key) {
@@ -43,7 +45,7 @@
   }
 
   function icon(name) {
-    return icons[name] ?? "?";
+    return icons[name] ?? "";
   }
 
   function iconSvg(path) {
@@ -52,197 +54,173 @@
 
   function render() {
     const root = document.getElementById("app");
-    const activeView = model.views.find((view) => view.id === state.activeView) ?? model.views[0];
-    const viewState = state.viewStates[activeView.id] ?? { status: "idle", rows: [] };
+    const activeView = getActiveView();
+    const viewState = getViewState(activeView.id);
     const rows = viewState.rows;
     const selectedRow = rows.find((row) => row.id === state.selectedId) ?? rows[0];
+
     state.selectedId = selectedRow?.id ?? "";
-    if (activeView.id !== "profiles") {
-      state.selectedIds = state.selectedId ? [state.selectedId] : [];
-    } else {
-      state.selectedIds = state.selectedIds.filter((id) => rows.some((row) => row.id === id));
-    }
+    state.selectedIds = activeView.id === "profiles"
+      ? state.selectedIds.filter((id) => rows.some((row) => row.id === id))
+      : state.selectedId ? [state.selectedId] : [];
+
     document.documentElement.lang = state.locale;
     document.title = t("ui.app.title");
 
     root.innerHTML = `
-      <section class="shell">
-        <aside class="sidebar">
-          <div class="brand">
-            <div class="brandMark">M</div>
-            <div>
-              <h1>${escapeHtml(t("ui.app.title"))}</h1>
-              <p>${escapeHtml(t("ui.app.subtitle"))}</p>
-            </div>
-          </div>
-          <nav class="navigation" aria-label="Primary">
-            ${model.navigation.map(renderNavigationItem).join("")}
-          </nav>
-        </aside>
-        <section class="workspace">
-          <header class="topbar">
-            <div>
-              <p class="eyebrow">${escapeHtml(t("ui.app.api"))} ${escapeHtml(model.api.namespace)}</p>
-              <h2>${escapeHtml(t(activeView.titleKey))}</h2>
-            </div>
-            <label class="localeControl">
-              <span>${escapeHtml(t("ui.app.locale"))}</span>
-              <select data-locale-select>
-                ${model.supportedLocales.map((locale) => `<option value="${locale}" ${locale === state.locale ? "selected" : ""}>${locale}</option>`).join("")}
-              </select>
-            </label>
-          </header>
-          <section class="toolbar" aria-label="Actions">
-            ${activeView.actions.map(renderActionButton).join("")}
-          </section>
-          ${renderViewState(viewState)}
-          ${activeView.id === "profiles" ? renderProfileWorkspace(activeView, rows, selectedRow) : renderGenericWorkspace(activeView, rows, selectedRow)}
-          <section class="statusStrip">
-            ${model.statusPolls.filter((poll) => poll.viewIds.includes(activeView.id)).map(renderStatusPoll).join("")}
-          </section>
-        </section>
-      </section>
+      <div class="app">
+        ${renderSidebar()}
+        <main class="workspace">
+          ${renderTopbar()}
+          ${renderMainViews()}
+        </main>
+        ${renderProfileDrawer()}
+        ${renderAssetDrawer()}
+      </div>
     `;
 
     bindEvents();
     syncStatusPolling(activeView);
   }
 
-  function renderNavigationItem(item) {
-    const active = item.id === state.activeView;
+  function renderSidebar() {
     return `
-      <button class="navItem" type="button" data-view-target="${item.id}" aria-current="${active ? "page" : "false"}" title="${escapeHtml(t(item.labelKey))}">
-        <span class="navIcon" aria-hidden="true">${icon(item.icon)}</span>
-        <span>${escapeHtml(t(item.labelKey))}</span>
-      </button>
-    `;
-  }
-
-  function renderActionButton(actionId) {
-    const action = model.actions.find((entry) => entry.id === actionId);
-    if (!action) return "";
-    const disabled = isActionDisabled(action);
-    return `
-      <button class="toolButton" type="button" data-action="${action.id}" data-action-status="${escapeHtml(action.status)}" data-endpoint="${escapeHtml(action.endpoint)}" ${disabled ? "disabled" : ""} title="${escapeHtml(t(action.labelKey))}">
-        <span class="toolIcon" aria-hidden="true">${icon(action.icon)}</span>
-        <span>${escapeHtml(t(action.labelKey))}</span>
-      </button>
-    `;
-  }
-
-  function isActionDisabled(action) {
-    if (action.status !== "active") return true;
-    const activeView = model.views.find((view) => view.id === state.activeView) ?? model.views[0];
-    const rows = state.viewStates[activeView.id]?.rows ?? [];
-    const selectedRow = rows.find((row) => row.id === state.selectedId);
-
-    if (action.batch) {
-      const selectedRows = state.selectedIds.map((id) => rows.find((row) => row.id === id)).filter(Boolean);
-      if (selectedRows.length === 0) return true;
-      if (action.id === "profile.batchStart") return !selectedRows.some(isStartableProfile);
-      if (action.id === "profile.batchStop") return !selectedRows.some(isRunningProfile);
-      return false;
-    }
-
-    if (action.requiresSelection && !selectedRow) return true;
-    if (action.id === "profile.start") return !selectedRow || !isStartableProfile(selectedRow);
-    if (action.id === "profile.stop") return !selectedRow || !isRunningProfile(selectedRow);
-    return false;
-  }
-
-  function isRunningProfile(row) {
-    return row.statusKey === "ui.status.running";
-  }
-
-  function isStartableProfile(row) {
-    return row.statusKey === "ui.status.ready" || row.statusKey === "ui.status.stopped";
-  }
-
-  function renderGenericWorkspace(activeView, rows, selectedRow) {
-    return `
-      <section class="contentGrid">
-        <section class="listPanel" data-view="${activeView.id}">
-          <div class="tableHeader">
-            <span>${escapeHtml(t("ui.table.name"))}</span>
-            <span>${escapeHtml(t("ui.table.status"))}</span>
-            <span>${escapeHtml(t("ui.table.updated"))}</span>
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">MP</div>
+          <div>
+            <h1>${escapeHtml(t("ui.app.title"))}</h1>
+            <p>${escapeHtml(t("ui.app.subtitle"))}</p>
           </div>
-          <div class="tableRows">
-            ${rows.length > 0 ? rows.map(renderDataRow).join("") : `<p class="empty">${escapeHtml(t(activeView.emptyKey))}</p>`}
-          </div>
-        </section>
-        <aside class="detailPanel">
-          ${renderContextPanel(activeView, selectedRow)}
-        </aside>
-      </section>
-    `;
-  }
-
-  function renderProfileWorkspace(activeView, rows, selectedRow) {
-    const summary = profileSummary(rows);
-    return `
-      <section class="profileWorkspace profileWorkspaceCompact" data-profile-workspace>
-        <div class="profileSummary" aria-label="${escapeHtml(t("ui.profile.workspace"))}">
-          ${model.profileWorkspace.summary.map((item) => `
-            <div class="summaryItem">
-              <span>${escapeHtml(t(item.labelKey))}</span>
-              <strong>${summary[item.id] ?? 0}</strong>
-            </div>
-          `).join("")}
         </div>
-        <section class="profileGrid" data-view="${activeView.id}">
-          <div class="profileHeader">
-            <span></span>
-            ${model.profileWorkspace.columns.map((column) => `<span>${escapeHtml(t(column.labelKey))}</span>`).join("")}
-          </div>
-          <div class="profileRows">
-            ${rows.length > 0 ? rows.map(renderProfileRow).join("") : `<p class="empty">${escapeHtml(t(activeView.emptyKey))}</p>`}
-          </div>
-        </section>
-        <aside class="detailPanel profileDetail">
-          ${renderContextPanel(activeView, selectedRow)}
-        </aside>
-      </section>
+        <nav class="nav" aria-label="Primary">
+          ${model.navigation.map((item) => {
+            const active = item.id === state.activeView;
+            const rows = getViewState(item.id).rows;
+            return `
+              <button class="nav-item ${active ? "active" : ""}" type="button" data-view-target="${item.id}" aria-current="${active ? "page" : "false"}">
+                <span class="nav-label">${icon(item.icon)}${escapeHtml(t(item.labelKey))}</span>
+                <span class="count">${rows.length}</span>
+              </button>
+            `;
+          }).join("")}
+        </nav>
+      </aside>
     `;
   }
 
-  function profileSummary(rows) {
-    return {
-      total: rows.length,
-      running: rows.filter((row) => row.statusKey === "ui.status.running").length,
-      stopped: rows.filter((row) => row.statusKey === "ui.status.stopped").length,
-      unverified: rows.filter((row) => row.diagnosticsKey === "ui.status.unverified" || row.statusKey === "ui.status.unverified").length
-    };
+  function renderTopbar() {
+    const connection = getLocalApiConnection();
+    const message = state.actionState.messageKey ? t(state.actionState.messageKey) : t("ui.state.actionReady");
+
+    return `
+      <header class="topbar">
+        <div class="connection">
+          <label>
+            <span>${escapeHtml(t("ui.app.api"))}</span>
+            <input id="api-url" value="${escapeHtml(connection?.url || model.api.namespace)}" readonly>
+          </label>
+          <label>
+            <span>${escapeHtml(t("ui.app.request"))}</span>
+            <input id="api-token" value="${escapeHtml(connection?.token ? "connected" : "local")}" readonly>
+          </label>
+          <button class="button secondary" type="button" data-action="ui.refresh">
+            <span class="button-icon">${icon("refresh")}</span>
+            <span>${escapeHtml(t("ui.workspace.refresh"))}</span>
+          </button>
+        </div>
+        <div class="top-actions">
+          <label>
+            <span>${escapeHtml(t("ui.app.locale"))}</span>
+            <select data-locale-select>
+              ${model.supportedLocales.map((locale) => `<option value="${locale}" ${locale === state.locale ? "selected" : ""}>${locale}</option>`).join("")}
+            </select>
+          </label>
+        </div>
+        <div class="status-line" data-kind="${state.actionState.status === "failed" ? "error" : "success"}">${escapeHtml(message)}</div>
+      </header>
+    `;
   }
 
-  function renderViewState(viewState) {
-    if (viewState.status === "loading") {
-      return `<div class="stateBanner" data-ui-state="loading">${escapeHtml(t("ui.state.loading"))}</div>`;
-    }
+  function renderMainViews() {
+    return model.views.map((view) => {
+      const active = view.id === state.activeView;
+      const viewState = getViewState(view.id);
+      return `
+        <section id="${view.id}-view" class="view ${active ? "active" : ""}" data-view="${view.id}">
+          ${renderViewHeader(view, viewState)}
+          ${renderViewBody(view, viewState)}
+        </section>
+      `;
+    }).join("");
+  }
 
-    if (viewState.status === "error") {
-      return `<div class="stateBanner" data-ui-state="error">${escapeHtml(t(viewState.errorKey || "ui.state.error"))}</div>`;
-    }
+  function renderViewHeader(view, viewState) {
+    return `
+      <div class="view-header">
+        <div>
+          <h2>${escapeHtml(t(view.titleKey))}</h2>
+          <p>${escapeHtml(t(view.emptyKey))}</p>
+        </div>
+        <div class="actions">
+          ${view.actions.map((actionId) => renderActionButton(actionId)).join("")}
+        </div>
+        ${renderStateBanner(viewState)}
+      </div>
+    `;
+  }
 
-    if (viewState.status === "offline") {
-      return `<div class="stateBanner" data-ui-state="offline">${escapeHtml(t("ui.state.offline"))}</div>`;
-    }
-
-    if (state.actionState.status === "ready" || state.actionState.status === "failed") {
-      return `<div class="stateBanner" data-ui-state="${state.actionState.status}">${escapeHtml(t(state.actionState.messageKey))}</div>`;
-    }
-
+  function renderStateBanner(viewState) {
+    if (viewState.status === "loading") return `<div class="status-line-inline">${escapeHtml(t("ui.state.loading"))}</div>`;
+    if (viewState.status === "error") return `<div class="status-line-inline error">${escapeHtml(t(viewState.errorKey || "ui.state.error"))}</div>`;
+    if (viewState.status === "offline") return `<div class="status-line-inline">${escapeHtml(t("ui.state.offline"))}</div>`;
     return "";
   }
 
-  function renderDataRow(row) {
-    const selected = row.id === state.selectedId;
+  function renderViewBody(view, viewState) {
+    if (view.id === "profiles") return renderProfilesView(viewState.rows);
+    if (view.id === "browserStorage") return renderStorageView(view, viewState.rows);
+    if (view.id === "settings") return renderSettingsView(view, viewState.rows);
+    if (view.id === "diagnostics") return renderDiagnosticsView(view, viewState.rows);
+    return renderResourceView(view, viewState.rows);
+  }
+
+  function renderProfilesView(rows) {
+    const summary = profileSummary(rows);
     return `
-      <button class="dataRow" type="button" data-row-id="${row.id}" aria-pressed="${String(selected)}">
-        <span>${escapeHtml(row.name)}</span>
-        <span class="statusPill" data-status="${row.statusKey.split(".").pop()}">${escapeHtml(t(row.statusKey))}</span>
-        <span>${escapeHtml(row.updatedAt)}</span>
-      </button>
+      <div class="summary" data-profile-workspace>
+        ${model.profileWorkspace.summary.map((item) => `
+          <div class="metric">
+            <span>${escapeHtml(t(item.labelKey))}</span>
+            <strong>${summary[item.id] ?? 0}</strong>
+          </div>
+        `).join("")}
+      </div>
+      <div class="profile-workspace">
+        <section class="panel">
+          <div class="table-toolbar">
+            <div>
+              <h3>${escapeHtml(t("ui.workspace.accountEnvironments"))}</h3>
+              <p class="sub">${escapeHtml(t("ui.workspace.accountHelp"))}</p>
+            </div>
+            <input class="search" type="search" data-search="profiles" aria-label="${escapeHtml(t("ui.workspace.search"))}" placeholder="${escapeHtml(t("ui.workspace.search"))}">
+          </div>
+          <div class="table">
+            <div class="table-head profile-cols">
+              <span>${escapeHtml(t("ui.profile.column.name"))}</span>
+              <span>${escapeHtml(t("ui.profile.column.proxy"))}</span>
+              <span>${escapeHtml(t("ui.profile.column.fingerprint"))}</span>
+              <span>${escapeHtml(t("ui.profile.column.status"))}</span>
+              <span>${escapeHtml(t("ui.profile.column.actions"))}</span>
+            </div>
+            ${rows.length > 0 ? rows.map(renderProfileRow).join("") : `<p class="empty">${escapeHtml(t("ui.empty.profiles"))}</p>`}
+          </div>
+        </section>
+        <aside class="side-stack">
+          ${renderSelectionPanel("profiles", rows.find((row) => row.id === state.selectedId))}
+          ${renderPollPanel()}
+        </aside>
+      </div>
     `;
   }
 
@@ -250,122 +228,254 @@
     const selected = row.id === state.selectedId;
     const checked = state.selectedIds.includes(row.id);
     return `
-      <div class="profileRow profileItem" data-row-id="${row.id}" data-selected="${String(selected)}">
-        <label class="profileCheck" title="${escapeHtml(row.name)}">
-          <input type="checkbox" data-profile-select="${row.id}" ${checked ? "checked" : ""}>
-        </label>
-        <button class="profileCell profileName" type="button" data-row-id="${row.id}">
-          <strong>${escapeHtml(row.name)}</strong>
-          <small>${escapeHtml(row.id)}</small>
-        </button>
-        <span class="statusPill" data-status="${row.statusKey.split(".").pop()}">${escapeHtml(t(row.statusKey))}</span>
-        ${renderResourceEntry(row, "fingerprint", "fingerprints", row.fingerprintId, row.fingerprintName, "ui.actions.resource.fingerprint")}
-        ${renderResourceEntry(row, "proxy", "proxies", row.proxyId, row.proxyName, "ui.actions.resource.proxy")}
-        ${renderResourceEntry(row, "browserStorage", "browserStorage", row.browserStorageId, row.browserStorageName, "ui.actions.resource.storage")}
-        ${renderResourceEntry(row, "runtimeSettings", "settings", row.runtimeSettingsId, row.runtimeName, "ui.actions.resource.runtime")}
-        <span class="statusPill" data-status="${(row.diagnosticsKey || "ui.status.unverified").split(".").pop()}">${escapeHtml(t(row.diagnosticsKey || "ui.status.unverified"))}</span>
-        <span>${escapeHtml(row.updatedAt)}</span>
-        <span class="rowActions">
-          ${renderInlineAction(runtimeActionFor(row), row, "runtime")}
-          ${renderInlineAction("profile.edit", row, "secondary")}
-          ${renderInlineAction("profile.diagnose", row, "secondary")}
-        </span>
-      </div>
-    `;
-  }
-
-  function runtimeActionFor(row) {
-    return row.statusKey === "ui.status.running" ? "profile.stop" : "profile.start";
-  }
-
-  function renderResourceEntry(row, kind, viewId, resourceId, label, titleKey) {
-    const text = label || resourceId || "";
-    return `
-      <button class="resourceEntry" type="button" data-resource-action="${kind}" data-resource-view="${viewId}" data-resource-id="${escapeHtml(resourceId || "")}" data-profile-id="${escapeHtml(row.id)}" title="${escapeHtml(t(titleKey))}">
-        <span>${escapeHtml(text)}</span>
-        <small aria-hidden="true">${icon("edit")}</small>
-      </button>
-    `;
-  }
-
-  function renderInlineAction(actionId, row, tone) {
-    const action = model.actions.find((entry) => entry.id === actionId);
-    if (!action) return "";
-    const disabled = action.status !== "active";
-    return `
-      <button class="iconButton" type="button" data-inline-action="${action.id}" data-inline-row="${row.id}" data-action-status="${escapeHtml(action.status)}" data-action-tone="${escapeHtml(tone)}" ${disabled ? "disabled" : ""} aria-label="${escapeHtml(t(action.labelKey))}" title="${escapeHtml(t(action.labelKey))}">
-        <span aria-hidden="true">${icon(action.icon)}</span>
-      </button>
-    `;
-  }
-
-  function renderDetail(view, row) {
-    if (!row) {
-      return `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`;
-    }
-
-    const actions = view.actions
-      .map((id) => model.actions.find((entry) => entry.id === id))
-      .filter(Boolean);
-    const firstEndpoint = actions.find((action) => action.endpoint);
-
-    return `
-      <div class="detailHeader">
-        <p class="eyebrow">${escapeHtml(t("ui.app.selection"))}</p>
-        <h3>${escapeHtml(row.name)}</h3>
-        <span class="statusPill" data-status="${row.statusKey.split(".").pop()}">${escapeHtml(t(row.statusKey))}</span>
-      </div>
-      <dl class="metaList">
-        <div><dt>${escapeHtml(t("ui.panel.source"))}</dt><dd>${escapeHtml(model.source)}</dd></div>
-        <div><dt>${escapeHtml(t("ui.panel.endpoint"))}</dt><dd>${escapeHtml(firstEndpoint?.endpoint || view.resource)}</dd></div>
-        <div><dt>${escapeHtml(t("ui.panel.method"))}</dt><dd>${escapeHtml(firstEndpoint?.method || "GET")}</dd></div>
-        <div><dt>${escapeHtml(t("ui.panel.detail"))}</dt><dd>${escapeHtml(row.detailText || t(row.detailKey))}</dd></div>
-      </dl>
-    `;
-  }
-
-  function renderContextPanel(view, row) {
-    if (state.editorState.status !== "closed" && state.editorState.sourceViewId === state.activeView) {
-      return renderEditorPanel();
-    }
-
-    return renderDetail(view, row);
-  }
-
-  function renderEditorPanel() {
-    if (state.editorState.status === "closed") return "";
-    const kind = state.editorState.kind;
-    const titleKey = `ui.editor.${kind}.title`;
-    return `
-      <section class="editorPanel" data-editor-kind="${escapeHtml(kind)}" aria-label="${escapeHtml(t(titleKey))}">
-        <div class="editorHeader">
-          <div>
-            <p class="eyebrow">${escapeHtml(t("ui.editor.label"))}</p>
-            <h3>${escapeHtml(t(titleKey))}</h3>
+      <div class="row profile-cols" data-row-id="${escapeHtml(row.id)}" data-selected="${String(selected)}" aria-pressed="${String(selected)}">
+        <div>
+          <div class="select-title">
+            <label class="select-cell">
+              <input type="checkbox" data-profile-select="${escapeHtml(row.id)}" ${checked ? "checked" : ""}>
+            </label>
+            <button class="link-button profileName" type="button" data-row-id="${escapeHtml(row.id)}">${escapeHtml(row.name)}</button>
           </div>
-          <button class="iconButton" type="button" data-editor-close aria-label="${escapeHtml(t("ui.editor.close"))}" title="${escapeHtml(t("ui.editor.close"))}">
-            <span aria-hidden="true">x</span>
-          </button>
+          <div class="cell-sub">${escapeHtml(row.id)}</div>
+          <div class="resource-chips">
+            ${renderCompactResource(row, "browserStorage", "browserStorage", row.browserStorageId, row.browserStorageName, "ui.actions.resource.storage")}
+            ${renderCompactResource(row, "runtimeSettings", "settings", row.runtimeSettingsId, row.runtimeName, "ui.actions.resource.runtime")}
+          </div>
         </div>
-        <form class="editorForm" data-editor-form>
-          ${renderEditorFields(kind)}
-          ${renderEditorNotice(kind)}
-          <div class="editorActions">
-            <button class="toolButton primary" type="submit" data-editor-save ${isEditorReadOnly(kind) ? "disabled" : ""}>
-              <span class="toolIcon" aria-hidden="true">${icon("save")}</span>
-              <span>${escapeHtml(t("ui.editor.save"))}</span>
-            </button>
-            <button class="toolButton" type="button" data-editor-close>${escapeHtml(t(isEditorReadOnly(kind) ? "ui.editor.close" : "ui.editor.cancel"))}</button>
+        ${renderBoundResource(row, "proxy", "proxies", row.proxyId, row.proxyName, "ui.actions.resource.proxy")}
+        ${renderBoundResource(row, "fingerprint", "fingerprints", row.fingerprintId, row.fingerprintName, "ui.actions.resource.fingerprint")}
+        <div>
+          ${renderStatusPill(row.statusKey)}
+          <div class="cell-sub">${escapeHtml(t(row.diagnosticsKey || "ui.status.unverified"))} · ${escapeHtml(row.updatedAt)}</div>
+        </div>
+        <div class="actions">
+          ${renderInlineAction(runtimeActionFor(row), row, "runtime")}
+          ${renderInlineAction("profile.diagnose", row, "secondary")}
+          ${renderInlineAction("profile.edit", row, "secondary")}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderBoundResource(row, kind, viewId, resourceId, label, titleKey) {
+    return `
+      <button class="resource-link" type="button" data-resource-action="${kind}" data-resource-view="${viewId}" data-resource-id="${escapeHtml(resourceId || "")}" data-profile-id="${escapeHtml(row.id)}" title="${escapeHtml(t(titleKey))}">
+        <span class="cell-title">${escapeHtml(label || resourceId || t("ui.app.noSelection"))}</span>
+        <span class="cell-sub">${escapeHtml(resourceId || "")}</span>
+      </button>
+    `;
+  }
+
+  function renderCompactResource(row, kind, viewId, resourceId, label, titleKey) {
+    return `
+      <button class="resource-chip" type="button" data-resource-action="${kind}" data-resource-view="${viewId}" data-resource-id="${escapeHtml(resourceId || "")}" data-profile-id="${escapeHtml(row.id)}" title="${escapeHtml(t(titleKey))}">
+        ${escapeHtml(label || resourceId || t("ui.app.noSelection"))}
+      </button>
+    `;
+  }
+
+  function renderResourceView(view, rows) {
+    return `
+      <div class="workspace-grid">
+        <section class="panel">
+          <div class="table-toolbar">
+            <div>
+              <h3>${escapeHtml(t(view.titleKey))}</h3>
+              <p class="sub">${escapeHtml(t(view.emptyKey))}</p>
+            </div>
           </div>
-        </form>
+          <div class="table">
+            <div class="table-head ${view.id === "proxies" ? "proxy-cols" : "asset-cols"}">
+              <span>${escapeHtml(t("ui.table.name"))}</span>
+              <span>${escapeHtml(t("ui.table.status"))}</span>
+              <span>${escapeHtml(t("ui.table.updated"))}</span>
+              <span>${escapeHtml(t("ui.panel.source"))}</span>
+              <span>${escapeHtml(t("ui.profile.column.actions"))}</span>
+            </div>
+            ${rows.length > 0 ? rows.map((row) => renderResourceRow(view, row)).join("") : `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`}
+          </div>
+        </section>
+        <aside class="side-stack">
+          ${renderSelectionPanel(view.id, rows.find((row) => row.id === state.selectedId))}
+          ${renderPollPanel()}
+        </aside>
+      </div>
+    `;
+  }
+
+  function renderResourceRow(view, row) {
+    const selected = row.id === state.selectedId;
+    const editable = view.id === "fingerprints" || view.id === "proxies";
+    const actionId = view.id === "fingerprints" ? "fingerprint.edit" : "proxy.edit";
+    return `
+      <div class="row ${view.id === "proxies" ? "proxy-cols" : "asset-cols"}" data-row-id="${escapeHtml(row.id)}" aria-pressed="${String(selected)}">
+        <button class="link-button cell-title" type="button" data-row-id="${escapeHtml(row.id)}">${escapeHtml(row.name)}</button>
+        ${renderStatusPill(row.statusKey)}
+        <span>${escapeHtml(row.updatedAt)}</span>
+        <span class="cell-sub">${escapeHtml(model.source)}</span>
+        <span class="actions">${editable ? renderInlineAction(actionId, row, "secondary") : ""}</span>
+      </div>
+    `;
+  }
+
+  function renderStorageView(view, rows) {
+    return `
+      <div class="workspace-grid">
+        <section class="panel">
+          <div class="panel-header">
+            <h3>${escapeHtml(t("ui.workspace.cookieManager"))}</h3>
+            <div class="actions">${view.actions.map((actionId) => renderActionButton(actionId)).join("")}</div>
+          </div>
+          <div class="cookie-summary">
+            <div><strong>${rows.length}</strong><span>${escapeHtml(t("ui.views.browserStorage"))}</span></div>
+            <div><strong>${rows.filter((row) => row.statusKey === "ui.status.ready").length}</strong><span>${escapeHtml(t("ui.status.ready"))}</span></div>
+          </div>
+          <div class="cookie-scroll">
+            <div class="cookie-grid">
+              <div class="table-head cookie-cols">
+                <span>${escapeHtml(t("ui.table.name"))}</span><span>${escapeHtml(t("ui.panel.detail"))}</span><span>${escapeHtml(t("ui.table.status"))}</span><span>${escapeHtml(t("ui.table.updated"))}</span><span>${escapeHtml(t("ui.profile.column.actions"))}</span><span></span><span></span>
+              </div>
+              ${rows.map((row) => `
+                <div class="cookie-row cookie-cols" data-row-id="${escapeHtml(row.id)}" aria-pressed="${String(row.id === state.selectedId)}">
+                  <button class="link-button cell-title" type="button" data-row-id="${escapeHtml(row.id)}">${escapeHtml(row.name)}</button>
+                  <span class="cell-sub">${escapeHtml(row.detailText || t(row.detailKey))}</span>
+                  ${renderStatusPill(row.statusKey)}
+                  <span>${escapeHtml(row.updatedAt)}</span>
+                  <span class="actions"><button class="icon-button" type="button" data-inline-action="browserStorage.view" data-inline-row="${escapeHtml(row.id)}" aria-label="${escapeHtml(t("ui.actions.resource.storage"))}">${icon("storage")}</button></span>
+                  <span></span><span></span>
+                </div>
+              `).join("")}
+            </div>
+          </div>
+        </section>
+        <aside class="side-stack">
+          ${renderSelectionPanel("browserStorage", rows.find((row) => row.id === state.selectedId))}
+          ${renderPollPanel()}
+        </aside>
+      </div>
+    `;
+  }
+
+  function renderSettingsView(view, rows) {
+    return `
+      <div class="settings-grid">
+        ${rows.map((row) => `
+          <section class="panel" data-row-id="${escapeHtml(row.id)}" aria-pressed="${String(row.id === state.selectedId)}">
+            <h3>${escapeHtml(row.name)}</h3>
+            ${renderStatusPill(row.statusKey)}
+            <p class="sub">${escapeHtml(row.detailText || t(row.detailKey))}</p>
+            <div class="table-footer">${renderInlineAction("settings.update", row, "secondary")}</div>
+          </section>
+        `).join("")}
+      </div>
+    `;
+  }
+
+  function renderDiagnosticsView(view, rows) {
+    return `
+      <div class="logs-grid">
+        <section class="panel">
+          <h3>${escapeHtml(t(view.titleKey))}</h3>
+          <div class="table">
+            ${rows.map((row) => `
+              <div class="row log" data-row-id="${escapeHtml(row.id)}" aria-pressed="${String(row.id === state.selectedId)}">
+                <span class="cell-title">${escapeHtml(row.name)}</span>
+                ${renderStatusPill(row.statusKey)}
+                <span class="cell-sub">${escapeHtml(row.detailText || t(row.detailKey))}</span>
+              </div>
+            `).join("")}
+          </div>
+        </section>
+        ${renderSelectionPanel("diagnostics", rows.find((row) => row.id === state.selectedId))}
+      </div>
+    `;
+  }
+
+  function renderSelectionPanel(viewId, row) {
+    if (!row) return `<section class="panel"><h3>${escapeHtml(t("ui.app.selection"))}</h3><p class="empty">${escapeHtml(t("ui.app.noSelection"))}</p></section>`;
+    return `
+      <section class="panel">
+        <h3>${escapeHtml(t("ui.app.selection"))}</h3>
+        <div class="side-item">
+          <div>
+            <div class="cell-title">${escapeHtml(row.name)}</div>
+            <div class="cell-sub">${escapeHtml(row.id)}</div>
+          </div>
+          ${renderStatusPill(row.statusKey)}
+        </div>
+        <dl class="meta-list">
+          <div><dt>${escapeHtml(t("ui.panel.source"))}</dt><dd>${escapeHtml(model.source)}</dd></div>
+          <div><dt>${escapeHtml(t("ui.panel.endpoint"))}</dt><dd>${escapeHtml(resolveViewEndpoint(viewId))}</dd></div>
+          <div><dt>${escapeHtml(t("ui.panel.detail"))}</dt><dd>${escapeHtml(row.detailText || t(row.detailKey))}</dd></div>
+        </dl>
       </section>
     `;
   }
 
+  function renderPollPanel() {
+    const activeView = getActiveView();
+    const polls = model.statusPolls.filter((poll) => poll.viewIds.includes(activeView.id));
+    if (polls.length === 0) return "";
+    return `
+      <section class="panel">
+        <h3>${escapeHtml(t("ui.panel.poll"))}</h3>
+        <div class="side-list">
+          ${polls.map((poll) => `
+            <div class="side-item" data-status-poll="${poll.id}">
+              <div>
+                <div class="cell-title">${escapeHtml(t(poll.labelKey))}</div>
+                <div class="cell-sub">${escapeHtml(poll.endpoint)}</div>
+              </div>
+              <span class="pill neutral">${poll.intervalMs}ms</span>
+            </div>
+          `).join("")}
+        </div>
+      </section>
+    `;
+  }
+
+  function renderProfileDrawer() {
+    const open = state.drawer.status === "open" && state.drawer.kind === "profile";
+    return `
+      <aside id="profile-drawer" class="drawer ${open ? "open" : ""}" ${open ? 'data-editor-kind="profile"' : ""}>
+        ${open ? renderDrawerContent("profile") : ""}
+      </aside>
+    `;
+  }
+
+  function renderAssetDrawer() {
+    const open = state.drawer.status === "open" && state.drawer.kind !== "profile";
+    return `
+      <aside id="asset-drawer" class="drawer ${open ? "open" : ""}" ${open ? `data-editor-kind="${escapeHtml(state.drawer.kind)}"` : ""}>
+        ${open ? renderDrawerContent(state.drawer.kind) : ""}
+      </aside>
+    `;
+  }
+
+  function renderDrawerContent(kind) {
+    const readonly = isEditorReadOnly(kind);
+    return `
+      <div class="drawer-head">
+        <div>
+          <h3>${escapeHtml(t(`ui.editor.${kind}.title`))}</h3>
+          <p>${escapeHtml(t(readonly ? `ui.editor.${kind}.readonly` : "ui.editor.label"))}</p>
+        </div>
+        <button class="icon-button" type="button" data-editor-close aria-label="${escapeHtml(t("ui.editor.close"))}">x</button>
+      </div>
+      <form class="drawer-body form-grid" data-editor-form data-editor-kind="${escapeHtml(kind)}">
+        ${renderEditorFields(kind)}
+      </form>
+      <div class="drawer-foot">
+        <button class="button secondary" type="button" data-editor-close>${escapeHtml(t("ui.editor.cancel"))}</button>
+        <button class="button primary" type="submit" form="drawer-form" data-editor-save ${readonly ? "disabled" : ""}>${escapeHtml(t("ui.editor.save"))}</button>
+      </div>
+    `.replace('data-editor-form data-editor-kind', 'id="drawer-form" data-editor-form data-editor-kind');
+  }
+
   function renderEditorFields(kind) {
-    const fields = state.editorState.fields || {};
-    const field = (name, labelKey, value, type = "text") => `
-      <label class="editorField">
+    const fields = state.drawer.fields || {};
+    const input = (name, labelKey, value, type = "text") => `
+      <label>
         <span>${escapeHtml(t(labelKey))}</span>
         <input name="${escapeHtml(name)}" type="${escapeHtml(type)}" value="${escapeHtml(value ?? "")}" ${isEditorReadOnly(kind) ? "readonly" : ""}>
       </label>
@@ -373,52 +483,62 @@
 
     if (kind === "profile") {
       return [
-        field("name", "ui.editor.field.name", fields.name),
-        field("fingerprintId", "ui.editor.field.fingerprintId", fields.fingerprintId),
-        field("proxyId", "ui.editor.field.proxyId", fields.proxyId),
-        field("browserStorageId", "ui.editor.field.browserStorageId", fields.browserStorageId),
-        field("runtimeSettingsId", "ui.editor.field.runtimeSettingsId", fields.runtimeSettingsId)
+        input("name", "ui.editor.field.name", fields.name),
+        input("fingerprintId", "ui.editor.field.fingerprintId", fields.fingerprintId),
+        input("proxyId", "ui.editor.field.proxyId", fields.proxyId),
+        input("browserStorageId", "ui.editor.field.browserStorageId", fields.browserStorageId),
+        input("runtimeSettingsId", "ui.editor.field.runtimeSettingsId", fields.runtimeSettingsId)
       ].join("");
     }
 
-    if (kind === "fingerprint") {
-      return field("name", "ui.editor.field.name", fields.name);
-    }
+    if (kind === "fingerprint") return input("name", "ui.editor.field.name", fields.name);
 
     if (kind === "proxy") {
       return [
-        field("name", "ui.editor.field.name", fields.name),
-        field("type", "ui.editor.field.proxyType", fields.type || "http"),
-        field("host", "ui.editor.field.proxyHost", fields.host || "127.0.0.1"),
-        field("port", "ui.editor.field.proxyPort", fields.port || "18080", "number")
+        input("name", "ui.editor.field.name", fields.name),
+        input("type", "ui.editor.field.proxyType", fields.type || "http"),
+        input("host", "ui.editor.field.proxyHost", fields.host || "127.0.0.1"),
+        input("port", "ui.editor.field.proxyPort", fields.port || "18080", "number")
       ].join("");
     }
 
     return `
-      <dl class="metaList">
-        <div><dt>${escapeHtml(t("ui.editor.field.id"))}</dt><dd>${escapeHtml(fields.id || state.editorState.rowId)}</dd></div>
+      <dl class="meta-list span-2">
+        <div><dt>${escapeHtml(t("ui.editor.field.id"))}</dt><dd>${escapeHtml(fields.id || state.drawer.rowId)}</dd></div>
         <div><dt>${escapeHtml(t("ui.editor.field.name"))}</dt><dd>${escapeHtml(fields.name || "")}</dd></div>
       </dl>
     `;
   }
 
-  function renderEditorNotice(kind) {
-    if (!isEditorReadOnly(kind)) return "";
-    return `<p class="editorNotice">${escapeHtml(t(`ui.editor.${kind}.readonly`))}</p>`;
-  }
-
-  function isEditorReadOnly(kind) {
-    return kind === "browserStorage" || kind === "runtimeSettings";
-  }
-
-  function renderStatusPoll(poll) {
+  function renderActionButton(actionId) {
+    const action = model.actions.find((entry) => entry.id === actionId);
+    if (!action) return "";
+    const disabled = isActionDisabled(action);
+    const className = action.id.includes("stop") || action.id.includes("clear") ? "button danger" : "button secondary";
     return `
-      <div class="pollItem" data-status-poll="${poll.id}">
-        <span>${escapeHtml(t(poll.labelKey))}</span>
-        <code>${escapeHtml(poll.endpoint)}</code>
-        <small>${poll.intervalMs}ms</small>
-      </div>
+      <button class="${className}" type="button" data-action="${action.id}" data-action-status="${escapeHtml(action.status)}" data-endpoint="${escapeHtml(action.endpoint)}" ${disabled ? "disabled" : ""}>
+        <span class="button-icon">${icon(action.icon)}</span>
+        <span>${escapeHtml(t(action.labelKey))}</span>
+      </button>
     `;
+  }
+
+  function renderInlineAction(actionId, row, tone) {
+    const action = model.actions.find((entry) => entry.id === actionId);
+    if (!action) return "";
+    const disabled = action.status !== "active" || (action.id === "profile.start" && !isStartableProfile(row)) || (action.id === "profile.stop" && !isRunningProfile(row));
+    const danger = action.id.includes("stop") ? " danger" : "";
+    return `
+      <button class="icon-button${danger}" type="button" data-inline-action="${action.id}" data-inline-row="${escapeHtml(row.id)}" data-action-status="${escapeHtml(action.status)}" data-action-tone="${escapeHtml(tone)}" ${disabled ? "disabled" : ""} aria-label="${escapeHtml(t(action.labelKey))}" title="${escapeHtml(t(action.labelKey))}">
+        ${icon(action.icon)}
+      </button>
+    `;
+  }
+
+  function renderStatusPill(statusKey) {
+    const status = statusKey?.split(".").pop() || "unverified";
+    const className = status === "running" || status === "ready" ? "pill ok" : status === "partial" || status === "unverified" ? "pill warn" : "pill neutral";
+    return `<span class="${className}" data-status="${escapeHtml(status)}">${escapeHtml(t(statusKey || "ui.status.unverified"))}</span>`;
   }
 
   function bindEvents() {
@@ -426,25 +546,23 @@
       button.addEventListener("click", () => {
         state.activeView = button.getAttribute("data-view-target");
         state.selectedId = "";
+        state.selectedIds = [];
+        closeDrawer({ renderNow: false });
         render();
         loadActiveView();
       });
     });
 
-    document.querySelectorAll("[data-row-id]").forEach((button) => {
-      button.addEventListener("click", (event) => {
-        if (event.target.closest("[data-inline-action], [data-profile-select], [data-resource-action]")) {
-          return;
-        }
-        state.selectedId = button.getAttribute("data-row-id");
+    document.querySelectorAll("[data-row-id]").forEach((element) => {
+      element.addEventListener("click", (event) => {
+        if (event.target.closest("[data-inline-action], [data-profile-select], [data-resource-action]")) return;
+        state.selectedId = element.getAttribute("data-row-id");
         render();
       });
     });
 
     document.querySelectorAll("[data-profile-select]").forEach((checkbox) => {
-      checkbox.addEventListener("click", (event) => {
-        event.stopPropagation();
-      });
+      checkbox.addEventListener("click", (event) => event.stopPropagation());
       checkbox.addEventListener("change", (event) => {
         event.stopPropagation();
         const profileId = checkbox.getAttribute("data-profile-select");
@@ -463,7 +581,12 @@
 
     document.querySelectorAll("[data-action]").forEach((button) => {
       button.addEventListener("click", () => {
-        runAction(button.getAttribute("data-action"));
+        const actionId = button.getAttribute("data-action");
+        if (actionId === "ui.refresh") {
+          loadActiveView({ force: true });
+          return;
+        }
+        runAction(actionId);
       });
     });
 
@@ -482,23 +605,20 @@
         const viewId = button.getAttribute("data-resource-view");
         const resourceId = button.getAttribute("data-resource-id");
         const profileId = button.getAttribute("data-profile-id");
-        const profileRow = state.viewStates.profiles.rows.find((row) => row.id === profileId);
+        const profileRow = getViewState("profiles").rows.find((row) => row.id === profileId);
+
         state.activeView = viewId;
         state.selectedId = resourceId;
         state.selectedIds = [];
-        state.viewStates[viewId] = { ...state.viewStates[viewId], status: "idle" };
         render();
         await loadActiveView({ force: true, silent: true });
-        const loadedRow = state.viewStates[viewId]?.rows.find((row) => row.id === resourceId);
-        if (profileRow) {
-          openEditor(kind, loadedRow || resourceRowFromProfile(kind, profileRow), profileRow.id);
-          render();
-        }
+        const loadedRow = getViewState(viewId).rows.find((row) => row.id === resourceId);
+        openDrawer(kind, loadedRow || resourceRowFromProfile(kind, profileRow), profileId);
       });
     });
 
     document.querySelectorAll("[data-editor-close]").forEach((button) => {
-      button.addEventListener("click", () => closeEditor());
+      button.addEventListener("click", () => closeDrawer());
     });
 
     document.querySelector("[data-editor-form]")?.addEventListener("submit", (event) => {
@@ -507,40 +627,44 @@
     });
   }
 
-  function syncStatusPolling(activeView) {
-    const poll = model.statusPolls.find((entry) => entry.viewIds.includes(activeView.id));
-    if (!poll) {
-      stopStatusPolling();
-      return;
+  function isActionDisabled(action) {
+    if (action.status !== "active") return true;
+    const activeView = getActiveView();
+    const rows = getViewState(activeView.id).rows;
+    const selectedRow = rows.find((row) => row.id === state.selectedId);
+
+    if (action.batch) {
+      const selectedRows = state.selectedIds.map((id) => rows.find((row) => row.id === id)).filter(Boolean);
+      if (selectedRows.length === 0) return true;
+      if (action.id === "profile.batchStart") return !selectedRows.some(isStartableProfile);
+      if (action.id === "profile.batchStop") return !selectedRows.some(isRunningProfile);
+      return false;
     }
 
-    if (state.pollTimer && state.pollViewId === activeView.id) return;
-
-    stopStatusPolling();
-    state.pollViewId = activeView.id;
-    state.pollTimer = window.setInterval(() => {
-      loadActiveView({ force: true, silent: true });
-    }, poll.intervalMs);
+    if (action.requiresSelection && !selectedRow) return true;
+    if (action.id === "profile.start") return !selectedRow || !isStartableProfile(selectedRow);
+    if (action.id === "profile.stop") return !selectedRow || !isRunningProfile(selectedRow);
+    return false;
   }
 
-  function stopStatusPolling() {
-    if (state.pollTimer) {
-      window.clearInterval(state.pollTimer);
-    }
-    state.pollTimer = undefined;
-    state.pollViewId = "";
+  function runtimeActionFor(row) {
+    return row.statusKey === "ui.status.running" ? "profile.stop" : "profile.start";
+  }
+
+  function isRunningProfile(row) {
+    return row?.statusKey === "ui.status.running";
+  }
+
+  function isStartableProfile(row) {
+    return row?.statusKey === "ui.status.ready" || row?.statusKey === "ui.status.stopped";
   }
 
   async function loadActiveView(options = {}) {
-    const activeView = model.views.find((view) => view.id === state.activeView) ?? model.views[0];
-    if (!activeView || (!options.force && state.viewStates[activeView.id]?.status === "ready")) return;
+    const activeView = getActiveView();
+    if (!activeView || (!options.force && getViewState(activeView.id).status === "ready")) return;
 
     if (!options.silent) {
-      state.viewStates[activeView.id] = {
-        ...state.viewStates[activeView.id],
-        status: "loading",
-        errorKey: ""
-      };
+      state.viewStates[activeView.id] = { ...getViewState(activeView.id), status: "loading", errorKey: "" };
       render();
     }
 
@@ -564,22 +688,21 @@
   }
 
   async function readProjectionRows(view) {
-    const endpoint = model.projectionEndpoints?.[view.resource] || `${model.api.namespace}/${view.resource}`;
+    const endpoint = resolveViewEndpoint(view.id);
     const payload = await requestJson(endpoint, { method: "GET" });
     return normalizeProjectionRows(payload);
   }
 
   async function runAction(actionId) {
     const action = model.actions.find((entry) => entry.id === actionId);
-    const activeView = model.views.find((view) => view.id === state.activeView) ?? model.views[0];
-    const rows = state.viewStates[activeView.id]?.rows ?? [];
+    const activeView = getActiveView();
+    const rows = getViewState(activeView.id).rows;
     const selectedRow = rows.find((row) => row.id === state.selectedId);
 
-    if (!action || !action.endpoint || action.status !== "active") return;
+    if (!action || action.status !== "active") return;
 
     if (action.editor) {
-      openEditor(action.editor, selectedRow);
-      render();
+      openDrawer(action.editor, selectedRow);
       return;
     }
 
@@ -592,8 +715,8 @@
         await requestJson(resolveEndpoint(action.endpoint, row), { method: action.method || "POST" });
       }
       state.actionState = { status: "ready", messageKey: "ui.state.actionReady" };
-      state.viewStates[activeView.id] = { ...state.viewStates[activeView.id], status: "idle" };
-      await loadActiveView();
+      state.viewStates[activeView.id] = { ...getViewState(activeView.id), status: "idle" };
+      await loadActiveView({ force: true, silent: true });
     } catch {
       state.actionState = { status: "failed", messageKey: "ui.state.actionFailed" };
     }
@@ -613,10 +736,7 @@
       }
     });
 
-    if (!response.ok) {
-      throw new Error(`Automation API request failed: ${response.status}`);
-    }
-
+    if (!response.ok) throw new Error(`Automation API request failed: ${response.status}`);
     return response.status === 204 ? {} : response.json();
   }
 
@@ -625,10 +745,7 @@
   }
 
   function resolveApiEndpoint(endpoint, connection) {
-    if (!connection?.url || /^https?:\/\//u.test(endpoint)) {
-      return endpoint;
-    }
-
+    if (!connection?.url || /^https?:\/\//u.test(endpoint)) return endpoint;
     return `${connection.url}${endpoint.startsWith("/") ? "" : "/"}${endpoint}`;
   }
 
@@ -640,7 +757,7 @@
     if (!Array.isArray(items)) return [];
 
     return items.map((item, index) => ({
-      id: String(item.id ?? item.profileId ?? item.proxyId ?? item.reportId ?? `row-${index + 1}`),
+      id: String(item.id ?? item.profileId ?? item.fingerprintId ?? item.proxyId ?? item.reportId ?? `row-${index + 1}`),
       name: String(item.name ?? item.title ?? item.id ?? item.profileId ?? `Record ${index + 1}`),
       statusKey: statusKey(item.status ?? item.state ?? item.acceptance?.status),
       fingerprintId: String(item.fingerprintId ?? item.references?.fingerprintId ?? ""),
@@ -663,10 +780,7 @@
 
   function statusKey(status) {
     const normalized = String(status ?? "unverified").toLowerCase();
-    if (["running", "stopped", "ready", "partial", "unverified"].includes(normalized)) {
-      return `ui.status.${normalized}`;
-    }
-
+    if (["running", "stopped", "ready", "partial", "unverified"].includes(normalized)) return `ui.status.${normalized}`;
     return "ui.status.unverified";
   }
 
@@ -679,13 +793,17 @@
       .replaceAll("{browserStorageId}", encodeURIComponent(row.id));
   }
 
-  function openEditor(kind, row, sourceProfileId = "") {
+  function resolveViewEndpoint(viewId) {
+    const view = model.views.find((entry) => entry.id === viewId) ?? getActiveView();
+    return model.projectionEndpoints?.[view.resource] || `${model.api.namespace}/${view.resource}`;
+  }
+
+  function openDrawer(kind, row, sourceProfileId = "") {
     if (!row) return;
-    state.editorState = {
+    state.drawer = {
       status: "open",
       kind,
       rowId: row.id,
-      sourceViewId: state.activeView,
       sourceProfileId,
       fields: {
         id: row.id,
@@ -697,36 +815,35 @@
         type: row.type,
         host: row.host,
         port: row.port
-      },
-      messageKey: ""
+      }
     };
-  }
-
-  function closeEditor() {
-    state.editorState = { status: "closed", kind: "", rowId: "", sourceViewId: "", sourceProfileId: "", fields: {}, messageKey: "" };
     render();
   }
 
+  function closeDrawer(options = {}) {
+    state.drawer = { status: "closed", kind: "", rowId: "", sourceProfileId: "", fields: {} };
+    if (options.renderNow !== false) render();
+  }
+
   async function saveEditor(formData) {
-    const kind = state.editorState.kind;
+    const kind = state.drawer.kind;
     if (isEditorReadOnly(kind)) return;
 
     try {
-      await requestJson(editorEndpoint(kind, state.editorState.rowId), {
+      await requestJson(editorEndpoint(kind, state.drawer.rowId), {
         method: "PATCH",
         body: JSON.stringify(editorBody(kind, formData))
       });
       state.actionState = { status: "ready", messageKey: "ui.state.actionReady" };
-      state.editorState = { status: "closed", kind: "", rowId: "", sourceViewId: "", sourceProfileId: "", fields: {}, messageKey: "" };
-      state.viewStates[state.activeView] = { ...state.viewStates[state.activeView], status: "idle" };
+      closeDrawer({ renderNow: false });
+      state.viewStates[state.activeView] = { ...getViewState(state.activeView), status: "idle" };
       await loadActiveView({ force: true, silent: true });
-      if (state.activeView !== "profiles") {
-        await refreshView("profiles");
-      }
+      if (state.activeView !== "profiles") await refreshView("profiles");
     } catch {
       state.actionState = { status: "failed", messageKey: "ui.state.actionFailed" };
-      render();
     }
+
+    render();
   }
 
   function editorEndpoint(kind, id) {
@@ -749,10 +866,7 @@
       };
     }
 
-    if (kind === "fingerprint") {
-      return { fingerprint: { name: formData.get("name") } };
-    }
-
+    if (kind === "fingerprint") return { fingerprint: { name: formData.get("name") } };
     if (kind === "proxy") {
       return {
         proxy: {
@@ -768,6 +882,7 @@
   }
 
   function resourceRowFromProfile(kind, profileRow) {
+    if (!profileRow) return undefined;
     if (kind === "fingerprint") return { id: profileRow.fingerprintId, name: profileRow.fingerprintName };
     if (kind === "proxy") return { id: profileRow.proxyId, name: profileRow.proxyName, type: "http", host: "127.0.0.1", port: 18080 };
     if (kind === "browserStorage") return { id: profileRow.browserStorageId, name: profileRow.browserStorageName };
@@ -787,12 +902,47 @@
         errorKey: rows.length > 0 ? "" : "ui.state.empty"
       };
     } catch {
-      state.viewStates[viewId] = {
-        status: "offline",
-        rows: model.sampleRows[viewId] ?? [],
-        errorKey: "ui.state.offline"
-      };
+      state.viewStates[viewId] = { status: "offline", rows: model.sampleRows[viewId] ?? [], errorKey: "ui.state.offline" };
     }
+  }
+
+  function syncStatusPolling(activeView) {
+    const poll = model.statusPolls.find((entry) => entry.viewIds.includes(activeView.id));
+    if (!poll) {
+      stopStatusPolling();
+      return;
+    }
+    if (state.pollTimer && state.pollViewId === activeView.id) return;
+    stopStatusPolling();
+    state.pollViewId = activeView.id;
+    state.pollTimer = window.setInterval(() => loadActiveView({ force: true, silent: true }), poll.intervalMs);
+  }
+
+  function stopStatusPolling() {
+    if (state.pollTimer) window.clearInterval(state.pollTimer);
+    state.pollTimer = undefined;
+    state.pollViewId = "";
+  }
+
+  function getActiveView() {
+    return model.views.find((view) => view.id === state.activeView) ?? model.views[0];
+  }
+
+  function getViewState(viewId) {
+    return state.viewStates[viewId] ?? { status: "idle", rows: [], errorKey: "" };
+  }
+
+  function profileSummary(rows) {
+    return {
+      total: rows.length,
+      running: rows.filter((row) => row.statusKey === "ui.status.running").length,
+      stopped: rows.filter((row) => row.statusKey === "ui.status.stopped").length,
+      unverified: rows.filter((row) => row.diagnosticsKey === "ui.status.unverified" || row.statusKey === "ui.status.unverified").length
+    };
+  }
+
+  function isEditorReadOnly(kind) {
+    return kind === "browserStorage" || kind === "runtimeSettings";
   }
 
   function escapeHtml(value) {

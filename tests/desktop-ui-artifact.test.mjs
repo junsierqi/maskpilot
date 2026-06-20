@@ -104,15 +104,17 @@ test("desktop profiles view is a multi-profile workspace", () => {
   assert.equal(appSource.includes("action.batch"), true);
   assert.equal(appSource.includes("data-inline-action"), true);
   assert.equal(appSource.includes("data-resource-action"), true);
-  assert.equal(appSource.includes("renderResourceEntry"), true);
+  assert.equal(appSource.includes("renderBoundResource"), true);
+  assert.equal(appSource.includes("renderCompactResource"), true);
   assert.equal(appSource.includes("profileSelectionBar"), false);
-  assert.equal(appSource.includes("profileDetail"), true);
-  assert.equal(appSource.includes("renderContextPanel(activeView, selectedRow)"), true);
-  assert.equal(appSource.includes("${renderEditorPanel()}"), false);
-  assert.equal(css.includes("profileGrid"), true);
+  assert.equal(appSource.includes("profileDetail"), false);
+  assert.equal(appSource.includes("renderProfileDrawer"), true);
+  assert.equal(appSource.includes("renderAssetDrawer"), true);
+  assert.equal(css.includes("profile-workspace"), true);
   assert.equal(css.includes("position: sticky"), true);
   assert.equal(css.includes("profileSelectionBar"), false);
-  assert.equal(css.includes("profileDetail"), true);
+  assert.equal(css.includes("#profile-drawer"), true);
+  assert.equal(css.includes("#asset-drawer"), true);
 });
 
 test("desktop profile row runtime action is state driven", () => {
@@ -125,7 +127,7 @@ test("desktop profile row runtime action is state driven", () => {
   assert.equal(appSource.includes("renderInlineAction(\"profile.edit\", row, \"secondary\")"), true);
   assert.equal(appSource.includes("renderInlineAction(\"profile.diagnose\", row, \"secondary\")"), true);
   assert.equal(appSource.includes("data-action-tone=\"${escapeHtml(tone)}\""), true);
-  assert.equal(css.includes('.iconButton[data-action-tone="runtime"]'), true);
+  assert.equal(css.includes('.icon-button[data-action-tone="runtime"]'), true);
 });
 
 test("desktop ui disables buttons without a real product path", () => {
@@ -200,7 +202,8 @@ test("desktop profile workspace refreshes live status and exposes resource entry
     assert.equal(typeof locales[locale]["ui.actions.resource.runtime"], "string");
   }
 
-  assert.equal(css.includes(".resourceEntry"), true);
+  assert.equal(css.includes(".resource-link"), true);
+  assert.equal(css.includes(".resource-chip"), true);
 });
 
 test("desktop profile actions use icon-only controls instead of placeholder glyphs", () => {
@@ -210,7 +213,7 @@ test("desktop profile actions use icon-only controls instead of placeholder glyp
   assert.equal(appSource.includes("play: \">\""), false);
   assert.equal(appSource.includes("stop: \"[]\""), false);
   assert.equal(appSource.includes("activity: \"~\""), false);
-  assert.equal(css.includes(".iconButton svg"), true);
+  assert.equal(css.includes(".icon-button svg"), true);
 });
 
 test("desktop ui artifact does not import product modules or own business logic", () => {
@@ -235,9 +238,9 @@ test("desktop ui artifact does not import product modules or own business logic"
 });
 
 test("desktop ui artifact includes responsive layout and inspection targets", () => {
-  assert.equal(css.includes("@media (max-width: 900px)"), true);
-  assert.equal(css.includes("@media (max-width: 620px)"), true);
-  assert.equal(css.includes("contentGrid"), true);
+  assert.equal(css.includes("@media (max-width: 1100px)"), true);
+  assert.equal(css.includes("@media (max-width: 760px)"), true);
+  assert.equal(css.includes("workspace-grid"), true);
   assert.equal(appSource.includes("data-status-poll"), true);
   assert.equal(appSource.includes("data-action"), true);
   assert.equal(appSource.includes("data-row-id"), true);

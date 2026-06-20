@@ -4838,3 +4838,81 @@ Related Architecture Docs:
 Related Commits:
 
 - `fix(desktop): restore prior workspace UI MP-071`
+
+### MP-072 Rebuild Desktop UI artifact from prior workspace baseline
+
+Status: Done
+
+Primary Module: Desktop UI
+
+Affected Modules:
+
+- Desktop UI
+- Automation API
+- Governance
+
+Source:
+
+- Maintainer reported that MP-071 still did not materially change the Desktop UI experience.
+- Maintainer clarified that the repository was restarted so Desktop UI could be redesigned freely without changing core product behavior.
+- Maintainer asked for an architecture check before a full Desktop UI rebuild.
+
+Goal:
+
+Rebuild the Desktop UI artifact as a full workspace-level redesign using the prior production workspace baseline as the visual and interaction source, while preserving the current architecture rule that Desktop UI renders Automation API projections only.
+
+Acceptance:
+
+- MP-072/A1: Architecture audit confirms whether Desktop UI can be replaced without changing Profile Core, Fingerprint Core, Browser Bridge, Browser Carriers, Runtime Adapter, or Persistence Infrastructure.
+- MP-072/A2: The Desktop UI artifact uses a full app workspace structure with dark sidebar, sticky topbar, view headers, metric cards, table panels, right-side drawers, and dense resource workspaces.
+- MP-072/A3: Profile, Proxy, Fingerprint, Browser Storage, Diagnostics, Logs, and Settings views remain reachable from the formal Desktop UI entry path.
+- MP-072/A4: Profile Start, Stop, Diagnose, Edit, Fingerprint Edit, Proxy Edit, and Browser Storage management controls remain clickable and route through bounded Automation API / Local API paths where implemented.
+- MP-072/A5: Unsupported Browser Storage destructive actions and Runtime Settings save behavior remain visibly non-completed until their real product paths exist.
+- MP-072/A6: Source tests protect the new workspace structure and confirm Desktop UI still imports Automation API projections only.
+- MP-072/A7: Interaction validation clicks the main controls and verifies supported PATCH/POST requests.
+- MP-072/A8: Formal Desktop UI real product-path validation preserves Profile edit, Start, Stop, and browser-close reconciliation.
+- MP-072/A9: Screenshot/manual visual inspection confirms the rebuilt UI materially matches the prior workspace baseline and is not the MP-071 table-with-bottom-editor layout.
+
+Discoveries:
+
+- MP-072/D1: Desktop UI replacement is architecturally valid because the artifact continues to consume Automation API projections and Local API connection metadata only; it does not import Profile Core, Fingerprint Core, Browser Bridge, Browser Carriers, Runtime Adapter, or Persistence Infrastructure.
+- MP-072/D2: The MP-071 implementation was structurally swappable but still mixed renderer state, request loading, layout, and edit behavior in a single table-oriented surface, which made broad UI replacement possible but easy to under-deliver through small patches.
+
+Iterations:
+
+- MP-072/I1: Replaced the Desktop UI artifact renderer with a workspace shell that uses the prior production workspace baseline structure: dark sidebar, sticky topbar, view headers, metric cards, dense table panels, selected-resource side panels, and right-side drawers.
+- MP-072/I2: Preserved Automation API projection loading, bounded Local API POST/PATCH actions, unsupported-action disabled states, localization keys, and source tests that prevent Desktop UI from importing product modules.
+- MP-072/I3: Updated interaction smoke validation from the MP-071 detail-panel editor contract to the rebuilt profile drawer and asset drawer contract.
+- MP-072/I4: Added compact Browser Storage and Runtime Settings resource entry points in profile rows so bound resources remain visible and directly reachable from the user task model.
+- MP-072/I5: Adjusted profile table panel spacing after visual inspection showed the header area was too tight in the rebuilt workspace screenshot.
+
+Risks:
+
+- MP-072/R1: Full cookie row editing and Runtime Settings save workflows still require dedicated real product-path work before they can be claimed complete.
+
+Validation:
+
+- MP-072/V1: Passed. Source-only validation: `node --test tests\desktop-ui-artifact.test.mjs`.
+- MP-072/V2: Passed. Source-only and fixture-backed validation: `npm test`.
+- MP-072/V3: Passed. DOM-only/click-level Electron harness validation: `npm run desktop:interaction-smoke`.
+- MP-072/V4: Passed. Real product-path Desktop UI validation: `npm run desktop:real-actions-smoke`.
+- MP-072/V5: Passed. Real product-path Desktop startup validation: `npm run desktop:smoke`.
+- MP-072/V6: Passed. Manual visual inspection from `runtime/desktop-ui-visual-check/desktop-ui.png`, generated with headless Chrome from the Desktop UI artifact harness at 1440x960.
+
+Follow-up Tasks:
+
+- None.
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `docs/engineering/00-project-charter.md`
+- `docs/engineering/01-architecture-overview.md`
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `fix(desktop): rebuild workspace UI MP-072`
