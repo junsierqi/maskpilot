@@ -20,7 +20,9 @@ export type DesktopActionId =
   | "profile.start"
   | "profile.stop"
   | "profile.diagnose"
+  | "fingerprint.edit"
   | "proxy.create"
+  | "proxy.edit"
   | "proxy.check"
   | "browserStorage.importCookies"
   | "browserStorage.exportCookies"
@@ -171,8 +173,8 @@ export function renderDesktopShell(input: DesktopShellRenderInput = {}): Desktop
 function buildDesktopViews(): readonly DesktopViewModel[] {
   return [
     view("profiles", "ui.views.profiles", "profiles", ["profile.create", "profile.edit", "profile.start", "profile.stop", "profile.diagnose"]),
-    view("fingerprints", "ui.views.fingerprints", "fingerprintTemplates", [], "ui.empty.fingerprints"),
-    view("proxies", "ui.views.proxies", "proxies", ["proxy.create", "proxy.check"]),
+    view("fingerprints", "ui.views.fingerprints", "fingerprints", ["fingerprint.edit"], "ui.empty.fingerprints"),
+    view("proxies", "ui.views.proxies", "proxies", ["proxy.create", "proxy.edit", "proxy.check"]),
     view("browserStorage", "ui.views.browserStorage", "browserStorage", ["browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"]),
     view("diagnostics", "ui.views.diagnostics", "diagnostics", ["diagnostics.export", "diagnostics.compare"]),
     view("settings", "ui.views.settings", "runtimeSettings", ["settings.update"]),
@@ -184,11 +186,13 @@ function buildDesktopViews(): readonly DesktopViewModel[] {
 function buildDesktopActions(capabilities: AutomationApiCapabilities): readonly DesktopActionProjection[] {
   return [
     action(capabilities, "profile.create", "ui.actions.profile.create", "plus", "profile.create", "profiles", false),
-    action(capabilities, "profile.edit", "ui.actions.profile.edit", "edit", "fingerprint.update", "fingerprints", true),
+    action(capabilities, "profile.edit", "ui.actions.profile.edit", "edit", "profile.update", "profiles", true),
     action(capabilities, "profile.start", "ui.actions.profile.start", "play", "profile.launch", "profiles", true),
     action(capabilities, "profile.stop", "ui.actions.profile.stop", "square", "profile.stop", "profiles", true),
     action(capabilities, "profile.diagnose", "ui.actions.profile.diagnose", "activity", "diagnostics.run", "diagnostics", true),
+    action(capabilities, "fingerprint.edit", "ui.actions.fingerprint.edit", "edit", "fingerprint.update", "fingerprints", true),
     action(capabilities, "proxy.create", "ui.actions.proxy.create", "plus", "proxy.create", "proxies", false),
+    action(capabilities, "proxy.edit", "ui.actions.proxy.edit", "edit", "proxy.update", "proxies", true),
     action(capabilities, "proxy.check", "ui.actions.proxy.check", "shield-check", undefined, "proxies", true),
     action(capabilities, "browserStorage.importCookies", "ui.actions.browserStorage.importCookies", "upload", undefined, "browserStorage", true),
     action(capabilities, "browserStorage.exportCookies", "ui.actions.browserStorage.exportCookies", "download", undefined, "browserStorage", true),

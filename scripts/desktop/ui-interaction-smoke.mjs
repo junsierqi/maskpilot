@@ -57,7 +57,14 @@ expectRequest("POST", "http://maskpilot.test/v1/profiles/profile-2/diagnostics")
 expect(result.batchDisabledBeforeSelection === true, "batch Start must be disabled before checkbox selection");
 expect(result.batchDisabledAfterSelection === false, "batch Start must be enabled after checkbox selection");
 expect(result.profileCreateDisabled === true, "profile Create must be disabled until create form support exists");
-expect(result.profileEditDisabled === true, "profile Edit must be disabled until edit form support exists");
+expect(result.profileEditDisabled === false, "profile Edit must be active once edit form support exists");
+expect(result.profileEditorOpened === true, "profile Edit must open an edit panel");
+expect(result.fingerprintEditorOpened === true, "fingerprint resource action must open an edit panel after navigation");
+expect(result.proxyEditorOpened === true, "proxy resource action must open an edit panel after navigation");
+expect(result.storagePanelReadOnly === true, "browser storage resource action must open a read-only management panel");
+expectRequest("PATCH", "http://maskpilot.test/v1/profiles/profile-2");
+expectRequest("PATCH", "http://maskpilot.test/v1/fingerprints/fingerprint-1");
+expectRequest("PATCH", "http://maskpilot.test/v1/proxies/proxy-1");
 expect(result.toolbarStartDisabledOnRunning === true, "toolbar Start must be disabled for a running selected profile");
 expect(result.toolbarStopDisabledOnRunning === false, "toolbar Stop must be enabled for a running selected profile");
 expect(result.toolbarStartDisabledOnStopped === false, "toolbar Start must be enabled for a stopped selected profile");
@@ -125,9 +132,9 @@ function renderHarnessHtml() {
           return { url: "http://maskpilot.test", token: "interaction-token" };
         }
       };
-      window.fetch = async function fetch(url, options) {
+        window.fetch = async function fetch(url, options) {
         const method = options?.method || "GET";
-        window.__maskPilotRequests.push({ url: String(url), method });
+        window.__maskPilotRequests.push({ url: String(url), method, body: options?.body ? String(options.body) : "" });
         if (method === "GET" && String(url).endsWith("/v1/profiles")) {
           return {
             ok: true,
@@ -138,9 +145,13 @@ function renderHarnessHtml() {
                   id: "profile-1",
                   name: "Running Profile",
                   status: "running",
+                  fingerprintId: "fingerprint-1",
                   fingerprintName: "Windows Chrome 126",
+                  proxyId: "proxy-1",
                   proxyName: "US West HTTP",
+                  browserStorageId: "browser-storage-1",
                   browserStorageName: "Profile Cookies",
+                  runtimeSettingsId: "runtime-settings-1",
                   runtimeName: "Packaged Chromium",
                   diagnosticsStatus: "partial",
                   updatedAt: "2026-06-19 09:00"
@@ -149,13 +160,50 @@ function renderHarnessHtml() {
                   id: "profile-2",
                   name: "Stopped Profile",
                   status: "stopped",
+                  fingerprintId: "fingerprint-1",
                   fingerprintName: "Windows Chrome 126",
+                  proxyId: "proxy-1",
                   proxyName: "No proxy",
+                  browserStorageId: "browser-storage-1",
                   browserStorageName: "Empty storage",
+                  runtimeSettingsId: "runtime-settings-1",
                   runtimeName: "Packaged Chromium",
                   diagnosticsStatus: "unverified",
                   updatedAt: "2026-06-19 08:00"
                 }
+              ]
+            })
+          };
+        }
+        if (method === "GET" && String(url).endsWith("/v1/fingerprints")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              fingerprints: [
+                { id: "fingerprint-1", name: "Windows Chrome 126", status: "ready", updatedAt: "2026-06-19 07:00" }
+              ]
+            })
+          };
+        }
+        if (method === "GET" && String(url).endsWith("/v1/proxies")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              proxies: [
+                { id: "proxy-1", name: "US West HTTP", status: "ready", type: "http", host: "127.0.0.1", port: 18080, updatedAt: "2026-06-19 07:00" }
+              ]
+            })
+          };
+        }
+        if (method === "GET" && String(url).endsWith("/v1/browser-storage")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              items: [
+                { id: "browser-storage-1", name: "Profile Cookies", status: "ready", updatedAt: "2026-06-19 07:00" }
               ]
             })
           };
@@ -224,6 +272,36 @@ async function bootstrap() {
         await delay(150);
         const profileCreateDisabled = Boolean(query('[data-action="profile.create"]')?.disabled);
         const profileEditDisabled = Boolean(query('[data-inline-row="profile-2"][data-inline-action="profile.edit"]')?.disabled);
+        await click('[data-inline-row="profile-2"][data-inline-action="profile.edit"]');
+        const profileEditorOpened = query('[data-editor-kind="profile"] input[name="name"]')?.value === "Stopped Profile";
+        const profileName = query('[data-editor-kind="profile"] input[name="name"]');
+        profileName.value = "Edited Profile";
+        profileName.dispatchEvent(new Event("input", { bubbles: true }));
+        query('[data-editor-kind="profile"] [data-editor-save]').click();
+        await delay(300);
+        await click('[data-resource-action="fingerprint"][data-profile-id="profile-2"]');
+        await delay(400);
+        const fingerprintEditorOpened = query('[data-editor-kind="fingerprint"] input[name="name"]')?.value === "Windows Chrome 126";
+        const fingerprintName = query('[data-editor-kind="fingerprint"] input[name="name"]');
+        fingerprintName.value = "Edited Fingerprint";
+        fingerprintName.dispatchEvent(new Event("input", { bubbles: true }));
+        query('[data-editor-kind="fingerprint"] [data-editor-save]').click();
+        await delay(300);
+        await click('[data-view-target="profiles"]');
+        await delay(300);
+        await click('[data-resource-action="browserStorage"][data-profile-id="profile-2"]');
+        await delay(300);
+        const storagePanelReadOnly = Boolean(query('[data-editor-kind="browserStorage"] [data-editor-save]')?.disabled);
+        await click('[data-view-target="profiles"]');
+        await delay(300);
+        await click('[data-resource-action="proxy"][data-profile-id="profile-2"]');
+        await delay(400);
+        const proxyEditorOpened = query('[data-editor-kind="proxy"] input[name="host"]')?.value === "127.0.0.1";
+        const proxyName = query('[data-editor-kind="proxy"] input[name="name"]');
+        proxyName.value = "Edited Proxy";
+        proxyName.dispatchEvent(new Event("input", { bubbles: true }));
+        query('[data-editor-kind="proxy"] [data-editor-save]').click();
+        await delay(300);
         const disabledInView = async (viewId, selector) => {
           await click('[data-view-target="' + viewId + '"]');
           await delay(300);
@@ -249,6 +327,10 @@ async function bootstrap() {
           batchDisabledAfterSelection,
           profileCreateDisabled,
           profileEditDisabled,
+          profileEditorOpened,
+          fingerprintEditorOpened,
+          proxyEditorOpened,
+          storagePanelReadOnly,
           toolbarStartDisabledOnRunning,
           toolbarStopDisabledOnRunning,
           toolbarStartDisabledOnStopped,

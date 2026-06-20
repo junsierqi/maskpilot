@@ -27,7 +27,9 @@ const requiredActions = [
   "profile.start",
   "profile.stop",
   "profile.diagnose",
+  "fingerprint.edit",
   "proxy.create",
+  "proxy.edit",
   "browserStorage.importCookies",
   "browserStorage.exportCookies",
   "browserStorage.clear",
@@ -46,7 +48,14 @@ for (const actionId of requiredActions) {
 
 const auditView = desktopUi.views.find((entry) => entry.id === "audit");
 const diagnosticsBinding = shell.dataBindings.find((entry) => entry.viewId === "diagnostics");
+const profileEdit = desktopUi.actions.find((entry) => entry.id === "profile.edit");
+const fingerprintEdit = desktopUi.actions.find((entry) => entry.id === "fingerprint.edit");
+const proxyEdit = desktopUi.actions.find((entry) => entry.id === "proxy.edit");
 
 if (!auditView || !diagnosticsBinding) {
   throw new Error("Desktop UI shell is missing audit or diagnostics projection binding.");
+}
+
+if (profileEdit?.operationId !== "profile.update" || fingerprintEdit?.operationId !== "fingerprint.update" || proxyEdit?.operationId !== "proxy.update") {
+  throw new Error("Desktop UI edit actions must bind to bounded update operations.");
 }

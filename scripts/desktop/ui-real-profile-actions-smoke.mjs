@@ -69,6 +69,32 @@ try {
   expect(initialUi.stop === false, "formal Desktop UI must not render Stop before launch");
   expect(initialUi.row.includes("Ready"), "formal Desktop UI must render the ready profile state before launch");
 
+  await evaluate(debugPort, `document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.edit"]').click(); true`);
+  await waitFor(() => evaluateBoolean(
+    debugPort,
+    `Boolean(document.querySelector('[data-editor-kind="profile"] input[name="name"]'))`
+  ), "Profile Edit panel in formal Desktop UI", 10000);
+  await evaluate(debugPort, `
+    const input = document.querySelector('[data-editor-kind="profile"] input[name="name"]');
+    input.value = "Research Desktop Edited";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    document.querySelector('[data-editor-kind="profile"] [data-editor-save]').click();
+    true
+  `);
+  await waitFor(async () => {
+    const profile = await readProfile(connection);
+    return profile?.name === "Research Desktop Edited";
+  }, "Local API profile update after formal UI Profile Edit save", 10000);
+  await waitFor(async () => {
+    const ui = await readProfileUiState(debugPort);
+    return ui.row.includes("Research Desktop Edited");
+  }, "formal Desktop UI row refresh after Profile Edit save", 10000);
+
+  const editedProfile = await readProfile(connection);
+  const editedUi = await readProfileUiState(debugPort);
+  expect(editedProfile?.name === "Research Desktop Edited", "Local API must persist the formal UI Profile Edit name change");
+  expect(editedUi.row.includes("Research Desktop Edited"), "formal Desktop UI must render the edited profile name");
+
   await evaluate(debugPort, `document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]').click(); true`);
   await waitFor(() => evaluateBoolean(
     debugPort,
@@ -134,6 +160,8 @@ try {
     fail("Desktop UI formal real profile actions smoke failed.", {
       failures,
       initialUi,
+      editedProfile,
+      editedUi,
       runningStatus,
       runningUi,
       closedStatus,
@@ -173,6 +201,14 @@ async function readRuntimeStatus(connection) {
   });
 
   return response.json();
+}
+
+async function readProfile(connection) {
+  const response = await fetch(`${connection.url}/v1/profiles`, {
+    headers: { "X-MaskPilot-Token": connection.token }
+  });
+  const payload = await response.json();
+  return payload.profiles?.find((profile) => profile.id === profileId);
 }
 
 async function evaluateBoolean(debugPort, expression) {

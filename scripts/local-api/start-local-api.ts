@@ -21,6 +21,8 @@ const allScopes: readonly AutomationApiScope[] = [
   "management:write",
   "profile:read",
   "profile:write",
+  "fingerprint:read",
+  "fingerprint:write",
   "launch:run",
   "diagnostics:read",
   "diagnostics:run",
@@ -74,8 +76,27 @@ const service = createLocalAutomationService({
       });
       return seeded.profile;
     },
+    updateProfile: (profileId, input) => app.profiles.update(profileId, {
+      name: input.name,
+      references: profileReferencePatch(input)
+    }),
     launchProfile: (profileId) => app.profiles.launch(profileId),
     stopProfile: (profileId) => app.profiles.stop(profileId)
+  },
+  fingerprintPort: {
+    list: () => app.fingerprints.list(),
+    update: (fingerprintId, input) => app.fingerprints.update(fingerprintId, sanitizeNamedUpdate(input))
+  },
+  proxyPort: {
+    list: () => app.proxies.list(),
+    create: (input) => app.proxies.create(normalizeProxyInput(input, `proxy-${Date.now()}`)),
+    update: (proxyId, input) => app.proxies.update(proxyId, normalizeProxyUpdate(input)),
+    check: (proxyId, input) => app.proxies.check({
+      proxyId,
+      kind: normalizeProxyCheckKind(input),
+      targetUrl: bodyRecord(input).targetUrl ? String(bodyRecord(input).targetUrl) : undefined
+    }),
+    bindProfile: (profileId, proxyId) => app.proxies.bindProfile({ profileId, proxyId })
   },
   diagnosticsPort: {
     read: (profileId) => app.diagnosticsForProfile(profileId),
@@ -156,7 +177,7 @@ server.listen(port, "127.0.0.1", () => {
 
 async function routeProjection(pathname: string): Promise<unknown | undefined> {
   if (pathname === `${AUTOMATION_API_NAMESPACE}/fingerprint-templates`) {
-    return { items: [{ id: "fingerprint-1", name: "Windows Chromium", status: "ready", updatedAt: new Date().toISOString() }] };
+    return { items: await app.fingerprints.list() };
   }
 
   if (pathname === `${AUTOMATION_API_NAMESPACE}/browser-storage`) {
@@ -180,6 +201,75 @@ async function routeProjection(pathname: string): Promise<unknown | undefined> {
   }
 
   return undefined;
+}
+
+function sanitizeNamedUpdate(input: unknown): { readonly name?: string } {
+  const record = bodyRecord(input && typeof input === "object" && "fingerprint" in input
+    ? (input as { readonly fingerprint?: unknown }).fingerprint
+    : input);
+  return record.name === undefined ? {} : { name: String(record.name) };
+}
+
+function profileReferencePatch(input: {
+  readonly fingerprintId?: string;
+  readonly browserStorageId?: string;
+  readonly proxyId?: string;
+  readonly runtimeSettingsId?: string;
+}) {
+  return Object.fromEntries(
+    Object.entries({
+      fingerprintId: input.fingerprintId,
+      browserStorageId: input.browserStorageId,
+      proxyId: input.proxyId,
+      runtimeSettingsId: input.runtimeSettingsId
+    }).filter((entry): entry is [string, string] => typeof entry[1] === "string")
+  );
+}
+
+function normalizeProxyInput(input: unknown, fallbackId: string) {
+  const record = bodyRecord(input && typeof input === "object" && "proxy" in input
+    ? (input as { readonly proxy?: unknown }).proxy
+    : input);
+  return {
+    id: record.id === undefined ? fallbackId : String(record.id),
+    name: record.name === undefined ? undefined : String(record.name),
+    type: normalizeProxyType(record.type),
+    host: record.host === undefined ? "127.0.0.1" : String(record.host),
+    port: normalizeProxyPort(record.port)
+  };
+}
+
+function normalizeProxyUpdate(input: unknown) {
+  const record = bodyRecord(input && typeof input === "object" && "proxy" in input
+    ? (input as { readonly proxy?: unknown }).proxy
+    : input);
+  return {
+    name: record.name === undefined ? undefined : String(record.name),
+    type: record.type === undefined ? undefined : normalizeProxyType(record.type),
+    host: record.host === undefined ? undefined : String(record.host),
+    port: record.port === undefined ? undefined : normalizeProxyPort(record.port)
+  };
+}
+
+function normalizeProxyType(value: unknown): "http" | "https" | "socks5" {
+  const type = String(value ?? "http");
+  if (type === "http" || type === "https" || type === "socks5") return type;
+  return "http";
+}
+
+function normalizeProxyPort(value: unknown): number {
+  const port = Number(value ?? 18080);
+  return Number.isInteger(port) && port > 0 && port <= 65535 ? port : 18080;
+}
+
+function normalizeProxyCheckKind(input: unknown): "tcp-connectivity" | "exit-ip" | "route-evidence" | "external-facts" {
+  const kind = String(bodyRecord(input).kind ?? "route-evidence");
+  if (kind === "tcp-connectivity" || kind === "exit-ip" || kind === "route-evidence" || kind === "external-facts") return kind;
+  return "route-evidence";
+}
+
+function bodyRecord(body: unknown): Record<string, unknown> {
+  return body && typeof body === "object" ? body as Record<string, unknown> : {};
 }
 
 async function readBody(request: IncomingMessage): Promise<unknown> {

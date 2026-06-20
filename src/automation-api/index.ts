@@ -290,13 +290,26 @@ export interface AutomationProfilePort {
     readonly proxyId: string;
     readonly runtimeSettingsId: string;
   }) => Promise<Profile>;
+  readonly updateProfile?: (profileId: string, input: {
+    readonly name?: string;
+    readonly fingerprintId?: string;
+    readonly browserStorageId?: string;
+    readonly proxyId?: string;
+    readonly runtimeSettingsId?: string;
+  }) => Promise<Profile>;
   readonly launchProfile?: (profileId: string) => Promise<unknown>;
   readonly stopProfile?: (profileId: string) => Promise<unknown>;
+}
+
+export interface AutomationFingerprintPort {
+  readonly list: () => Promise<unknown>;
+  readonly update: (fingerprintId: string, input: unknown) => Promise<unknown>;
 }
 
 export interface AutomationProxyPort {
   readonly list: () => Promise<unknown>;
   readonly create: (input: unknown) => Promise<unknown>;
+  readonly update: (proxyId: string, input: unknown) => Promise<unknown>;
   readonly check: (proxyId: string, input: unknown) => Promise<unknown>;
   readonly bindProfile: (profileId: string, proxyId: string) => Promise<unknown>;
 }
@@ -325,6 +338,7 @@ export interface AutomationOperationalEvidencePort {
 
 export interface LocalAutomationServiceOptions {
   readonly profilePort: AutomationProfilePort;
+  readonly fingerprintPort?: AutomationFingerprintPort;
   readonly proxyPort?: AutomationProxyPort;
   readonly browserStoragePort?: AutomationBrowserStoragePort;
   readonly diagnosticsPort?: AutomationDiagnosticsPort;
@@ -440,6 +454,18 @@ export function buildAutomationApiOperations(): readonly AutomationApiOperation[
       audit: auditPolicy("profile", "profile.create", ["profile.proxy.password", "profile.notes"])
     }),
     operation({
+      id: "profile.update",
+      surface: "management",
+      method: "PATCH",
+      path: `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}`,
+      scopes: ["profile:write"],
+      risk: "medium",
+      routeThrough: ["Profile Core"],
+      requestSchema: objectSchema({ profile: objectSchema({}) }),
+      responseSchema: objectSchema({ profile: objectSchema({ id: stringSchema(), status: stringSchema() }) }),
+      audit: auditPolicy("profile", "profile.update", ["references.proxyId"])
+    }),
+    operation({
       id: "fingerprint.update",
       surface: "management",
       method: "PATCH",
@@ -450,6 +476,18 @@ export function buildAutomationApiOperations(): readonly AutomationApiOperation[
       requestSchema: objectSchema({ fingerprint: objectSchema({}) }),
       responseSchema: objectSchema({ fingerprint: objectSchema({ id: stringSchema(), schemaVersion: numberSchema() }) }),
       audit: auditPolicy("fingerprint", "fingerprint.update", [])
+    }),
+    operation({
+      id: "proxy.update",
+      surface: "management",
+      method: "PATCH",
+      path: `${AUTOMATION_API_NAMESPACE}/proxies/{proxyId}`,
+      scopes: ["management:write"],
+      risk: "medium",
+      routeThrough: ["Proxy Core"],
+      requestSchema: objectSchema({ proxy: objectSchema({}) }),
+      responseSchema: objectSchema({ proxy: objectSchema({ id: stringSchema() }) }),
+      audit: auditPolicy("proxy", "proxy.update", ["credentials.password"])
     }),
     operation({
       id: "profile.launch",
@@ -643,6 +681,7 @@ export function buildLocalManagementApiContract(): LocalManagementApiContract {
     endpoints: [
       managementEndpoint("GET", "/profiles", "profiles", "profile.list", ["management:read", "profile:read"], ["Profile Core"], "profile", "profile.list"),
       managementEndpoint("POST", "/profiles", "profiles", "profile.create", ["management:write", "profile:write"], ["Profile Core"], "profile", "profile.create"),
+      managementEndpoint("PATCH", "/profiles/{profileId}", "profiles", "profile.update", ["management:write", "profile:write"], ["Profile Core"], "profile", "profile.update"),
       managementEndpoint("POST", "/profiles/{profileId}/launch", "profiles", "profile.launch", ["management:write", "launch:run"], ["Profile Core", "Browser Bridge", "Runtime Adapter", "Diagnostics Center"], "launch", "profile.launch"),
       managementEndpoint("POST", "/profiles/{profileId}/stop", "profiles", "profile.stop", ["management:write", "launch:run"], ["Profile Core", "Runtime Adapter", "Diagnostics Center"], "launch", "profile.stop"),
       managementEndpoint("GET", "/fingerprints", "fingerprints", "fingerprint.list", ["management:read", "fingerprint:read"], ["Fingerprint Core"], "fingerprint", "fingerprint.list"),
@@ -654,6 +693,7 @@ export function buildLocalManagementApiContract(): LocalManagementApiContract {
       managementEndpoint("POST", "/browser-storage/{browserStorageId}/clear", "browserStorage", "browserStorage.clear", ["management:write"], ["Browser Storage", "Runtime Adapter"], "storage", "browser_storage.clear"),
       managementEndpoint("GET", "/proxies", "proxies", "proxy.list", ["management:read"], ["Proxy Core"], "proxy", "proxy.list"),
       managementEndpoint("POST", "/proxies", "proxies", "proxy.create", ["management:write"], ["Proxy Core"], "proxy", "proxy.create"),
+      managementEndpoint("PATCH", "/proxies/{proxyId}", "proxies", "proxy.update", ["management:write"], ["Proxy Core"], "proxy", "proxy.update"),
       managementEndpoint("POST", "/proxies/{proxyId}/check", "proxies", "proxy.check", ["management:write"], ["Proxy Core", "Diagnostics Center"], "proxy", "proxy.check"),
       managementEndpoint("POST", "/profiles/{profileId}/proxy", "proxies", "profile.proxy.bind", ["management:write"], ["Profile Core", "Proxy Core"], "proxy", "profile.proxy.bind"),
       managementEndpoint("GET", "/runtime-settings", "runtimeSettings", "runtimeSettings.list", ["management:read"], ["Runtime Settings"], "settings", "runtime_settings.list"),
@@ -1047,6 +1087,20 @@ function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRout
     };
   }
 
+  const profileUpdate = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}`);
+  if (request.method === "PATCH" && profileUpdate) {
+    return {
+      operationId: "profile.update",
+      requiredScopes: ["management:write", "profile:write"],
+      handle: async (options, requestInput, responseHeaders) => {
+        const body = assertProfileUpdateBody(requestInput.body);
+        return ok(200, responseHeaders, {
+          profile: await requirePort(options.profilePort.updateProfile, "Profile Core")(profileUpdate.profileId, body)
+        });
+      }
+    };
+  }
+
   const profileLaunch = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}/launch`);
   if (request.method === "POST" && profileLaunch) {
     return {
@@ -1073,6 +1127,27 @@ function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRout
           ? await options.profilePort.stopProfile(profileStop.profileId)
           : undefined,
         status: options.profilePort.stopProfile ? "stopped" : "accepted"
+      })
+    };
+  }
+
+  if (request.method === "GET" && request.path === `${AUTOMATION_API_NAMESPACE}/fingerprints`) {
+    return {
+      operationId: "fingerprint.list",
+      requiredScopes: ["management:read", "fingerprint:read"],
+      handle: async (options, _request, responseHeaders) => ok(200, responseHeaders, {
+        fingerprints: await requirePort(options.fingerprintPort, "Fingerprint Core").list()
+      })
+    };
+  }
+
+  const fingerprintUpdate = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/fingerprints/{fingerprintId}`);
+  if (request.method === "PATCH" && fingerprintUpdate) {
+    return {
+      operationId: "fingerprint.update",
+      requiredScopes: ["management:write", "fingerprint:write"],
+      handle: async (options, requestInput, responseHeaders) => ok(200, responseHeaders, {
+        fingerprint: await requirePort(options.fingerprintPort, "Fingerprint Core").update(fingerprintUpdate.fingerprintId, requestInput.body ?? {})
       })
     };
   }
@@ -1112,6 +1187,17 @@ function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRout
       operationId: "proxy.create",
       requiredScopes: ["management:write"],
       handle: async (options, requestInput, responseHeaders) => ok(201, responseHeaders, { proxy: await requirePort(options.proxyPort, "Proxy Core").create(requestInput.body ?? {}) })
+    };
+  }
+
+  const proxyUpdate = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/proxies/{proxyId}`);
+  if (request.method === "PATCH" && proxyUpdate) {
+    return {
+      operationId: "proxy.update",
+      requiredScopes: ["management:write"],
+      handle: async (options, requestInput, responseHeaders) => ok(200, responseHeaders, {
+        proxy: await requirePort(options.proxyPort, "Proxy Core").update(proxyUpdate.proxyId, requestInput.body ?? {})
+      })
     };
   }
 
@@ -1253,6 +1339,33 @@ function assertProfileCreateBody(body: unknown): Parameters<AutomationProfilePor
     proxyId: stringField(record, "proxyId"),
     runtimeSettingsId: stringField(record, "runtimeSettingsId")
   };
+}
+
+function assertProfileUpdateBody(body: unknown): NonNullable<Parameters<NonNullable<AutomationProfilePort["updateProfile"]>>[1]> {
+  const profile = body && typeof body === "object" && "profile" in body
+    ? (body as { readonly profile?: unknown }).profile
+    : body;
+
+  if (!profile || typeof profile !== "object") {
+    throw new Error("Profile update request requires a profile object.");
+  }
+
+  const record = profile as Record<string, unknown>;
+  const update: {
+    name?: string;
+    fingerprintId?: string;
+    browserStorageId?: string;
+    proxyId?: string;
+    runtimeSettingsId?: string;
+  } = {};
+
+  for (const field of ["name", "fingerprintId", "browserStorageId", "proxyId", "runtimeSettingsId"] as const) {
+    if (record[field] !== undefined) {
+      update[field] = stringField(record, field);
+    }
+  }
+
+  return update;
 }
 
 function bodyRecord(body: unknown): Record<string, unknown> {

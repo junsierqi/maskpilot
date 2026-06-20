@@ -80,8 +80,8 @@ test("desktop profiles view is a multi-profile workspace", () => {
   assert.equal(profileView.actions.includes("profile.batchStart"), true);
   assert.equal(profileView.actions.includes("profile.batchStop"), true);
   assert.equal(profileView.actions.includes("profile.batchDiagnose"), true);
-  assert.equal(profileEdit.status, "planned");
-  assert.equal(profileEdit.endpoint, "");
+  assert.equal(profileEdit.status, "active");
+  assert.equal(profileEdit.endpoint, "/v1/profiles/{profileId}");
 
   for (const actionId of ["profile.batchStart", "profile.batchStop", "profile.batchDiagnose"]) {
     assert.equal(actionIds.includes(actionId), true, `Artifact must expose ${actionId}`);
@@ -130,7 +130,6 @@ test("desktop ui disables buttons without a real product path", () => {
   const { model } = loadArtifactData();
   const plannedActions = [
     "profile.create",
-    "profile.edit",
     "proxy.create",
     "proxy.check",
     "browserStorage.importCookies",
@@ -142,6 +141,12 @@ test("desktop ui disables buttons without a real product path", () => {
   for (const actionId of plannedActions) {
     const action = model.actions.find((entry) => entry.id === actionId);
     assert.equal(action?.status, "planned", `${actionId} must not render as active until its real product path is implemented`);
+  }
+
+  for (const actionId of ["profile.edit", "fingerprint.edit", "proxy.edit"]) {
+    const action = model.actions.find((entry) => entry.id === actionId);
+    assert.equal(action?.status, "active", `${actionId} must render as active because its bounded update path is implemented`);
+    assert.equal(action?.method, "PATCH", `${actionId} must save through a bounded PATCH route`);
   }
 
   assert.equal(appSource.includes('action.status !== "active"'), true);

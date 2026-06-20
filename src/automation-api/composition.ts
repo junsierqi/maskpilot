@@ -15,6 +15,7 @@ import {
 } from "../diagnostics-center/index.js";
 import {
   createFingerprint,
+  updateFingerprintRecord,
   type Fingerprint,
   type FingerprintRepository
 } from "../fingerprint-core/index.js";
@@ -56,6 +57,10 @@ export interface MaskPilotApplication {
   readonly profiles: ProfileApplicationService;
   readonly browserStorage: BrowserStorageService;
   readonly proxies: ProxyManagementService;
+  readonly fingerprints: {
+    readonly list: () => Promise<readonly Fingerprint[]>;
+    readonly update: (fingerprintId: string, input: { readonly name?: string }) => Promise<Fingerprint>;
+  };
   readonly diagnostics: DiagnosticsRunner;
   readonly runtime: RuntimeExecutionBridge;
   readonly listProfiles: () => Promise<readonly Profile[]>;
@@ -281,6 +286,10 @@ export function createMaskPilotApplication(input: {
     profiles,
     browserStorage,
     proxies,
+    fingerprints: {
+      list: () => listFingerprints(fingerprintsRepository),
+      update: (fingerprintId, update) => updateFingerprintRecord(fingerprintsRepository, fingerprintId, update)
+    },
     diagnostics,
     runtime,
     listProfiles: () => Promise.resolve().then(() => listProfiles(profilesRepository)),
@@ -362,8 +371,11 @@ function createInMemoryFingerprintRepository(): FingerprintRepository {
     },
     async delete(id) {
       fingerprints.delete(id);
+    },
+    async list() {
+      return Array.from(fingerprints.values());
     }
-  };
+  } as FingerprintRepository & { readonly list: () => Promise<readonly Fingerprint[]> };
 }
 
 function createInMemoryRuntimeSettingsRepository(): RuntimeSettingsRepository {
@@ -390,6 +402,15 @@ function createInMemoryRuntimeSettingsRepository(): RuntimeSettingsRepository {
 
 async function listProfiles(repository: ProfileRepository): Promise<readonly Profile[]> {
   const typedRepository = repository as ProfileRepository & { readonly list?: () => Promise<readonly Profile[]> };
+  if (typedRepository.list) {
+    return typedRepository.list();
+  }
+
+  return [];
+}
+
+async function listFingerprints(repository: FingerprintRepository): Promise<readonly Fingerprint[]> {
+  const typedRepository = repository as FingerprintRepository & { readonly list?: () => Promise<readonly Fingerprint[]> };
   if (typedRepository.list) {
     return typedRepository.list();
   }

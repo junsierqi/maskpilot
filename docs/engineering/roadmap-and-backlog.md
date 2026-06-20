@@ -4693,3 +4693,78 @@ Related Architecture Docs:
 Related Commits:
 
 - `fix(desktop): validate formal browser close path MP-069`
+
+### MP-070 Restore formal Desktop UI edit workflows
+
+Status: Done
+
+Primary Module: Desktop UI
+
+Affected Modules:
+
+- Desktop UI
+- Automation API
+- Profile Core
+- Fingerprint Core
+- Proxy Core
+- Browser Storage
+- Runtime Settings
+
+Source:
+
+- Maintainer reported that all Edit controls are currently unavailable in the running Desktop UI.
+- Maintainer expects the Profile workspace to preserve a complete fingerprint-browser management loop: profile edit, fingerprint edit, proxy edit, browser storage or cookie entry, and validated buttons.
+
+Goal:
+
+Restore real, clickable edit entry points for Profile workspace resources without reintroducing fake active buttons. Supported edits must route through bounded Automation API / Local API paths and unsupported storage operations must be visibly classified instead of pretending to work.
+
+Acceptance:
+
+- MP-070/A1: Profile row Edit is active, opens an edit panel from the formal Desktop UI, saves through `PATCH /v1/profiles/{profileId}`, and refreshes the row.
+- MP-070/A2: Fingerprint and Proxy resource entries expose active edit paths from the formal Desktop UI and save through bounded Local API routes.
+- MP-070/A3: Browser Storage and Runtime Settings resource entries open clear management panels; unsupported destructive or runtime-dependent operations are not rendered as completed edits.
+- MP-070/A4: Interactive Desktop UI validation clicks the edit controls, submits supported edits, and verifies the expected bounded API requests.
+- MP-070/A5: Formal Desktop UI validation covers the Profile Edit path through the real desktop entry point and Local API.
+- MP-070/A6: Tests no longer accept disabled Profile Edit as completion evidence.
+
+Discoveries:
+
+- MP-070/D1: MP-068 intentionally disabled edit actions whose real product paths were not ready. That avoided broken active buttons, but it left the main fingerprint-browser management workflow incomplete.
+- MP-070/D2: Profile Core, Fingerprint Core, and Proxy Core already have update capability, but the Automation API and Local API composition do not expose all of those update paths to Desktop UI yet.
+- MP-070/D3: Browser Storage and Runtime Settings need dedicated management forms before destructive storage actions or launch-path edits can be safely rendered as saveable workflows.
+
+Iterations:
+
+- MP-070/I1: Added bounded Local API update routes and ports for Profile, Fingerprint, and Proxy edit paths.
+- MP-070/I2: Added Desktop UI management panels for Profile, Fingerprint, Proxy, Browser Storage, and Runtime Settings, with unsupported storage/settings saves rendered as read-only management states.
+- MP-070/I3: Updated interaction and formal Desktop UI smoke coverage to stop accepting disabled Profile Edit as completion evidence.
+
+Risks:
+
+- MP-070/R1: Full cookie row editing depends on Browser Storage runtime/session semantics and may need a follow-up if the current Browser Storage path cannot support safe edits without a running profile.
+- MP-070/R2: Runtime Settings editing remains read-only in Desktop UI until launch-path validation and path picking are implemented.
+
+Validation:
+
+- MP-070/V1: Passed. Source validation. `npm test` completed successfully with 167 passing tests, including Automation API update route contracts and Desktop UI artifact tests that no longer accept disabled Profile Edit as completion evidence.
+- MP-070/V2: Passed. Button interaction validation. `npm run desktop:interaction-smoke` emitted `MASKPILOT_DESKTOP_UI_INTERACTION_SMOKE_OK` after clicking Profile, Fingerprint, and Proxy edit controls, submitting supported edits, verifying PATCH requests, and confirming Browser Storage opens a read-only management panel.
+- MP-070/V3: Passed. Real product-path validation. `npm run desktop:real-actions-smoke` emitted `MASKPILOT_DESKTOP_REAL_ACTIONS_SMOKE_OK` after launching the formal Desktop UI entry point, editing the seeded profile through `PATCH /v1/profiles/{profileId}`, verifying Local API persistence, verifying the UI row refresh, and preserving the Start/Stop/browser-close flow.
+- MP-070/V4: Passed. Real product-path startup validation. `npm run desktop:smoke` emitted `MASKPILOT_DESKTOP_SMOKE_OK`.
+- MP-070/V5: Unverified. Full Browser Storage cookie row editing and Runtime Settings save workflows are intentionally not claimed because dedicated form inputs, destructive-action confirmation, runtime/session semantics, and launch-path validation are not implemented in this task.
+
+Follow-up Tasks:
+
+- MP-070/F1: Restore full cookie row import, export, clear, and edit workflows once Browser Storage has safe dedicated form inputs and runtime/session semantics for those actions.
+- MP-070/F2: Restore full Runtime Settings editing once launch-path validation and local path selection are available in the formal Desktop UI.
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `fix(desktop): restore edit workflows MP-070`

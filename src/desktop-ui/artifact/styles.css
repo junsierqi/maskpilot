@@ -191,7 +191,7 @@ h1 {
   display: flex;
   align-items: center;
   padding: 9px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--line);
   border-radius: 8px;
   color: var(--text);
   background: var(--panel);
@@ -542,6 +542,101 @@ h1 {
   padding: 16px;
 }
 
+.editorPanel {
+  max-width: 760px;
+  margin-top: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+
+.editorHeader {
+  min-height: 58px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  background: #f8fafc;
+}
+
+.editorHeader h3 {
+  font-size: 18px;
+}
+
+.editorForm {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(180px, 1fr));
+  gap: 12px;
+  padding: 14px;
+}
+
+.editorField {
+  display: grid;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.editorField input {
+  min-height: 36px;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 7px 9px;
+  background: #ffffff;
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+}
+
+.editorField input:focus {
+  outline: 2px solid #bfdbfe;
+  border-color: var(--accent);
+}
+
+.editorField input[readonly] {
+  color: var(--muted);
+  background: #f8fafc;
+}
+
+.editorNotice {
+  grid-column: 1 / -1;
+  padding: 10px 12px;
+  border: 1px solid #fed7aa;
+  border-radius: 8px;
+  background: #fff7ed;
+  color: #9a3412;
+  font-size: 13px;
+}
+
+.editorActions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.toolButton.primary {
+  color: #ffffff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.toolButton.primary:hover {
+  background: var(--accent-strong);
+}
+
+.toolButton.primary:disabled {
+  color: var(--muted);
+  background: #f8fafc;
+  border-color: var(--line);
+}
+
 .detailHeader {
   display: grid;
   gap: 8px;
@@ -644,6 +739,7 @@ h1 {
 
   .dataRow,
   .pollItem,
+  .editorForm,
   .metaList div {
     grid-template-columns: 1fr;
   }

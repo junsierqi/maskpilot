@@ -34,7 +34,8 @@
       view.id,
       { status: "idle", rows: model.sampleRows[view.id] ?? [], errorKey: "" }
     ])),
-    actionState: { status: "idle", messageKey: "" }
+    actionState: { status: "idle", messageKey: "" },
+    editorState: { status: "closed", kind: "", rowId: "", sourceViewId: "", sourceProfileId: "", fields: {}, messageKey: "" }
   };
 
   function t(key) {
@@ -96,6 +97,7 @@
           </section>
           ${renderViewState(viewState)}
           ${activeView.id === "profiles" ? renderProfileWorkspace(activeView, rows, selectedRow) : renderGenericWorkspace(activeView, rows, selectedRow)}
+          ${renderEditorPanel()}
           <section class="statusStrip">
             ${model.statusPolls.filter((poll) => poll.viewIds.includes(activeView.id)).map(renderStatusPoll).join("")}
           </section>
@@ -320,6 +322,85 @@
     `;
   }
 
+  function renderEditorPanel() {
+    if (state.editorState.status === "closed") return "";
+    const kind = state.editorState.kind;
+    const titleKey = `ui.editor.${kind}.title`;
+    return `
+      <section class="editorPanel" data-editor-kind="${escapeHtml(kind)}" aria-label="${escapeHtml(t(titleKey))}">
+        <div class="editorHeader">
+          <div>
+            <p class="eyebrow">${escapeHtml(t("ui.editor.label"))}</p>
+            <h3>${escapeHtml(t(titleKey))}</h3>
+          </div>
+          <button class="iconButton" type="button" data-editor-close aria-label="${escapeHtml(t("ui.editor.close"))}" title="${escapeHtml(t("ui.editor.close"))}">
+            <span aria-hidden="true">x</span>
+          </button>
+        </div>
+        <form class="editorForm" data-editor-form>
+          ${renderEditorFields(kind)}
+          ${renderEditorNotice(kind)}
+          <div class="editorActions">
+            <button class="toolButton primary" type="submit" data-editor-save ${isEditorReadOnly(kind) ? "disabled" : ""}>
+              <span class="toolIcon" aria-hidden="true">${icon("save")}</span>
+              <span>${escapeHtml(t("ui.editor.save"))}</span>
+            </button>
+            <button class="toolButton" type="button" data-editor-close>${escapeHtml(t(isEditorReadOnly(kind) ? "ui.editor.close" : "ui.editor.cancel"))}</button>
+          </div>
+        </form>
+      </section>
+    `;
+  }
+
+  function renderEditorFields(kind) {
+    const fields = state.editorState.fields || {};
+    const field = (name, labelKey, value, type = "text") => `
+      <label class="editorField">
+        <span>${escapeHtml(t(labelKey))}</span>
+        <input name="${escapeHtml(name)}" type="${escapeHtml(type)}" value="${escapeHtml(value ?? "")}" ${isEditorReadOnly(kind) ? "readonly" : ""}>
+      </label>
+    `;
+
+    if (kind === "profile") {
+      return [
+        field("name", "ui.editor.field.name", fields.name),
+        field("fingerprintId", "ui.editor.field.fingerprintId", fields.fingerprintId),
+        field("proxyId", "ui.editor.field.proxyId", fields.proxyId),
+        field("browserStorageId", "ui.editor.field.browserStorageId", fields.browserStorageId),
+        field("runtimeSettingsId", "ui.editor.field.runtimeSettingsId", fields.runtimeSettingsId)
+      ].join("");
+    }
+
+    if (kind === "fingerprint") {
+      return field("name", "ui.editor.field.name", fields.name);
+    }
+
+    if (kind === "proxy") {
+      return [
+        field("name", "ui.editor.field.name", fields.name),
+        field("type", "ui.editor.field.proxyType", fields.type || "http"),
+        field("host", "ui.editor.field.proxyHost", fields.host || "127.0.0.1"),
+        field("port", "ui.editor.field.proxyPort", fields.port || "18080", "number")
+      ].join("");
+    }
+
+    return `
+      <dl class="metaList">
+        <div><dt>${escapeHtml(t("ui.editor.field.id"))}</dt><dd>${escapeHtml(fields.id || state.editorState.rowId)}</dd></div>
+        <div><dt>${escapeHtml(t("ui.editor.field.name"))}</dt><dd>${escapeHtml(fields.name || "")}</dd></div>
+      </dl>
+    `;
+  }
+
+  function renderEditorNotice(kind) {
+    if (!isEditorReadOnly(kind)) return "";
+    return `<p class="editorNotice">${escapeHtml(t(`ui.editor.${kind}.readonly`))}</p>`;
+  }
+
+  function isEditorReadOnly(kind) {
+    return kind === "browserStorage" || kind === "runtimeSettings";
+  }
+
   function renderStatusPoll(poll) {
     return `
       <div class="pollItem" data-status-poll="${poll.id}">
@@ -385,17 +466,34 @@
     });
 
     document.querySelectorAll("[data-resource-action]").forEach((button) => {
-      button.addEventListener("click", (event) => {
+      button.addEventListener("click", async (event) => {
         event.stopPropagation();
+        const kind = button.getAttribute("data-resource-action");
         const viewId = button.getAttribute("data-resource-view");
         const resourceId = button.getAttribute("data-resource-id");
+        const profileId = button.getAttribute("data-profile-id");
+        const profileRow = state.viewStates.profiles.rows.find((row) => row.id === profileId);
         state.activeView = viewId;
         state.selectedId = resourceId;
         state.selectedIds = [];
         state.viewStates[viewId] = { ...state.viewStates[viewId], status: "idle" };
         render();
-        loadActiveView({ force: true, silent: true });
+        await loadActiveView({ force: true, silent: true });
+        const loadedRow = state.viewStates[viewId]?.rows.find((row) => row.id === resourceId);
+        if (profileRow) {
+          openEditor(kind, loadedRow || resourceRowFromProfile(kind, profileRow), profileRow.id);
+          render();
+        }
       });
+    });
+
+    document.querySelectorAll("[data-editor-close]").forEach((button) => {
+      button.addEventListener("click", () => closeEditor());
+    });
+
+    document.querySelector("[data-editor-form]")?.addEventListener("submit", (event) => {
+      event.preventDefault();
+      saveEditor(new FormData(event.currentTarget));
     });
   }
 
@@ -469,6 +567,12 @@
 
     if (!action || !action.endpoint || action.status !== "active") return;
 
+    if (action.editor) {
+      openEditor(action.editor, selectedRow);
+      render();
+      return;
+    }
+
     try {
       const selectedRows = action.batch
         ? state.selectedIds.map((id) => rows.find((row) => row.id === id)).filter(Boolean)
@@ -493,6 +597,7 @@
       ...options,
       headers: {
         Accept: "application/json",
+        ...(options?.body ? { "Content-Type": "application/json" } : {}),
         [model.api.requestIdHeader]: `ui-${Date.now()}`,
         ...(connection?.token ? { [model.api.tokenHeader]: connection.token } : {})
       }
@@ -520,7 +625,7 @@
   function normalizeProjectionRows(payload) {
     const items = Array.isArray(payload)
       ? payload
-      : payload?.profiles ?? payload?.items ?? payload?.rows ?? payload?.records ?? payload?.data ?? [];
+      : payload?.profiles ?? payload?.fingerprints ?? payload?.proxies ?? payload?.items ?? payload?.rows ?? payload?.records ?? payload?.data ?? [];
 
     if (!Array.isArray(items)) return [];
 
@@ -537,6 +642,9 @@
       runtimeSettingsId: String(item.runtimeSettingsId ?? item.references?.runtimeSettingsId ?? ""),
       runtimeName: String(item.runtimeName ?? item.runtimeSettings?.name ?? item.runtimeSettingsId ?? item.references?.runtimeSettingsId ?? ""),
       diagnosticsKey: statusKey(item.diagnosticsStatus ?? item.diagnostics?.status ?? item.acceptance?.status),
+      type: item.type,
+      host: item.host,
+      port: item.port,
       detailKey: "ui.panel.detail",
       detailText: item.message ?? item.detail ?? item.description ?? "",
       updatedAt: String(item.updatedAt ?? item.createdAt ?? item.timestamp ?? "")
@@ -559,6 +667,122 @@
       .replaceAll("{fingerprintId}", encodeURIComponent(row.id))
       .replaceAll("{proxyId}", encodeURIComponent(row.id))
       .replaceAll("{browserStorageId}", encodeURIComponent(row.id));
+  }
+
+  function openEditor(kind, row, sourceProfileId = "") {
+    if (!row) return;
+    state.editorState = {
+      status: "open",
+      kind,
+      rowId: row.id,
+      sourceViewId: state.activeView,
+      sourceProfileId,
+      fields: {
+        id: row.id,
+        name: row.name,
+        fingerprintId: row.fingerprintId,
+        proxyId: row.proxyId,
+        browserStorageId: row.browserStorageId,
+        runtimeSettingsId: row.runtimeSettingsId,
+        type: row.type,
+        host: row.host,
+        port: row.port
+      },
+      messageKey: ""
+    };
+  }
+
+  function closeEditor() {
+    state.editorState = { status: "closed", kind: "", rowId: "", sourceViewId: "", sourceProfileId: "", fields: {}, messageKey: "" };
+    render();
+  }
+
+  async function saveEditor(formData) {
+    const kind = state.editorState.kind;
+    if (isEditorReadOnly(kind)) return;
+
+    try {
+      await requestJson(editorEndpoint(kind, state.editorState.rowId), {
+        method: "PATCH",
+        body: JSON.stringify(editorBody(kind, formData))
+      });
+      state.actionState = { status: "ready", messageKey: "ui.state.actionReady" };
+      state.editorState = { status: "closed", kind: "", rowId: "", sourceViewId: "", sourceProfileId: "", fields: {}, messageKey: "" };
+      state.viewStates[state.activeView] = { ...state.viewStates[state.activeView], status: "idle" };
+      await loadActiveView({ force: true, silent: true });
+      if (state.activeView !== "profiles") {
+        await refreshView("profiles");
+      }
+    } catch {
+      state.actionState = { status: "failed", messageKey: "ui.state.actionFailed" };
+      render();
+    }
+  }
+
+  function editorEndpoint(kind, id) {
+    if (kind === "profile") return `/v1/profiles/${encodeURIComponent(id)}`;
+    if (kind === "fingerprint") return `/v1/fingerprints/${encodeURIComponent(id)}`;
+    if (kind === "proxy") return `/v1/proxies/${encodeURIComponent(id)}`;
+    return "";
+  }
+
+  function editorBody(kind, formData) {
+    if (kind === "profile") {
+      return {
+        profile: {
+          name: formData.get("name"),
+          fingerprintId: formData.get("fingerprintId"),
+          proxyId: formData.get("proxyId"),
+          browserStorageId: formData.get("browserStorageId"),
+          runtimeSettingsId: formData.get("runtimeSettingsId")
+        }
+      };
+    }
+
+    if (kind === "fingerprint") {
+      return { fingerprint: { name: formData.get("name") } };
+    }
+
+    if (kind === "proxy") {
+      return {
+        proxy: {
+          name: formData.get("name"),
+          type: formData.get("type"),
+          host: formData.get("host"),
+          port: Number(formData.get("port"))
+        }
+      };
+    }
+
+    return {};
+  }
+
+  function resourceRowFromProfile(kind, profileRow) {
+    if (kind === "fingerprint") return { id: profileRow.fingerprintId, name: profileRow.fingerprintName };
+    if (kind === "proxy") return { id: profileRow.proxyId, name: profileRow.proxyName, type: "http", host: "127.0.0.1", port: 18080 };
+    if (kind === "browserStorage") return { id: profileRow.browserStorageId, name: profileRow.browserStorageName };
+    if (kind === "runtimeSettings") return { id: profileRow.runtimeSettingsId, name: profileRow.runtimeName };
+    return profileRow;
+  }
+
+  async function refreshView(viewId) {
+    const view = model.views.find((entry) => entry.id === viewId);
+    if (!view) return;
+
+    try {
+      const rows = await readProjectionRows(view);
+      state.viewStates[viewId] = {
+        status: rows.length > 0 ? "ready" : "offline",
+        rows: rows.length > 0 ? rows : model.sampleRows[viewId] ?? [],
+        errorKey: rows.length > 0 ? "" : "ui.state.empty"
+      };
+    } catch {
+      state.viewStates[viewId] = {
+        status: "offline",
+        rows: model.sampleRows[viewId] ?? [],
+        errorKey: "ui.state.offline"
+      };
+    }
   }
 
   function escapeHtml(value) {
