@@ -1,5 +1,7 @@
 # Module Boundaries
 
+This document is mandatory ownership policy. Each task must classify affected modules before implementation. A module may not take ownership of data, lifecycle, validation, execution, or acceptance that belongs to another module.
+
 ## Workspace Core
 
 Owns future workspace-level product concepts:
@@ -375,3 +377,5 @@ Responsibilities:
 - Development rules.
 - Testing standard.
 - Acceptance standard.
+
+Governance documents define behavior policy. The task ledger records task state and validation evidence only; it must not become a substitute behavior-policy source.

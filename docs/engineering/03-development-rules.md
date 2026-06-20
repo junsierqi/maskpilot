@@ -19,6 +19,8 @@ Localized user documentation must live under `docs/user/<locale>`.
 
 ## Hard Rules
 
+- Treat `AGENTS.md`, `CONTRIBUTING.md`, and engineering docs `00` through `04` as mandatory policy, not optional reference material.
+- Do not treat `roadmap-and-backlog.md` as behavior policy. It is a task ledger only.
 - No UI business logic.
 - No hardcoded user-facing UI text.
 - No new fingerprint behavior without Fingerprint Core ownership.
@@ -32,6 +34,7 @@ Localized user documentation must live under `docs/user/<locale>`.
 - No completion claim without validation or explicit unverified status.
 - No commit without diff review and validation summary.
 - No real product-path behavior may be accepted, marked Done, committed as complete, or described as working from mock-only validation.
+- No validation claim may omit the validation type: real product-path, mock-only, fixture-only, source-only, DOM-only, or unverified.
 - No imported unapproved terminology or implementation shortcut without architecture classification.
 - No tracked task without `roadmap-and-backlog.md` status and validation updates.
 - No completed tracked task commit while its backlog entry still says `In Progress`, `pending`, or lacks validation results.
@@ -266,3 +269,5 @@ When a task reveals a repeatable process failure, the fix order is:
 4. Update `roadmap-and-backlog.md` with the discovery, iteration, validation result, residual risk, and related commit.
 
 Do not treat tests as the only source of governance truth. Tests enforce rules; the docs define the rules future humans and AI agents must follow.
+
+If the user reports that a claimed feature does not work, that validation was insufficient, or that governance was ignored, stop product implementation. First audit the claim, identify whether the failure is a rule gap, test gap, or implementation gap, and only then continue with the appropriate fix.

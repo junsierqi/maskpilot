@@ -1,5 +1,7 @@
 # Architecture Overview
 
+This document is mandatory architecture policy. It defines the approved product path. Work that bypasses this path must stop for an architecture exception before implementation continues.
+
 ## Module Tree
 
 ```text
@@ -148,6 +150,8 @@ MaskPilot Chromium Process
   v
 Diagnostics Center
 ```
+
+This flow is not optional for product behavior. Mocked tests, source checks, and UI-only checks can support development, but they do not prove this product path executed.
 
 ## Main Responsibility Chain
 
@@ -354,3 +358,4 @@ Infrastructure modules such as Persistence Infrastructure may be used by product
 - Do not add a new top-level module for a UI grouping or implementation detail.
 - Do not let Automation API launch or control a non-MaskPilot browser path that bypasses MaskPilot Profile behavior.
 - Do not accept third-party or system browser evidence as product fingerprint acceptance.
+- Do not describe product-path behavior as working unless the relevant path in this document was validated or explicitly marked unverified with a concrete missing dependency.

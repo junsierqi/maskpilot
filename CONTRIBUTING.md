@@ -11,6 +11,21 @@ The repository uses two contributor entry points:
 
 Both files express the same governance rules. If they conflict, open a governance fix before implementing product code.
 
+Governance documents are mandatory project policy. They are not background notes. Contributors must not use the task ledger as a behavior-policy source.
+
+Authority order:
+
+1. `AGENTS.md` for AI execution protocol.
+2. `CONTRIBUTING.md` for human contributor protocol.
+3. `00-project-charter.md` for project purpose and product direction.
+4. `01-architecture-overview.md` for approved architecture flow.
+5. `02-module-boundaries.md` for module ownership.
+6. `03-development-rules.md` for standing development rules.
+7. `04-testing-and-acceptance.md` for validation and acceptance.
+8. `roadmap-and-backlog.md` for task records only.
+
+If a repeated failure exposes a missing rule, update the authoritative governance document before relying on a task record.
+
 ## Documentation Entry Points
 
 Before contributing, read:
@@ -171,6 +186,10 @@ Do not mark a task Done unless validation passed or every unverified item has a 
 
 Mock-only validation cannot satisfy acceptance for real product-path behavior. A product path includes the concrete modules and adapters used by the running product, such as Desktop UI, Local API, Profile Core, Browser Bridge, Browser Carriers, Runtime Adapter, Diagnostics Center, Persistence Infrastructure, and the packaged MaskPilot Chromium runtime. If that path is locally available, test it before claiming completion or committing the behavior as complete. If it is not locally available, record the exact missing dependency and do not describe the behavior as working.
 
+Before claiming completion, contributors must identify whether validation was real product-path, mock-only, fixture-only, source-only, or DOM-only. Mock, fixture, source, and DOM checks may support the contribution, but they cannot prove real product behavior.
+
+If review or maintainer feedback shows a claimed validation did not cover the behavior, stop product work, audit the validation gap, and update governance when the gap can recur.
+
 If validation, review, or maintainer feedback exposes a repeatable process failure, update the root governance rule in `AGENTS.md`, `CONTRIBUTING.md`, `docs/engineering/03-development-rules.md`, or `docs/engineering/04-testing-and-acceptance.md` before closing the task. Do not only patch the immediate symptom.
 
 Prefer automated tests. If automated tests are not available, use the closest practical validation:
@@ -203,6 +222,7 @@ Before committing:
 
 - Review the diff.
 - Confirm validation results.
+- Confirm the validation type: real product-path, mock-only, fixture-only, source-only, DOM-only, or unverified.
 - Confirm real product-path validation for launch, stop, runtime status, persistence, diagnostics, API routing, Browser Bridge, Browser Carriers, and packaged Chromium behavior when those paths are affected and locally available.
 - Update the relevant task entry in `roadmap-and-backlog.md`.
 - Confirm that repeatable process failures discovered during the task are fixed in the authoritative governance docs, not only in the local implementation.

@@ -8,6 +8,44 @@ Follow this file before any other project-local guidance. If another project fil
 
 This file is intentionally short and strict. It exists to keep future AI sessions aligned with the project architecture, module boundaries, and task ledger.
 
+This file is mandatory execution policy, not background documentation. An agent must not treat these rules as optional guidance, memory hints, or task notes.
+
+The agent must use this authority order:
+
+1. `AGENTS.md`: mandatory AI execution protocol and stop conditions.
+2. `docs/engineering/00-project-charter.md`: project purpose and non-negotiable product direction.
+3. `docs/engineering/01-architecture-overview.md`: approved product flow and architecture path.
+4. `docs/engineering/02-module-boundaries.md`: module ownership and forbidden cross-boundary behavior.
+5. `docs/engineering/03-development-rules.md`: standing development rules.
+6. `docs/engineering/04-testing-and-acceptance.md`: acceptance and validation rules.
+7. `docs/engineering/roadmap-and-backlog.md`: task ledger only.
+
+`roadmap-and-backlog.md` must never be used as the source of behavior policy. If a task record appears to define a new rule, promote the rule to the authoritative governance document before relying on it.
+
+## Mandatory Execution Protocol
+
+Before changing files, the agent must explicitly confirm:
+
+- Current user goal, constraints, and acceptance criteria.
+- Relevant governance docs, code, tests, and existing implementation were read.
+- Workspace status was checked.
+- The affected module and product path were identified.
+- The real product path, if affected, was identified before choosing validation.
+- Whether any planned validation is mock-only, fixture-only, source-only, DOM-only, or real product-path validation.
+- Whether a tracked backlog task is required.
+
+Before claiming completion, marking a task Done, or committing, the agent must explicitly confirm:
+
+- Acceptance criteria were validated against `04-testing-and-acceptance.md`.
+- Any real product-path behavior was tested through the real product path when local dependencies existed.
+- Mock-only validation was not used to claim real product behavior.
+- Every unverified item has a concrete missing dependency or reason.
+- `roadmap-and-backlog.md` is updated for tracked tasks.
+- Fingerprint implementation schemes and Browser Bridge / Browser Carriers design docs are updated when those areas changed.
+- The final response names validation results, unverified items, residual risks, and key technical details.
+
+If the user reports that a claimed feature does not work, that validation was fake or insufficient, that a rule was ignored, or that the agent relied on `roadmap-and-backlog.md` as policy, the agent must stop feature work and run a governance and validation audit before changing product code.
+
 ## Required Reading
 
 Before any task, read:
@@ -151,12 +189,15 @@ Do not claim completion without validation or an explicit unverified status.
 
 Stop and ask or report before continuing when:
 
+- The current task cannot satisfy the Mandatory Execution Protocol.
+- A completion or commit claim would rely on mock-only validation for real product-path behavior.
 - A requested change conflicts with official module ownership.
 - A task requires a new top-level module but no ownership review exists.
 - A feature would bypass Profile Core, Fingerprint Core, Browser Bridge, or Diagnostics Center.
 - A fingerprint change lacks schema, Browser Bridge, Browser Carriers, or diagnostics ownership.
 - Required governance files are missing and the task is not about creating them.
 - A repeated agent or contributor mistake is found but the durable governance rule that would prevent it is unclear or missing.
+- User feedback shows a claimed validation did not actually cover the reported behavior.
 - The work seems to require a new engineering document, new task ledger, new workflow document, or new top-level concept.
 - The work seems to require changing the meaning or ownership of an existing engineering document.
 

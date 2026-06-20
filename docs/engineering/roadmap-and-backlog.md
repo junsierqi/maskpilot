@@ -4331,3 +4331,73 @@ Related Architecture Docs:
 Related Commits:
 
 - `docs(governance): require real product path validation MP-064`
+
+### MP-065 Stabilize governance execution prompts
+
+Status: Done
+
+Primary Module: Governance
+
+Affected Modules:
+
+- Governance
+
+Source:
+
+- Maintainer asked to make the behavior rules hard for future AI agents to ignore, and to iteratively test bypass scenarios before continuing product development.
+
+Goal:
+
+Turn the governance documents from descriptive guidance into explicit execution policy, authority order, validation-claim rules, and stop/audit behavior that future AI agents and contributors must follow.
+
+Acceptance:
+
+- MP-065/A1: `AGENTS.md` defines mandatory execution policy, authority order, pre-edit checks, pre-completion checks, and user-feedback audit behavior.
+- MP-065/A2: `CONTRIBUTING.md` mirrors the authority model and completion validation rules for human contributors.
+- MP-065/A3: Engineering docs `00` through `04` define mandatory product direction, architecture policy, ownership policy, development rules, and acceptance rules.
+- MP-065/A4: Tests simulate bypass scenarios for mock-only validation, DOM-only completion claims, task-ledger-only rules, and user feedback contradicting validation.
+- MP-065/A5: The roadmap remains a task ledger only and is not used as the behavior-policy source.
+
+Discoveries:
+
+- MP-065/D1: The prior governance contained correct ideas but was too easy to treat as background text because the execution protocol, authority order, validation type, and user-feedback audit behavior were not grouped tightly enough.
+- MP-065/D2: Keyword-only tests are insufficient; scenario-oriented governance tests are needed to guard against common bypass prompts.
+- MP-065/D3: Product-direction language may still use `should`, but execution policy and validation claims need mandatory language such as `must`, `must not`, `do not`, and explicit stop conditions.
+
+Iterations:
+
+- MP-065/I1: Added `AGENTS.md` mandatory execution policy, authority order, pre-edit checklist, pre-completion checklist, and governance/validation audit trigger.
+- MP-065/I2: Added matching `CONTRIBUTING.md` authority and validation-claim rules.
+- MP-065/I3: Marked `00`, `01`, and `02` as mandatory product, architecture, and ownership policy.
+- MP-065/I4: Strengthened `03` and `04` with validation-type and user-feedback contradiction rules.
+- MP-065/I5: Added scenario governance tests for common bypass cases.
+
+Risks:
+
+- MP-065/R1: Text rules and tests improve future agent behavior, but they cannot guarantee compliance from agents that do not read repository instructions.
+- MP-065/R2: Some validation still requires concrete workflow smoke scripts; this task defines the policy but does not implement product workflow smokes.
+
+Validation:
+
+- MP-065/V1: Passed. `npm test` completed successfully with 158 passing tests.
+- MP-065/V2: Passed. Scenario tests cover Start/Stop mock-only bypass, DOM-only completion bypass, roadmap-only rule bypass, and user feedback contradiction handling.
+- MP-065/V3: Passed. Manual second-pass review checked for optional-language weaknesses around authority, roadmap usage, validation type, and stop/audit behavior.
+
+Follow-up Tasks:
+
+- MP-065/F1: Add concrete real product-path smoke scripts for high-risk workflows as product tasks require them.
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `CONTRIBUTING.md`
+- `docs/engineering/00-project-charter.md`
+- `docs/engineering/01-architecture-overview.md`
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `docs(governance): stabilize agent execution policy MP-065`

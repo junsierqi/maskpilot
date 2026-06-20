@@ -8,6 +8,18 @@ Evidence matters. A browser fingerprint capability is not complete because a fie
 
 Mock-only validation is not acceptance for real product-path behavior. Mock, fixture, source, and DOM tests can support development, but launch, stop, runtime status, persistence, diagnostics, API routing, Browser Bridge, Browser Carriers, and packaged Chromium behavior require real product-path validation when the local dependency exists.
 
+Every validation record must name the validation type:
+
+- Real product-path validation.
+- Mock-only validation.
+- Fixture-only validation.
+- Source-only validation.
+- DOM-only validation.
+- Manual inspection.
+- Unverified with a concrete missing dependency.
+
+Only real product-path validation can prove real product-path behavior.
+
 Acceptance must be recorded in `roadmap-and-backlog.md` for tracked tasks.
 
 If a task cannot be fully verified, the unverified item must name the missing fact. Vague deferrals are not acceptable.
@@ -247,6 +259,14 @@ When validation reveals a repeatable process failure:
 - Record the discovery, iteration, validation result, residual risk, and related commit in `roadmap-and-backlog.md`.
 
 Automated tests are enforcement. They are not a replacement for the documented rule that future humans and AI agents must read.
+
+When user feedback contradicts a previous completion or validation claim:
+
+- Stop product implementation.
+- Reproduce or inspect the reported behavior with the closest real path available.
+- Identify whether the previous validation was mock-only, fixture-only, source-only, DOM-only, incomplete, or genuinely real product-path.
+- Correct the governance rule first if the failure can recur.
+- Do not re-claim completion until the corrected validation standard passes or the missing dependency is explicitly recorded as unverified.
 
 ## Fingerprint Acceptance Standard
 

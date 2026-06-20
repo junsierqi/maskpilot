@@ -8,6 +8,8 @@ The project goal is not to collect unrelated tricks. The goal is to build a main
 
 MaskPilot is also a browser distribution project. The product runtime is a MaskPilot-owned Chromium build produced from source with MaskPilot Browser Carriers. System Chrome, third-party Chromium, Playwright bundled browsers, Puppeteer bundled browsers, and downloaded browser binaries may be used for development diagnostics, but they are not the accepted product runtime for fingerprint behavior.
 
+This charter is mandatory product direction. Work that conflicts with this charter must stop for an architecture review before implementation continues.
+
 ## Product Direction
 
 MaskPilot should support:
@@ -104,6 +106,7 @@ These names are stable architecture vocabulary. New work must classify itself un
 - `chromium-bridge-architecture.md` is the Chromium-specific Browser Bridge and Browser Carriers design reference.
 - Commits should reference task IDs when available.
 - Claims of completion require validation evidence or an explicit unverified reason.
+- The task ledger records work; it does not define behavior policy. Behavior policy belongs in `AGENTS.md`, `CONTRIBUTING.md`, and engineering docs `00` through `04`.
 
 ## Expansion Rule
 
