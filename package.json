@@ -11,6 +11,7 @@
     "desktop:verify-electron": "node scripts/desktop/verify-electron.mjs",
     "desktop:smoke": "node scripts/desktop/electron-smoke.mjs",
     "desktop:interaction-smoke": "node scripts/desktop/ui-interaction-smoke.mjs",
+    "desktop:real-actions-smoke": "node scripts/desktop/ui-real-profile-actions-smoke.mjs",
     "desktop:electron": "npm run typecheck && npm run desktop:verify-electron && electron apps/desktop",
     "chromium:paths": "powershell -ExecutionPolicy Bypass -File scripts/chromium/resolve-paths.ps1",
     "chromium:fetch": "powershell -ExecutionPolicy Bypass -File scripts/chromium/fetch-chromium.ps1",

@@ -9,6 +9,7 @@ const localApiSource = readFileSync(join(process.cwd(), "scripts", "local-api", 
 const electronVerifySource = readFileSync(join(process.cwd(), "scripts", "desktop", "verify-electron.mjs"), "utf8");
 const electronSmokeSource = readFileSync(join(process.cwd(), "scripts", "desktop", "electron-smoke.mjs"), "utf8");
 const desktopInteractionSmokeSource = readFileSync(join(process.cwd(), "scripts", "desktop", "ui-interaction-smoke.mjs"), "utf8");
+const desktopRealActionsSmokeSource = readFileSync(join(process.cwd(), "scripts", "desktop", "ui-real-profile-actions-smoke.mjs"), "utf8");
 const electronMainSource = readFileSync(join(process.cwd(), "apps", "desktop", "src", "electron-main.js"), "utf8");
 const electronPreloadSource = readFileSync(join(process.cwd(), "apps", "desktop", "src", "electron-preload.cjs"), "utf8");
 const desktopAppSource = readFileSync(join(process.cwd(), "src", "desktop-ui", "artifact", "app.js"), "utf8");
@@ -22,6 +23,7 @@ test("desktop product commands exist", () => {
   assert.equal(packageJson.scripts["desktop:verify-electron"], "node scripts/desktop/verify-electron.mjs");
   assert.equal(packageJson.scripts["desktop:smoke"], "node scripts/desktop/electron-smoke.mjs");
   assert.equal(packageJson.scripts["desktop:interaction-smoke"], "node scripts/desktop/ui-interaction-smoke.mjs");
+  assert.equal(packageJson.scripts["desktop:real-actions-smoke"], "node scripts/desktop/ui-real-profile-actions-smoke.mjs");
   assert.equal(packageJson.scripts["desktop:electron"], "npm run typecheck && npm run desktop:verify-electron && electron apps/desktop");
   assert.equal(Boolean(packageJson.devDependencies.electron), true);
   assert.equal(Boolean(packageJson.devDependencies.tsx), true);
@@ -39,6 +41,26 @@ test("desktop interaction smoke clicks renderer controls", () => {
   assert.equal(desktopInteractionSmokeSource.includes('[data-action="profile.batchStart"]'), true);
   assert.equal(desktopInteractionSmokeSource.includes("MASKPILOT_DESKTOP_UI_INTERACTION_SMOKE_OK"), true);
   assert.match(testingAcceptanceSource, /click-level interaction validation/);
+});
+
+test("desktop real profile actions smoke uses the product path", () => {
+  const requiredTerms = [
+    "npm run local-api:start",
+    "MASKPILOT_LOCAL_API",
+    "src\", \"desktop-ui\", \"artifact\", \"index.html",
+    "profile.start",
+    "profile.stop",
+    "runtime-status",
+    "MASKPILOT_DESKTOP_REAL_ACTIONS_SMOKE_OK"
+  ];
+
+  for (const term of requiredTerms) {
+    assert.equal(desktopRealActionsSmokeSource.includes(term), true, `real actions smoke must include ${term}`);
+  }
+
+  assert.equal(desktopRealActionsSmokeSource.includes("window.maskPilotDesktop"), true);
+  assert.equal(desktopRealActionsSmokeSource.includes("Clean Checkout"), true);
+  assert.equal(desktopRealActionsSmokeSource.includes("Mock"), false);
 });
 
 test("desktop electron startup has an explicit binary preflight", () => {

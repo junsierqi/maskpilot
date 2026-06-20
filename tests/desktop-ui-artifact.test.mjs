@@ -131,6 +131,10 @@ test("desktop profile rows carry bound resource projections", () => {
   for (const projectionTerm of ["fingerprintName", "proxyName", "browserStorageName", "runtimeName", "diagnosticsKey"]) {
     assert.equal(appSource.includes(projectionTerm), true, `Renderer must normalize ${projectionTerm}`);
   }
+
+  for (const referenceTerm of ["payload?.profiles", "item.references?.fingerprintId", "item.references?.proxyId", "item.references?.browserStorageId", "item.references?.runtimeSettingsId"]) {
+    assert.equal(appSource.includes(referenceTerm), true, `Renderer must normalize real Local API term ${referenceTerm}`);
+  }
 });
 
 test("desktop profile actions use icon-only controls instead of placeholder glyphs", () => {

@@ -4467,3 +4467,72 @@ Related Architecture Docs:
 Related Commits:
 
 - `docs(governance): enforce policy anchor consistency MP-066`
+
+### MP-067 Fix Desktop UI real Profile Start/Stop actions
+
+Status: Done
+
+Primary Module: Desktop UI
+
+Affected Modules:
+
+- Desktop UI
+- Automation API
+- Runtime Adapter
+
+Source:
+
+- Maintainer reported that Desktop UI Profile Start/Stop buttons did not react when clicked.
+- Prior real product-path audit found that the Local API Start/Stop sequence works, but the Desktop UI can fall back to sample profile data because it does not normalize the real `/v1/profiles` payload shape.
+
+Goal:
+
+Fix the running Desktop UI so Profile Start/Stop actions render and update from the real Local API profile projection instead of stale sample data.
+
+Acceptance:
+
+- MP-067/A1: Desktop UI normalizes the real `/v1/profiles` response shape, including `{ profiles: [...] }`.
+- MP-067/A2: Desktop UI renders bound profile resource references from real Local API rows without importing product modules.
+- MP-067/A3: Real product-path validation proves the initial real profile state shows Start, not Stop, when the Local API reports a non-running profile.
+- MP-067/A4: Real product-path validation proves clicking Start through the Electron Desktop UI reaches Local API, Profile Core, and Runtime Adapter, then updates the UI to Stop.
+- MP-067/A5: Real product-path validation proves clicking Stop through the Electron Desktop UI reaches Local API, Profile Core, and Runtime Adapter, then updates the UI to Start.
+- MP-067/A6: Source tests cover the real payload parser and the real product-path smoke script contract.
+
+Discoveries:
+
+- MP-067/D1: The Desktop UI parser did not include the real Local API `{ profiles: [...] }` response shape, so `/v1/profiles` could load successfully while the UI still rendered sample fallback rows.
+- MP-067/D2: The sample fallback contained a running `profile-1`, while the real seeded Local API profile starts as `ready`; this made the row render Stop for a profile that was not active.
+- MP-067/D3: Mock renderer interaction validation proved click wiring but could not prove real Start/Stop behavior through Local API, Profile Core, Runtime Adapter, and the packaged Chromium runtime.
+
+Iterations:
+
+- MP-067/I1: Updated Desktop UI projection normalization to accept `payload.profiles` before generic collection keys.
+- MP-067/I2: Updated Desktop UI profile resource projection normalization to read `references.fingerprintId`, `references.proxyId`, `references.browserStorageId`, and `references.runtimeSettingsId` from real Local API profile rows.
+- MP-067/I3: Added `desktop:real-actions-smoke`, which starts `local-api:start`, opens the real Desktop UI artifact in Electron, clicks Profile Start/Stop, and checks real `runtime-status` after each click.
+- MP-067/I4: Added source tests for the real payload parser and real product-path smoke script contract.
+
+Risks:
+
+- MP-067/R1: The real product-path smoke depends on a locally available Electron binary and packaged MaskPilot Chromium executable.
+- MP-067/R2: The UI still uses seeded Local API data and in-memory profile state; durable multi-profile CRUD remains a later product task.
+
+Validation:
+
+- MP-067/V1: Passed. Source validation. `npm test` completed successfully with 162 passing tests.
+- MP-067/V2: Passed. Real product-path validation. `npm run desktop:real-actions-smoke` emitted `MASKPILOT_DESKTOP_REAL_ACTIONS_SMOKE_OK` after loading the real Desktop UI, proving initial Start, Start -> running/Stop, and Stop -> stopped/Start through Local API runtime status.
+- MP-067/V3: Passed. Real product-path validation. `npm run desktop:smoke` emitted `MASKPILOT_DESKTOP_SMOKE_OK`, confirming the desktop shell and Local API startup path still reaches the ready marker.
+
+Follow-up Tasks:
+
+- MP-067/F1: Design the next multi-profile management UI task so each profile item exposes enough status, bound resources, and actions without relying on a separate selected-details panel.
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `fix(desktop): render real profile actions MP-067`

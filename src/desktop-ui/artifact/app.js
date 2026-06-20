@@ -438,7 +438,7 @@
   function normalizeProjectionRows(payload) {
     const items = Array.isArray(payload)
       ? payload
-      : payload?.items ?? payload?.rows ?? payload?.records ?? payload?.data ?? [];
+      : payload?.profiles ?? payload?.items ?? payload?.rows ?? payload?.records ?? payload?.data ?? [];
 
     if (!Array.isArray(items)) return [];
 
@@ -446,10 +446,10 @@
       id: String(item.id ?? item.profileId ?? item.proxyId ?? item.reportId ?? `row-${index + 1}`),
       name: String(item.name ?? item.title ?? item.id ?? item.profileId ?? `Record ${index + 1}`),
       statusKey: statusKey(item.status ?? item.state ?? item.acceptance?.status),
-      fingerprintName: String(item.fingerprintName ?? item.fingerprint?.name ?? item.fingerprintId ?? ""),
-      proxyName: String(item.proxyName ?? item.proxy?.name ?? item.proxyId ?? ""),
-      browserStorageName: String(item.browserStorageName ?? item.browserStorage?.name ?? item.browserStorageId ?? ""),
-      runtimeName: String(item.runtimeName ?? item.runtimeSettings?.name ?? item.runtimeSettingsId ?? ""),
+      fingerprintName: String(item.fingerprintName ?? item.fingerprint?.name ?? item.fingerprintId ?? item.references?.fingerprintId ?? ""),
+      proxyName: String(item.proxyName ?? item.proxy?.name ?? item.proxyId ?? item.references?.proxyId ?? ""),
+      browserStorageName: String(item.browserStorageName ?? item.browserStorage?.name ?? item.browserStorageId ?? item.references?.browserStorageId ?? ""),
+      runtimeName: String(item.runtimeName ?? item.runtimeSettings?.name ?? item.runtimeSettingsId ?? item.references?.runtimeSettingsId ?? ""),
       diagnosticsKey: statusKey(item.diagnosticsStatus ?? item.diagnostics?.status ?? item.acceptance?.status),
       detailKey: "ui.panel.detail",
       detailText: item.message ?? item.detail ?? item.description ?? "",
