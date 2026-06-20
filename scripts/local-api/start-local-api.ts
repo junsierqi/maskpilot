@@ -62,7 +62,7 @@ await app.seedProfileResources({
 
 const service = createLocalAutomationService({
   profilePort: {
-    listProfiles: () => app.listProfiles(),
+    listProfiles: () => listProfilesWithRuntimeReconciliation(),
     createProfile: async (input) => {
       const seeded = await app.seedProfileResources({
         profileId: input.id,
@@ -100,6 +100,12 @@ const service = createLocalAutomationService({
     [token]: allScopes
   }
 });
+
+async function listProfilesWithRuntimeReconciliation() {
+  const profiles = await app.listProfiles();
+  await Promise.all(profiles.map((profile) => app.profiles.reconcileStatus(profile.id)));
+  return app.listProfiles();
+}
 
 const server = createServer(async (request, response) => {
   try {

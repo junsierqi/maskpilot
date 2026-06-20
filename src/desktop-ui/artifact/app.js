@@ -28,6 +28,8 @@
     activeView: "profiles",
     selectedId: "",
     selectedIds: [],
+    pollTimer: undefined,
+    pollViewId: "",
     viewStates: Object.fromEntries(model.views.map((view) => [
       view.id,
       { status: "idle", rows: model.sampleRows[view.id] ?? [], errorKey: "" }
@@ -102,6 +104,7 @@
     `;
 
     bindEvents();
+    syncStatusPolling(activeView);
   }
 
   function renderNavigationItem(item) {
@@ -117,13 +120,41 @@
   function renderActionButton(actionId) {
     const action = model.actions.find((entry) => entry.id === actionId);
     if (!action) return "";
-    const disabled = action.requiresSelection && (action.batch ? state.selectedIds.length === 0 : !state.selectedId);
+    const disabled = isActionDisabled(action);
     return `
-      <button class="toolButton" type="button" data-action="${action.id}" data-endpoint="${escapeHtml(action.endpoint)}" ${disabled ? "disabled" : ""} title="${escapeHtml(t(action.labelKey))}">
+      <button class="toolButton" type="button" data-action="${action.id}" data-action-status="${escapeHtml(action.status)}" data-endpoint="${escapeHtml(action.endpoint)}" ${disabled ? "disabled" : ""} title="${escapeHtml(t(action.labelKey))}">
         <span class="toolIcon" aria-hidden="true">${icon(action.icon)}</span>
         <span>${escapeHtml(t(action.labelKey))}</span>
       </button>
     `;
+  }
+
+  function isActionDisabled(action) {
+    if (action.status !== "active") return true;
+    const activeView = model.views.find((view) => view.id === state.activeView) ?? model.views[0];
+    const rows = state.viewStates[activeView.id]?.rows ?? [];
+    const selectedRow = rows.find((row) => row.id === state.selectedId);
+
+    if (action.batch) {
+      const selectedRows = state.selectedIds.map((id) => rows.find((row) => row.id === id)).filter(Boolean);
+      if (selectedRows.length === 0) return true;
+      if (action.id === "profile.batchStart") return !selectedRows.some(isStartableProfile);
+      if (action.id === "profile.batchStop") return !selectedRows.some(isRunningProfile);
+      return false;
+    }
+
+    if (action.requiresSelection && !selectedRow) return true;
+    if (action.id === "profile.start") return !selectedRow || !isStartableProfile(selectedRow);
+    if (action.id === "profile.stop") return !selectedRow || !isRunningProfile(selectedRow);
+    return false;
+  }
+
+  function isRunningProfile(row) {
+    return row.statusKey === "ui.status.running";
+  }
+
+  function isStartableProfile(row) {
+    return row.statusKey === "ui.status.ready" || row.statusKey === "ui.status.stopped";
   }
 
   function renderGenericWorkspace(activeView, rows, selectedRow) {
@@ -224,10 +255,10 @@
           <small>${escapeHtml(row.id)}</small>
         </button>
         <span class="statusPill" data-status="${row.statusKey.split(".").pop()}">${escapeHtml(t(row.statusKey))}</span>
-        <span class="profileMeta" title="${escapeHtml(row.fingerprintName || "")}">${escapeHtml(row.fingerprintName || "")}</span>
-        <span class="profileMeta" title="${escapeHtml(row.proxyName || "")}">${escapeHtml(row.proxyName || "")}</span>
-        <span class="profileMeta" title="${escapeHtml(row.browserStorageName || "")}">${escapeHtml(row.browserStorageName || "")}</span>
-        <span class="profileMeta" title="${escapeHtml(row.runtimeName || "")}">${escapeHtml(row.runtimeName || "")}</span>
+        ${renderResourceEntry(row, "fingerprint", "fingerprints", row.fingerprintId, row.fingerprintName, "ui.actions.resource.fingerprint")}
+        ${renderResourceEntry(row, "proxy", "proxies", row.proxyId, row.proxyName, "ui.actions.resource.proxy")}
+        ${renderResourceEntry(row, "browserStorage", "browserStorage", row.browserStorageId, row.browserStorageName, "ui.actions.resource.storage")}
+        ${renderResourceEntry(row, "runtimeSettings", "settings", row.runtimeSettingsId, row.runtimeName, "ui.actions.resource.runtime")}
         <span class="statusPill" data-status="${(row.diagnosticsKey || "ui.status.unverified").split(".").pop()}">${escapeHtml(t(row.diagnosticsKey || "ui.status.unverified"))}</span>
         <span>${escapeHtml(row.updatedAt)}</span>
         <span class="rowActions">
@@ -243,11 +274,22 @@
     return row.statusKey === "ui.status.running" ? "profile.stop" : "profile.start";
   }
 
+  function renderResourceEntry(row, kind, viewId, resourceId, label, titleKey) {
+    const text = label || resourceId || "";
+    return `
+      <button class="resourceEntry" type="button" data-resource-action="${kind}" data-resource-view="${viewId}" data-resource-id="${escapeHtml(resourceId || "")}" data-profile-id="${escapeHtml(row.id)}" title="${escapeHtml(t(titleKey))}">
+        <span>${escapeHtml(text)}</span>
+        <small aria-hidden="true">${icon("edit")}</small>
+      </button>
+    `;
+  }
+
   function renderInlineAction(actionId, row, tone) {
     const action = model.actions.find((entry) => entry.id === actionId);
     if (!action) return "";
+    const disabled = action.status !== "active";
     return `
-      <button class="iconButton" type="button" data-inline-action="${action.id}" data-inline-row="${row.id}" data-action-tone="${escapeHtml(tone)}" aria-label="${escapeHtml(t(action.labelKey))}" title="${escapeHtml(t(action.labelKey))}">
+      <button class="iconButton" type="button" data-inline-action="${action.id}" data-inline-row="${row.id}" data-action-status="${escapeHtml(action.status)}" data-action-tone="${escapeHtml(tone)}" ${disabled ? "disabled" : ""} aria-label="${escapeHtml(t(action.labelKey))}" title="${escapeHtml(t(action.labelKey))}">
         <span aria-hidden="true">${icon(action.icon)}</span>
       </button>
     `;
@@ -300,7 +342,7 @@
 
     document.querySelectorAll("[data-row-id]").forEach((button) => {
       button.addEventListener("click", (event) => {
-        if (event.target.closest("[data-inline-action], [data-profile-select]")) {
+        if (event.target.closest("[data-inline-action], [data-profile-select], [data-resource-action]")) {
           return;
         }
         state.selectedId = button.getAttribute("data-row-id");
@@ -341,18 +383,58 @@
         runAction(button.getAttribute("data-inline-action"));
       });
     });
+
+    document.querySelectorAll("[data-resource-action]").forEach((button) => {
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const viewId = button.getAttribute("data-resource-view");
+        const resourceId = button.getAttribute("data-resource-id");
+        state.activeView = viewId;
+        state.selectedId = resourceId;
+        state.selectedIds = [];
+        state.viewStates[viewId] = { ...state.viewStates[viewId], status: "idle" };
+        render();
+        loadActiveView({ force: true, silent: true });
+      });
+    });
   }
 
-  async function loadActiveView() {
-    const activeView = model.views.find((view) => view.id === state.activeView) ?? model.views[0];
-    if (!activeView || state.viewStates[activeView.id]?.status === "ready") return;
+  function syncStatusPolling(activeView) {
+    const poll = model.statusPolls.find((entry) => entry.viewIds.includes(activeView.id));
+    if (!poll) {
+      stopStatusPolling();
+      return;
+    }
 
-    state.viewStates[activeView.id] = {
-      ...state.viewStates[activeView.id],
-      status: "loading",
-      errorKey: ""
-    };
-    render();
+    if (state.pollTimer && state.pollViewId === activeView.id) return;
+
+    stopStatusPolling();
+    state.pollViewId = activeView.id;
+    state.pollTimer = window.setInterval(() => {
+      loadActiveView({ force: true, silent: true });
+    }, poll.intervalMs);
+  }
+
+  function stopStatusPolling() {
+    if (state.pollTimer) {
+      window.clearInterval(state.pollTimer);
+    }
+    state.pollTimer = undefined;
+    state.pollViewId = "";
+  }
+
+  async function loadActiveView(options = {}) {
+    const activeView = model.views.find((view) => view.id === state.activeView) ?? model.views[0];
+    if (!activeView || (!options.force && state.viewStates[activeView.id]?.status === "ready")) return;
+
+    if (!options.silent) {
+      state.viewStates[activeView.id] = {
+        ...state.viewStates[activeView.id],
+        status: "loading",
+        errorKey: ""
+      };
+      render();
+    }
 
     try {
       const rows = await readProjectionRows(activeView);
@@ -385,7 +467,7 @@
     const rows = state.viewStates[activeView.id]?.rows ?? [];
     const selectedRow = rows.find((row) => row.id === state.selectedId);
 
-    if (!action || !action.endpoint || action.status === "ui-only") return;
+    if (!action || !action.endpoint || action.status !== "active") return;
 
     try {
       const selectedRows = action.batch
@@ -446,9 +528,13 @@
       id: String(item.id ?? item.profileId ?? item.proxyId ?? item.reportId ?? `row-${index + 1}`),
       name: String(item.name ?? item.title ?? item.id ?? item.profileId ?? `Record ${index + 1}`),
       statusKey: statusKey(item.status ?? item.state ?? item.acceptance?.status),
+      fingerprintId: String(item.fingerprintId ?? item.references?.fingerprintId ?? ""),
       fingerprintName: String(item.fingerprintName ?? item.fingerprint?.name ?? item.fingerprintId ?? item.references?.fingerprintId ?? ""),
+      proxyId: String(item.proxyId ?? item.references?.proxyId ?? ""),
       proxyName: String(item.proxyName ?? item.proxy?.name ?? item.proxyId ?? item.references?.proxyId ?? ""),
+      browserStorageId: String(item.browserStorageId ?? item.references?.browserStorageId ?? ""),
       browserStorageName: String(item.browserStorageName ?? item.browserStorage?.name ?? item.browserStorageId ?? item.references?.browserStorageId ?? ""),
+      runtimeSettingsId: String(item.runtimeSettingsId ?? item.references?.runtimeSettingsId ?? ""),
       runtimeName: String(item.runtimeName ?? item.runtimeSettings?.name ?? item.runtimeSettingsId ?? item.references?.runtimeSettingsId ?? ""),
       diagnosticsKey: statusKey(item.diagnosticsStatus ?? item.diagnostics?.status ?? item.acceptance?.status),
       detailKey: "ui.panel.detail",

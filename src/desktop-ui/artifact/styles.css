@@ -363,6 +363,52 @@ h1 {
   white-space: nowrap;
 }
 
+.resourceEntry {
+  min-width: 0;
+  min-height: 34px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20px;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #344054;
+  text-align: left;
+  cursor: pointer;
+}
+
+.resourceEntry span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resourceEntry small {
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
+.resourceEntry small svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.resourceEntry:hover {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: var(--accent-strong);
+}
+
 .rowActions {
   display: flex;
   gap: 6px;
@@ -387,6 +433,19 @@ h1 {
   border-color: var(--accent);
   background: #eff6ff;
   color: var(--accent-strong);
+}
+
+.iconButton:disabled,
+.toolButton:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.iconButton:disabled:hover,
+.toolButton:disabled:hover {
+  border-color: var(--line);
+  background: #ffffff;
+  color: inherit;
 }
 
 .iconButton[data-action-tone="runtime"] {

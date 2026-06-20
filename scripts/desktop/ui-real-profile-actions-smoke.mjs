@@ -41,7 +41,8 @@ try {
       ...process.env,
       MASKPILOT_REAL_ACTIONS_PRELOAD: electronPreloadPath,
       MASKPILOT_REAL_ACTIONS_RESULT: resultPath,
-      MASKPILOT_REAL_ACTIONS_ARTIFACT: resolve(repoRoot, "src", "desktop-ui", "artifact", "index.html")
+      MASKPILOT_REAL_ACTIONS_ARTIFACT: resolve(repoRoot, "src", "desktop-ui", "artifact", "index.html"),
+      MASKPILOT_REAL_ACTIONS_APP_DATA: appData
     },
     timeout: timeoutMs,
     windowsHide: true
@@ -63,9 +64,14 @@ try {
   expect(result.runningStatus === "running", "runtime-status must be running after Start");
   expect(result.startAfterLaunch === false, "running profile must not render Start after launch");
   expect(result.stopAfterLaunch === true, "running profile must render Stop after launch");
+  expect(result.statusAfterBrowserClose === "stopped", "runtime-status must be stopped after manually closing the browser");
+  expect(result.startAfterBrowserClose === true, "closed browser profile must render Start after poll reconciliation");
+  expect(result.stopAfterBrowserClose === false, "closed browser profile must not keep rendering Stop");
   expect(result.stoppedStatus === "stopped", "runtime-status must be stopped after Stop");
   expect(result.startAfterStop === true, "stopped profile must render Start after Stop");
   expect(result.stopAfterStop === false, "stopped profile must not render Stop after Stop");
+  expect(result.resourceNavigationView === "fingerprints", "fingerprint resource action must navigate to the fingerprint view");
+  expect(result.resourceNavigationSelection === "fingerprint-1", "fingerprint resource action must select the bound fingerprint");
 
   if (failures.length > 0) {
     process.stderr.write([
@@ -160,7 +166,8 @@ window.maskPilotDesktop = {
 }
 
 function renderElectronMain() {
-  return `import { app, BrowserWindow } from "electron";
+  return `import { spawnSync } from "node:child_process";
+import { app, BrowserWindow } from "electron";
 import { writeFile } from "node:fs/promises";
 
 void bootstrap();
@@ -178,7 +185,7 @@ async function bootstrap() {
 
   try {
     await window.loadFile(process.env.MASKPILOT_REAL_ACTIONS_ARTIFACT);
-    const result = await window.webContents.executeJavaScript(\`
+    const startResult = await window.webContents.executeJavaScript(\`
       (async () => {
         const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
         const connection = window.maskPilotDesktop.getConnection();
@@ -222,12 +229,6 @@ async function bootstrap() {
         const startAfterLaunch = has(startSelector);
         const stopAfterLaunch = has(stopSelector);
 
-        await click(stopSelector);
-        await waitFor(async () => (await runtimeStatus()) === "stopped" && has(startSelector), "stopped state after Stop");
-        const stoppedStatus = await runtimeStatus();
-        const startAfterStop = has(startSelector);
-        const stopAfterStop = has(stopSelector);
-
         return {
           offlineBefore,
           sampleFallbackBefore,
@@ -235,13 +236,103 @@ async function bootstrap() {
           stopBefore,
           runningStatus,
           startAfterLaunch,
-          stopAfterLaunch,
-          stoppedStatus,
-          startAfterStop,
-          stopAfterStop
+          stopAfterLaunch
         };
       })()
     \`);
+
+    closeLaunchedBrowserProcess();
+
+    const closedResult = await window.webContents.executeJavaScript(\`
+      (async () => {
+        const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const connection = window.maskPilotDesktop.getConnection();
+        const profileId = "profile-1";
+        const startSelector = '[data-inline-row="' + profileId + '"][data-inline-action="profile.start"]';
+        const stopSelector = '[data-inline-row="' + profileId + '"][data-inline-action="profile.stop"]';
+        const has = (selector) => Boolean(document.querySelector(selector));
+        const runtimeStatus = async () => {
+          const response = await fetch(connection.url + "/v1/profiles/" + profileId + "/runtime-status", {
+            headers: { "X-MaskPilot-Token": connection.token }
+          });
+          const body = await response.json();
+          return body.status;
+        };
+        const waitFor = async (predicate, label) => {
+          const startedAt = Date.now();
+          while (Date.now() - startedAt < 20000) {
+            if (await predicate()) return;
+            await delay(250);
+          }
+          throw new Error("Timed out waiting for " + label);
+        };
+
+        await waitFor(async () => (await runtimeStatus()) === "stopped" && has(startSelector) && !has(stopSelector), "poll reconciliation after browser close");
+        const statusAfterBrowserClose = await runtimeStatus();
+        const startAfterBrowserClose = has(startSelector);
+        const stopAfterBrowserClose = has(stopSelector);
+
+        return {
+          statusAfterBrowserClose,
+          startAfterBrowserClose,
+          stopAfterBrowserClose
+        };
+      })()
+    \`);
+
+    const stopResult = await window.webContents.executeJavaScript(\`
+      (async () => {
+        const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const connection = window.maskPilotDesktop.getConnection();
+        const profileId = "profile-1";
+        const startSelector = '[data-inline-row="' + profileId + '"][data-inline-action="profile.start"]';
+        const stopSelector = '[data-inline-row="' + profileId + '"][data-inline-action="profile.stop"]';
+        const has = (selector) => Boolean(document.querySelector(selector));
+        const runtimeStatus = async () => {
+          const response = await fetch(connection.url + "/v1/profiles/" + profileId + "/runtime-status", {
+            headers: { "X-MaskPilot-Token": connection.token }
+          });
+          const body = await response.json();
+          return body.status;
+        };
+        const waitFor = async (predicate, label) => {
+          const startedAt = Date.now();
+          while (Date.now() - startedAt < 15000) {
+            if (await predicate()) return;
+            await delay(250);
+          }
+          throw new Error("Timed out waiting for " + label);
+        };
+        const click = async (selector) => {
+          const element = document.querySelector(selector);
+          if (!element) throw new Error("Missing clickable selector: " + selector);
+          element.click();
+          await delay(250);
+        };
+
+        await click(startSelector);
+        await waitFor(async () => (await runtimeStatus()) === "running" && has(stopSelector), "running state after second Start");
+        await click(stopSelector);
+        await waitFor(async () => (await runtimeStatus()) === "stopped" && has(startSelector), "stopped state after Stop");
+        const stoppedStatus = await runtimeStatus();
+        const startAfterStop = has(startSelector);
+        const stopAfterStop = has(stopSelector);
+
+        await click('[data-resource-action="fingerprint"][data-resource-id="fingerprint-1"]');
+        await waitFor(() => document.querySelector('[data-view-target="fingerprints"]')?.getAttribute("aria-current") === "page", "fingerprint view navigation");
+        const resourceNavigationView = document.querySelector('[data-view-target="fingerprints"]')?.getAttribute("aria-current") === "page" ? "fingerprints" : "";
+        const resourceNavigationSelection = document.querySelector('[data-row-id="fingerprint-1"][aria-pressed="true"]') ? "fingerprint-1" : "";
+
+        return {
+          stoppedStatus,
+          startAfterStop,
+          stopAfterStop,
+          resourceNavigationView,
+          resourceNavigationSelection
+        };
+      })()
+    \`);
+    const result = { ...startResult, ...closedResult, ...stopResult };
     await writeFile(process.env.MASKPILOT_REAL_ACTIONS_RESULT, JSON.stringify(result, null, 2));
     app.exit(0);
   } catch (error) {
@@ -250,6 +341,30 @@ async function bootstrap() {
     }, null, 2));
     console.error(error);
     app.exit(1);
+  }
+
+  function closeLaunchedBrowserProcess() {
+    if (process.platform === "win32") {
+      const command = [
+        "$processes = Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.Name -eq 'chrome.exe' -and ($_.CommandLine -like '*--maskpilot-profile-id=profile-1*' -or $_.CommandLine -like '*desktop-real-profile-actions-smoke*profiles*profile-1*') };",
+        "foreach ($process in $processes) { Stop-Process -Id $process.ProcessId -Force }"
+      ].join(" ");
+      const result = spawnSync("powershell", ["-NoProfile", "-Command", command], {
+        encoding: "utf8",
+        windowsHide: true
+      });
+      if (result.status !== 0) {
+        throw new Error("Failed to close launched browser process: " + (result.stderr || result.stdout));
+      }
+      return;
+    }
+
+    const result = spawnSync("pkill", ["-f", "--maskpilot-profile-id=profile-1"], {
+      encoding: "utf8"
+    });
+    if (result.status !== 0 && result.status !== 1) {
+      throw new Error("Failed to close launched browser process: " + (result.stderr || result.stdout));
+    }
   }
 }`;
 }

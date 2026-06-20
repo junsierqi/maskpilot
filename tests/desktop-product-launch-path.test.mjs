@@ -35,10 +35,14 @@ test("desktop interaction smoke clicks renderer controls", () => {
   assert.equal(desktopInteractionSmokeSource.includes("window.webContents.executeJavaScript"), true);
   assert.equal(desktopInteractionSmokeSource.includes('[data-inline-row="profile-1"][data-inline-action="profile.stop"]'), true);
   assert.equal(desktopInteractionSmokeSource.includes('[data-inline-row="profile-2"][data-inline-action="profile.start"]'), true);
-  assert.equal(desktopInteractionSmokeSource.includes('[data-inline-row="profile-2"][data-inline-action="profile.edit"]'), true);
   assert.equal(desktopInteractionSmokeSource.includes('[data-inline-row="profile-2"][data-inline-action="profile.diagnose"]'), true);
   assert.equal(desktopInteractionSmokeSource.includes('[data-profile-select="profile-2"]'), true);
   assert.equal(desktopInteractionSmokeSource.includes('[data-action="profile.batchStart"]'), true);
+  assert.equal(desktopInteractionSmokeSource.includes("profileCreateDisabled"), true);
+  assert.equal(desktopInteractionSmokeSource.includes("profileEditDisabled"), true);
+  assert.equal(desktopInteractionSmokeSource.includes("toolbarStartDisabledOnRunning"), true);
+  assert.equal(desktopInteractionSmokeSource.includes("toolbarStopDisabledOnStopped"), true);
+  assert.equal(desktopInteractionSmokeSource.includes("allButtonAudit"), true);
   assert.equal(desktopInteractionSmokeSource.includes("MASKPILOT_DESKTOP_UI_INTERACTION_SMOKE_OK"), true);
   assert.match(testingAcceptanceSource, /click-level interaction validation/);
 });
@@ -51,6 +55,9 @@ test("desktop real profile actions smoke uses the product path", () => {
     "profile.start",
     "profile.stop",
     "runtime-status",
+    "--maskpilot-profile-id=profile-1",
+    "statusAfterBrowserClose",
+    "resourceNavigationSelection",
     "MASKPILOT_DESKTOP_REAL_ACTIONS_SMOKE_OK"
   ];
 
@@ -115,6 +122,12 @@ test("Local API uses the product module chain and packaged Chromium runtime adap
   }
 
   assert.equal(localApiSource.includes("C:/chromium.org"), false, "Local API must not hardcode local Chromium source paths");
+});
+
+test("Local API profile list reconciles runtime status before projection", () => {
+  assert.equal(localApiSource.includes("listProfilesWithRuntimeReconciliation"), true);
+  assert.equal(localApiSource.includes("app.profiles.reconcileStatus(profile.id)"), true);
+  assert.equal(localApiSource.includes("listProfiles: () => listProfilesWithRuntimeReconciliation()"), true);
 });
 
 test("Desktop UI consumes Local API connection metadata without product-module imports", () => {

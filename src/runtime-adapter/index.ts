@@ -231,13 +231,9 @@ export function createChromiumProcessRuntimeAdapter(input: {
         return session;
       }
 
-      const failed = failRuntimeSession(session, {
-        reason: "crash",
-        message: "MaskPilot Chromium process is no longer running.",
-        code: "MP_RUNTIME_PROCESS_EXITED"
-      });
-      knownSessions.set(sessionId, failed);
-      return failed;
+      const stopped = stopRuntimeSession(session);
+      knownSessions.set(sessionId, stopped);
+      return stopped;
     },
     async attachCdp(session, requestedAt) {
       return attachRuntimeCdp(session, requestedAt);

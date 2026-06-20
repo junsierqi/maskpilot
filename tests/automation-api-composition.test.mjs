@@ -52,3 +52,16 @@ test("application composition root preserves profile driven workflow", () => {
     assert.equal(source.includes(requiredTerm), true, `Composition root must preserve ${requiredTerm}`);
   }
 });
+
+test("application composition reconciles live runtime status", () => {
+  const requiredTerms = [
+    "const live = await runtime.status(active.id)",
+    "live.status === \"stopped\"",
+    "live.status === \"crashed\"",
+    "live.status === \"failed\" || live.status === \"timeout\""
+  ];
+
+  for (const requiredTerm of requiredTerms) {
+    assert.equal(source.includes(requiredTerm), true, `Composition status reconciliation must include ${requiredTerm}`);
+  }
+});

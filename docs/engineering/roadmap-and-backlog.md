@@ -4536,3 +4536,85 @@ Related Architecture Docs:
 Related Commits:
 
 - `fix(desktop): render real profile actions MP-067`
+
+### MP-068 Reconcile closed browser status and restore Profile resource action entry points
+
+Status: Done
+
+Primary Module: Desktop UI
+
+Affected Modules:
+
+- Desktop UI
+- Automation API
+- Profile Core
+- Runtime Adapter
+
+Source:
+
+- Maintainer reported that closing the launched browser window leaves the Desktop UI showing the profile as running.
+- Maintainer reported that fingerprint, proxy, storage, and runtime configuration values in the Profile workspace have no direct edit or navigation entry point, breaking the expected fingerprint-browser workflow.
+
+Goal:
+
+Make the Profile workspace behave like a usable fingerprint browser control surface where real runtime state updates after the browser exits, and each profile row exposes direct action entry points for the profile and its bound resources.
+
+Acceptance:
+
+- MP-068/A1: Runtime status reconciliation detects a closed browser process and no longer leaves the profile stuck as running.
+- MP-068/A2: Profile list projection refreshes running profile state without requiring a manual page reload.
+- MP-068/A3: Profile rows expose direct UI entry points for editing or opening the bound fingerprint, proxy, browser storage, and runtime settings records.
+- MP-068/A4: Direct resource entry points navigate to the corresponding resource view and select the bound resource when present.
+- MP-068/A5: Source tests cover runtime status reconciliation, profile polling/refresh wiring, and resource action entry points.
+- MP-068/A6: Real product-path validation covers Start, browser-close/status reconciliation, and UI transition back to Start.
+- MP-068/A7: Desktop UI button validation audits every visible action and prevents unsupported product actions from rendering as clickable failures.
+
+Discoveries:
+
+- MP-068/D1: New Runtime Adapter could detect a closed child process, but the composition `status(profileId)` path only inspected stored sessions and did not call live Runtime Adapter status.
+- MP-068/D2: Local API profile list returned stored profile status without reconciling runtime status first, so the Desktop UI could keep rendering running after the browser was manually closed.
+- MP-068/D3: Desktop UI only refreshed a view once unless an explicit action reset it, so browser-close status changes were invisible without a manual reload.
+- MP-068/D4: Several Desktop UI buttons were rendered as active even though their real product path was not ready. `profile.create`, `profile.edit`, `proxy.create`, `proxy.check`, browser storage actions, and settings save could fail or do nothing.
+- MP-068/D5: Old project UI had stronger workflow closure for profile, fingerprint, proxy, and cookie editing. The new project must not treat those edit flows as optional, but full editors require their own durable CRUD tasks.
+
+Iterations:
+
+- MP-068/I1: Updated Runtime Adapter process-exit status to reconcile a closed Chromium process to stopped instead of leaving a stale running session.
+- MP-068/I2: Updated composition runtime status to call live Runtime Adapter status and map stopped, crashed, failed, and timeout states back into Profile Core.
+- MP-068/I3: Updated Local API profile listing to reconcile every profile before returning the projection.
+- MP-068/I4: Added Desktop UI profile polling for views with status polls so running status refreshes without a manual reload.
+- MP-068/I5: Added row-level bound resource entry points for fingerprint, proxy, browser storage, and runtime settings.
+- MP-068/I6: Disabled product actions whose real UI/form/API path is not implemented yet, instead of letting them render as clickable failures.
+- MP-068/I7: Added state-aware toolbar gating for Profile Start, Stop, batch Start, and batch Stop.
+- MP-068/I8: Expanded Desktop UI interaction smoke to audit visible buttons across Profiles, Proxies, Browser Storage, Settings, and Diagnostics.
+- MP-068/I9: Expanded real product-path smoke to cover Start, manual browser close, polling reconciliation, Start/Stop, and resource-entry navigation.
+
+Risks:
+
+- MP-068/R1: Full edit/save forms for fingerprint, proxy, storage, and runtime settings depend on durable CRUD endpoints that are not complete yet.
+- MP-068/R2: Disabled planned buttons avoid broken UX but also make the missing editor surface obvious until follow-up tasks restore old-project workflow parity.
+
+Validation:
+
+- MP-068/V1: Passed. Source validation. `npm test` completed successfully with 167 passing tests.
+- MP-068/V2: Passed. Button interaction validation. `npm run desktop:interaction-smoke` emitted `MASKPILOT_DESKTOP_UI_INTERACTION_SMOKE_OK` after auditing active and disabled buttons across visible Desktop UI views.
+- MP-068/V3: Passed. Real product-path validation. `npm run desktop:real-actions-smoke` emitted `MASKPILOT_DESKTOP_REAL_ACTIONS_SMOKE_OK` after Start, forced browser close, UI polling reconciliation to Start, second Start/Stop, and resource navigation.
+- MP-068/V4: Passed. Real product-path validation. `npm run desktop:smoke` emitted `MASKPILOT_DESKTOP_SMOKE_OK`.
+
+Follow-up Tasks:
+
+- MP-068/F1: Restore full profile create/edit forms with real request bodies, validation, persistence, and button-level acceptance.
+- MP-068/F2: Restore full fingerprint editor workflow, using old-project field coverage as reference while preserving new Fingerprint Core boundaries.
+- MP-068/F3: Restore proxy create/edit/check wiring through Local API and Proxy Core.
+- MP-068/F4: Restore browser storage and cookie editor workflow, including cookie row editing and profile-bound storage operations.
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `fix(desktop): reconcile profile controls MP-068`

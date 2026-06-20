@@ -80,7 +80,8 @@ test("desktop profiles view is a multi-profile workspace", () => {
   assert.equal(profileView.actions.includes("profile.batchStart"), true);
   assert.equal(profileView.actions.includes("profile.batchStop"), true);
   assert.equal(profileView.actions.includes("profile.batchDiagnose"), true);
-  assert.equal(profileEdit.endpoint, "/v1/profiles/{profileId}");
+  assert.equal(profileEdit.status, "planned");
+  assert.equal(profileEdit.endpoint, "");
 
   for (const actionId of ["profile.batchStart", "profile.batchStop", "profile.batchDiagnose"]) {
     assert.equal(actionIds.includes(actionId), true, `Artifact must expose ${actionId}`);
@@ -102,6 +103,8 @@ test("desktop profiles view is a multi-profile workspace", () => {
   assert.equal(appSource.includes("state.selectedIds"), true);
   assert.equal(appSource.includes("action.batch"), true);
   assert.equal(appSource.includes("data-inline-action"), true);
+  assert.equal(appSource.includes("data-resource-action"), true);
+  assert.equal(appSource.includes("renderResourceEntry"), true);
   assert.equal(appSource.includes("profileSelectionBar"), false);
   assert.equal(appSource.includes("profileDetail"), false);
   assert.equal(css.includes("profileGrid"), true);
@@ -113,6 +116,9 @@ test("desktop profiles view is a multi-profile workspace", () => {
 test("desktop profile row runtime action is state driven", () => {
   assert.equal(appSource.includes("runtimeActionFor(row)"), true);
   assert.equal(appSource.includes("row.statusKey === \"ui.status.running\" ? \"profile.stop\" : \"profile.start\""), true);
+  assert.equal(appSource.includes("isActionDisabled(action)"), true);
+  assert.equal(appSource.includes("isStartableProfile"), true);
+  assert.equal(appSource.includes("isRunningProfile"), true);
   assert.equal(appSource.includes("[\"profile.start\", \"profile.stop\", \"profile.diagnose\"].map"), false);
   assert.equal(appSource.includes("renderInlineAction(\"profile.edit\", row, \"secondary\")"), true);
   assert.equal(appSource.includes("renderInlineAction(\"profile.diagnose\", row, \"secondary\")"), true);
@@ -120,21 +126,71 @@ test("desktop profile row runtime action is state driven", () => {
   assert.equal(css.includes('.iconButton[data-action-tone="runtime"]'), true);
 });
 
+test("desktop ui disables buttons without a real product path", () => {
+  const { model } = loadArtifactData();
+  const plannedActions = [
+    "profile.create",
+    "profile.edit",
+    "proxy.create",
+    "proxy.check",
+    "browserStorage.importCookies",
+    "browserStorage.exportCookies",
+    "browserStorage.clear",
+    "settings.update"
+  ];
+
+  for (const actionId of plannedActions) {
+    const action = model.actions.find((entry) => entry.id === actionId);
+    assert.equal(action?.status, "planned", `${actionId} must not render as active until its real product path is implemented`);
+  }
+
+  assert.equal(appSource.includes('action.status !== "active"'), true);
+  assert.equal(appSource.includes("data-action-status"), true);
+  assert.equal(appSource.includes("disabled ? \"disabled\""), true);
+});
+
 test("desktop profile rows carry bound resource projections", () => {
   const { model } = loadArtifactData();
   const sampleProfile = model.sampleRows.profiles[0];
 
-  for (const field of ["fingerprintName", "proxyName", "browserStorageName", "runtimeName", "diagnosticsKey"]) {
+  for (const field of ["fingerprintId", "fingerprintName", "proxyId", "proxyName", "browserStorageId", "browserStorageName", "runtimeSettingsId", "runtimeName", "diagnosticsKey"]) {
     assert.equal(typeof sampleProfile[field], "string", `Profile row must carry ${field}`);
   }
 
-  for (const projectionTerm of ["fingerprintName", "proxyName", "browserStorageName", "runtimeName", "diagnosticsKey"]) {
+  for (const projectionTerm of ["fingerprintId", "fingerprintName", "proxyId", "proxyName", "browserStorageId", "browserStorageName", "runtimeSettingsId", "runtimeName", "diagnosticsKey"]) {
     assert.equal(appSource.includes(projectionTerm), true, `Renderer must normalize ${projectionTerm}`);
   }
 
   for (const referenceTerm of ["payload?.profiles", "item.references?.fingerprintId", "item.references?.proxyId", "item.references?.browserStorageId", "item.references?.runtimeSettingsId"]) {
     assert.equal(appSource.includes(referenceTerm), true, `Renderer must normalize real Local API term ${referenceTerm}`);
   }
+});
+
+test("desktop profile workspace refreshes live status and exposes resource entry points", () => {
+  const { locales } = loadArtifactData();
+
+  for (const requiredTerm of [
+    "syncStatusPolling",
+    "window.setInterval",
+    "loadActiveView({ force: true, silent: true })",
+    "data-resource-view",
+    "data-resource-id",
+    "ui.actions.resource.fingerprint",
+    "ui.actions.resource.proxy",
+    "ui.actions.resource.storage",
+    "ui.actions.resource.runtime"
+  ]) {
+    assert.equal(appSource.includes(requiredTerm) || localesSource.includes(requiredTerm), true, `Desktop UI must include ${requiredTerm}`);
+  }
+
+  for (const locale of ["en", "zh-CN"]) {
+    assert.equal(typeof locales[locale]["ui.actions.resource.fingerprint"], "string");
+    assert.equal(typeof locales[locale]["ui.actions.resource.proxy"], "string");
+    assert.equal(typeof locales[locale]["ui.actions.resource.storage"], "string");
+    assert.equal(typeof locales[locale]["ui.actions.resource.runtime"], "string");
+  }
+
+  assert.equal(css.includes(".resourceEntry"), true);
 });
 
 test("desktop profile actions use icon-only controls instead of placeholder glyphs", () => {

@@ -186,7 +186,15 @@ export function createMaskPilotApplication(input: {
     async status(profileId) {
       const sessions = await runtime.listByProfile(profileId);
       const active = sessions.find((session) => session.status === "running" || session.status === "starting");
-      return active ? "running" : undefined;
+      if (!active) return undefined;
+
+      const live = await runtime.status(active.id);
+      if (!live) return undefined;
+      if (live.status === "running" || live.status === "starting") return "running";
+      if (live.status === "stopped") return "stopped";
+      if (live.status === "crashed") return "crashed";
+      if (live.status === "failed" || live.status === "timeout") return "failed";
+      return undefined;
     }
   };
   const profiles = createProfileApplicationService({

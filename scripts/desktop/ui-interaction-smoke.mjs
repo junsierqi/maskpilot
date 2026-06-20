@@ -53,10 +53,23 @@ expect(result.stoppedStartExists === true, "stopped profile must render Start");
 expect(result.stoppedStopExists === false, "stopped profile must not render Stop");
 expectRequest("POST", "http://maskpilot.test/v1/profiles/profile-1/stop");
 expectRequest("POST", "http://maskpilot.test/v1/profiles/profile-2/launch");
-expectRequest("PATCH", "http://maskpilot.test/v1/profiles/profile-2");
 expectRequest("POST", "http://maskpilot.test/v1/profiles/profile-2/diagnostics");
 expect(result.batchDisabledBeforeSelection === true, "batch Start must be disabled before checkbox selection");
 expect(result.batchDisabledAfterSelection === false, "batch Start must be enabled after checkbox selection");
+expect(result.profileCreateDisabled === true, "profile Create must be disabled until create form support exists");
+expect(result.profileEditDisabled === true, "profile Edit must be disabled until edit form support exists");
+expect(result.toolbarStartDisabledOnRunning === true, "toolbar Start must be disabled for a running selected profile");
+expect(result.toolbarStopDisabledOnRunning === false, "toolbar Stop must be enabled for a running selected profile");
+expect(result.toolbarStartDisabledOnStopped === false, "toolbar Start must be enabled for a stopped selected profile");
+expect(result.toolbarStopDisabledOnStopped === true, "toolbar Stop must be disabled for a stopped selected profile");
+expect(result.allButtonAudit.proxyCreateDisabled === true, "proxy Create must be disabled until proxy form support exists");
+expect(result.allButtonAudit.proxyCheckDisabled === true, "proxy Check must be disabled until Local API proxy port is wired");
+expect(result.allButtonAudit.storageImportDisabled === true, "storage Import must be disabled until storage action input support exists");
+expect(result.allButtonAudit.storageExportDisabled === true, "storage Export must be disabled until storage action input support exists");
+expect(result.allButtonAudit.storageClearDisabled === true, "storage Clear must be disabled until storage action input support exists");
+expect(result.allButtonAudit.settingsSaveDisabled === true, "settings Save must be disabled until runtime settings edit support exists");
+expect(result.allButtonAudit.diagnosticsExportDisabled === true, "diagnostics Export must be disabled until export support exists");
+expect(result.allButtonAudit.diagnosticsCompareDisabled === true, "diagnostics Compare must be disabled until compare support exists");
 
 if (failures.length > 0) {
   process.stderr.write([
@@ -195,15 +208,37 @@ async function bootstrap() {
         const stoppedStopExists = Boolean(query('[data-inline-row="profile-2"][data-inline-action="profile.stop"]'));
         const batchButton = query('[data-action="profile.batchStart"]');
         const batchDisabledBeforeSelection = Boolean(batchButton?.disabled);
+        const toolbarStartDisabledOnRunning = Boolean(query('[data-action="profile.start"]')?.disabled);
+        const toolbarStopDisabledOnRunning = Boolean(query('[data-action="profile.stop"]')?.disabled);
+
+        await click('button.profileName[data-row-id="profile-2"]');
+        const toolbarStartDisabledOnStopped = Boolean(query('[data-action="profile.start"]')?.disabled);
+        const toolbarStopDisabledOnStopped = Boolean(query('[data-action="profile.stop"]')?.disabled);
 
         await click('[data-inline-row="profile-1"][data-inline-action="profile.stop"]');
         await click('[data-inline-row="profile-2"][data-inline-action="profile.start"]');
-        await click('[data-inline-row="profile-2"][data-inline-action="profile.edit"]');
         await click('[data-inline-row="profile-2"][data-inline-action="profile.diagnose"]');
         await click('[data-profile-select="profile-2"]');
         const batchDisabledAfterSelection = Boolean(query('[data-action="profile.batchStart"]')?.disabled);
         await click('[data-action="profile.batchStart"]');
         await delay(150);
+        const profileCreateDisabled = Boolean(query('[data-action="profile.create"]')?.disabled);
+        const profileEditDisabled = Boolean(query('[data-inline-row="profile-2"][data-inline-action="profile.edit"]')?.disabled);
+        const disabledInView = async (viewId, selector) => {
+          await click('[data-view-target="' + viewId + '"]');
+          await delay(300);
+          return Boolean(query(selector)?.disabled);
+        };
+        const allButtonAudit = {
+          proxyCreateDisabled: await disabledInView("proxies", '[data-action="proxy.create"]'),
+          proxyCheckDisabled: Boolean(query('[data-action="proxy.check"]')?.disabled),
+          storageImportDisabled: await disabledInView("browserStorage", '[data-action="browserStorage.importCookies"]'),
+          storageExportDisabled: Boolean(query('[data-action="browserStorage.exportCookies"]')?.disabled),
+          storageClearDisabled: Boolean(query('[data-action="browserStorage.clear"]')?.disabled),
+          settingsSaveDisabled: await disabledInView("settings", '[data-action="settings.update"]'),
+          diagnosticsExportDisabled: await disabledInView("diagnostics", '[data-action="diagnostics.export"]'),
+          diagnosticsCompareDisabled: Boolean(query('[data-action="diagnostics.compare"]')?.disabled)
+        };
 
         return {
           runningStartExists,
@@ -212,6 +247,13 @@ async function bootstrap() {
           stoppedStopExists,
           batchDisabledBeforeSelection,
           batchDisabledAfterSelection,
+          profileCreateDisabled,
+          profileEditDisabled,
+          toolbarStartDisabledOnRunning,
+          toolbarStopDisabledOnRunning,
+          toolbarStartDisabledOnStopped,
+          toolbarStopDisabledOnStopped,
+          allButtonAudit,
           requests: window.__maskPilotRequests
         };
       })()
