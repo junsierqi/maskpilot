@@ -160,6 +160,27 @@ test("governance docs require user-task-model UI work", () => {
   }
 });
 
+test("governance docs require reference UI parity validation", () => {
+  const uiGovernanceDocs = [
+    ["AGENTS.md"],
+    ["CONTRIBUTING.md"],
+    ["docs", "engineering", "03-development-rules.md"],
+    ["docs", "engineering", "04-testing-and-acceptance.md"]
+  ];
+
+  for (const pathParts of uiGovernanceDocs) {
+    const relativePath = pathParts.join("/");
+    const content = readProjectFile(...pathParts);
+
+    assert.match(content, /reference UI parity inventory/i, `${relativePath} must require a reference UI parity inventory`);
+    assert.match(content, /storage workflows/i, `${relativePath} must include storage workflows in UI parity checks`);
+    assert.match(content, /fingerprint workflows/i, `${relativePath} must include fingerprint workflows in UI parity checks`);
+    assert.match(content, /representative shell/i, `${relativePath} must reject representative shell completion claims`);
+    assert.match(content, /screenshot similarity/i, `${relativePath} must reject screenshot-only similarity claims`);
+    assert.match(content, /unverified with a concrete reason/i, `${relativePath} must require omitted reference behavior to be marked unverified`);
+  }
+});
+
 test("governance docs reject mock-only real product path acceptance", () => {
   const governanceDocs = [
     ["AGENTS.md"],

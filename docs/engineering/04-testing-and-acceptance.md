@@ -201,6 +201,8 @@ Profile workspace acceptance must verify:
 
 Source checks, DOM presence, and visual presence are not enough for interactive Desktop UI acceptance. When a task changes an interactive control, validation must include a renderer interaction smoke, browser automation, or equivalent click-level interaction evidence.
 
+When Desktop UI work restores, matches, or uses a reference UI, acceptance must validate against a reference UI parity inventory. The inventory must cover screens, navigation, primary workflows, secondary workflows, forms, field groups, row actions, batch actions, empty states, disabled states, drawers, modals, storage workflows, fingerprint workflows, and critical visual structure. A representative shell, partial workflow, or screenshot similarity is not sufficient acceptance. Every omitted reference behavior must be explicitly recorded as unverified with a concrete reason.
+
 If an interactive Desktop UI control triggers real product behavior, acceptance must also validate the real product path when locally available. For Profile Start and Stop, this means exercising Desktop UI or Local API against Profile Core and Runtime Adapter instead of relying only on mocked renderer requests.
 
 If the task affects the running desktop product, acceptance must exercise the formal Desktop UI entry point, such as `desktop:electron` or the packaged desktop entry point. A hidden temporary Electron harness may support debugging, but it cannot replace the formal entry point for visible workflow acceptance.
@@ -317,6 +319,7 @@ Desktop UI work must show:
 - No hardcoded user-facing product text once localization infrastructure exists.
 - click-level interaction validation for changed interactive controls.
 - Relevant screenshots or manual inspection when visual behavior matters.
+- Reference UI parity inventory and parity validation when the task restores, matches, or uses a reference UI.
 
 ## Automation Acceptance Standard
 

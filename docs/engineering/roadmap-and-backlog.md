@@ -65,7 +65,7 @@ Related Commits:
 
 ### MP-001 Establish clean architecture documentation baseline
 
-Status: Done
+Status: In Progress
 
 Primary Module: Governance
 
@@ -4877,6 +4877,7 @@ Discoveries:
 
 - MP-072/D1: Desktop UI replacement is architecturally valid because the artifact continues to consume Automation API projections and Local API connection metadata only; it does not import Profile Core, Fingerprint Core, Browser Bridge, Browser Carriers, Runtime Adapter, or Persistence Infrastructure.
 - MP-072/D2: The MP-071 implementation was structurally swappable but still mixed renderer state, request loading, layout, and edit behavior in a single table-oriented surface, which made broad UI replacement possible but easy to under-deliver through small patches.
+- MP-072/D3: Maintainer feedback invalidated the completion claim because reference UI parity was not validated. Browser Storage and fingerprint workflows were under-covered even though the workspace shell, profile table, and bounded edit paths passed validation.
 
 Iterations:
 
@@ -4885,10 +4886,12 @@ Iterations:
 - MP-072/I3: Updated interaction smoke validation from the MP-071 detail-panel editor contract to the rebuilt profile drawer and asset drawer contract.
 - MP-072/I4: Added compact Browser Storage and Runtime Settings resource entry points in profile rows so bound resources remain visible and directly reachable from the user task model.
 - MP-072/I5: Adjusted profile table panel spacing after visual inspection showed the header area was too tight in the rebuilt workspace screenshot.
+- MP-072/I6: Reopened after maintainer feedback because the task must restore workflow parity, not only a representative workspace shell.
 
 Risks:
 
 - MP-072/R1: Full cookie row editing and Runtime Settings save workflows still require dedicated real product-path work before they can be claimed complete.
+- MP-072/R2: Fingerprint template management, Profile wizard fingerprint sections, and Browser Storage cookie snapshot workflows must be restored or explicitly marked unverified before MP-072 can close.
 
 Validation:
 
@@ -4916,3 +4919,67 @@ Related Architecture Docs:
 Related Commits:
 
 - `fix(desktop): rebuild workspace UI MP-072`
+
+### MP-073 Require reference UI parity governance
+
+Status: Done
+
+Primary Module: Governance
+
+Affected Modules:
+
+- Governance
+- Desktop UI
+
+Source:
+
+- Maintainer feedback showed that MP-072 was marked complete after restoring a workspace shell without proving full reference UI workflow parity.
+- Browser Storage and fingerprint workflows were under-covered by the MP-072 validation standard.
+
+Goal:
+
+Strengthen mandatory governance so future Desktop UI restoration or matching work cannot be accepted from a representative shell, partial workflow, or screenshot similarity.
+
+Acceptance:
+
+- MP-073/A1: Mandatory agent and contributor rules require a reference UI parity inventory before Desktop UI restoration or matching product code changes.
+- MP-073/A2: Development and acceptance rules require parity coverage for screens, navigation, workflows, forms, field groups, row actions, batch actions, empty states, disabled states, drawers, modals, storage workflows, fingerprint workflows, and critical visual structure.
+- MP-073/A3: Completion cannot be claimed from a representative shell, partial workflow, or screenshot similarity.
+- MP-073/A4: Omitted reference behavior must be recorded as unverified with a concrete reason.
+- MP-073/A5: Automated governance tests protect the new parity rule.
+
+Discoveries:
+
+- MP-073/D1: Existing UI governance required user task models and click-level validation, but did not explicitly require a parity inventory when a task restores or matches a reference UI.
+- MP-073/D2: The missing parity rule allowed tests to prove the current simplified UI rather than proving coverage against the intended UI workflow.
+
+Iterations:
+
+- MP-073/I1: Added reference UI parity inventory requirements to `AGENTS.md`, `CONTRIBUTING.md`, `docs/engineering/03-development-rules.md`, and `docs/engineering/04-testing-and-acceptance.md`.
+- MP-073/I2: Added an automated governance test that requires parity inventory coverage, storage workflow coverage, fingerprint workflow coverage, rejection of representative-shell completion claims, rejection of screenshot-only similarity claims, and explicit unverified records for omitted reference behavior.
+- MP-073/I3: Reopened MP-072 because maintainer feedback invalidated its completion claim.
+
+Risks:
+
+- MP-073/R1: The rule prevents false UI closeout, but MP-072 still needs product implementation work to restore the missing workflows.
+
+Validation:
+
+- MP-073/V1: Passed. Source-only governance validation: `node --test tests\backlog-closeout.test.mjs`.
+- MP-073/V2: Passed. Source-only and fixture-backed validation: `npm test`.
+
+Follow-up Tasks:
+
+- MP-072/F1: Complete the reference UI parity restoration for Desktop UI workflows before closing MP-072 again.
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `CONTRIBUTING.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `test(governance): require reference ui parity MP-073`
