@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 
 const timeoutMs = Number(process.env.MASKPILOT_DESKTOP_SMOKE_TIMEOUT_MS ?? 30000);
 const appData = process.env.MASKPILOT_APP_DATA ?? "runtime/desktop-smoke";
+const electronUserData = resolve(appData, "electron-user-data");
 const readyFile = resolve(appData, "desktop-ready.json");
 const phaseFile = resolve(appData, "desktop-phase.json");
 
@@ -21,6 +22,7 @@ if (preflight.status !== 0) {
 }
 
 await mkdir(dirname(readyFile), { recursive: true });
+await rm(electronUserData, { recursive: true, force: true });
 await rm(readyFile, { force: true });
 await rm(phaseFile, { force: true });
 
@@ -30,6 +32,7 @@ const child = spawn(isWindows ? "cmd.exe" : "npm", isWindows ? ["/d", "/s", "/c"
   env: {
     ...process.env,
     MASKPILOT_APP_DATA: appData,
+    MASKPILOT_ELECTRON_USER_DATA: electronUserData,
     MASKPILOT_DESKTOP_READY_FILE: readyFile,
     MASKPILOT_DESKTOP_PHASE_FILE: phaseFile
   },

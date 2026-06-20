@@ -130,21 +130,17 @@ test("desktop profile row runtime action is state driven", () => {
   assert.equal(css.includes('.icon-button[data-action-tone="runtime"]'), true);
 });
 
-test("desktop ui disables buttons without a real product path", () => {
+test("desktop ui enables only actions with bounded product paths", () => {
   const { model } = loadArtifactData();
-  const plannedActions = [
+  const activeActions = [
     "profile.create",
     "proxy.create",
-    "proxy.check",
-    "browserStorage.importCookies",
-    "browserStorage.exportCookies",
-    "browserStorage.clear",
-    "settings.update"
+    "proxy.check"
   ];
 
-  for (const actionId of plannedActions) {
+  for (const actionId of activeActions) {
     const action = model.actions.find((entry) => entry.id === actionId);
-    assert.equal(action?.status, "planned", `${actionId} must not render as active until its real product path is implemented`);
+    assert.equal(action?.status, "active", `${actionId} must render as active because its bounded Local API path exists`);
   }
 
   for (const actionId of ["profile.edit", "fingerprint.edit", "proxy.edit"]) {
@@ -153,9 +149,46 @@ test("desktop ui disables buttons without a real product path", () => {
     assert.equal(action?.method, "PATCH", `${actionId} must save through a bounded PATCH route`);
   }
 
+  const settingsUpdate = model.actions.find((entry) => entry.id === "settings.update");
+  const storageActions = ["browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"].map((actionId) => model.actions.find((entry) => entry.id === actionId));
+  for (const action of storageActions) {
+    assert.equal(action?.status, "planned", `${action?.id} must stay planned until a running Browser Storage runtime path is wired`);
+  }
+  assert.equal(settingsUpdate?.status, "planned", "settings.update must remain planned until runtime settings write support exists");
   assert.equal(appSource.includes('action.status !== "active"'), true);
   assert.equal(appSource.includes("data-action-status"), true);
   assert.equal(appSource.includes("disabled ? \"disabled\""), true);
+});
+
+test("desktop ui covers complete edit and management workflows", () => {
+  for (const requiredTerm of [
+    "renderProfileWizard",
+    "validationErrors",
+    "syncDrawerFieldsFromDom",
+    "findInvalidField",
+    "showInvalidField",
+    "options.silent && state.drawer.status === \"open\"",
+    "renderTemplateEditor",
+    "template-card-actions",
+    "renderDrawerCloseButton",
+    "renderStorageView",
+    "syncCookieRowsFromDom",
+    "storageActionBody",
+    "maybeCreateQuickProxy",
+    "maybeImportInitialCookies",
+    "fingerprintSchemaFromForm",
+    "validateAllWizardSteps",
+    "renderSettingsCard",
+    "renderOperationsView",
+    "data-cookie-profile-select",
+    "data-template-duplicate",
+    "data-profile-randomize",
+    "data-diagnostics-filter"
+  ]) {
+    assert.equal(appSource.includes(requiredTerm), true, `Desktop UI must include ${requiredTerm}`);
+  }
+  assert.equal(appSource.includes("novalidate"), true, "Profile wizard must route invalid submit through the renderer validation flow");
+  assert.equal(css.includes(".field-error"), true, "Profile wizard must provide visible field-level errors");
 });
 
 test("desktop profile rows carry bound resource projections", () => {
@@ -214,6 +247,14 @@ test("desktop profile actions use icon-only controls instead of placeholder glyp
   assert.equal(appSource.includes("stop: \"[]\""), false);
   assert.equal(appSource.includes("activity: \"~\""), false);
   assert.equal(css.includes(".icon-button svg"), true);
+});
+
+test("desktop drawer close controls use one component pattern", () => {
+  assert.equal(appSource.includes("renderDrawerCloseButton"), true, "Drawers must render close controls through one helper");
+  assert.equal(appSource.includes('class="icon-button drawer-close"'), true, "Drawer close controls must use the shared icon-button close component");
+  assert.equal(appSource.includes('icon("close")'), true, "Drawer close controls must use the same close icon");
+  assert.equal(appSource.includes('data-editor-close>Close</button>'), false, "Profile drawer must not use a separate text-only Close button");
+  assert.equal(appSource.includes(">x</button>"), false, "Asset drawer must not use a raw x text close control");
 });
 
 test("desktop ui artifact does not import product modules or own business logic", () => {

@@ -85,7 +85,8 @@ const service = createLocalAutomationService({
   },
   fingerprintPort: {
     list: () => app.fingerprints.list(),
-    update: (fingerprintId, input) => app.fingerprints.update(fingerprintId, sanitizeNamedUpdate(input))
+    create: (input) => app.fingerprints.create(input),
+    update: (fingerprintId, input) => app.fingerprints.update(fingerprintId, sanitizeFingerprintUpdate(input))
   },
   proxyPort: {
     list: () => app.proxies.list(),
@@ -203,11 +204,14 @@ async function routeProjection(pathname: string): Promise<unknown | undefined> {
   return undefined;
 }
 
-function sanitizeNamedUpdate(input: unknown): { readonly name?: string } {
+function sanitizeFingerprintUpdate(input: unknown): { readonly name?: string; readonly schema?: unknown } {
   const record = bodyRecord(input && typeof input === "object" && "fingerprint" in input
     ? (input as { readonly fingerprint?: unknown }).fingerprint
     : input);
-  return record.name === undefined ? {} : { name: String(record.name) };
+  return {
+    ...(record.name === undefined ? {} : { name: String(record.name) }),
+    ...(record.schema && typeof record.schema === "object" ? { schema: record.schema } : {})
+  };
 }
 
 function profileReferencePatch(input: {

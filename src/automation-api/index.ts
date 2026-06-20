@@ -303,6 +303,7 @@ export interface AutomationProfilePort {
 
 export interface AutomationFingerprintPort {
   readonly list: () => Promise<unknown>;
+  readonly create?: (input: unknown) => Promise<unknown>;
   readonly update: (fingerprintId: string, input: unknown) => Promise<unknown>;
 }
 
@@ -464,6 +465,18 @@ export function buildAutomationApiOperations(): readonly AutomationApiOperation[
       requestSchema: objectSchema({ profile: objectSchema({}) }),
       responseSchema: objectSchema({ profile: objectSchema({ id: stringSchema(), status: stringSchema() }) }),
       audit: auditPolicy("profile", "profile.update", ["references.proxyId"])
+    }),
+    operation({
+      id: "fingerprint.create",
+      surface: "management",
+      method: "POST",
+      path: `${AUTOMATION_API_NAMESPACE}/fingerprints`,
+      scopes: ["fingerprint:write"],
+      risk: "medium",
+      routeThrough: ["Fingerprint Core"],
+      requestSchema: objectSchema({ fingerprint: objectSchema({}) }),
+      responseSchema: objectSchema({ fingerprint: objectSchema({ id: stringSchema(), schemaVersion: numberSchema() }) }),
+      audit: auditPolicy("fingerprint", "fingerprint.create", [])
     }),
     operation({
       id: "fingerprint.update",
@@ -685,6 +698,7 @@ export function buildLocalManagementApiContract(): LocalManagementApiContract {
       managementEndpoint("POST", "/profiles/{profileId}/launch", "profiles", "profile.launch", ["management:write", "launch:run"], ["Profile Core", "Browser Bridge", "Runtime Adapter", "Diagnostics Center"], "launch", "profile.launch"),
       managementEndpoint("POST", "/profiles/{profileId}/stop", "profiles", "profile.stop", ["management:write", "launch:run"], ["Profile Core", "Runtime Adapter", "Diagnostics Center"], "launch", "profile.stop"),
       managementEndpoint("GET", "/fingerprints", "fingerprints", "fingerprint.list", ["management:read", "fingerprint:read"], ["Fingerprint Core"], "fingerprint", "fingerprint.list"),
+      managementEndpoint("POST", "/fingerprints", "fingerprints", "fingerprint.create", ["management:write", "fingerprint:write"], ["Fingerprint Core"], "fingerprint", "fingerprint.create"),
       managementEndpoint("PATCH", "/fingerprints/{fingerprintId}", "fingerprints", "fingerprint.update", ["management:write", "fingerprint:write"], ["Fingerprint Core"], "fingerprint", "fingerprint.update"),
       managementEndpoint("GET", "/fingerprint-templates", "fingerprintTemplates", "fingerprintTemplate.list", ["management:read", "fingerprint:read"], ["Fingerprint Core"], "fingerprint", "fingerprint_template.list"),
       managementEndpoint("GET", "/browser-storage/{browserStorageId}", "browserStorage", "browserStorage.read", ["management:read"], ["Browser Storage"], "storage", "browser_storage.read"),
@@ -1137,6 +1151,16 @@ function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRout
       requiredScopes: ["management:read", "fingerprint:read"],
       handle: async (options, _request, responseHeaders) => ok(200, responseHeaders, {
         fingerprints: await requirePort(options.fingerprintPort, "Fingerprint Core").list()
+      })
+    };
+  }
+
+  if (request.method === "POST" && request.path === `${AUTOMATION_API_NAMESPACE}/fingerprints`) {
+    return {
+      operationId: "fingerprint.create",
+      requiredScopes: ["management:write", "fingerprint:write"],
+      handle: async (options, requestInput, responseHeaders) => ok(201, responseHeaders, {
+        fingerprint: await requirePort(requirePort(options.fingerprintPort, "Fingerprint Core").create, "Fingerprint Core")(requestInput.body ?? {})
       })
     };
   }

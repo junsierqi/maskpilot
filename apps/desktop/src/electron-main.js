@@ -9,6 +9,11 @@ const currentDir = dirname(fileURLToPath(import.meta.url));
 let localApiProcess;
 let localApiConnection;
 
+const electronUserData = process.env.MASKPILOT_ELECTRON_USER_DATA;
+if (electronUserData) {
+  app.setPath("userData", resolve(electronUserData));
+}
+
 app.on("before-quit", () => {
   if (localApiProcess && !localApiProcess.killed) {
     localApiProcess.kill();

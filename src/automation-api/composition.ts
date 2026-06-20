@@ -15,6 +15,7 @@ import {
 } from "../diagnostics-center/index.js";
 import {
   createFingerprint,
+  createFingerprintRecord,
   updateFingerprintRecord,
   type Fingerprint,
   type FingerprintRepository
@@ -59,7 +60,8 @@ export interface MaskPilotApplication {
   readonly proxies: ProxyManagementService;
   readonly fingerprints: {
     readonly list: () => Promise<readonly Fingerprint[]>;
-    readonly update: (fingerprintId: string, input: { readonly name?: string }) => Promise<Fingerprint>;
+    readonly create: (input: unknown) => Promise<Fingerprint>;
+    readonly update: (fingerprintId: string, input: unknown) => Promise<Fingerprint>;
   };
   readonly diagnostics: DiagnosticsRunner;
   readonly runtime: RuntimeExecutionBridge;
@@ -288,7 +290,8 @@ export function createMaskPilotApplication(input: {
     proxies,
     fingerprints: {
       list: () => listFingerprints(fingerprintsRepository),
-      update: (fingerprintId, update) => updateFingerprintRecord(fingerprintsRepository, fingerprintId, update)
+      create: (input) => createFingerprintRecord(fingerprintsRepository, normalizeFingerprintCreate(input)),
+      update: (fingerprintId, update) => updateFingerprintRecord(fingerprintsRepository, fingerprintId, normalizeFingerprintUpdate(update))
     },
     diagnostics,
     runtime,
@@ -376,6 +379,32 @@ function createInMemoryFingerprintRepository(): FingerprintRepository {
       return Array.from(fingerprints.values());
     }
   } as FingerprintRepository & { readonly list: () => Promise<readonly Fingerprint[]> };
+}
+
+function normalizeFingerprintCreate(input: unknown) {
+  const record = input && typeof input === "object" && "fingerprint" in input
+    ? (input as { readonly fingerprint?: unknown }).fingerprint
+    : input;
+  const body = record && typeof record === "object" ? record as Record<string, unknown> : {};
+  return {
+    id: body.id === undefined ? `fingerprint-${Date.now()}` : String(body.id),
+    name: body.name === undefined ? "New Fingerprint" : String(body.name),
+    schema: body.schema && typeof body.schema === "object" ? body.schema as Parameters<typeof createFingerprintRecord>[1]["schema"] : undefined,
+    templateId: body.templateId === undefined ? undefined : String(body.templateId),
+    status: "ready" as const
+  };
+}
+
+function normalizeFingerprintUpdate(input: unknown) {
+  const record = input && typeof input === "object" && "fingerprint" in input
+    ? (input as { readonly fingerprint?: unknown }).fingerprint
+    : input;
+  const body = record && typeof record === "object" ? record as Record<string, unknown> : {};
+  return {
+    ...(body.name === undefined ? {} : { name: String(body.name) }),
+    ...(body.schema && typeof body.schema === "object" ? { schema: body.schema as Parameters<typeof updateFingerprintRecord>[2]["schema"] } : {}),
+    ...(body.templateId === undefined ? {} : { templateId: String(body.templateId) })
+  };
 }
 
 function createInMemoryRuntimeSettingsRepository(): RuntimeSettingsRepository {

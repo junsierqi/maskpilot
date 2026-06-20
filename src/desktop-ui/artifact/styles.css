@@ -222,6 +222,16 @@ input.attention, select.attention, textarea.attention {
   border-color: var(--danger);
   box-shadow: 0 0 0 3px rgba(180, 35, 24, 0.14);
 }
+.field-invalid input,
+.field-invalid select,
+.field-invalid textarea {
+  border-color: var(--danger);
+}
+.field-error {
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 700;
+}
 #api-url { width: min(250px, 28vw); }
 #api-token { width: min(210px, 22vw); }
 .search { width: min(320px, 100%); }
@@ -257,7 +267,7 @@ input.attention, select.attention, textarea.attention {
   place-items: center;
   margin-right: 7px;
 }
-.button:disabled { cursor: wait; opacity: 0.58; }
+.button:disabled { cursor: not-allowed; opacity: 0.58; }
 .button.primary { color: #fff; border-color: var(--primary); background: var(--primary); }
 .button.primary:hover { background: var(--primary-2); }
 .button.secondary { color: var(--text); border-color: var(--line-strong); background: var(--surface); }
@@ -726,12 +736,26 @@ tr:hover td {
 
 .template-list { display: grid; gap: 10px; }
 .template-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
   border: 1px solid var(--line);
   border-radius: 10px;
   padding: 12px;
   background: #fff;
-  cursor: pointer;
   box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
+}
+.template-main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  justify-items: start;
+  text-align: left;
+}
+.template-card-actions {
+  display: inline-flex;
+  gap: 8px;
 }
 .template-card.active {
   border-color: rgba(27, 111, 104, 0.45);

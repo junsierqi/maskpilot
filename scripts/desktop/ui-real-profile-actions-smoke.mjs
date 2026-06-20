@@ -9,6 +9,7 @@ import { fileURLToPath } from "node:url";
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const runtimeDir = resolve(repoRoot, "runtime", "desktop-real-profile-actions-smoke");
 const appData = join(runtimeDir, "app-data");
+const electronUserData = join(runtimeDir, "electron-user-data");
 const readyFile = join(runtimeDir, "desktop-ready.json");
 const phaseFile = join(runtimeDir, "desktop-phase.json");
 const timeoutMs = Number(process.env.MASKPILOT_DESKTOP_REAL_ACTIONS_TIMEOUT_MS ?? 90000);
@@ -36,6 +37,7 @@ const electron = spawn(electronPath, [`--remote-debugging-port=${debugPort}`, "a
   env: {
     ...process.env,
     MASKPILOT_APP_DATA: appData,
+    MASKPILOT_ELECTRON_USER_DATA: electronUserData,
     MASKPILOT_DESKTOP_READY_FILE: readyFile,
     MASKPILOT_DESKTOP_PHASE_FILE: phaseFile
   },
@@ -94,6 +96,44 @@ try {
   const editedUi = await readProfileUiState(debugPort);
   expect(editedProfile?.name === "Research Desktop Edited", "Local API must persist the formal UI Profile Edit name change");
   expect(editedUi.row.includes("Research Desktop Edited"), "formal Desktop UI must render the edited profile name");
+
+  await evaluate(debugPort, `document.querySelector('[data-action="profile.create"]').click(); true`);
+  await waitFor(() => evaluateBoolean(
+    debugPort,
+    `Boolean(document.querySelector('#profile-drawer.open [data-editor-kind="profile"] input[name="name"]'))`
+  ), "Profile Create wizard in formal Desktop UI", 10000);
+  await evaluate(debugPort, `
+    document.querySelector('#profile-drawer.open [data-editor-save]').click();
+    true
+  `);
+  await waitFor(() => evaluateBoolean(
+    debugPort,
+    `document.querySelector('#profile-drawer.open [name="name"]')?.getAttribute("aria-invalid") === "true"`
+  ), "Profile Create required-name feedback in formal Desktop UI", 10000);
+  const createValidationUi = await evaluateJson(debugPort, `({
+    accountStep: Boolean(document.querySelector('#profile-drawer.open [data-pane="account"].active')),
+    nameInvalid: document.querySelector('#profile-drawer.open [name="name"]')?.getAttribute("aria-invalid") === "true",
+    errorVisible: Boolean(document.querySelector('#profile-name-error')?.textContent.trim())
+  })`);
+  expect(createValidationUi.accountStep === true, "formal Profile Create empty submit must stay on the Account step");
+  expect(createValidationUi.nameInvalid === true, "formal Profile Create empty submit must mark Profile Name invalid");
+  expect(createValidationUi.errorVisible === true, "formal Profile Create empty submit must show a Profile Name error");
+
+  await insertText(debugPort, '#profile-drawer.open [name="name"]', "Formal Created Profile");
+  await delay(1300);
+  const createInputUi = await evaluateJson(debugPort, `({
+    value: document.querySelector('#profile-drawer.open [name="name"]')?.value || "",
+    active: document.activeElement === document.querySelector('#profile-drawer.open [name="name"]')
+  })`);
+  expect(createInputUi.value === "Formal Created Profile", "formal Profile Create must preserve real keyboard input across status polling");
+  expect(createInputUi.active === true, "formal Profile Create input must remain focused across status polling");
+  await evaluate(debugPort, `document.querySelector('#profile-drawer.open [data-editor-save]').click(); true`);
+  await waitFor(async () => {
+    const profiles = await readProfiles(connection);
+    return profiles.some((profile) => profile.name === "Formal Created Profile");
+  }, "Local API profile create after formal UI Profile Create save", 10000);
+  const createdProfiles = await readProfiles(connection);
+  expect(createdProfiles.some((profile) => profile.name === "Formal Created Profile"), "Local API must persist formal UI Profile Create");
 
   await evaluate(debugPort, `document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]').click(); true`);
   await waitFor(() => evaluateBoolean(
@@ -156,6 +196,35 @@ try {
   expect(resourceNavigation.view === "fingerprints", "fingerprint resource action must navigate to the fingerprint view");
   expect(resourceNavigation.selection === "fingerprint-1", "fingerprint resource action must select the bound fingerprint");
 
+  const fingerprintControls = await evaluateJson(debugPort, `({
+    cardEdit: Boolean(document.querySelector('[data-template-list] [data-inline-action="fingerprint.edit"]')),
+    cardDuplicate: Boolean(document.querySelector('[data-template-list] [data-template-duplicate]'))
+  })`);
+  expect(fingerprintControls.cardEdit === true, "formal Fingerprints view must expose per-card Edit controls");
+  expect(fingerprintControls.cardDuplicate === true, "formal Fingerprints view must expose per-card Duplicate controls");
+
+  await evaluate(debugPort, `document.querySelector('[data-template-create]').click(); true`);
+  await waitFor(() => evaluateBoolean(
+    debugPort,
+    `Boolean(document.querySelector('#asset-drawer.open [data-editor-kind="fingerprint"] input[name="name"]'))`
+  ), "Fingerprint New Template drawer in formal Desktop UI", 10000);
+  await insertText(debugPort, '#asset-drawer.open [name="name"]', "Formal Created Fingerprint");
+  await evaluate(debugPort, `
+    const assetName = document.querySelector('#asset-drawer.open [name="assetName"]');
+    if (assetName) {
+      assetName.value = "Formal Created Fingerprint";
+      assetName.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    document.querySelector('#asset-drawer.open [data-editor-save]').click();
+    true
+  `);
+  await waitFor(async () => {
+    const fingerprints = await readFingerprints(connection);
+    return fingerprints.some((fingerprint) => fingerprint.name === "Formal Created Fingerprint");
+  }, "Local API fingerprint create after formal UI New Template save", 10000);
+  const createdFingerprints = await readFingerprints(connection);
+  expect(createdFingerprints.some((fingerprint) => fingerprint.name === "Formal Created Fingerprint"), "Local API must persist formal UI Fingerprint New Template");
+
   if (failures.length > 0) {
     fail("Desktop UI formal real profile actions smoke failed.", {
       failures,
@@ -168,7 +237,9 @@ try {
       closedUi,
       stoppedStatus,
       stoppedUi,
-      resourceNavigation
+      resourceNavigation,
+      fingerprintControls,
+      createdFingerprints
     });
   }
 
@@ -204,11 +275,24 @@ async function readRuntimeStatus(connection) {
 }
 
 async function readProfile(connection) {
+  const profiles = await readProfiles(connection);
+  return profiles.find((profile) => profile.id === profileId);
+}
+
+async function readProfiles(connection) {
   const response = await fetch(`${connection.url}/v1/profiles`, {
     headers: { "X-MaskPilot-Token": connection.token }
   });
   const payload = await response.json();
-  return payload.profiles?.find((profile) => profile.id === profileId);
+  return payload.profiles ?? payload.items ?? [];
+}
+
+async function readFingerprints(connection) {
+  const response = await fetch(`${connection.url}/v1/fingerprints`, {
+    headers: { "X-MaskPilot-Token": connection.token }
+  });
+  const payload = await response.json();
+  return payload.fingerprints ?? payload.items ?? [];
 }
 
 async function evaluateBoolean(debugPort, expression) {
@@ -234,6 +318,64 @@ async function evaluate(debugPort, expression) {
     }
 
     return result.result.result.value;
+  } finally {
+    cdp.close();
+  }
+}
+
+async function insertText(debugPort, selector, text) {
+  const cdp = await connectRenderer(debugPort);
+  try {
+    await cdp.send("Runtime.enable");
+    const focusResult = await cdp.send("Runtime.evaluate", {
+      expression: `
+        JSON.stringify((() => {
+          const input = document.querySelector(${JSON.stringify(selector)});
+          if (!input) throw new Error(${JSON.stringify(`Missing input selector: ${selector}`)});
+          const rect = input.getBoundingClientRect();
+          return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        })())
+      `,
+      awaitPromise: true,
+      returnByValue: true
+    });
+    const pointJson = focusResult.result?.result?.value ?? focusResult.result?.value;
+    if (!pointJson) {
+      throw new Error(`Could not read input coordinates from CDP response: ${JSON.stringify(focusResult)}`);
+    }
+    const point = JSON.parse(pointJson);
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y, button: "none" });
+    await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 });
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
+    await cdp.send("Runtime.evaluate", {
+      expression: `
+        (() => {
+          const input = document.querySelector(${JSON.stringify(selector)});
+          input.value = "";
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+          return true;
+        })()
+      `,
+      awaitPromise: true,
+      returnByValue: true
+    });
+    for (const char of text) {
+      await cdp.send("Input.dispatchKeyEvent", {
+        type: "char",
+        text: char,
+        unmodifiedText: char
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const valueResult = await cdp.send("Runtime.evaluate", {
+      expression: `document.querySelector(${JSON.stringify(selector)})?.value || ""`,
+      awaitPromise: true,
+      returnByValue: true
+    });
+    const typedValue = valueResult.result?.result?.value ?? valueResult.result?.value;
+    if (typedValue !== text) {
+      throw new Error(`Keyboard text input failed: expected ${text}, got ${typedValue}`);
+    }
   } finally {
     cdp.close();
   }

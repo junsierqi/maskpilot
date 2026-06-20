@@ -11,6 +11,7 @@
     settings: iconSvg("M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Zm0-5v3m0 12v3M3 12h3m12 0h3M5 5l2 2m10 10 2 2M19 5l-2 2M7 17l-2 2"),
     logs: iconSvg("M6 4h12v16H6zM9 8h6M9 12h6M9 16h4"),
     audit: iconSvg("M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6l7-3Zm-3 9 2 2 4-5"),
+    close: iconSvg("M6 6l12 12M18 6 6 18"),
     plus: iconSvg("M12 5v14M5 12h14"),
     edit: iconSvg("M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4"),
     play: iconSvg("M8 5v14l11-7-11-7Z"),
@@ -25,6 +26,89 @@
     refresh: iconSvg("M20 6v6h-6M4 18v-6h6M18 11a6 6 0 0 0-10-4L4 11m2 2a6 6 0 0 0 10 4l4-4")
   };
 
+  const fingerprintSections = [
+    { id: "identity", index: "01", title: "Identity", hint: "UA, CH", tone: "identity", fields: ["userAgent", "clientHintsPlatform", "clientHintsPlatformVersion", "clientHintsArchitecture", "clientHintsBitness", "clientHintsMobile", "clientHintsBrands"] },
+    { id: "locale", index: "02", title: "Locale", hint: "Language, geo", tone: "locale", fields: ["timezone", "language", "browserUiLocale", "geolocationPermission", "geolocationAccuracy", "geolocationLatitude", "geolocationLongitude", "geolocationOrigins"] },
+    { id: "network", index: "03", title: "Network & WebRTC", hint: "WebRTC, relay", tone: "network", fields: ["webrtc", "webrtcRelayMode", "webrtcRelayUrls", "webrtcRelayUsername", "webrtcRelayCredential", "webrtcRelayTransport", "certificateErrorPolicy", "portGuard", "portGuardAllowlist", "profileStartupArgs"] },
+    { id: "display", index: "04", title: "Display & Hardware", hint: "Screen, fonts", tone: "display", fields: ["screen", "cpuCores", "memoryGb", "fonts", "fontCandidatesCustom", "clientRectsNoise"] },
+    { id: "graphics", index: "05", title: "Graphics & Audio", hint: "Canvas, WebGL", tone: "graphics", fields: ["canvasNoise", "audioNoise", "webglExpectedExtensions", "webgpuMode", "webgpuExpectedFeatures", "webglExpectedParameters", "webglExpectedShaderPrecision", "webgpuExpectedLimits"] },
+    { id: "privacy", index: "06", title: "Media & Privacy", hint: "Devices, APIs", tone: "privacy", fields: ["doNotTrack", "speechOverride", "permissionCamera", "permissionMicrophone", "permissionNotifications", "permissionClipboardRead", "permissionClipboardWrite", "mediaDevicesMode", "highSignalApisPolicy", "pluginsPolicy", "permissionOrigins", "speechVoices", "mediaDevicesDevices"] }
+  ];
+
+  const templateSections = [
+    { title: "Overview", fields: ["assetName", "assetOs", "assetOsVersion", "assetBrowserMajor"] },
+    { title: "Browser & Locale", fields: ["userAgent", "clientHintsPlatform", "clientHintsPlatformVersion", "clientHintsArchitecture", "clientHintsBitness", "clientHintsMobile", "clientHintsBrands", "assetLanguage", "assetLanguages", "assetTimezone"] },
+    { title: "Screen & Hardware", fields: ["screen", "assetDeviceScale", "cpuCores", "memoryGb"] },
+    { title: "Graphics", fields: ["assetWebglVendor", "assetWebglRenderer", "webglExpectedExtensions", "webglExpectedParameters", "webglExpectedShaderPrecision", "canvasNoise", "clientRectsNoise", "webgpuMode", "webgpuExpectedFeatures", "webgpuExpectedLimits"] },
+    { title: "Media & Privacy", fields: ["audioNoise", "fonts", "speechOverride", "speechVoices", "webrtc", "doNotTrack", "portGuard", "assetGeolocation"] }
+  ];
+
+  const fieldLabels = {
+    assetName: "Name",
+    assetOs: "OS",
+    assetOsVersion: "OS Version",
+    assetBrowserMajor: "Browser Major",
+    assetLanguage: "Language",
+    assetLanguages: "Languages",
+    assetTimezone: "Timezone",
+    assetDeviceScale: "Device Scale",
+    assetWebglVendor: "WebGL Vendor",
+    assetWebglRenderer: "WebGL Renderer",
+    assetGeolocation: "Geolocation",
+    userAgent: "User-Agent",
+    clientHintsPlatform: "CH Platform",
+    clientHintsPlatformVersion: "CH Platform Version",
+    clientHintsArchitecture: "CH Architecture",
+    clientHintsBitness: "CH Bitness",
+    clientHintsMobile: "CH Mobile",
+    clientHintsBrands: "CH Brands JSON",
+    timezone: "Timezone",
+    language: "Language",
+    browserUiLocale: "Browser UI Locale",
+    geolocationPermission: "Geolocation",
+    geolocationAccuracy: "Accuracy",
+    geolocationLatitude: "Latitude",
+    geolocationLongitude: "Longitude",
+    geolocationOrigins: "Permission Origins",
+    webrtc: "WebRTC",
+    webrtcRelayMode: "Relay Mode",
+    webrtcRelayUrls: "TURN / STUN URLs",
+    webrtcRelayUsername: "Relay Username",
+    webrtcRelayCredential: "Relay Credential",
+    webrtcRelayTransport: "Relay Transport",
+    certificateErrorPolicy: "Certificate Errors",
+    profileStartupArgs: "Profile Startup Args",
+    portGuard: "Port Guard",
+    portGuardAllowlist: "Port Guard Allowlist",
+    screen: "Screen",
+    cpuCores: "CPU Cores",
+    memoryGb: "Memory GB",
+    fonts: "Fonts",
+    fontCandidatesCustom: "Custom Fonts",
+    clientRectsNoise: "ClientRects Noise",
+    canvasNoise: "Canvas Noise",
+    audioNoise: "Audio Noise",
+    webglExpectedExtensions: "WebGL Extensions",
+    webglExpectedParameters: "WebGL Parameters JSON",
+    webglExpectedShaderPrecision: "WebGL Shader Precision JSON",
+    webgpuMode: "WebGPU Mode",
+    webgpuExpectedFeatures: "WebGPU Features",
+    webgpuExpectedLimits: "WebGPU Limits JSON",
+    doNotTrack: "DNT",
+    speechOverride: "Speech Override",
+    speechVoices: "Speech Voices JSON",
+    permissionCamera: "Camera",
+    permissionMicrophone: "Microphone",
+    permissionNotifications: "Notifications",
+    permissionClipboardRead: "Clipboard Read",
+    permissionClipboardWrite: "Clipboard Write",
+    permissionOrigins: "Shared Permission Origins",
+    mediaDevicesMode: "Media Devices",
+    mediaDevicesDevices: "Media Devices JSON",
+    highSignalApisPolicy: "High-Signal APIs",
+    pluginsPolicy: "Plugins / PDF"
+  };
+
   const state = {
     locale: model.defaultLocale,
     activeView: "profiles",
@@ -37,7 +121,17 @@
       { status: "idle", rows: model.sampleRows[view.id] ?? [], errorKey: "" }
     ])),
     actionState: { status: "idle", messageKey: "" },
-    drawer: { status: "closed", kind: "", rowId: "", sourceProfileId: "", fields: {} }
+    drawer: { status: "closed", kind: "", rowId: "", sourceProfileId: "", fields: {} },
+    wizardStep: "account",
+    selectedTemplateId: "fingerprint-1",
+    selectedCookieMode: "clean",
+    activeCookieProfileId: "",
+    dirtyEditor: false,
+    lastFocusedInvalid: "",
+    validationErrors: {},
+    cookieRows: [
+      { name: "session", value: "masked", domain: "example.test", path: "/", expires: "session", flags: "HttpOnly" }
+    ]
   };
 
   function t(key) {
@@ -179,10 +273,83 @@
 
   function renderViewBody(view, viewState) {
     if (view.id === "profiles") return renderProfilesView(viewState.rows);
+    if (view.id === "fingerprints") return renderFingerprintsView(view, viewState.rows);
     if (view.id === "browserStorage") return renderStorageView(view, viewState.rows);
     if (view.id === "settings") return renderSettingsView(view, viewState.rows);
     if (view.id === "diagnostics") return renderDiagnosticsView(view, viewState.rows);
+    if (view.id === "logs" || view.id === "audit") return renderOperationsView(view, viewState.rows);
     return renderResourceView(view, viewState.rows);
+  }
+
+  function renderFingerprintsView(view, rows) {
+    const selected = rows.find((row) => row.id === state.selectedId) ?? rows[0] ?? model.sampleRows.fingerprints[0];
+    state.selectedTemplateId = selected?.id || state.selectedTemplateId;
+    return `
+      <div class="split equal">
+        <section class="panel">
+          <div class="table-toolbar">
+            <div>
+              <h3>Templates</h3>
+              <div class="cell-sub">Create, edit, duplicate and inspect fingerprint templates here.</div>
+            </div>
+            <button class="button primary" type="button" data-template-create>${icon("plus")}<span>New Template</span></button>
+          </div>
+          <div class="template-list" data-template-list>
+            ${rows.length ? rows.map((row) => renderTemplateCard(row, row.id === state.selectedTemplateId)).join("") : `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`}
+          </div>
+        </section>
+        <section class="panel">
+          <div class="table-toolbar">
+            <div>
+              <h3>${escapeHtml(selected?.name || "Template Detail")}</h3>
+              <div class="cell-sub">Editing templates does not mutate existing Profile snapshots automatically.</div>
+            </div>
+            <div class="actions">
+              <button class="button secondary" type="button" data-template-duplicate="${escapeHtml(selected?.id || "")}">${icon("compare")}<span>Duplicate</span></button>
+              <button class="button primary" type="button" data-inline-action="fingerprint.edit" data-inline-row="${escapeHtml(selected?.id || "")}">${icon("edit")}<span>Edit</span></button>
+            </div>
+          </div>
+          ${selected ? renderTemplateDetail(selected) : `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`}
+        </section>
+      </div>
+    `;
+  }
+
+  function renderTemplateCard(row, selected) {
+    return `
+      <div class="template-card ${selected ? "active" : ""}" data-row-id="${escapeHtml(row.id)}" data-template-select="${escapeHtml(row.id)}" aria-pressed="${String(selected)}">
+        <button class="link-button template-main" type="button" data-template-select="${escapeHtml(row.id)}">
+          <span class="cell-title">${escapeHtml(row.name)}</span>
+          <span class="cell-sub">${escapeHtml(row.os || row.detailText || "Windows")} · ${escapeHtml(row.language || "en-US")} · ${escapeHtml(row.timezone || "America/Denver")}</span>
+          <span class="cell-sub">${escapeHtml(row.fingerprintName || row.id)}</span>
+        </button>
+        <div class="template-card-actions">
+          <button class="icon-button" type="button" data-template-duplicate="${escapeHtml(row.id)}" aria-label="${escapeHtml(t("ui.actions.fingerprint.duplicate"))}" title="${escapeHtml(t("ui.actions.fingerprint.duplicate"))}">${icon("compare")}</button>
+          <button class="icon-button" type="button" data-inline-action="fingerprint.edit" data-inline-row="${escapeHtml(row.id)}" aria-label="${escapeHtml(t("ui.actions.fingerprint.edit"))}" title="${escapeHtml(t("ui.actions.fingerprint.edit"))}">${icon("edit")}</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderTemplateDetail(row) {
+    return `
+      <div id="template-detail">
+        <div class="metrics">
+          <div class="metric"><span>OS</span><strong>${escapeHtml(row.os || "Windows")}</strong></div>
+          <div class="metric"><span>Browser</span><strong>${escapeHtml(row.browser || row.name)}</strong></div>
+          <div class="metric"><span>Locale</span><strong>${escapeHtml(row.language || "en-US")}</strong></div>
+          <div class="metric"><span>Screen</span><strong>${escapeHtml(row.screen || "1920x1080")}</strong></div>
+        </div>
+        <div class="form-grid">
+          <div><div class="cell-title">Hardware</div><div class="cell-sub">${escapeHtml(row.cpu || "8")} cores · ${escapeHtml(row.memory || "16")} GB</div></div>
+          <div><div class="cell-title">WebRTC</div><div class="cell-sub">${escapeHtml(row.webrtc || "Disable non-proxied UDP")}</div></div>
+          <div><div class="cell-title">Canvas</div><div class="cell-sub">${escapeHtml(row.canvas || "stable")}</div></div>
+          <div><div class="cell-title">Audio</div><div class="cell-sub">${escapeHtml(row.audio || "native")}</div></div>
+          <div><div class="cell-title">Fonts</div><div class="cell-sub">${escapeHtml(row.fonts || "Arial, Calibri, Segoe UI")}</div></div>
+          <div class="span-2"><div class="cell-title">WebGL</div><div class="cell-sub">${escapeHtml(row.webgl || "Google Inc. / ANGLE")}</div></div>
+        </div>
+      </div>
+    `;
   }
 
   function renderProfilesView(rows) {
@@ -319,66 +486,191 @@
   }
 
   function renderStorageView(view, rows) {
+    const profiles = getViewState("profiles").rows;
+    const selectedProfile = profiles.find((row) => row.id === state.activeCookieProfileId) ?? profiles.find((row) => row.id === state.selectedId) ?? profiles[0];
+    const activeStorage = rows.find((row) => row.id === selectedProfile?.browserStorageId) ?? rows[0];
+    state.activeCookieProfileId = selectedProfile?.id || state.activeCookieProfileId;
+    const storageUnavailable = escapeHtml(t("ui.actions.browserStorage.runtimeUnavailable"));
     return `
-      <div class="workspace-grid">
-        <section class="panel">
-          <div class="panel-header">
+      <section class="panel">
+        <div class="table-toolbar">
+          <div>
             <h3>${escapeHtml(t("ui.workspace.cookieManager"))}</h3>
-            <div class="actions">${view.actions.map((actionId) => renderActionButton(actionId)).join("")}</div>
+            <div class="cell-sub">Cookies live inside the selected Profile. Sets here are profile-local snapshots, not global assets.</div>
           </div>
-          <div class="cookie-summary">
-            <div><strong>${rows.length}</strong><span>${escapeHtml(t("ui.views.browserStorage"))}</span></div>
-            <div><strong>${rows.filter((row) => row.statusKey === "ui.status.ready").length}</strong><span>${escapeHtml(t("ui.status.ready"))}</span></div>
+        </div>
+        <div class="cookie-toolbar">
+          <label>Profile<select id="cookie-profile-select" data-cookie-profile-select>
+            ${profiles.map((profile) => `<option value="${escapeHtml(profile.id)}" ${profile.id === selectedProfile?.id ? "selected" : ""}>${escapeHtml(profile.name)}</option>`).join("")}
+          </select></label>
+          <div class="snapshot-controls">
+            <label>Profile Cookie Snapshot<select id="cookie-set-select" data-cookie-set-select>
+              <option value="${escapeHtml(activeStorage?.id || "storage-1")}">${escapeHtml(activeStorage?.name || "Current browser cookies")} · ${state.cookieRows.length} cookies</option>
+            </select></label>
+            <label><span class="sr-only">Snapshot name</span><input id="cookie-set-name" value="${escapeHtml(activeStorage?.name || "Profile Cookies")}" placeholder="Snapshot name"></label>
+            <button id="rename-cookie-set" class="button primary" type="button" data-cookie-action="rename">Save Name</button>
           </div>
-          <div class="cookie-scroll">
-            <div class="cookie-grid">
-              <div class="table-head cookie-cols">
-                <span>${escapeHtml(t("ui.table.name"))}</span><span>${escapeHtml(t("ui.panel.detail"))}</span><span>${escapeHtml(t("ui.table.status"))}</span><span>${escapeHtml(t("ui.table.updated"))}</span><span>${escapeHtml(t("ui.profile.column.actions"))}</span><span></span><span></span>
-              </div>
-              ${rows.map((row) => `
-                <div class="cookie-row cookie-cols" data-row-id="${escapeHtml(row.id)}" aria-pressed="${String(row.id === state.selectedId)}">
-                  <button class="link-button cell-title" type="button" data-row-id="${escapeHtml(row.id)}">${escapeHtml(row.name)}</button>
-                  <span class="cell-sub">${escapeHtml(row.detailText || t(row.detailKey))}</span>
-                  ${renderStatusPill(row.statusKey)}
-                  <span>${escapeHtml(row.updatedAt)}</span>
-                  <span class="actions"><button class="icon-button" type="button" data-inline-action="browserStorage.view" data-inline-row="${escapeHtml(row.id)}" aria-label="${escapeHtml(t("ui.actions.resource.storage"))}">${icon("storage")}</button></span>
-                  <span></span><span></span>
-                </div>
-              `).join("")}
+          <div class="cookie-actions">
+            <button id="new-cookie-set" class="button secondary" type="button" data-cookie-action="new">New Cookie Snapshot</button>
+            ${renderStorageRuntimeButton("browserStorage.clear", activeStorage, "button danger")}
+          </div>
+        </div>
+        <p id="storage-runtime-note" class="status-line-inline" data-storage-runtime-note>${storageUnavailable}</p>
+        <div id="cookie-profile-summary" class="cookie-summary">
+          <div class="cookie-context-main">
+            <div class="cell-title">${escapeHtml(selectedProfile?.name || t("ui.app.noSelection"))}</div>
+            <div class="cell-sub">${escapeHtml(selectedProfile?.id || "")} · ${state.cookieRows.length} cookie row(s) · storage isolated by user-data-dir</div>
+          </div>
+          <div class="cookie-context-actions">
+            <label><span class="sr-only">Search cookie rows</span><input id="cookie-search" data-cookie-search placeholder="Search cookies"></label>
+            <label><span class="sr-only">Cookie transfer format</span><select id="cookie-buffer-format" data-cookie-buffer-format>
+              <option value="json">Chrome JSON</option>
+              <option value="netscape">Netscape jar</option>
+              <option value="set-cookie">Set-Cookie</option>
+            </select></label>
+            ${renderStorageRuntimeButton("browserStorage.importCookies", activeStorage, "button secondary")}
+            ${renderStorageRuntimeButton("browserStorage.exportCookies", activeStorage, "button secondary")}
+            <button class="button secondary" type="button" data-cookie-action="deleteSnapshot">Delete Snapshot</button>
+          </div>
+        </div>
+        <div class="table-toolbar">
+          <div>
+            <h3>Cookie Rows</h3>
+            <div class="cell-sub">Edit cookies inside the active snapshot.</div>
+          </div>
+        </div>
+        <div class="cookie-scroll">
+          <div class="cookie-grid">
+            <div class="table-head cookie-cols">
+              <span>Name</span><span>Value</span><span>Domain / URL</span><span>Path</span><span>Expires</span><span>Flags</span><span>Actions</span>
+            </div>
+            <div id="cookie-row-list" class="table">
+              ${state.cookieRows.map(renderCookieRow).join("")}
             </div>
           </div>
-        </section>
-        <aside class="side-stack">
-          ${renderSelectionPanel("browserStorage", rows.find((row) => row.id === state.selectedId))}
-          ${renderPollPanel()}
-        </aside>
+        </div>
+        <div class="table-footer">
+          <button id="add-cookie-row" class="button secondary" type="button" data-cookie-action="add">Add Cookie</button>
+          <button id="revert-cookie-edits" class="button secondary" type="button" data-cookie-action="revert">Revert</button>
+          <button id="save-cookie-changes" class="button primary" type="button" data-cookie-action="save">Save Changes</button>
+        </div>
+        <details class="cookie-json">
+          <summary class="cell-title">Raw Buffer Preview / Editor</summary>
+          <textarea id="cookie-buffer" rows="10" spellcheck="false">${escapeHtml(JSON.stringify(state.cookieRows, null, 2))}</textarea>
+        </details>
+      </section>
+    `;
+  }
+
+  function renderCookieRow(cookie, index) {
+    return `
+      <div class="cookie-row cookie-cols" data-cookie-row="${index}">
+        <input name="name" value="${escapeHtml(cookie.name || "")}" placeholder="name">
+        <input name="value" value="${escapeHtml(cookie.value || "")}" placeholder="value">
+        <input name="domain" value="${escapeHtml(cookie.domain || "")}" placeholder="domain or URL">
+        <input name="path" value="${escapeHtml(cookie.path || "/")}" placeholder="/">
+        <input name="expires" value="${escapeHtml(cookie.expires || "")}" placeholder="session">
+        <select name="flags">
+          <option value="" ${!cookie.flags ? "selected" : ""}>Default</option>
+          <option value="HttpOnly" ${cookie.flags === "HttpOnly" ? "selected" : ""}>HttpOnly</option>
+          <option value="Secure" ${cookie.flags === "Secure" ? "selected" : ""}>Secure</option>
+          <option value="Secure; SameSite=None" ${cookie.flags === "Secure; SameSite=None" ? "selected" : ""}>Secure + None</option>
+        </select>
+        <button class="icon-button danger" type="button" data-cookie-remove="${index}" aria-label="Remove cookie">${icon("trash")}</button>
       </div>
+    `;
+  }
+
+  function renderStorageRuntimeButton(actionId, activeStorage, className) {
+    const action = model.actions.find((entry) => entry.id === actionId);
+    if (!action) return "";
+    const disabled = isActionDisabled(action);
+    return `
+      <button class="${className}" type="button" data-action="${action.id}" data-action-status="${escapeHtml(action.status)}" data-storage-id="${escapeHtml(activeStorage?.id || "")}" ${disabled ? "disabled" : ""} title="${escapeHtml(t("ui.actions.browserStorage.runtimeUnavailable"))}" aria-describedby="storage-runtime-note">
+        <span class="button-icon">${icon(action.icon)}</span>
+        <span>${escapeHtml(t(action.labelKey))}</span>
+      </button>
     `;
   }
 
   function renderSettingsView(view, rows) {
+    const selected = rows.find((row) => row.id === state.selectedId) ?? rows[0];
     return `
       <div class="settings-grid">
-        ${rows.map((row) => `
-          <section class="panel" data-row-id="${escapeHtml(row.id)}" aria-pressed="${String(row.id === state.selectedId)}">
-            <h3>${escapeHtml(row.name)}</h3>
-            ${renderStatusPill(row.statusKey)}
-            <p class="sub">${escapeHtml(row.detailText || t(row.detailKey))}</p>
-            <div class="table-footer">${renderInlineAction("settings.update", row, "secondary")}</div>
-          </section>
-        `).join("")}
+        ${renderSettingsCard("Runtime", [
+          ["Browser", selected?.name || "Packaged MaskPilot Chromium"],
+          ["Mode", "Headful"],
+          ["Product executable", selected?.statusKey === "ui.status.ready" ? "Configured" : "Unverified"]
+        ])}
+        ${renderSettingsCard("Profile Defaults", [
+          ["User data root", "Profile-owned Browser Storage"],
+          ["Download root", "Runtime Settings"],
+          ["Startup", "Profile bound"]
+        ])}
+        ${renderSettingsCard("Network", [
+          ["Proxy binding", "Profile Core reference"],
+          ["WebRTC", "Fingerprint / Proxy policy"],
+          ["Certificate policy", "Runtime gated"]
+        ])}
+        ${renderSettingsCard("Safety", [
+          ["Launch args", "Allowlist required"],
+          ["Secrets", "Redacted in diagnostics"],
+          ["Save", "Unverified until write path exists"]
+        ])}
+        <section class="panel settings-actions">
+          <div>
+            <h3>${escapeHtml(t("ui.views.settings"))}</h3>
+            <p class="sub">${escapeHtml(t("ui.editor.runtimeSettings.readonly"))}</p>
+          </div>
+          <div class="table-footer">${renderActionButton("settings.update")}</div>
+        </section>
       </div>
     `;
   }
 
+  function renderSettingsCard(title, rows) {
+    return `
+      <section class="panel settings-card">
+        <h3>${escapeHtml(title)}</h3>
+        <div class="side-list">
+          ${rows.map(([label, value]) => `
+            <div class="side-item">
+              <div>
+                <div class="cell-title">${escapeHtml(label)}</div>
+                <div class="cell-sub">${escapeHtml(value)}</div>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      </section>
+    `;
+  }
+
   function renderDiagnosticsView(view, rows) {
+    const selected = rows.find((row) => row.id === state.selectedId) ?? rows[0];
     return `
       <div class="logs-grid">
         <section class="panel">
-          <h3>${escapeHtml(t(view.titleKey))}</h3>
+          <div class="table-toolbar">
+            <div>
+              <h3>${escapeHtml(t(view.titleKey))}</h3>
+              <p class="sub">Filter reports, compare selected evidence, and export diagnostic records.</p>
+            </div>
+            <div class="actions">
+              <select data-diagnostics-filter aria-label="Diagnostic status filter">
+                <option value="">All status</option>
+                <option value="ready">Ready</option>
+                <option value="partial">Partial</option>
+                <option value="unverified">Unverified</option>
+              </select>
+              ${renderActionButton("diagnostics.export")}
+              ${renderActionButton("diagnostics.compare")}
+            </div>
+          </div>
           <div class="table">
             ${rows.map((row) => `
               <div class="row log" data-row-id="${escapeHtml(row.id)}" aria-pressed="${String(row.id === state.selectedId)}">
+                <label class="select-cell"><input type="checkbox" data-report-select="${escapeHtml(row.id)}"></label>
                 <span class="cell-title">${escapeHtml(row.name)}</span>
                 ${renderStatusPill(row.statusKey)}
                 <span class="cell-sub">${escapeHtml(row.detailText || t(row.detailKey))}</span>
@@ -386,7 +678,43 @@
             `).join("")}
           </div>
         </section>
-        ${renderSelectionPanel("diagnostics", rows.find((row) => row.id === state.selectedId))}
+        <section class="panel">
+          <h3>Evidence Detail</h3>
+          ${selected ? `
+            <div class="side-item"><div><div class="cell-title">${escapeHtml(selected.name)}</div><div class="cell-sub">${escapeHtml(selected.id)}</div></div>${renderStatusPill(selected.statusKey)}</div>
+            <dl class="meta-list">
+              <div><dt>Planned</dt><dd>Profile configuration projection</dd></div>
+              <div><dt>Carrier</dt><dd>Carrier evidence remains separate from final acceptance</dd></div>
+              <div><dt>Observed</dt><dd>${escapeHtml(selected.detailText || t(selected.detailKey))}</dd></div>
+            </dl>
+          ` : `<p class="empty">${escapeHtml(t("ui.app.noSelection"))}</p>`}
+        </section>
+      </div>
+    `;
+  }
+
+  function renderOperationsView(view, rows) {
+    return `
+      <div class="logs-grid">
+        <section class="panel">
+          <div class="table-toolbar">
+            <div>
+              <h3>${escapeHtml(t(view.titleKey))}</h3>
+              <p class="sub">${escapeHtml(t(view.emptyKey))}</p>
+            </div>
+            <input class="search" type="search" data-search="${escapeHtml(view.id)}" placeholder="${escapeHtml(t("ui.workspace.search"))}">
+          </div>
+          <div class="table">
+            ${rows.length > 0 ? rows.map((row) => `
+              <div class="row log" data-row-id="${escapeHtml(row.id)}" aria-pressed="${String(row.id === state.selectedId)}">
+                <span class="cell-title">${escapeHtml(row.name)}</span>
+                ${renderStatusPill(row.statusKey)}
+                <span class="cell-sub">${escapeHtml(row.detailText || t(row.detailKey))}</span>
+              </div>
+            `).join("") : `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`}
+          </div>
+        </section>
+        ${renderSelectionPanel(view.id, rows.find((row) => row.id === state.selectedId))}
       </div>
     `;
   }
@@ -453,6 +781,7 @@
   }
 
   function renderDrawerContent(kind) {
+    if (kind === "profile") return renderProfileWizard();
     const readonly = isEditorReadOnly(kind);
     return `
       <div class="drawer-head">
@@ -460,7 +789,7 @@
           <h3>${escapeHtml(t(`ui.editor.${kind}.title`))}</h3>
           <p>${escapeHtml(t(readonly ? `ui.editor.${kind}.readonly` : "ui.editor.label"))}</p>
         </div>
-        <button class="icon-button" type="button" data-editor-close aria-label="${escapeHtml(t("ui.editor.close"))}">x</button>
+        ${renderDrawerCloseButton()}
       </div>
       <form class="drawer-body form-grid" data-editor-form data-editor-kind="${escapeHtml(kind)}">
         ${renderEditorFields(kind)}
@@ -470,6 +799,190 @@
         <button class="button primary" type="submit" form="drawer-form" data-editor-save ${readonly ? "disabled" : ""}>${escapeHtml(t("ui.editor.save"))}</button>
       </div>
     `.replace('data-editor-form data-editor-kind', 'id="drawer-form" data-editor-form data-editor-kind');
+  }
+
+  function renderProfileWizard() {
+    const fields = state.drawer.fields || {};
+    const steps = [
+      ["account", "1. Account", "Name and platform"],
+      ["proxy", "2. Proxy", "Select or quick add"],
+      ["fingerprint", "3. Fingerprint", "Template and overrides"],
+      ["cookies", "4. Cookies", "Optional initialization"],
+      ["review", "5. Review", "Confirm bindings"]
+    ];
+    return `
+      <div class="drawer-head">
+        <div>
+          <h3>${escapeHtml(state.drawer.rowId ? "Edit Profile" : "New Profile")}</h3>
+          <p>Create one complete account environment.</p>
+        </div>
+        ${renderDrawerCloseButton()}
+      </div>
+      <div class="drawer-body">
+        <div class="wizard">
+          <div class="steps" id="wizard-steps">
+            ${steps.map(([id, title, subtitle]) => `
+              <button class="step ${state.wizardStep === id ? "active" : ""}" type="button" data-step="${id}">
+                <strong>${escapeHtml(title)}</strong><span class="cell-sub">${escapeHtml(subtitle)}</span>
+              </button>
+            `).join("")}
+          </div>
+          <form id="drawer-form" data-editor-form data-editor-kind="profile" novalidate>
+            <input name="profileId" type="hidden" value="${escapeHtml(state.drawer.rowId || "")}">
+            ${renderWizardPane("account", renderAccountPane(fields))}
+            ${renderWizardPane("proxy", renderProxyPane(fields))}
+            ${renderWizardPane("fingerprint", renderFingerprintPane(fields))}
+            ${renderWizardPane("cookies", renderCookiesPane())}
+            ${renderWizardPane("review", renderReviewPane(fields))}
+          </form>
+        </div>
+      </div>
+      <div class="drawer-foot">
+        <button id="wizard-prev" class="button secondary" type="button" data-wizard-move="-1">Previous</button>
+        <div class="actions">
+          <button id="wizard-next" class="button secondary" type="button" data-wizard-move="1">Next</button>
+          <button id="reset-profile-form" class="button secondary" type="button" data-profile-randomize>Randomize</button>
+          <button id="save-profile" class="button primary" type="submit" form="drawer-form" data-editor-save>${escapeHtml(state.drawer.rowId ? "Save Profile" : "Create Profile")}</button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderWizardPane(id, body) {
+    return `<section class="wizard-pane ${state.wizardStep === id ? "active" : ""}" data-pane="${id}">${body}</section>`;
+  }
+
+  function renderDrawerCloseButton() {
+    return `
+      <button class="icon-button drawer-close" type="button" data-editor-close aria-label="${escapeHtml(t("ui.editor.close"))}" title="${escapeHtml(t("ui.editor.close"))}">
+        ${icon("close")}
+      </button>
+    `;
+  }
+
+  function renderAccountPane(fields) {
+    const nameError = state.validationErrors.name;
+    return `
+      <h3>Account</h3>
+      <div class="form-grid">
+        <label class="${nameError ? "field-invalid" : ""}">Profile Name<input class="${nameError ? "attention" : ""}" name="name" required aria-invalid="${nameError ? "true" : "false"}" aria-describedby="${nameError ? "profile-name-error" : ""}" value="${escapeHtml(fields.name || "")}" placeholder="Amazon Store A">${nameError ? `<span id="profile-name-error" class="field-error">${escapeHtml(t(nameError))}</span>` : ""}</label>
+        <label>Group<input name="groupId" value="${escapeHtml(fields.groupId || "")}" placeholder="Team 1"></label>
+        <label>Platform<input name="platform" value="${escapeHtml(fields.platform || "")}" placeholder="Amazon"></label>
+        <label>Login<input name="loginUsername" value="${escapeHtml(fields.loginUsername || "")}" placeholder="seller@example.com"></label>
+        <label class="span-2">Startup URL<input name="startupUrl" value="${escapeHtml(fields.startupUrl || "")}" placeholder="https://example.com"></label>
+        <label class="span-2">Notes<textarea name="notes" rows="4">${escapeHtml(fields.notes || "")}</textarea></label>
+      </div>
+    `;
+  }
+
+  function renderProxyPane(fields) {
+    const proxies = getViewState("proxies").rows;
+    return `
+      <h3>Proxy</h3>
+      <label>Proxy<select name="proxyId">
+        <option value="">No proxy</option>
+        ${proxies.map((proxy) => `<option value="${escapeHtml(proxy.id)}" ${proxy.id === fields.proxyId ? "selected" : ""}>${escapeHtml(proxy.name)} · ${escapeHtml(proxy.host || proxy.id)}</option>`).join("")}
+      </select></label>
+      <button id="profile-quick-proxy" class="button secondary" type="button" data-toggle-quick-proxy>Quick Add Proxy</button>
+      <div class="quick-add open" id="quick-proxy-box">
+        <div class="form-grid">
+          <label>Name<input name="quickProxyName" placeholder="US Denver SOCKS"></label>
+          <label>URL<input name="quickProxyUrl" placeholder="socks5://10.20.11.30:10808"></label>
+          <label>Country<input name="quickProxyCountry" placeholder="US"></label>
+          <label>City<input name="quickProxyCity" placeholder="Denver"></label>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderFingerprintPane(fields) {
+    const templates = getViewState("fingerprints").rows;
+    return `
+      <div class="fingerprint-top">
+        <div>
+          <h3>Fingerprint</h3>
+          <p class="cell-sub">Profile identity controls. Template values stay active unless overridden.</p>
+        </div>
+        <label>Template<select name="fingerprintId">
+          ${templates.map((template) => `<option value="${escapeHtml(template.id)}" ${template.id === fields.fingerprintId ? "selected" : ""}>${escapeHtml(template.name)}</option>`).join("")}
+        </select></label>
+      </div>
+      <div class="fingerprint-layout">
+        <nav class="fingerprint-rail" aria-label="Fingerprint sections">
+          ${fingerprintSections.map((section, index) => `
+            <button class="${index === 0 ? "active" : ""}" type="button" data-fingerprint-target="fingerprint-${section.id}">
+              <span>${section.index}</span><strong>${escapeHtml(section.title)}</strong><small>${escapeHtml(section.hint)}</small>
+            </button>
+          `).join("")}
+        </nav>
+        <div class="fingerprint-sections">
+          ${fingerprintSections.map(renderFingerprintCard).join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderFingerprintCard(section) {
+    return `
+      <section class="fingerprint-card ${section.tone}" id="fingerprint-${section.id}" data-surface-id="${section.id}">
+        <header>
+          <span class="card-index">${section.index}</span>
+          <div>
+            <h4>${escapeHtml(section.title)}</h4>
+            <p>${escapeHtml(section.hint)} controls with template fallback and diagnostics context.</p>
+          </div>
+        </header>
+        <div class="surface-summary">
+          <div><span>Surface</span><strong>${escapeHtml(section.id)}</strong></div>
+          <div><span>Carrier</span><strong>Bridge planned</strong></div>
+          <div><span>Diagnostics</span><strong>Observed evidence required</strong></div>
+          <div class="span-2"><span>Current intent</span><strong>Use selected template unless this profile overrides fields below.</strong></div>
+        </div>
+        <div class="form-grid">
+          ${section.fields.map((fieldId) => renderFingerprintField(fieldId)).join("")}
+        </div>
+      </section>
+    `;
+  }
+
+  function renderFingerprintField(fieldId) {
+    const label = fieldLabels[fieldId] || fieldId;
+    const textarea = /JSON|Origins|Args|Features|Limits|Devices|Voices|Extensions/u.test(label);
+    return `
+      <label class="${textarea ? "span-2" : ""}">
+        ${escapeHtml(label)}
+        ${textarea
+          ? `<textarea name="${escapeHtml(fieldId)}" rows="3" placeholder="${escapeHtml(label)}"></textarea>`
+          : `<input name="${escapeHtml(fieldId)}" placeholder="${escapeHtml(label)}">`}
+      </label>
+    `;
+  }
+
+  function renderCookiesPane() {
+    return `
+      <h3>Cookies / Storage</h3>
+      <div class="choice-grid" id="cookie-mode">
+        <button class="choice ${state.selectedCookieMode === "clean" ? "active" : ""}" type="button" data-cookie="clean"><strong>Start clean</strong><span class="cell-sub">No initial cookies.</span></button>
+        <button class="choice ${state.selectedCookieMode === "json" ? "active" : ""}" type="button" data-cookie="json"><strong>Import JSON</strong><span class="cell-sub">Optional initialization only.</span></button>
+      </div>
+      <textarea name="initialCookies" rows="8" placeholder='[{"name":"session","value":"...","url":"https://example.com"}]'></textarea>
+    `;
+  }
+
+  function renderReviewPane(fields) {
+    return `
+      <h3>Review</h3>
+      <div id="profile-review" class="table">
+        ${reviewRow("Account", `${fields.name || "Unnamed"} / ${fields.platform || "No platform"} / ${fields.loginUsername || "No login"}`)}
+        ${reviewRow("Proxy", fields.proxyId || "No proxy")}
+        ${reviewRow("Fingerprint", fields.fingerprintName || fields.fingerprintId || "Template selected")}
+        ${reviewRow("Cookies", state.selectedCookieMode === "json" ? "Import JSON during save" : "Start clean")}
+      </div>
+    `;
+  }
+
+  function reviewRow(title, value) {
+    return `<div class="row"><div><div class="cell-title">${escapeHtml(title)}</div><div class="cell-sub">${escapeHtml(value)}</div></div></div>`;
   }
 
   function renderEditorFields(kind) {
@@ -491,7 +1004,7 @@
       ].join("");
     }
 
-    if (kind === "fingerprint") return input("name", "ui.editor.field.name", fields.name);
+    if (kind === "fingerprint") return renderTemplateEditor(fields);
 
     if (kind === "proxy") {
       return [
@@ -507,6 +1020,40 @@
         <div><dt>${escapeHtml(t("ui.editor.field.id"))}</dt><dd>${escapeHtml(fields.id || state.drawer.rowId)}</dd></div>
         <div><dt>${escapeHtml(t("ui.editor.field.name"))}</dt><dd>${escapeHtml(fields.name || "")}</dd></div>
       </dl>
+    `;
+  }
+
+  function renderTemplateEditor(fields) {
+    return `
+      <div class="template-editor span-2">
+        <input type="hidden" name="fingerprintId" value="${escapeHtml(fields.id || "")}">
+        <label>
+          <span>${escapeHtml(t("ui.editor.field.name"))}</span>
+          <input name="name" value="${escapeHtml(fields.name || "")}" placeholder="${escapeHtml(t("ui.editor.field.name"))}">
+        </label>
+        ${templateSections.map((section) => `
+          <section class="template-editor-card">
+            <header><h3>${escapeHtml(section.title)}</h3><span>Template surface fields</span></header>
+            <div class="form-grid">
+              ${section.fields.map((fieldId) => renderTemplateField(fieldId, fields)).join("")}
+            </div>
+          </section>
+        `).join("")}
+      </div>
+    `;
+  }
+
+  function renderTemplateField(fieldId, fields) {
+    const label = fieldLabels[fieldId] || fieldId;
+    const value = fields[fieldId] || (fieldId === "assetName" ? fields.name : "");
+    const textarea = /JSON|Features|Limits|Extensions|Voices/u.test(label);
+    return `
+      <label class="${textarea ? "span-2" : ""}">
+        <span>${escapeHtml(label)}</span>
+        ${textarea
+          ? `<textarea name="${escapeHtml(fieldId)}" rows="3">${escapeHtml(value)}</textarea>`
+          : `<input name="${escapeHtml(fieldId)}" value="${escapeHtml(value)}" placeholder="${escapeHtml(label)}">`}
+      </label>
     `;
   }
 
@@ -586,7 +1133,10 @@
           loadActiveView({ force: true });
           return;
         }
-        runAction(actionId);
+        runAction(actionId, {
+          storageId: button.getAttribute("data-storage-id") || "",
+          cookieFormat: document.querySelector("[data-cookie-buffer-format]")?.value || "json"
+        });
       });
     });
 
@@ -617,6 +1167,82 @@
       });
     });
 
+    document.querySelectorAll("[data-step]").forEach((button) => {
+      button.addEventListener("click", () => {
+        state.wizardStep = button.getAttribute("data-step");
+        render();
+      });
+    });
+
+    document.querySelectorAll("[data-wizard-move]").forEach((button) => {
+      button.addEventListener("click", () => {
+        const steps = ["account", "proxy", "fingerprint", "cookies", "review"];
+        const index = steps.indexOf(state.wizardStep);
+        const direction = Number(button.getAttribute("data-wizard-move"));
+        if (direction > 0 && !validateCurrentWizardStep()) return;
+        const next = Math.max(0, Math.min(steps.length - 1, index + direction));
+        state.wizardStep = steps[next];
+        render();
+      });
+    });
+
+    document.querySelectorAll("[data-cookie]").forEach((button) => {
+      button.addEventListener("click", () => {
+        state.selectedCookieMode = button.getAttribute("data-cookie");
+        render();
+      });
+    });
+
+    document.querySelectorAll("[data-cookie-action]").forEach((button) => {
+      button.addEventListener("click", () => {
+        runCookieAction(button.getAttribute("data-cookie-action"));
+      });
+    });
+
+    document.querySelector("[data-cookie-profile-select]")?.addEventListener("change", (event) => {
+      state.activeCookieProfileId = event.target.value;
+      render();
+    });
+
+    document.querySelectorAll("[data-cookie-row] input, [data-cookie-row] select").forEach((field) => {
+      field.addEventListener("input", syncCookieRowsFromDom);
+      field.addEventListener("change", syncCookieRowsFromDom);
+    });
+
+    document.querySelectorAll("[data-cookie-remove]").forEach((button) => {
+      button.addEventListener("click", () => {
+        state.cookieRows.splice(Number(button.getAttribute("data-cookie-remove")), 1);
+        render();
+      });
+    });
+
+    document.querySelectorAll("[data-template-select]").forEach((button) => {
+      button.addEventListener("click", () => {
+        state.selectedTemplateId = button.getAttribute("data-template-select");
+        state.selectedId = state.selectedTemplateId;
+        render();
+      });
+    });
+
+    document.querySelector("[data-template-create]")?.addEventListener("click", () => {
+      openDrawer("fingerprint", { id: "", name: "" });
+    });
+
+    document.querySelectorAll("[data-template-duplicate]").forEach((button) => {
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const row = getViewState("fingerprints").rows.find((entry) => entry.id === button.getAttribute("data-template-duplicate"));
+        openDrawer("fingerprint", { ...(row || {}), id: "", name: `${row?.name || "Template"} Copy` });
+      });
+    });
+
+    document.querySelectorAll("[data-fingerprint-target]").forEach((button) => {
+      button.addEventListener("click", () => {
+        document.querySelectorAll("[data-fingerprint-target]").forEach((entry) => entry.classList.toggle("active", entry === button));
+        document.getElementById(button.getAttribute("data-fingerprint-target"))?.scrollIntoView({ block: "start" });
+      });
+    });
+
     document.querySelectorAll("[data-editor-close]").forEach((button) => {
       button.addEventListener("click", () => closeDrawer());
     });
@@ -625,6 +1251,90 @@
       event.preventDefault();
       saveEditor(new FormData(event.currentTarget));
     });
+
+    document.querySelector("[data-editor-form]")?.addEventListener("input", () => {
+      state.dirtyEditor = true;
+      syncDrawerFieldsFromDom();
+    });
+
+    document.querySelector("[data-editor-form]")?.addEventListener("input", (event) => {
+      const name = event.target?.getAttribute?.("name");
+      if (!name || !state.validationErrors[name]) return;
+      state.validationErrors = { ...state.validationErrors, [name]: "" };
+      event.target.classList.remove("attention");
+      event.target.setAttribute("aria-invalid", "false");
+      document.getElementById(`profile-${name}-error`)?.remove();
+    });
+
+    document.querySelector("[data-profile-randomize]")?.addEventListener("click", () => {
+      const form = document.querySelector('[data-editor-kind="profile"]');
+      const stamp = String(Date.now()).slice(-5);
+      const name = form?.querySelector('[name="name"]');
+      const platform = form?.querySelector('[name="platform"]');
+      const login = form?.querySelector('[name="loginUsername"]');
+      if (name) name.value = `Profile ${stamp}`;
+      if (platform) platform.value = "Amazon";
+      if (login) login.value = `account-${stamp}@example.test`;
+      syncDrawerFieldsFromDom();
+      state.validationErrors = {};
+      state.dirtyEditor = true;
+    });
+  }
+
+  function validateCurrentWizardStep() {
+    syncDrawerFieldsFromDom();
+    const pane = document.querySelector(`[data-pane="${state.wizardStep}"]`);
+    const invalid = findInvalidField(pane);
+    document.querySelectorAll(".step").forEach((step) => step.classList.remove("invalid"));
+    if (!invalid) return true;
+    showInvalidField(invalid, state.wizardStep);
+    return false;
+  }
+
+  function syncCookieRowsFromDom() {
+    const rows = Array.from(document.querySelectorAll("[data-cookie-row]"));
+    if (rows.length === 0) return;
+    state.cookieRows = rows.map((row) => ({
+      name: row.querySelector('[name="name"]')?.value || "",
+      value: row.querySelector('[name="value"]')?.value || "",
+      domain: row.querySelector('[name="domain"]')?.value || "",
+      path: row.querySelector('[name="path"]')?.value || "/",
+      expires: row.querySelector('[name="expires"]')?.value || "",
+      flags: row.querySelector('[name="flags"]')?.value || ""
+    }));
+  }
+
+  function runCookieAction(action) {
+    syncCookieRowsFromDom();
+    if (action === "add") {
+      state.cookieRows.unshift({ name: "", value: "", domain: "", path: "/", expires: "", flags: "" });
+    }
+    if (action === "revert") {
+      state.cookieRows = [{ name: "session", value: "masked", domain: "example.test", path: "/", expires: "session", flags: "HttpOnly" }];
+    }
+    if (action === "save") {
+      const buffer = document.getElementById("cookie-buffer")?.value;
+      if (buffer) {
+        try {
+          const parsed = JSON.parse(buffer);
+          if (Array.isArray(parsed)) state.cookieRows = parsed;
+        } catch {
+          state.actionState = { status: "failed", messageKey: "ui.state.actionFailed" };
+          render();
+          return;
+        }
+      }
+    }
+    if (action === "deleteSnapshot") {
+      state.cookieRows = [];
+    }
+    if (action === "new") {
+      state.cookieRows = [];
+    }
+    if (action === "save" || action === "rename" || action === "new" || action === "deleteSnapshot") {
+      state.actionState = { status: "ready", messageKey: "ui.state.actionReady" };
+    }
+    render();
   }
 
   function isActionDisabled(action) {
@@ -684,7 +1394,9 @@
       };
     }
 
-    render();
+    if (!(options.silent && state.drawer.status === "open")) {
+      render();
+    }
   }
 
   async function readProjectionRows(view) {
@@ -693,16 +1405,18 @@
     return normalizeProjectionRows(payload);
   }
 
-  async function runAction(actionId) {
+  async function runAction(actionId, options = {}) {
     const action = model.actions.find((entry) => entry.id === actionId);
     const activeView = getActiveView();
     const rows = getViewState(activeView.id).rows;
-    const selectedRow = rows.find((row) => row.id === state.selectedId);
+    const selectedRow = options.storageId
+      ? { id: options.storageId, name: options.storageId }
+      : rows.find((row) => row.id === state.selectedId);
 
     if (!action || action.status !== "active") return;
 
     if (action.editor) {
-      openDrawer(action.editor, selectedRow);
+      openDrawer(action.editor, action.requiresSelection ? selectedRow : createDraftRow(action.editor));
       return;
     }
 
@@ -712,7 +1426,10 @@
         : [selectedRow].filter(Boolean);
 
       for (const row of selectedRows) {
-        await requestJson(resolveEndpoint(action.endpoint, row), { method: action.method || "POST" });
+        await requestJson(resolveEndpoint(action.endpoint, row), {
+          method: action.method || "POST",
+          ...(storageActionBody(action.id, options) ? { body: JSON.stringify(storageActionBody(action.id, options)) } : {})
+        });
       }
       state.actionState = { status: "ready", messageKey: "ui.state.actionReady" };
       state.viewStates[activeView.id] = { ...getViewState(activeView.id), status: "idle" };
@@ -722,6 +1439,31 @@
     }
 
     render();
+  }
+
+  function storageActionBody(actionId, options) {
+    if (!actionId.startsWith("browserStorage.")) return undefined;
+    syncCookieRowsFromDom();
+    if (actionId === "browserStorage.importCookies") {
+      return {
+        cookies: state.cookieRows,
+        format: options.cookieFormat || "json",
+        source: "desktop-ui"
+      };
+    }
+    if (actionId === "browserStorage.exportCookies") {
+      return {
+        format: options.cookieFormat || "json",
+        source: "desktop-ui"
+      };
+    }
+    if (actionId === "browserStorage.clear") {
+      return {
+        areas: ["cookies"],
+        source: "desktop-ui"
+      };
+    }
+    return {};
   }
 
   async function requestJson(endpoint, options) {
@@ -799,7 +1541,8 @@
   }
 
   function openDrawer(kind, row, sourceProfileId = "") {
-    if (!row) return;
+    if (!row) row = createDraftRow(kind);
+    state.wizardStep = "account";
     state.drawer = {
       status: "open",
       kind,
@@ -820,22 +1563,56 @@
     render();
   }
 
+  function createDraftRow(kind) {
+    if (kind === "profile") {
+      return {
+        id: "",
+        name: "",
+        fingerprintId: getViewState("fingerprints").rows[0]?.id || "fingerprint-1",
+        fingerprintName: getViewState("fingerprints").rows[0]?.name || "Windows Chrome 126",
+        proxyId: "",
+        browserStorageId: "browser-storage-1",
+        runtimeSettingsId: "runtime-settings-1"
+      };
+    }
+    if (kind === "proxy") {
+      return { id: "", name: "", type: "http", host: "127.0.0.1", port: 18080 };
+    }
+    if (kind === "fingerprint") {
+      return { id: "", name: "" };
+    }
+    return { id: "", name: "" };
+  }
+
   function closeDrawer(options = {}) {
+    if (state.dirtyEditor && options.force !== true) {
+      const canClose = typeof window.confirm === "function" ? window.confirm(t("ui.editor.discard")) : true;
+      if (!canClose) return;
+    }
     state.drawer = { status: "closed", kind: "", rowId: "", sourceProfileId: "", fields: {} };
+    state.dirtyEditor = false;
+    state.validationErrors = {};
     if (options.renderNow !== false) render();
   }
 
   async function saveEditor(formData) {
     const kind = state.drawer.kind;
     if (isEditorReadOnly(kind)) return;
+    if (kind === "profile" && !validateAllWizardSteps()) return;
 
     try {
+      if (kind === "profile") {
+        await maybeCreateQuickProxy(formData);
+      }
       await requestJson(editorEndpoint(kind, state.drawer.rowId), {
-        method: "PATCH",
+        method: state.drawer.rowId ? "PATCH" : "POST",
         body: JSON.stringify(editorBody(kind, formData))
       });
+      if (kind === "profile") {
+        await maybeImportInitialCookies(formData);
+      }
       state.actionState = { status: "ready", messageKey: "ui.state.actionReady" };
-      closeDrawer({ renderNow: false });
+      closeDrawer({ renderNow: false, force: true });
       state.viewStates[state.activeView] = { ...getViewState(state.activeView), status: "idle" };
       await loadActiveView({ force: true, silent: true });
       if (state.activeView !== "profiles") await refreshView("profiles");
@@ -846,27 +1623,216 @@
     render();
   }
 
+  function validateAllWizardSteps() {
+    syncDrawerFieldsFromDom();
+    const form = document.querySelector('[data-editor-kind="profile"]');
+    const invalid = findInvalidField(form);
+    document.querySelectorAll(".step").forEach((step) => step.classList.remove("invalid"));
+    if (!invalid) return true;
+    const pane = invalid.closest("[data-pane]");
+    showInvalidField(invalid, pane?.getAttribute("data-pane") || "account");
+    return false;
+  }
+
+  function syncDrawerFieldsFromDom() {
+    const form = document.querySelector("[data-editor-form]");
+    if (!form || state.drawer.status !== "open") return;
+    const fields = { ...(state.drawer.fields || {}) };
+    for (const [key, value] of new FormData(form).entries()) {
+      fields[key] = String(value);
+    }
+    state.drawer = { ...state.drawer, fields };
+  }
+
+  function findInvalidField(root) {
+    if (!root) return null;
+    return Array.from(root.querySelectorAll("input, select, textarea")).find((field) => {
+      if (field.disabled || field.readOnly || field.type === "hidden") return false;
+      if (field.hasAttribute("required") && !String(field.value || "").trim()) return true;
+      return typeof field.checkValidity === "function" && !field.checkValidity();
+    }) || null;
+  }
+
+  function showInvalidField(field, stepId) {
+    const name = field.getAttribute("name") || "";
+    state.wizardStep = stepId;
+    state.lastFocusedInvalid = name;
+    state.validationErrors = {
+      ...state.validationErrors,
+      [name]: field.hasAttribute("required") && !String(field.value || "").trim()
+        ? "ui.validation.profileNameRequired"
+        : "ui.validation.fieldInvalid"
+    };
+    render();
+    window.setTimeout(() => {
+      const target = document.querySelector(`[name="${state.lastFocusedInvalid}"]`);
+      target?.classList.add("attention");
+      target?.scrollIntoView({ block: "center" });
+      target?.focus();
+      document.querySelector(`[data-step="${state.wizardStep}"]`)?.classList.add("invalid");
+    }, 0);
+  }
+
+  async function maybeCreateQuickProxy(formData) {
+    const quickProxyName = String(formData.get("quickProxyName") || "").trim();
+    const quickProxyUrl = String(formData.get("quickProxyUrl") || "").trim();
+    if (!quickProxyName || !quickProxyUrl) return;
+    const proxy = parseProxyUrl(quickProxyUrl);
+    const response = await requestJson("/v1/proxies", {
+      method: "POST",
+      body: JSON.stringify({
+        proxy: {
+          name: quickProxyName,
+          type: proxy.type,
+          host: proxy.host,
+          port: proxy.port
+        }
+      })
+    });
+    const proxyId = response?.proxy?.id || response?.id;
+    if (proxyId) formData.set("proxyId", proxyId);
+  }
+
+  async function maybeImportInitialCookies(formData) {
+    if (state.selectedCookieMode !== "json") return;
+    const initialCookies = String(formData.get("initialCookies") || "").trim();
+    if (!initialCookies) return;
+    const cookies = JSON.parse(initialCookies);
+    const storageId = String(formData.get("browserStorageId") || "browser-storage-1");
+    await requestJson(`/v1/browser-storage/${encodeURIComponent(storageId)}/import-cookies`, {
+      method: "POST",
+      body: JSON.stringify({ cookies, format: "json", source: "desktop-ui-profile-wizard" })
+    });
+  }
+
+  function parseProxyUrl(value) {
+    try {
+      const url = new URL(value);
+      const protocol = url.protocol.replace(":", "");
+      return {
+        type: protocol === "https" || protocol === "socks5" ? protocol : "http",
+        host: url.hostname || "127.0.0.1",
+        port: Number(url.port || (protocol === "https" ? 443 : 80))
+      };
+    } catch {
+      return { type: "http", host: value, port: 18080 };
+    }
+  }
+
+  function fingerprintSchemaFromForm(formData) {
+    const screen = String(formData.get("screen") || "1920x1080").toLowerCase().split("x");
+    const width = Number(screen[0] || 1920);
+    const height = Number(screen[1] || 1080);
+    return {
+      browser: {
+        userAgent: stringValue(formData, "userAgent") || "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+        clientHintsPlatform: stringValue(formData, "clientHintsPlatform") || "Windows",
+        clientHintsPlatformVersion: stringValue(formData, "clientHintsPlatformVersion"),
+        clientHintsArchitecture: stringValue(formData, "clientHintsArchitecture"),
+        clientHintsBitness: stringValue(formData, "clientHintsBitness"),
+        clientHintsMobile: stringValue(formData, "clientHintsMobile") === "true",
+        clientHintsBrands: parseJsonArray(formData.get("clientHintsBrands"))
+      },
+      locale: {
+        locale: stringValue(formData, "assetLanguage") || stringValue(formData, "language") || "en-US",
+        languages: splitList(formData.get("assetLanguages") || formData.get("language") || "en-US,en"),
+        timezone: stringValue(formData, "assetTimezone") || stringValue(formData, "timezone") || "America/Denver"
+      },
+      display: {
+        width: Number.isFinite(width) ? width : 1920,
+        height: Number.isFinite(height) ? height : 1080,
+        deviceScaleFactor: Number(formData.get("assetDeviceScale") || 1)
+      },
+      hardware: {
+        concurrency: Number(formData.get("cpuCores") || 8),
+        deviceMemory: Number(formData.get("memoryGb") || 8),
+        platform: stringValue(formData, "clientHintsPlatform") || "Win32"
+      },
+      graphics: {
+        webglVendor: stringValue(formData, "assetWebglVendor") || "Google Inc. (Intel)",
+        webglRenderer: stringValue(formData, "assetWebglRenderer") || "ANGLE (Intel, Intel(R) UHD Graphics, Direct3D11)",
+        canvasNoise: policyValue(formData, "canvasNoise", ["off", "stable"], "stable"),
+        audioNoise: policyValue(formData, "audioNoise", ["off", "stable"], "off"),
+        webgpu: policyValue(formData, "webgpuMode", ["disabled", "report-only"], "disabled")
+      },
+      fontText: {
+        expectedFamilies: splitList(formData.get("fonts") || "Arial, Calibri, Segoe UI"),
+        clientRects: policyValue(formData, "clientRectsNoise", ["native", "stable-noise", "diagnostic-only"], "native")
+      },
+      media: {
+        plugins: policyValue(formData, "pluginsPolicy", ["real", "hidden"], "real"),
+        pdfViewer: policyValue(formData, "pluginsPolicy", ["real", "hidden"], "real"),
+        mediaDevices: policyValue(formData, "mediaDevicesMode", ["real", "empty", "metadata"], "real"),
+        speechVoices: policyValue(formData, "speechOverride", ["real", "empty", "custom"], "real"),
+        highSignalApis: policyValue(formData, "highSignalApisPolicy", ["real", "hidden", "diagnostic-only"], "diagnostic-only")
+      },
+      network: {
+        webRtc: policyValue(formData, "webrtc", ["default", "block", "relay-only"], "default"),
+        portGuard: policyValue(formData, "portGuard", ["off", "block-localhost"], "off"),
+        portAllowlist: splitList(formData.get("portGuardAllowlist")).map(Number).filter(Number.isFinite)
+      },
+      capabilities: {
+        permissions: ["Camera", "Microphone", "Notifications", "ClipboardRead", "ClipboardWrite"].map((name) => ({
+          name: name.toLowerCase(),
+          state: policyValue(formData, `permission${name}`, ["default", "granted", "denied", "prompt"], "default")
+        }))
+      }
+    };
+  }
+
+  function stringValue(formData, key) {
+    return String(formData.get(key) || "").trim();
+  }
+
+  function splitList(value) {
+    return String(value || "").split(",").map((item) => item.trim()).filter(Boolean);
+  }
+
+  function parseJsonArray(value) {
+    try {
+      const parsed = JSON.parse(String(value || "[]"));
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function policyValue(formData, key, allowed, fallback) {
+    const value = String(formData.get(key) || "");
+    return allowed.includes(value) ? value : fallback;
+  }
+
   function editorEndpoint(kind, id) {
-    if (kind === "profile") return `/v1/profiles/${encodeURIComponent(id)}`;
-    if (kind === "fingerprint") return `/v1/fingerprints/${encodeURIComponent(id)}`;
-    if (kind === "proxy") return `/v1/proxies/${encodeURIComponent(id)}`;
+    if (kind === "profile") return id ? `/v1/profiles/${encodeURIComponent(id)}` : "/v1/profiles";
+    if (kind === "fingerprint") return id ? `/v1/fingerprints/${encodeURIComponent(id)}` : "/v1/fingerprints";
+    if (kind === "proxy") return id ? `/v1/proxies/${encodeURIComponent(id)}` : "/v1/proxies";
     return "";
   }
 
   function editorBody(kind, formData) {
     if (kind === "profile") {
+      const profileId = String(formData.get("profileId") || "").trim() || `profile-${Date.now()}`;
       return {
         profile: {
+          id: profileId,
           name: formData.get("name"),
           fingerprintId: formData.get("fingerprintId"),
-          proxyId: formData.get("proxyId"),
-          browserStorageId: formData.get("browserStorageId"),
-          runtimeSettingsId: formData.get("runtimeSettingsId")
+          proxyId: formData.get("proxyId") || "proxy-1",
+          browserStorageId: formData.get("browserStorageId") || "browser-storage-1",
+          runtimeSettingsId: formData.get("runtimeSettingsId") || "runtime-settings-1"
         }
       };
     }
 
-    if (kind === "fingerprint") return { fingerprint: { name: formData.get("name") } };
+    if (kind === "fingerprint") {
+      return {
+        fingerprint: {
+          id: String(formData.get("fingerprintId") || "").trim() || state.drawer.rowId || `fingerprint-${Date.now()}`,
+          name: formData.get("assetName") || formData.get("name"),
+          schema: fingerprintSchemaFromForm(formData)
+        }
+      };
+    }
     if (kind === "proxy") {
       return {
         proxy: {
