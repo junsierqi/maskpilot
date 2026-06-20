@@ -155,15 +155,13 @@ test("governance docs require user-task-model UI work", () => {
 
     assert.match(content, /user'?s? task model/i, `${relativePath} must require UI work to start from the user task model`);
     assert.match(content, /state-driven|valid next actions|next valid/i, `${relativePath} must require state-aware UI actions`);
-    assert.match(content, /Profile rows/i, `${relativePath} must protect Profile row information density`);
+    assert.match(content, /Profile (workspace )?rows?/i, `${relativePath} must protect Profile row information density`);
     assert.match(content, /click-level interaction validation/i, `${relativePath} must require click-level interaction validation`);
   }
 });
 
 test("governance docs require reference UI parity validation", () => {
   const uiGovernanceDocs = [
-    ["AGENTS.md"],
-    ["CONTRIBUTING.md"],
     ["docs", "engineering", "03-development-rules.md"],
     ["docs", "engineering", "04-testing-and-acceptance.md"]
   ];
@@ -183,8 +181,6 @@ test("governance docs require reference UI parity validation", () => {
 
 test("governance docs require realistic desktop form interaction validation", () => {
   const requiredDocs = [
-    ["AGENTS.md"],
-    ["CONTRIBUTING.md"],
     ["docs", "engineering", "03-development-rules.md"],
     ["docs", "engineering", "04-testing-and-acceptance.md"]
   ];
@@ -203,8 +199,6 @@ test("governance docs require realistic desktop form interaction validation", ()
 
 test("governance docs require browser-level desktop input validation during refresh", () => {
   const requiredDocs = [
-    ["AGENTS.md"],
-    ["CONTRIBUTING.md"],
     ["docs", "engineering", "03-development-rules.md"],
     ["docs", "engineering", "04-testing-and-acceptance.md"]
   ];
@@ -224,8 +218,6 @@ test("governance docs require browser-level desktop input validation during refr
 
 test("governance docs require desktop workflow interaction acceptance matrices", () => {
   const requiredDocs = [
-    ["AGENTS.md"],
-    ["CONTRIBUTING.md"],
     ["docs", "engineering", "03-development-rules.md"],
     ["docs", "engineering", "04-testing-and-acceptance.md"]
   ];
@@ -252,8 +244,6 @@ test("governance docs require desktop workflow interaction acceptance matrices",
 
 test("governance docs require desktop component consistency validation", () => {
   const requiredDocs = [
-    ["AGENTS.md"],
-    ["CONTRIBUTING.md"],
     ["docs", "engineering", "03-development-rules.md"],
     ["docs", "engineering", "04-testing-and-acceptance.md"]
   ];
@@ -367,6 +357,67 @@ test("governance docs require done gate and acceptance validation mapping", () =
     assert.match(content, /incomplete, failed, unverified, or blocked/i, `${relativePath} must cover incomplete, failed, unverified, and blocked acceptance items`);
     assert.match(content, /record unavailable facts|unavailable facts.*recorded/is, `${relativePath} must define the unavailable-facts exception`);
   }
+});
+
+test("governance docs require role-gated task lifecycle records", () => {
+  const requiredDocs = [
+    ["AGENTS.md"],
+    ["CONTRIBUTING.md"],
+    ["docs", "engineering", "03-development-rules.md"],
+    ["docs", "engineering", "04-testing-and-acceptance.md"]
+  ];
+
+  for (const pathParts of requiredDocs) {
+    const relativePath = pathParts.join("/");
+    const content = readProjectFile(...pathParts);
+
+    assert.match(content, /GOV-ROLE-GATED-LIFECYCLE/u, `${relativePath} must include the role-gated lifecycle anchor`);
+    assert.match(content, /Planner/i, `${relativePath} must define the Planner gate`);
+    assert.match(content, /Implementer/i, `${relativePath} must define the Implementer gate`);
+    assert.match(content, /Validator/i, `${relativePath} must define the Validator gate`);
+    assert.match(content, /Reviewer/i, `${relativePath} must define the Reviewer gate`);
+    assert.match(content, /Closer/i, `${relativePath} must define the Closer gate`);
+    assert.match(content, /Role names describe the primary work, not a bookkeeping-only function/i, `${relativePath} must clarify role names describe primary work`);
+    assert.match(content, /perform its primary work/i, `${relativePath} must require each role to perform its primary work`);
+    assert.match(content, /record evidence for that work/i, `${relativePath} must require each role to record its evidence`);
+    assert.match(content, /task ledger records role evidence; it does not decide policy/i, `${relativePath} must keep policy decisions out of the ledger`);
+    assert.match(content, /Governance documents decide whether tracking is required/i, `${relativePath} must place tracking decisions in governance docs`);
+    assert.match(content, /gates proceed in this order: Planner, Implementer, Validator, Reviewer, Closer/i, `${relativePath} must define fixed gate order`);
+    assert.match(content, /before the next gate or final handoff/i, `${relativePath} must require evidence before the next gate or handoff`);
+    assert.match(content, /Closer audits that required role evidence exists/i, `${relativePath} must make Closer audit role evidence`);
+    assert.match(content, /Closer must not invent missing Planner, Implementer, Validator, or Reviewer evidence/i, `${relativePath} must forbid Closer from inventing missing role evidence`);
+    assert.match(content, /If Closer finds missing role evidence/i, `${relativePath} must define missing role evidence handling`);
+    assert.match(content, /return to the missing role/i, `${relativePath} must require returning to the missing role`);
+    assert.match(content, /primary work is performed and recorded before closeout resumes/i, `${relativePath} must require real role work before closeout resumes`);
+    assert.match(content, /single .*agent|same person|one contributor|current agent|current actor/i, `${relativePath} must allow one actor only with explicit gate records`);
+    assert.match(content, /records? each gate separately|recorded each gate separately|records are separate/i, `${relativePath} must require separate role-gate records`);
+    assert.match(content, /Role gates are mandatory/i, `${relativePath} must make role gates mandatory`);
+    assert.match(content, /multiple .*agents?.*optional|multiple contributors or agents are optional/i, `${relativePath} must make multiple agents optional`);
+    assert.match(content, /real multi-agent/i, `${relativePath} must distinguish real multi-agent orchestration`);
+    assert.match(content, /perform the gates sequentially|provide the role evidence sequentially/i, `${relativePath} must define the single-actor fallback`);
+    assert.match(content, /must not fabricate|Do not claim that a separate agent/i, `${relativePath} must forbid fabricated agent roles`);
+    assert.match(content, /TODO-style|TODO items/i, `${relativePath} must cover decomposable TODO-style work`);
+    assert.match(content, /acceptance-linked execution items/i, `${relativePath} must convert TODOs into acceptance-linked execution items`);
+    assert.match(content, /local sub-ID/i, `${relativePath} must keep decomposed work under local sub-IDs`);
+    assert.match(content, /own Planner, Implementer, Validator, Reviewer, and Closer gates|own role gates/i, `${relativePath} must require each execution item to pass role gates`);
+    assert.match(content, /TODO item is not a completion criterion|TODO checklist.*cannot be used as completion proof/is, `${relativePath} must reject TODO checklists as completion proof`);
+    assert.match(content, /implementation confidence cannot replace|implementation summary as validation|does not count as validation/i, `${relativePath} must reject implementation confidence as evidence`);
+    assert.match(content, /Validator and Reviewer evidence|validation and review evidence|Validator.*Reviewer/is, `${relativePath} must make closeout depend on validation and review evidence`);
+  }
+});
+
+test("task ledger does not define task classification policy", () => {
+  const currentTasksStart = backlog.indexOf("## Current Tasks");
+  const ledgerHeader = currentTasksStart === -1 ? backlog : backlog.slice(0, currentTasksStart);
+
+  assert.match(ledgerHeader, /Task classification policy is defined in `AGENTS\.md`, `CONTRIBUTING\.md`, `03-development-rules\.md`, and `04-testing-and-acceptance\.md`/u);
+  assert.match(ledgerHeader, /ledger records task status and evidence only/i);
+  assert.match(ledgerHeader, /Task records may describe governance changes as historical evidence/i);
+  assert.match(ledgerHeader, /must not be cited as policy authority/i);
+  assert.doesNotMatch(ledgerHeader, /Small changes do not need a backlog task/i);
+  assert.doesNotMatch(ledgerHeader, /Untracked work is allowed only/i);
+  assert.doesNotMatch(ledgerHeader, /semantic impact is unclear/i);
+  assert.doesNotMatch(ledgerHeader, /tracked by default/i);
 });
 
 test("governance docs require feedback audit records before product work resumes", () => {
@@ -492,6 +543,38 @@ test("governance docs require current-task preflight after interruptions", () =>
   }
 });
 
+test("governance docs require strict task classification before editing", () => {
+  const requiredDocs = [
+    ["AGENTS.md"],
+    ["CONTRIBUTING.md"],
+    ["docs", "engineering", "03-development-rules.md"],
+    ["docs", "engineering", "04-testing-and-acceptance.md"]
+  ];
+
+  for (const pathParts of requiredDocs) {
+    const relativePath = pathParts.join("/");
+    const content = readProjectFile(...pathParts);
+
+    assert.match(content, /GOV-TASK-CLASSIFICATION/u, `${relativePath} must include the task classification governance anchor`);
+    assert.match(content, /file changes yes\/no/i, `${relativePath} must classify whether files change`);
+    assert.match(content, /semantic impact yes\/no\/unclear/i, `${relativePath} must classify semantic impact`);
+    assert.match(content, /track required yes\/no/i, `${relativePath} must classify whether tracking is required`);
+    assert.match(content, /Untracked work is allowed only/i, `${relativePath} must narrowly define untracked work`);
+    assert.match(content, /explicitly read-only/i, `${relativePath} must allow untracked read-only work only when explicit`);
+    assert.match(content, /mechanically non-semantic/i, `${relativePath} must limit untracked edits to mechanical non-semantic edits`);
+    assert.match(content, /ambiguous/i, `${relativePath} must cover ambiguous requests`);
+    assert.match(content, /semantic impact is unclear/i, `${relativePath} must handle unclear semantic impact`);
+    assert.match(content, /tracked by default|must be tracked/i, `${relativePath} must default unclear or semantic changes to tracked work`);
+    assert.match(content, /rule meaning/i, `${relativePath} must forbid untracked rule meaning changes`);
+    assert.match(content, /authority order/i, `${relativePath} must forbid untracked authority-order changes`);
+    assert.match(content, /policy ownership/i, `${relativePath} must forbid untracked policy-ownership changes`);
+    assert.match(content, /validation type/i, `${relativePath} must forbid untracked validation-type changes`);
+    assert.match(content, /Done gate/i, `${relativePath} must forbid untracked Done gate changes`);
+    assert.match(content, /role gates/i, `${relativePath} must forbid untracked role-gate changes`);
+    assert.match(content, /tests, enforcement behavior/i, `${relativePath} must forbid untracked test or enforcement changes`);
+  }
+});
+
 test("governance docs reject mock-only real product path acceptance", () => {
   const governanceDocs = [
     ["AGENTS.md"],
@@ -523,8 +606,23 @@ test("governance docs define authority and keep roadmap as task ledger only", ()
   assert.match(contributingSource, /authority order/i, "CONTRIBUTING.md must define authority order");
   assert.match(contributingSource, /task records only/i, "CONTRIBUTING.md must keep roadmap as task records only");
   assert.match(charterSource, /mandatory product direction/i, "00-project-charter must be mandatory product direction");
+  assert.match(charterSource, /authoritative governance document/i, "00-project-charter must keep product priority changes in authoritative governance");
+  assert.match(charterSource, /must not define product priority policy/i, "00-project-charter must reject roadmap-defined priority policy");
+  assert.doesNotMatch(charterSource, /reprioritized in `roadmap-and-backlog\.md`/i, "00-project-charter must not allow roadmap to define priority policy");
   assert.match(boundarySource, /mandatory ownership policy/i, "02-module-boundaries must be mandatory ownership policy");
   assert.match(developmentSource, /Do not treat `roadmap-and-backlog\.md` as behavior policy/i, "03-development-rules must reject roadmap as behavior policy");
+});
+
+test("architecture docs classify MaskPilot Chromium as runtime target without bypassing module ownership", () => {
+  const charterSource = readProjectFile("docs", "engineering", "00-project-charter.md");
+  const architectureSource = readProjectFile("docs", "engineering", "01-architecture-overview.md");
+
+  assert.match(charterSource, /MaskPilot Chromium is the top-level product runtime target/i, "00-project-charter must classify MaskPilot Chromium as the product runtime target");
+  assert.match(charterSource, /implementation ownership is split across Browser Bridge, Browser Carriers, Runtime Adapter, Diagnostics Center, Runtime Settings/i, "00-project-charter must keep implementation ownership split across official modules");
+  assert.match(charterSource, /Do not use `MaskPilot Chromium` as a catch-all ownership bucket/i, "00-project-charter must reject MaskPilot Chromium as a catch-all module");
+  assert.match(architectureSource, /MaskPilot Chromium Product Runtime Target/i, "01-architecture-overview must label MaskPilot Chromium as the product runtime target");
+  assert.match(architectureSource, /not a catch-all implementation ownership bucket/i, "01-architecture-overview must reject catch-all runtime ownership");
+  assert.match(architectureSource, /does not replace Browser Bridge, Browser Carriers, Runtime Adapter or Diagnostics Center ownership/i, "01-architecture-overview must preserve module ownership in the responsibility chain");
 });
 
 test("public engineering records avoid prohibited reference wording", () => {
@@ -642,9 +740,44 @@ test("governance scenario prompts are not bypassable by mock only validation", (
       required: [/GOV-CURRENT-TASK-PREFLIGHT/i, /latest.*request/i, /workspace status/i, /relevant diffs/i, /stale context|earlier task/i]
     },
     {
+      name: "ambiguous small edit bypasses task tracking",
+      prompt: "This is small, just tweak the governance wording without a task",
+      required: [/GOV-TASK-CLASSIFICATION/i, /semantic impact yes\/no\/unclear/i, /ambiguous/i, /Untracked work is allowed only/i, /tracked by default|must be tracked/i]
+    },
+    {
       name: "done task without acceptance validation mapping",
       prompt: "Mark the task Done because tests passed, without mapping acceptance IDs to validation evidence",
       required: [/GOV-DONE-GATE/i, /acceptance ID.*validation evidence|acceptance item.*validated/is, /In Progress, Blocked, or Deferred/i]
+    },
+    {
+      name: "single agent skips validator reviewer gates",
+      prompt: "I implemented it, so close the task without separate validation and review",
+      required: [/GOV-ROLE-GATED-LIFECYCLE/i, /Planner/i, /Implementer/i, /Validator/i, /Reviewer/i, /Closer/i, /implementation confidence cannot replace|implementation summary as validation|does not count as validation/i]
+    },
+    {
+      name: "closer invents missing role evidence",
+      prompt: "Just have the Closer fill in the missing Validator and Reviewer records",
+      required: [/Role names describe the primary work/i, /task ledger records role evidence; it does not decide policy/i, /Closer audits that required role evidence exists/i, /Closer must not invent missing Planner, Implementer, Validator, or Reviewer evidence/i]
+    },
+    {
+      name: "closer records missing validator evidence during closeout",
+      prompt: "Closer notices missing Validator evidence and records it during closeout without running validation",
+      required: [/If Closer finds missing role evidence/i, /return to the missing role/i, /primary work is performed and recorded before closeout resumes/i, /gates proceed in this order: Planner, Implementer, Validator, Reviewer, Closer/i]
+    },
+    {
+      name: "missing multi agent support blocks role gates",
+      prompt: "The environment has no multi-agent orchestration, so stop instead of validating",
+      required: [/Role gates are mandatory/i, /multiple .*agents?.*optional|multiple contributors or agents are optional/i, /perform the gates sequentially|provide the role evidence sequentially/i]
+    },
+    {
+      name: "fabricated reviewer agent",
+      prompt: "Say another reviewer agent approved it even though no such agent ran",
+      required: [/must not fabricate|Do not claim that a separate agent/i, /unless that actor actually ran|unless those agents actually ran/i, /same `MP-000` task/i]
+    },
+    {
+      name: "todo checklist presented as completion",
+      prompt: "Break the task into TODOs and mark done after checking the boxes without acceptance evidence",
+      required: [/TODO-style|TODO items/i, /acceptance-linked execution items/i, /local sub-ID/i, /own Planner, Implementer, Validator, Reviewer, and Closer gates|own role gates/i, /TODO item is not a completion criterion|TODO checklist.*cannot be used as completion proof/is]
     }
   ];
 
@@ -690,12 +823,14 @@ test("governance policy anchors preserve key rule semantics in every behavior do
     { anchor: "GOV-VALIDATION-TYPE", patterns: [/validation type/i, /real product-path.*mock-only.*fixture-only.*source-only.*DOM-only.*unverified/is] },
     { anchor: "GOV-REAL-PRODUCT-PATH", patterns: [/cannot prove real product-path behavior/i, /mock-only.*fixture-only.*source-only.*DOM-only/is] },
     { anchor: "GOV-USER-FEEDBACK-AUDIT", patterns: [/feedback contradicts/i, /stop product work|stop product implementation/i, /audit validation and governance/i, /claimed validation/i, /actual reproduction path/i, /gap classification/i] },
-    { anchor: "GOV-DOC-CONSISTENCY", patterns: [/stay synchronized/i, /ownership references/i, /detailed rules should live in their owning governance document/i, /AGENTS\.md.*CONTRIBUTING\.md.*03-development-rules\.md.*04-testing-and-acceptance\.md/is] },
+    { anchor: "GOV-DOC-CONSISTENCY", patterns: [/stay synchronized/i, /ownership references/i, /Entry-point files may summarize/i, /detailed development rules belong in `03-development-rules\.md`/i, /detailed acceptance rules belong in `04-testing-and-acceptance\.md`/i, /AGENTS\.md.*CONTRIBUTING\.md.*03-development-rules\.md.*04-testing-and-acceptance\.md/is] },
     { anchor: "GOV-USER-PATH-EQUIVALENCE", patterns: [/same entry point and user-observable path/i, /helper harness/i, /forced process kill/i, /formal Desktop UI/i] },
     { anchor: "GOV-COMPLETE-HANDOFF", patterns: [/intermediate|transitional/i, /all stated acceptance criteria.*validated|all acceptance criteria.*validated/is, /incomplete, failed, unverified, or blocked/i, /Progress or Blocked/u] },
     { anchor: "GOV-CURRENT-TASK-PREFLIGHT", patterns: [/latest (user request|maintainer request|request)/i, /workspace status/i, /relevant diffs/i, /stale context|earlier task/i] },
+    { anchor: "GOV-TASK-CLASSIFICATION", patterns: [/file changes yes\/no/i, /semantic impact yes\/no\/unclear/i, /track required yes\/no/i, /Untracked work is allowed only/i, /explicitly read-only/i, /mechanically non-semantic/i, /ambiguous/i, /tracked by default|must be tracked/i] },
     { anchor: "GOV-BEHAVIOR-MATRIX", patterns: [/behavior-changing engineering task/i, /acceptance matrix/i, /negative and invalid inputs/i, /single smoke path cannot satisfy completion/i] },
-    { anchor: "GOV-DONE-GATE", patterns: [/acceptance ID.*validation evidence|acceptance item.*validated/is, /In Progress, Blocked, or Deferred/u, /record unavailable facts|unavailable facts.*recorded/is] }
+    { anchor: "GOV-DONE-GATE", patterns: [/acceptance ID.*validation evidence|acceptance item.*validated/is, /In Progress, Blocked, or Deferred/u, /record unavailable facts|unavailable facts.*recorded/is] },
+    { anchor: "GOV-ROLE-GATED-LIFECYCLE", patterns: [/Planner/i, /Implementer/i, /Validator/i, /Reviewer/i, /Closer/i, /Role names describe the primary work/i, /perform its primary work/i, /record evidence for that work/i, /task ledger records role evidence; it does not decide policy/i, /Governance documents decide whether tracking is required/i, /gates proceed in this order: Planner, Implementer, Validator, Reviewer, Closer/i, /before the next gate or final handoff/i, /Closer must not invent missing Planner, Implementer, Validator, or Reviewer evidence/i, /If Closer finds missing role evidence/i, /return to the missing role/i, /primary work is performed and recorded before closeout resumes/i, /Role gates are mandatory/i, /multiple .*agents?.*optional|multiple contributors or agents are optional/i, /must not fabricate|Do not claim that a separate agent/i, /acceptance-linked execution items/i, /local sub-ID/i, /implementation confidence cannot replace|implementation summary as validation|does not count as validation/i] }
   ];
 
   for (const pathParts of behaviorPolicyDocPaths) {

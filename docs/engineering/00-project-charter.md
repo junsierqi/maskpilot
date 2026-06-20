@@ -41,7 +41,7 @@ The priority order is:
 6. Desktop UI usability, localization, and redesign flexibility.
 7. Workspace, team, license, and cloud sync expansion.
 
-Workflow polish, commercial features, and broad team or cloud workflows should not outrank fingerprint correctness unless explicitly reprioritized in `roadmap-and-backlog.md`.
+Workflow polish, commercial features, and broad team or cloud workflows should not outrank fingerprint correctness unless the priority order is explicitly changed in this charter or another authoritative governance document. `roadmap-and-backlog.md` may record the task, decision history, validation, risk, and related commits, but it must not define product priority policy.
 
 ## Non-Goals
 
@@ -74,6 +74,8 @@ These are the official top-level modules:
 - Governance
 
 These names are stable architecture vocabulary. New work must classify itself under one or more of these modules before implementation starts.
+
+MaskPilot Chromium is the top-level product runtime target for the fingerprint browser. It is the browser runtime the product builds, packages, launches, and validates. Its implementation ownership is split across Browser Bridge, Browser Carriers, Runtime Adapter, Diagnostics Center, Runtime Settings, and related product modules unless this charter explicitly defines a separate `MaskPilot Chromium` module later. Do not use `MaskPilot Chromium` as a catch-all ownership bucket that bypasses those module boundaries.
 
 ## Concept Rules
 

@@ -147,7 +147,7 @@ Current desktop mapping:
 | `capabilities.permissions` | `fingerprint.schema.capabilities.permissions` | Capability Bridge | CDP when non-empty, config-only when empty |
 | `network.webRtc` | `fingerprint.schema.network.webRtc` | Network Identity Bridge | args when block, proxy when relay-only, diagnostic-only when default |
 | `network.portGuard` | `fingerprint.schema.network.portGuard` | Network Identity Bridge | hook when block-localhost, config-only when off |
-| `network.proxy` | `proxy` | Network Identity Bridge | proxy when Proxy Core input exists |
+| `network.proxy` | `proxy` | Network Identity Bridge | proxy when Proxy Core input exists; Runtime Adapter must translate the endpoint into Chromium launch network configuration and Diagnostics Center must still record endpoint evidence |
 | `context.propagation` | `fingerprint.schema` | Context Propagation Bridge | inject |
 
 ## Carrier Inventory
@@ -359,7 +359,7 @@ It must register every planned carrier category so Runtime Adapter and Diagnosti
 - Patch requirements are unsupported until a version-scoped Chromium patchset artifact is available.
 - CDP requirements are unsupported until Runtime Adapter provides the bounded CDP integration path.
 - Args requirements are skipped by the carrier registry because Runtime Adapter applies launch args during Chromium launch.
-- Proxy requirements are unsupported until Runtime Adapter network integration and endpoint evidence are available.
+- Proxy requirements are applied by Runtime Adapter during Chromium launch from the Browser Bridge `network.proxy` requirement; endpoint reachability and observed exit-IP evidence remain Diagnostics Center evidence and are not proven by carrier status alone.
 - Config-only requirements are skipped because no direct browser carrier action is required.
 - Diagnostic-only requirements return diagnostic-only results and must not claim spoofing or enforcement.
 

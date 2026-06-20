@@ -6,7 +6,7 @@ This document defines standing engineering constraints. Task records belong in `
 
 Governance policy is split by owning document:
 
-- `AGENTS.md` owns AI execution protocol, required preflight, stop conditions, and closeout gates.
+- `AGENTS.md` owns AI execution protocol, required preflight, role-gated lifecycle, stop conditions, and closeout gates.
 - `CONTRIBUTING.md` owns human contributor entry protocol and commit expectations.
 - `00-project-charter.md` owns product purpose, product priorities, non-goals, stable module vocabulary, and expansion policy.
 - `01-architecture-overview.md` owns the approved product path, responsibility chain, dependency direction, and forbidden architecture drift.
@@ -69,24 +69,46 @@ These anchors mirror `AGENTS.md` and `CONTRIBUTING.md`. They are tested for cons
 - [GOV-VALIDATION-TYPE] Development work must name the validation type before any completion or commit claim: real product-path, mock-only, fixture-only, source-only, DOM-only, manual inspection, or unverified.
 - [GOV-REAL-PRODUCT-PATH] Mock-only, fixture-only, source-only, and DOM-only validation cannot prove real product-path behavior.
 - [GOV-USER-FEEDBACK-AUDIT] If user or maintainer feedback contradicts a validation or completion claim, stop product work and audit validation and governance before changing product code. The audit record must name the claimed validation, user-reported failure, actual reproduction path, gap classification, whether governance must change, and the condition for resuming product work.
-- [GOV-DOC-CONSISTENCY] Mandatory behavior policy anchors, ownership references, and entry summaries must stay synchronized across `AGENTS.md`, `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`; detailed rules should live in their owning governance document instead of being copied across files.
+- [GOV-DOC-CONSISTENCY] Mandatory behavior policy anchors, ownership references, and entry summaries must stay synchronized across `AGENTS.md`, `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`. Entry-point files may summarize required preflight, stop, and handoff behavior, but detailed development rules belong in `03-development-rules.md` and detailed acceptance rules belong in `04-testing-and-acceptance.md` instead of being copied across files.
 - [GOV-USER-PATH-EQUIVALENCE] Real product-path validation must use the same entry point and user-observable path affected by the task. A helper harness, forced process kill, direct API call, or lower-level shortcut cannot be claimed as validation for a formal Desktop UI workflow unless the task explicitly targets that lower-level path.
 - [GOV-COMPLETE-HANDOFF] Development work may be decomposed into internal steps and incremental verified commits when useful, but user-facing delivery or completion claims must not present an intermediate or transitional implementation as the finished task. A completed handoff is allowed only after all stated acceptance criteria are validated. If any acceptance item is incomplete, failed, unverified, or blocked, the response must be labeled Progress or Blocked and must not claim the task is complete, done, fixed, or implemented.
 - [GOV-CURRENT-TASK-PREFLIGHT] Before editing after any user or maintainer correction, interruption, context transition, or resumed work, development must re-confirm the latest request, inspect workspace status and relevant diffs, and ensure the next action targets the current task rather than stale context.
+- [GOV-TASK-CLASSIFICATION] Before editing, development must record task classification fields: file changes yes/no, semantic impact yes/no/unclear, track required yes/no, and reason. Untracked work is allowed only for explicitly read-only tasks or mechanically non-semantic edits. If the request is ambiguous, semantic impact is unclear, or the edit may change behavior, policy, architecture, validation, acceptance, tests, product output, or contributor/agent obligations, the task must be tracked or clarified before editing.
 - [GOV-BEHAVIOR-MATRIX] Any behavior-changing engineering task must record an acceptance matrix before completion. The matrix must cover the expected path, negative and invalid inputs, boundary cases, permissions or unavailable dependencies, persistence or state transitions, cancellation or rollback where applicable, error reporting, observability, and real product-path effects when locally available. A single smoke path cannot satisfy completion for changed behavior.
 - [GOV-DONE-GATE] A tracked task may be marked Done only when each acceptance item is validated and each acceptance ID maps to validation evidence. If any acceptance item is incomplete, failed, unverified, or blocked, the task must remain In Progress, Blocked, or Deferred unless the task goal is explicitly to record unavailable facts and validation proves those facts were recorded.
+- [GOV-ROLE-GATED-LIFECYCLE] Every tracked task must record Planner, Implementer, Validator, Reviewer, and Closer gates. Role gates are mandatory; multiple contributors or agents are optional. If real multi-agent or multi-contributor orchestration is unavailable, the current actor must perform the gates sequentially and must not fabricate separate agents or reviewers. Decomposed TODO-style execution items must stay under the parent `MP-000` task, map to acceptance evidence, and pass their own role gates. Implementation confidence cannot replace independent validation, review, or closeout evidence.
 
-Small changes do not need a backlog task only when they do not affect behavior, architecture, schema, API, UI workflow, runtime execution, persistence, diagnostics, acceptance, or release output.
+Untracked work is allowed only when the task is explicitly read-only or when every file change is mechanically non-semantic. Mechanical non-semantic edits are limited to spelling, punctuation, formatting, clearly broken link targets, and pure layout cleanup that do not change rule meaning, authority order, policy ownership, module ownership, validation type, real product-path standard, Done gate, role gates, stop conditions, acceptance criteria, tests, enforcement behavior, product behavior, or release output.
+
+If a request is ambiguous, if semantic impact is unclear, or if the edit can alter what a future human, AI agent, test, product module, runtime path, or acceptance decision must do, the task is tracked by default. The contributor or agent may ask for clarification before editing, but must not use the untracked path for unclear work.
 
 For complex tracked tasks, the execution plan, current progress, completed items, remaining items, risks, validation commands, and validation results must be recorded under the current `MP-000` task in `roadmap-and-backlog.md`. Do not create separate TODO, plan, issue, workflow, or process files for that status record.
+
+For unclear, decomposable, or TODO-style work, Planner must convert TODO items into acceptance-linked execution items before implementation. Each execution item must use a local sub-ID under the parent `MP-000` task and must record its own Planner, Implementer, Validator, Reviewer, and Closer gates. A TODO item is not a completion criterion unless it maps to acceptance evidence and validation type. Do not create new global task IDs only to represent internal TODO items.
 
 Any behavior-changing engineering task must record an acceptance matrix in the current `MP-000` task before completion. This applies beyond UI work, including API behavior, runtime behavior, persistence, migrations, diagnostics, automation, build/release behavior, and governance enforcement. The matrix must cover the expected path, negative and invalid inputs, boundary cases, permissions or unavailable dependencies, persistence or state transitions, cancellation or rollback where applicable, error reporting, observability, and real product-path effects when locally available.
 
 Tracked tasks must not move to Done until each acceptance ID maps to validation evidence in the task record. If an acceptance item remains incomplete, failed, unverified, or blocked, keep the task In Progress, Blocked, or Deferred. The only exception is a task whose explicit goal is to record unavailable facts; in that case, Done requires validation that the unavailable facts were recorded as the accepted output.
 
-Before editing, the contributor or agent must restate the current goal, key constraints, and acceptance criteria; confirm the work is for the current user request; check workspace status and relevant diffs; read the relevant implementation, docs, tests, and existing patterns; identify affected modules; and state the intended edits and reason.
+Tracked tasks must record role gates in `roadmap-and-backlog.md` before completion:
 
-After editing and before handoff, the contributor or agent must use the closeout report fields: Changes, Completed items, Incomplete items, Validation results, Unverified items with reasons, Residual risks, and Key technical details. If the task is not fully complete, the report must be labeled as Progress or Blocked rather than a completed handoff.
+Role names describe the primary work, not a bookkeeping-only function. Each role must perform its primary work and then record evidence for that work in `roadmap-and-backlog.md`.
+
+- Planner plans the task and records the current goal, constraints, acceptance criteria, affected modules, product path, backlog task, task classification, execution plan, and required validation types.
+- Implementer implements the scoped change and records the implementation summary and changed files without claiming completion.
+- Validator validates acceptance and records validation commands or evidence, validation type, acceptance-ID mapping, and unverified items with concrete reasons.
+- Reviewer reviews boundary compliance, diff scope, risks, missing tests, acceptance coverage, and whether validation proves the affected user-observable or product path, then records review findings.
+- Closer reconciles Planner, Implementer, Validator, and Reviewer records, updates final task status, related commits, incomplete or unverified items, residual risks, and writes the handoff only when the Done gate is satisfied.
+
+The task ledger records role evidence; it does not decide policy. Governance documents decide whether tracking is required. Once tracking is required, gates proceed in this order: Planner, Implementer, Validator, Reviewer, Closer. Each role must write its own ledger evidence before the next gate or final handoff. Closer audits that required role evidence exists, but Closer must not invent missing Planner, Implementer, Validator, or Reviewer evidence. If Closer finds missing role evidence, work must return to the missing role so that role's primary work is performed and recorded before closeout resumes.
+
+Role gates are mandatory; multiple contributors or agents are optional. If real multi-agent or multi-contributor orchestration is unavailable, the current actor must perform the gates sequentially and must not stop merely because separate agents are unavailable. Do not claim that a separate agent, reviewer, or validator completed a gate unless that actor actually ran and wrote evidence into the same `MP-000` task.
+
+Planner and Closer may be the same person or AI session to preserve ownership of the loop, but the Closer must close from Validator and Reviewer evidence. When one actor performs multiple roles, the role records are separate. The Implementer role must not use its own implementation summary as validation or review evidence. If a role gate is missing, stale, or contradicted, the work remains Progress or Blocked.
+
+Before editing, the contributor or agent must restate the current goal, key constraints, and acceptance criteria; confirm the work is for the current user request; record task classification with file changes yes/no, semantic impact yes/no/unclear, track required yes/no, and reason; check workspace status and relevant diffs; read the relevant implementation, docs, tests, and existing patterns; identify affected modules; and state the intended edits and reason.
+
+After editing and before handoff, the contributor or agent must use the closeout report fields for tracked work, file-changing work, or commit-ready handoff: Changes, Completed items, Incomplete items, Validation results, Unverified items with reasons, Residual risks, and Key technical details. Explicitly read-only review or inspection may use a concise findings report, but it must state that no files changed and name any validation performed. If the task is not fully complete, the report must be labeled as Progress or Blocked rather than a completed handoff.
 
 After interruptions, resumes, context compaction, maintainer corrections, or contradicted feedback, repeat the current-task preflight before editing again. Do not continue from memory of an earlier task until the latest request and relevant diffs have been checked.
 
@@ -329,7 +351,9 @@ Reusable execution policy includes:
 - Clear policy ownership by document.
 - A task ledger that records status, acceptance, validation, risks, and commits but does not define behavior policy.
 - Mandatory preflight before edits.
+- Task classification before edits, with ambiguous or semantically unclear changes tracked by default.
 - Acceptance criteria, acceptance matrices, validation type labels, and structured closeout reports.
+- Mandatory role gates with single-actor fallback when real multi-agent orchestration is unavailable.
 - Real product-path validation for user-observable behavior when the local product path is available.
 - Governance audits after contradicted validation or repeated process failures.
 

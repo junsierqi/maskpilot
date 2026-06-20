@@ -19,7 +19,7 @@ Engineering documentation is English-only and is the source of truth for archite
 
 Governance rules are mandatory, but each document has a different owner role:
 
-- `AGENTS.md`: AI execution protocol, required preflight, stop conditions, and closeout gates.
+- `AGENTS.md`: AI execution protocol, required preflight, role-gated lifecycle, stop conditions, and closeout gates.
 - `CONTRIBUTING.md`: human contributor entry protocol and commit expectations.
 - `00-project-charter.md`: product purpose, product priorities, non-goals, stable module vocabulary, and expansion policy.
 - `01-architecture-overview.md`: approved product path, responsibility chain, dependency direction, and forbidden architecture drift.
@@ -39,7 +39,13 @@ Reusable pattern:
 - Audience-specific entry files can exist, such as `AGENTS.md` for AI agents and `CONTRIBUTING.md` for human contributors.
 - Stable product direction, architecture flow, module boundaries, development rules, acceptance rules, and task records should have separate owners.
 - The task ledger records status, acceptance, validation, risks, and commits only. It must not become behavior policy.
+- Task records may describe governance changes as historical evidence, but they must not be cited as policy authority.
+- Work should be classified before editing; untracked work should be limited to explicitly read-only tasks or mechanically non-semantic edits, and ambiguous or semantically unclear changes should be tracked by default.
 - Behavior-changing work needs acceptance criteria, an acceptance matrix, validation type, and closeout evidence.
+- Tracked work needs role-gate records for planning, implementation, validation, review, and closeout; role gates are mandatory, multiple agents are optional, and one person or agent can fill multiple roles only when each gate is recorded separately.
+- Role names describe primary work rather than bookkeeping-only functions; each role performs its work and records evidence in order, while the closer reconciles prior evidence without inventing missing records.
+- Projects without real multi-agent orchestration must use single-actor sequential role gates and must not fabricate separate agents, reviewers, or validators.
+- Decomposed TODO-style work should become acceptance-linked execution items under the parent task, not side TODO files or unrelated global task IDs.
 - Mock, fixture, source, or DOM validation cannot prove a real user or runtime path when that path is locally available.
 - Repeated process failures should update the owning governance rule and, when practical, an automated governance test.
 

@@ -4,7 +4,7 @@
 
 Governance policy is split by owning document:
 
-- `AGENTS.md` owns AI execution protocol, required preflight, stop conditions, and closeout gates.
+- `AGENTS.md` owns AI execution protocol, required preflight, role-gated lifecycle, stop conditions, and closeout gates.
 - `CONTRIBUTING.md` owns human contributor entry protocol and commit expectations.
 - `00-project-charter.md` owns product purpose, product priorities, non-goals, stable module vocabulary, and expansion policy.
 - `01-architecture-overview.md` owns the approved product path, responsibility chain, dependency direction, and forbidden architecture drift.
@@ -46,18 +46,42 @@ These anchors mirror `AGENTS.md`, `CONTRIBUTING.md`, and `03-development-rules.m
 - [GOV-VALIDATION-TYPE] Acceptance records must name the validation type before any completion or commit claim: real product-path, mock-only, fixture-only, source-only, DOM-only, manual inspection, or unverified.
 - [GOV-REAL-PRODUCT-PATH] Mock-only, fixture-only, source-only, and DOM-only validation cannot prove real product-path behavior.
 - [GOV-USER-FEEDBACK-AUDIT] If user or maintainer feedback contradicts a validation or completion claim, stop product work and audit validation and governance before changing product code. The audit record must name the claimed validation, user-reported failure, actual reproduction path, gap classification, whether governance must change, and the condition for resuming product work.
-- [GOV-DOC-CONSISTENCY] Mandatory behavior policy anchors, ownership references, and entry summaries must stay synchronized across `AGENTS.md`, `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`; detailed rules should live in their owning governance document instead of being copied across files.
+- [GOV-DOC-CONSISTENCY] Mandatory behavior policy anchors, ownership references, and entry summaries must stay synchronized across `AGENTS.md`, `CONTRIBUTING.md`, `03-development-rules.md`, and `04-testing-and-acceptance.md`. Entry-point files may summarize required preflight, stop, and handoff behavior, but detailed development rules belong in `03-development-rules.md` and detailed acceptance rules belong in `04-testing-and-acceptance.md` instead of being copied across files.
 - [GOV-USER-PATH-EQUIVALENCE] Real product-path validation must use the same entry point and user-observable path affected by the task. A helper harness, forced process kill, direct API call, or lower-level shortcut cannot be claimed as validation for a formal Desktop UI workflow unless the task explicitly targets that lower-level path.
 - [GOV-COMPLETE-HANDOFF] Acceptance must not treat intermediate work, transitional UI, partial migrations, partial refactors, or representative implementations as a completed task. A completed handoff is allowed only after all stated acceptance criteria are validated. If any acceptance item is incomplete, failed, unverified, or blocked, the response must be labeled Progress or Blocked and must not claim the task is complete, done, fixed, or implemented.
 - [GOV-CURRENT-TASK-PREFLIGHT] Before acceptance after any user or maintainer correction, interruption, context transition, or resumed work, the latest request, workspace status, and relevant diffs must be rechecked so validation and handoff target the current task rather than stale context.
+- [GOV-TASK-CLASSIFICATION] Before editing, work must record task classification fields: file changes yes/no, semantic impact yes/no/unclear, track required yes/no, and reason. Untracked work is allowed only for explicitly read-only tasks or mechanically non-semantic edits. If the request is ambiguous, semantic impact is unclear, or the edit may change behavior, policy, architecture, validation, acceptance, tests, product output, or contributor/agent obligations, the task must be tracked or clarified before editing.
 - [GOV-BEHAVIOR-MATRIX] Any behavior-changing engineering task must record an acceptance matrix before completion. The matrix must cover the expected path, negative and invalid inputs, boundary cases, permissions or unavailable dependencies, persistence or state transitions, cancellation or rollback where applicable, error reporting, observability, and real product-path effects when locally available. A single smoke path cannot satisfy completion for changed behavior.
 - [GOV-DONE-GATE] A tracked task may be marked Done only when each acceptance item is validated and each acceptance ID maps to validation evidence. If any acceptance item is incomplete, failed, unverified, or blocked, the task must remain In Progress, Blocked, or Deferred unless the task goal is explicitly to record unavailable facts and validation proves those facts were recorded.
+- [GOV-ROLE-GATED-LIFECYCLE] Every tracked task must record Planner, Implementer, Validator, Reviewer, and Closer gates. Role gates are mandatory; multiple contributors or agents are optional. If real multi-agent or multi-contributor orchestration is unavailable, the current actor must perform the gates sequentially and must not fabricate separate agents or reviewers. Decomposed TODO-style execution items must stay under the parent `MP-000` task, map to acceptance evidence, and pass their own role gates. Implementation confidence cannot replace independent validation, review, or closeout evidence.
 
 Acceptance must be recorded in `roadmap-and-backlog.md` for tracked tasks.
+
+Untracked work is allowed only when the task is explicitly read-only or when every file change is mechanically non-semantic. Mechanical non-semantic edits are limited to spelling, punctuation, formatting, clearly broken link targets, and pure layout cleanup that do not change rule meaning, authority order, policy ownership, module ownership, validation type, real product-path standard, Done gate, role gates, stop conditions, acceptance criteria, tests, enforcement behavior, product behavior, or release output.
+
+If a request is ambiguous, if semantic impact is unclear, or if the edit can alter what a future human, AI agent, test, product module, runtime path, or acceptance decision must do, the task is tracked by default. The contributor or agent may ask for clarification before editing, but must not use the untracked path for unclear work.
 
 Each acceptance ID in a tracked task must map to validation evidence before the task can be marked Done. If any acceptance item is incomplete, failed, unverified, or blocked, the task status must remain In Progress, Blocked, or Deferred. A task may still be Done with unavailable facts only when the stated task goal is to record those unavailable facts and validation proves the record exists.
 
 Any behavior-changing engineering task must validate against an acceptance matrix recorded in the current `MP-000` task before completion. This applies beyond UI work, including API behavior, runtime behavior, persistence, migrations, diagnostics, automation, build/release behavior, and governance enforcement. The matrix must cover the expected path, negative and invalid inputs, boundary cases, permissions or unavailable dependencies, persistence or state transitions, cancellation or rollback where applicable, error reporting, observability, and real product-path effects when locally available. A single smoke path cannot satisfy completion for changed behavior.
+
+Tracked-task acceptance must include role-gate evidence before completion:
+
+Role names describe the primary work, not a bookkeeping-only function. Each role must perform its primary work and then record evidence for that work in `roadmap-and-backlog.md`.
+
+- Planner evidence proves the task was planned and defines the latest goal, acceptance criteria, affected modules, product path, task classification, and planned validation types.
+- Implementer evidence proves the scoped implementation happened and names changed files, but does not count as validation.
+- Validator evidence proves acceptance was validated and names validation type, commands or inspection path, acceptance-ID mapping, and concrete unverified reasons.
+- Reviewer evidence proves the work was reviewed for boundary compliance, diff scope, missing tests, residual risks, and whether validation is equivalent to the affected product or user-observable path.
+- Closer evidence reconciles the plan, implementation, validation, and review records before any Done status or completed handoff.
+
+The task ledger records role evidence; it does not decide policy. Governance documents decide whether tracking is required. Once tracking is required, gates proceed in this order: Planner, Implementer, Validator, Reviewer, Closer. Each role must write its own ledger evidence before the next gate or final handoff. Closer audits that required role evidence exists, but Closer must not invent missing Planner, Implementer, Validator, or Reviewer evidence. If Closer finds missing role evidence, work must return to the missing role so that role's primary work is performed and recorded before closeout resumes.
+
+Role gates are mandatory; multiple contributors or agents are optional. If real multi-agent or multi-contributor orchestration is unavailable, the current actor must provide the role evidence sequentially and state that the current actor completed each gate. Acceptance must not claim that a separate agent, reviewer, or validator completed a gate unless that actor actually ran and wrote evidence into the same `MP-000` task.
+
+The same person or AI agent may provide multiple role records only when the records are separate. A Closer may be the original Planner, but cannot close from the plan alone. Missing, stale, contradicted, fabricated, or non-equivalent role evidence keeps the task In Progress, Blocked, or Deferred.
+
+When work is decomposed into acceptance-linked execution items, acceptance must validate each execution item separately before the parent task can close. Each local sub-ID must map to acceptance evidence, validation type, unverified reasons when applicable, and its own role-gate evidence. A TODO checklist without acceptance mapping and validation evidence cannot be used as completion proof.
 
 If a task cannot be fully verified, the unverified item must name the missing fact. Vague deferrals are not acceptable.
 
@@ -69,6 +93,7 @@ For reuse in another project, preserve the acceptance principles and replace the
 
 Reusable principles:
 
+- Classify work before editing; ambiguous or semantically unclear changes are tracked by default.
 - Every changed behavior needs stated acceptance criteria.
 - Every behavior-changing task needs an acceptance matrix before completion.
 - Every validation record must name its validation type.
@@ -303,6 +328,8 @@ For tracked tasks, the task entry must include:
 - Final status.
 - Acceptance result.
 - Validation evidence.
+- Role-gate evidence for Planner, Implementer, Validator, Reviewer, and Closer.
+- Local execution item evidence when the task was decomposed.
 - Unverified items and reasons.
 - Residual risks.
 - Related commits when available.

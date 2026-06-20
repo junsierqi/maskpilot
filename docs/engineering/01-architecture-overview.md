@@ -66,7 +66,7 @@ MaskPilot
 │  ├─ Args Carrier
 │  └─ Proxy Carrier
 │
-├─ MaskPilot Chromium
+├─ MaskPilot Chromium Product Runtime Target
 │  ├─ Chromium Source Checkout
 │  ├─ Version-Scoped Patchsets
 │  ├─ Carrier Source Implementations
@@ -153,6 +153,8 @@ Diagnostics Center
 
 This flow is not optional for product behavior. Mocked tests, source checks, and UI-only checks can support development, but they do not prove this product path executed.
 
+`MaskPilot Chromium` is the top-level product runtime target for the fingerprint browser, not a catch-all implementation ownership bucket. Its implementation responsibilities remain split across Browser Bridge, Browser Carriers, Runtime Adapter, Diagnostics Center, Runtime Settings, and the other official modules defined in `00-project-charter.md`.
+
 ## Main Responsibility Chain
 
 ```text
@@ -169,7 +171,7 @@ Browser Carriers
   implement the Browser Bridge plan through patch, hook, inject, CDP, args or proxy mechanisms; any carrier may require Chromium-source implementation when runtime-only coverage is insufficient
 
 MaskPilot Chromium
-  is the product browser runtime built from source with MaskPilot carrier implementations
+  is the top-level product runtime target built from source with MaskPilot carrier implementations; it does not replace Browser Bridge, Browser Carriers, Runtime Adapter or Diagnostics Center ownership
 
 Runtime Adapter
   launches or attaches to the MaskPilot-owned Chromium build and may use automation frameworks as integration aids
