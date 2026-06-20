@@ -97,7 +97,6 @@
           </section>
           ${renderViewState(viewState)}
           ${activeView.id === "profiles" ? renderProfileWorkspace(activeView, rows, selectedRow) : renderGenericWorkspace(activeView, rows, selectedRow)}
-          ${renderEditorPanel()}
           <section class="statusStrip">
             ${model.statusPolls.filter((poll) => poll.viewIds.includes(activeView.id)).map(renderStatusPoll).join("")}
           </section>
@@ -173,13 +172,13 @@
           </div>
         </section>
         <aside class="detailPanel">
-          ${renderDetail(activeView, selectedRow)}
+          ${renderContextPanel(activeView, selectedRow)}
         </aside>
       </section>
     `;
   }
 
-  function renderProfileWorkspace(activeView, rows) {
+  function renderProfileWorkspace(activeView, rows, selectedRow) {
     const summary = profileSummary(rows);
     return `
       <section class="profileWorkspace profileWorkspaceCompact" data-profile-workspace>
@@ -200,6 +199,9 @@
             ${rows.length > 0 ? rows.map(renderProfileRow).join("") : `<p class="empty">${escapeHtml(t(activeView.emptyKey))}</p>`}
           </div>
         </section>
+        <aside class="detailPanel profileDetail">
+          ${renderContextPanel(activeView, selectedRow)}
+        </aside>
       </section>
     `;
   }
@@ -320,6 +322,14 @@
         <div><dt>${escapeHtml(t("ui.panel.detail"))}</dt><dd>${escapeHtml(row.detailText || t(row.detailKey))}</dd></div>
       </dl>
     `;
+  }
+
+  function renderContextPanel(view, row) {
+    if (state.editorState.status !== "closed" && state.editorState.sourceViewId === state.activeView) {
+      return renderEditorPanel();
+    }
+
+    return renderDetail(view, row);
   }
 
   function renderEditorPanel() {

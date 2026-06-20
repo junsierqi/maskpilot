@@ -171,7 +171,7 @@ Do not create alias directories such as `carrier-layer/`, `carrier/`, `carriers/
 - Do not bypass Profile Core, Fingerprint Core, or Browser Bridge from Automation API.
 - Do not claim a feature is complete without validation evidence or explicit unverified status.
 - Do not import unapproved terminology or implementation shortcuts without module classification and acceptance criteria.
-- Public tasks, commits, and engineering docs must describe current MaskPilot goals, modules, and acceptance criteria, not implementation sourcing.
+- Public tasks, commits, and engineering docs must describe current MaskPilot goals, modules, and acceptance criteria, not implementation sourcing. They must not use source-origin labels, third-party comparison labels, copying-accusation labels, unauthorized-access labels, predecessor-source labels, or equivalent non-English terms.
 
 Stop before implementation when:
 

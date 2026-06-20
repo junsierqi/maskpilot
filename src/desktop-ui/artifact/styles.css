@@ -241,6 +241,10 @@ h1 {
   gap: 12px;
 }
 
+.profileDetail {
+  min-height: 240px;
+}
+
 .profileSummary {
   display: grid;
   grid-template-columns: repeat(4, minmax(120px, 1fr));
@@ -543,12 +547,7 @@ h1 {
 }
 
 .editorPanel {
-  max-width: 760px;
-  margin-top: 14px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  box-shadow: var(--shadow);
+  display: grid;
 }
 
 .editorHeader {
@@ -557,9 +556,9 @@ h1 {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 0 0 12px;
   border-bottom: 1px solid var(--line);
-  background: #f8fafc;
+  background: transparent;
 }
 
 .editorHeader h3 {
@@ -570,7 +569,7 @@ h1 {
   display: grid;
   grid-template-columns: repeat(2, minmax(180px, 1fr));
   gap: 12px;
-  padding: 14px;
+  padding-top: 14px;
 }
 
 .editorField {

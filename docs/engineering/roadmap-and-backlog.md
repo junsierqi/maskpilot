@@ -3512,7 +3512,7 @@ Discoveries:
 
 - MP-053/D1: The previous architecture allowed future agents to treat Runtime Adapter, Playwright, Puppeteer, or system Chrome as the product browser path because the MaskPilot-owned Chromium build requirement was not explicit enough.
 - MP-053/D2: The previous patchset artifact baseline used Chromium 126 metadata, which conflicted with the local verified Chromium 122 source baseline and could be misread as a product version lock.
-- MP-053/D3: The old project recorded a Chromium 122 patch queue and upgrade playbook showing that patchsets are version-scoped migration artifacts and future Chromium major versions need separate apply, build, runtime, and diagnostics evidence.
+- MP-053/D3: Existing internal migration notes recorded a Chromium 122 patch queue and upgrade playbook showing that patchsets are version-scoped migration artifacts and future Chromium major versions need separate apply, build, runtime, and diagnostics evidence.
 - MP-053/D4: Source-level implementation is not limited to patch carriers. Hook and inject carriers may also need Chromium-source implementation for early, native, worker, service worker, isolated-world, or cross-context coverage.
 
 Iterations:
@@ -3622,7 +3622,7 @@ Follow-up Tasks:
 - MP-054/F1: After migration, add Runtime Adapter support for launching the MaskPilot Chromium product executable and collecting Diagnostics Center observations.
 - MP-054/F2: After Chromium 122 migration is stable, define and test the first newer Chromium major-version migration.
 - MP-054/F3: Add a dedicated build verification task for `autoninja -C out/MaskPilot components/maskpilot:maskpilot` and `autoninja -C out/MaskPilot chrome` with recorded duration and output evidence.
-- MP-054/F4: Restore the full old-project UI/runtime parity path by wiring Local API startup, Runtime Adapter product browser launch, and live diagnostics into the Desktop UI.
+- MP-054/F4: Restore the full UI/runtime parity path by wiring Local API startup, Runtime Adapter product browser launch, and live diagnostics into the Desktop UI.
 
 Related Architecture Docs:
 
@@ -4575,7 +4575,7 @@ Discoveries:
 - MP-068/D2: Local API profile list returned stored profile status without reconciling runtime status first, so the Desktop UI could keep rendering running after the browser was manually closed.
 - MP-068/D3: Desktop UI only refreshed a view once unless an explicit action reset it, so browser-close status changes were invisible without a manual reload.
 - MP-068/D4: Several Desktop UI buttons were rendered as active even though their real product path was not ready. `profile.create`, `profile.edit`, `proxy.create`, `proxy.check`, browser storage actions, and settings save could fail or do nothing.
-- MP-068/D5: Old project UI had stronger workflow closure for profile, fingerprint, proxy, and cookie editing. The new project must not treat those edit flows as optional, but full editors require their own durable CRUD tasks.
+- MP-068/D5: The target workflow requires stronger closure for profile, fingerprint, proxy, and cookie editing. The current product must not treat those edit flows as optional, but full editors require their own durable CRUD tasks.
 
 Iterations:
 
@@ -4592,7 +4592,7 @@ Iterations:
 Risks:
 
 - MP-068/R1: Full edit/save forms for fingerprint, proxy, storage, and runtime settings depend on durable CRUD endpoints that are not complete yet.
-- MP-068/R2: Disabled planned buttons avoid broken UX but also make the missing editor surface obvious until follow-up tasks restore old-project workflow parity.
+- MP-068/R2: Disabled planned buttons avoid broken UX but also make the missing editor surface obvious until follow-up tasks restore workflow parity.
 
 Validation:
 
@@ -4604,7 +4604,7 @@ Validation:
 Follow-up Tasks:
 
 - MP-068/F1: Restore full profile create/edit forms with real request bodies, validation, persistence, and button-level acceptance.
-- MP-068/F2: Restore full fingerprint editor workflow, using old-project field coverage as reference while preserving new Fingerprint Core boundaries.
+- MP-068/F2: Restore full fingerprint editor workflow, using required field coverage as reference while preserving new Fingerprint Core boundaries.
 - MP-068/F3: Restore proxy create/edit/check wiring through Local API and Proxy Core.
 - MP-068/F4: Restore browser storage and cookie editor workflow, including cookie row editing and profile-bound storage operations.
 
@@ -4768,3 +4768,73 @@ Related Architecture Docs:
 Related Commits:
 
 - `fix(desktop): restore edit workflows MP-070`
+
+### MP-071 Restore prior Desktop UI workspace structure
+
+Status: Done
+
+Primary Module: Desktop UI
+
+Affected Modules:
+
+- Desktop UI
+- Automation API
+
+Source:
+
+- Maintainer rejected the MP-070 Desktop UI layout as poor user experience and asked to restore the prior workspace baseline first.
+- Maintainer asked whether the design problem came from missing constraints or from insufficient design execution.
+
+Goal:
+
+Restore the pre-MP-070 Desktop UI workbench structure while preserving the real Profile, Fingerprint, and Proxy edit paths introduced by MP-070. The edit workflow must live inside the existing workspace context instead of appearing as a disconnected bottom panel.
+
+Acceptance:
+
+- MP-071/A1: The Profile workspace returns to the prior workbench rhythm: summary, profile grid, and contextual detail/editor area.
+- MP-071/A2: Profile, Fingerprint, Proxy, Browser Storage, and Runtime Settings entry points remain real clickable paths and do not regress to disabled or fake actions.
+- MP-071/A3: Edit and management panels render in the active workspace context, near the selected row or selected resource, instead of as a detached full-width panel below the main workflow.
+- MP-071/A4: Desktop UI artifact tests assert the restored profile detail/editor structure and preserve source-boundary rules.
+- MP-071/A5: Interactive validation clicks the main edit/resource actions and verifies that supported saves still use bounded PATCH routes.
+- MP-071/A6: Formal Desktop UI real product-path validation preserves Profile edit, Start, Stop, and browser-close reconciliation.
+- MP-071/A7: Visual/manual inspection is recorded so functional smoke tests are not used as the only evidence for a UI quality claim.
+
+Discoveries:
+
+- MP-071/D1: MP-070 validation proved button and API paths, but it did not prove acceptable information architecture or workflow ergonomics.
+- MP-071/D2: Treating a detached bottom editor as completion evidence violated the product expectation that profile operations keep primary state, bound resources, diagnostics state, and next actions visible in one coherent path.
+- MP-071/D3: The existing source-recording rule was present but not closed by automated scanning, so public engineering records could still include source-origin wording.
+
+Iterations:
+
+- MP-071/I1: Restore the contextual detail area and move edit/management rendering into that context.
+- MP-071/I2: Added interaction-smoke assertions that Profile, Fingerprint, Proxy, and Browser Storage panels render inside the active workspace detail context and that detached workspace-level editors do not return.
+- MP-071/I3: Tightened governance rules and tests so public engineering records avoid source-origin wording instead of relying on agent memory.
+
+Risks:
+
+- MP-071/R1: Full cookie row editing and Runtime Settings save workflows remain outside this restoration unless their real product-path dependencies are added.
+
+Validation:
+
+- MP-071/V1: Passed. Source validation. `npm test` completed successfully with 168 passing tests, including the restored profile detail/editor structure and public engineering record wording scan.
+- MP-071/V2: Passed. Button interaction validation. `npm run desktop:interaction-smoke` emitted `MASKPILOT_DESKTOP_UI_INTERACTION_SMOKE_OK` after clicking Profile, Fingerprint, Proxy, and Browser Storage entry points, verifying supported PATCH requests, and verifying editors/panels render in the active detail context rather than as detached workspace-level panels.
+- MP-071/V3: Passed. Real product-path validation. `npm run desktop:real-actions-smoke` emitted `MASKPILOT_DESKTOP_REAL_ACTIONS_SMOKE_OK`, preserving Profile edit, Start, Stop, browser-close reconciliation, and Local API persistence through the formal Desktop UI entry path.
+- MP-071/V4: Passed. Real product-path startup validation. `npm run desktop:smoke` emitted `MASKPILOT_DESKTOP_SMOKE_OK`.
+- MP-071/V5: Passed. Manual visual inspection. Electron screenshot `runtime/desktop-ui-visual-smoke/profile-editor.png` showed the Profile workspace as summary, profile grid, contextual detail/editor area, and status poll, with no detached page-level editor panel.
+- MP-071/V6: Unverified. Full cookie row editing and Runtime Settings save workflows remain outside this restoration because their dedicated form inputs, destructive-action confirmation, runtime/session semantics, and launch-path validation are not implemented.
+
+Follow-up Tasks:
+
+- None.
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `fix(desktop): restore prior workspace UI MP-071`

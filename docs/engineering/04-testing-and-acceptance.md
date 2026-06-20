@@ -38,6 +38,8 @@ Acceptance must be recorded in `roadmap-and-backlog.md` for tracked tasks.
 
 If a task cannot be fully verified, the unverified item must name the missing fact. Vague deferrals are not acceptable.
 
+Public engineering records must describe current MaskPilot goals, module responsibilities, acceptance, validation, and risks. Validation must reject source-origin labels, third-party comparison labels, copying-accusation labels, unauthorized-access labels, predecessor-source labels, or equivalent non-English terms in public tasks, commits, and engineering docs.
+
 ## Test Layers
 
 ### Workspace Core

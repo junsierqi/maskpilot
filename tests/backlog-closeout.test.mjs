@@ -195,6 +195,41 @@ test("governance docs define authority and keep roadmap as task ledger only", ()
   assert.match(developmentSource, /Do not treat `roadmap-and-backlog\.md` as behavior policy/i, "03-development-rules must reject roadmap as behavior policy");
 });
 
+test("public engineering records avoid source-origin wording", () => {
+  const publicEngineeringRecords = [
+    ["AGENTS.md"],
+    ["CONTRIBUTING.md"],
+    ["docs", "engineering", "00-project-charter.md"],
+    ["docs", "engineering", "01-architecture-overview.md"],
+    ["docs", "engineering", "02-module-boundaries.md"],
+    ["docs", "engineering", "03-development-rules.md"],
+    ["docs", "engineering", "04-testing-and-acceptance.md"],
+    ["docs", "engineering", "roadmap-and-backlog.md"]
+  ];
+  const forbiddenPatterns = [
+    /\bold project\b/i,
+    /\bold-project\b/i,
+    /\blegacy\b/i,
+    /\bcompetitor\b/i,
+    /\bplagiar/i,
+    /\bcrack(?:ed|ing)?\b/i,
+    /旧项目/u,
+    /旧版/u,
+    /竞品/u,
+    /抄袭/u,
+    /破解/u
+  ];
+
+  for (const pathParts of publicEngineeringRecords) {
+    const relativePath = pathParts.join("/");
+    const content = readProjectFile(...pathParts);
+
+    for (const pattern of forbiddenPatterns) {
+      assert.doesNotMatch(content, pattern, `${relativePath} must avoid source-origin wording ${pattern}`);
+    }
+  }
+});
+
 test("governance docs require explicit validation type before completion claims", () => {
   const requiredValidationTypes = [
     /real product-path/i,

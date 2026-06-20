@@ -59,9 +59,14 @@ expect(result.batchDisabledAfterSelection === false, "batch Start must be enable
 expect(result.profileCreateDisabled === true, "profile Create must be disabled until create form support exists");
 expect(result.profileEditDisabled === false, "profile Edit must be active once edit form support exists");
 expect(result.profileEditorOpened === true, "profile Edit must open an edit panel");
+expect(result.profileEditorInProfileDetail === true, "profile Edit must render in the Profile workspace detail context");
+expect(result.detachedEditorAfterWorkspace === false, "editor must not render as a detached workspace-level panel");
 expect(result.fingerprintEditorOpened === true, "fingerprint resource action must open an edit panel after navigation");
+expect(result.fingerprintEditorInDetailPanel === true, "fingerprint editor must render in the active resource detail context");
 expect(result.proxyEditorOpened === true, "proxy resource action must open an edit panel after navigation");
+expect(result.proxyEditorInDetailPanel === true, "proxy editor must render in the active resource detail context");
 expect(result.storagePanelReadOnly === true, "browser storage resource action must open a read-only management panel");
+expect(result.storagePanelInDetailPanel === true, "browser storage panel must render in the active resource detail context");
 expectRequest("PATCH", "http://maskpilot.test/v1/profiles/profile-2");
 expectRequest("PATCH", "http://maskpilot.test/v1/fingerprints/fingerprint-1");
 expectRequest("PATCH", "http://maskpilot.test/v1/proxies/proxy-1");
@@ -274,6 +279,8 @@ async function bootstrap() {
         const profileEditDisabled = Boolean(query('[data-inline-row="profile-2"][data-inline-action="profile.edit"]')?.disabled);
         await click('[data-inline-row="profile-2"][data-inline-action="profile.edit"]');
         const profileEditorOpened = query('[data-editor-kind="profile"] input[name="name"]')?.value === "Stopped Profile";
+        const profileEditorInProfileDetail = Boolean(query('.profileDetail [data-editor-kind="profile"]'));
+        const detachedEditorAfterWorkspace = Boolean(query('.workspace > .editorPanel'));
         const profileName = query('[data-editor-kind="profile"] input[name="name"]');
         profileName.value = "Edited Profile";
         profileName.dispatchEvent(new Event("input", { bubbles: true }));
@@ -282,6 +289,7 @@ async function bootstrap() {
         await click('[data-resource-action="fingerprint"][data-profile-id="profile-2"]');
         await delay(400);
         const fingerprintEditorOpened = query('[data-editor-kind="fingerprint"] input[name="name"]')?.value === "Windows Chrome 126";
+        const fingerprintEditorInDetailPanel = Boolean(query('.contentGrid .detailPanel [data-editor-kind="fingerprint"]'));
         const fingerprintName = query('[data-editor-kind="fingerprint"] input[name="name"]');
         fingerprintName.value = "Edited Fingerprint";
         fingerprintName.dispatchEvent(new Event("input", { bubbles: true }));
@@ -292,11 +300,13 @@ async function bootstrap() {
         await click('[data-resource-action="browserStorage"][data-profile-id="profile-2"]');
         await delay(300);
         const storagePanelReadOnly = Boolean(query('[data-editor-kind="browserStorage"] [data-editor-save]')?.disabled);
+        const storagePanelInDetailPanel = Boolean(query('.contentGrid .detailPanel [data-editor-kind="browserStorage"]'));
         await click('[data-view-target="profiles"]');
         await delay(300);
         await click('[data-resource-action="proxy"][data-profile-id="profile-2"]');
         await delay(400);
         const proxyEditorOpened = query('[data-editor-kind="proxy"] input[name="host"]')?.value === "127.0.0.1";
+        const proxyEditorInDetailPanel = Boolean(query('.contentGrid .detailPanel [data-editor-kind="proxy"]'));
         const proxyName = query('[data-editor-kind="proxy"] input[name="name"]');
         proxyName.value = "Edited Proxy";
         proxyName.dispatchEvent(new Event("input", { bubbles: true }));
@@ -328,9 +338,14 @@ async function bootstrap() {
           profileCreateDisabled,
           profileEditDisabled,
           profileEditorOpened,
+          profileEditorInProfileDetail,
+          detachedEditorAfterWorkspace,
           fingerprintEditorOpened,
+          fingerprintEditorInDetailPanel,
           proxyEditorOpened,
+          proxyEditorInDetailPanel,
           storagePanelReadOnly,
+          storagePanelInDetailPanel,
           toolbarStartDisabledOnRunning,
           toolbarStopDisabledOnRunning,
           toolbarStartDisabledOnStopped,

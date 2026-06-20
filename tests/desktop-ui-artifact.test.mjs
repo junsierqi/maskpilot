@@ -106,11 +106,13 @@ test("desktop profiles view is a multi-profile workspace", () => {
   assert.equal(appSource.includes("data-resource-action"), true);
   assert.equal(appSource.includes("renderResourceEntry"), true);
   assert.equal(appSource.includes("profileSelectionBar"), false);
-  assert.equal(appSource.includes("profileDetail"), false);
+  assert.equal(appSource.includes("profileDetail"), true);
+  assert.equal(appSource.includes("renderContextPanel(activeView, selectedRow)"), true);
+  assert.equal(appSource.includes("${renderEditorPanel()}"), false);
   assert.equal(css.includes("profileGrid"), true);
   assert.equal(css.includes("position: sticky"), true);
   assert.equal(css.includes("profileSelectionBar"), false);
-  assert.equal(css.includes("profileDetail"), false);
+  assert.equal(css.includes("profileDetail"), true);
 });
 
 test("desktop profile row runtime action is state driven", () => {
