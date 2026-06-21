@@ -2,25 +2,17 @@
 
 MaskPilot is a profile-driven fingerprint browser project.
 
-This repository starts from a clean architecture baseline. The project uses a small set of stable module names, strict ownership rules, and evidence-based acceptance so future development can grow without drifting into ad hoc implementation details.
+This repository starts from a clean architecture baseline. The project documentation links below define the architecture, ownership, development, and acceptance model.
 
-## Core Principles
+## Architecture
 
-- Profile is the entry point for launch and management.
-- Fingerprint Core owns fingerprint data, schema, validation, templates, migration, and CRUD.
-- Browser Storage owns cookies, localStorage, IndexedDB, cache, service workers, and session data.
-- Browser Bridge owns the browser boundary and translates product configuration into browser execution through Browser Carriers.
-- Browser Carriers own execution mechanisms such as patch, hook, inject, CDP, args, and proxy.
-- Runtime Adapter owns concrete runtime integration such as Chromium, Playwright, Puppeteer, and desktop launch.
-- Diagnostics Center owns evidence, health, logs, audit, and acceptance reports.
-- Desktop UI renders view models and API projections only. It does not own business logic.
-- Automation API is a first-class product surface for SDKs, local API, browser control, and AI agents.
+Architecture and module ownership are defined in [Project Charter](docs/engineering/00-project-charter.md), [Architecture Overview](docs/engineering/01-architecture-overview.md), and [Module Boundaries](docs/engineering/02-module-boundaries.md).
 
 ## Documentation
 
-`AGENTS.md` is mandatory execution policy for AI coding agents. Agents and contributors must not treat `roadmap-and-backlog.md` as behavior policy; it is the task ledger only.
+Execution, contribution, and acceptance policy are defined in the linked governance documents. The roadmap is linked as the task ledger.
 
-Read these documents before changing code:
+Key documents:
 
 - [Agent Instructions](AGENTS.md)
 - [Contributing](CONTRIBUTING.md)
@@ -34,7 +26,7 @@ Read these documents before changing code:
 - [Chromium Bridge Architecture](docs/engineering/chromium-bridge-architecture.md)
 - [Roadmap and Backlog](docs/engineering/roadmap-and-backlog.md)
 
-Engineering documentation is English-only and is the source of truth. User documentation can be localized under `docs/user/<locale>`.
+Documentation ownership and localization structure are indexed in [Documentation Index](docs/README.md) and defined in the governance documents.
 
 ## Development
 
@@ -56,17 +48,12 @@ npm run desktop:electron
 
 The Electron binary is a development dependency for the desktop shell. It may download during first setup. This is separate from packaged MaskPilot Chromium, which is built and packaged through the Chromium workflow.
 
-Source directories must use the approved module paths under `src/`. See [Module Boundaries](docs/engineering/02-module-boundaries.md) and [Development Rules](docs/engineering/03-development-rules.md).
+Approved source paths are defined in [Module Boundaries](docs/engineering/02-module-boundaries.md) and [Development Rules](docs/engineering/03-development-rules.md).
 
-## Language Policy
+## Language
 
-- Code comments: English by default.
-- Technical documentation: English by default.
-- Commit messages: English.
-- API names, schema keys, log keys, and error codes: English.
-- Localized user documentation: under `docs/user/<locale>`.
-- Conversation with maintainers may use Chinese.
+Language rules are defined in [Development Rules](docs/engineering/03-development-rules.md) and indexed in [Documentation Index](docs/README.md).
 
 ## Current Stage
 
-This repository is in the architecture baseline stage. Implementation should be added module by module, with validation and commits after each completed stage.
+The current implementation stage is recorded in [Roadmap and Backlog](docs/engineering/roadmap-and-backlog.md).

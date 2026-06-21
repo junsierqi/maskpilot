@@ -50,16 +50,27 @@ Before changing files, the agent must explicitly confirm:
 - Workspace status was checked.
 - The affected module and product path were identified.
 - The real product path, if affected, was identified before choosing validation.
-- Whether any planned validation is mock-only, fixture-only, source-only, DOM-only, or real product-path validation.
+- Whether any planned validation is real product-path, mock-only, fixture-only, source-only, DOM-only, manual inspection, or unverified.
 - Whether a tracked backlog task is required.
 - Validator and Reviewer gates that will be required before completion.
 
-Before claiming completion, marking a task Done, or committing, the agent must explicitly confirm:
+Before committing progress for a tracked task that remains In Progress, Blocked, or Deferred, the agent must explicitly confirm:
 
+- Commit intent is identified as implementation, validation, governance, ledger-only, or follow-up.
+- Non-closeout commits are not being represented as task Done or completed delivery.
+- The task record explains why the task is not being marked Done.
+- The commit and handoff, if any, are labeled as Progress or Blocked rather than completed delivery.
+- The relevant Planner, Implementer, Validator, or Reviewer evidence for the progress being committed is recorded.
+- `roadmap-and-backlog.md` is updated for tracked tasks.
+
+Before claiming completion, marking a task Done, committing a closeout, or presenting a commit as completed delivery, the agent must explicitly confirm:
+
+- Commit intent is identified as closeout, or the non-closeout commit is not being represented as task Done.
 - Planner, Implementer, Validator, Reviewer, and Closer gates were recorded for the tracked task.
 - Acceptance criteria were validated against `04-testing-and-acceptance.md`.
 - Validator evidence is independent from the implementation claim and names validation type.
 - Reviewer evidence checked scope, risks, boundaries, and missing acceptance coverage.
+- Structured acceptance records exist for tracked work, including acceptance IDs, validation matrix, validation evidence, unverified items, role gates, related commits, residual risks, and module-specific validation requirements when applicable.
 - Any real product-path behavior was tested through the real product path when local dependencies existed.
 - Mock-only validation was not used to claim real product behavior.
 - Every unverified item has a concrete missing dependency or reason.
@@ -85,7 +96,7 @@ The task ledger records role evidence; it does not decide policy. Governance doc
 
 Role gates are mandatory; multiple agents are optional. If the execution environment does not provide real multi-agent orchestration, the current agent must perform the gates sequentially and record each gate separately in the current `MP-000` task. If real multi-agent orchestration exists and is used, each agent must write its gate evidence into the same `MP-000` task before the next gate proceeds.
 
-An agent must not claim that separate agents planned, reviewed, validated, or closed the work unless those agents actually ran. When no real multi-agent orchestration exists, the record must say the current agent completed the role gate. The Implementer role must not close its own work from implementation confidence. The Closer may be the same session that planned the work, but it must close from Validator and Reviewer evidence, not from the original plan or implementation summary. If any gate is missing, stale, contradicted, or based on non-equivalent validation, the task remains Progress or Blocked.
+An agent must not claim that separate agents planned, reviewed, validated, or closed the work unless those agents actually ran. When no real multi-agent orchestration exists, the record must say the current agent completed the role gate. The Implementer role must not close its own work from implementation confidence. The Closer may be the same session that planned the work, but it must close from Validator and Reviewer evidence, not from the original plan or implementation summary. If any gate is missing, stale, contradicted, or based on non-equivalent validation, the task remains In Progress, Blocked, or Deferred.
 
 For unclear, decomposable, or TODO-style work, the Planner must convert TODO items into acceptance-linked execution items before implementation. Each execution item must stay under the same parent `MP-000` task using local sub-IDs and must pass its own Planner, Implementer, Validator, Reviewer, and Closer gates. A TODO item is not a completion criterion unless it maps to acceptance evidence and validation type.
 
@@ -115,6 +126,9 @@ These anchors are consistency markers. Any change to an anchor in this file must
 - [GOV-BEHAVIOR-MATRIX] Any behavior-changing engineering task must record an acceptance matrix before completion. The matrix must cover the expected path, negative and invalid inputs, boundary cases, permissions or unavailable dependencies, persistence or state transitions, cancellation or rollback where applicable, error reporting, observability, and real product-path effects when locally available. A single smoke path cannot satisfy completion for changed behavior.
 - [GOV-DONE-GATE] A tracked task may be marked Done only when each acceptance item is validated and each acceptance ID maps to validation evidence. If any acceptance item is incomplete, failed, unverified, or blocked, the task must remain In Progress, Blocked, or Deferred unless the task goal is explicitly to record unavailable facts and validation proves those facts were recorded.
 - [GOV-ROLE-GATED-LIFECYCLE] Every tracked task must record Planner, Implementer, Validator, Reviewer, and Closer gates. Role gates are mandatory; multiple agents are optional. If real multi-agent orchestration is unavailable, the current agent must perform the gates sequentially and must not fabricate separate agents. Decomposed TODO-style execution items must stay under the parent `MP-000` task, map to acceptance evidence, and pass their own role gates. Implementation confidence cannot replace independent validation, review, or closeout evidence.
+- [GOV-COMMIT-CLOSEOUT] Commit records and task closeout are separate. A commit must be classified as implementation, validation, governance, ledger-only, follow-up, or closeout. Implementation, validation, governance, ledger-only, or follow-up commits may record progress, but they do not make a tracked task Done or justify completed handoff unless the Done gate, validation mapping, Reviewer evidence, and Closer evidence are satisfied.
+- [GOV-STRUCTURED-ACCEPTANCE] Tracked tasks must keep structured acceptance records: acceptance IDs, validation matrix, validation evidence, unverified items with concrete reasons, role gates, related commits with commit type, residual risks, and module-specific validation requirements when applicable. Free-form "tested" or "done" notes cannot replace these fields.
+- [GOV-SCOPE-CHANGE] When the user's latest request changes the task target, scope, module, acceptance standard, or validation path, agents must classify the change before editing as continuing the current task, expanding the current task, switching to another task, creating a new tracked task, or blocked pending clarification. Work must not proceed by silently mixing stale and current goals.
 
 ## Required Reading
 
@@ -258,10 +272,11 @@ Before closing a task:
 - Validate the acceptance criteria.
 - Map each acceptance ID to validation evidence before marking a tracked task Done.
 - Confirm Planner, Implementer, Validator, Reviewer, and Closer gates are recorded and current.
+- Confirm structured acceptance records satisfy the detailed closeout evidence rules owned by `04-testing-and-acceptance.md`.
 - Do not present intermediate work, transitional UI, partial migrations, partial refactors, or representative implementations as the completed user task.
 - A user-facing delivery or completion response for tracked work, file-changing work, or a commit-ready handoff must use the closeout report fields: Changes, Completed items, Incomplete items, Validation results, Unverified items with reasons, Residual risks, and Key technical details. Explicitly read-only review or inspection may use a concise findings report, but it must state that no files changed and name any validation performed. If any acceptance item is incomplete, failed, unverified, or blocked, label the response as Progress or Blocked instead of a completed handoff.
 - If validation, review, or user feedback exposes a repeatable process failure, fix the root governance rule in `AGENTS.md`, `CONTRIBUTING.md`, `docs/engineering/03-development-rules.md`, or `docs/engineering/04-testing-and-acceptance.md` before closing the task. Do not only patch the immediate symptom.
-- Do not mark a task Done unless validation passed or every unverified item has a concrete reason.
+- Do not mark a task Done unless each acceptance item is validated and each acceptance ID maps to validation evidence. If any acceptance item is incomplete, failed, unverified, or blocked, keep the task In Progress, Blocked, or Deferred unless the task goal is explicitly to record unavailable facts and validation proves those facts were recorded.
 - Do not commit product-path behavior as complete unless the real product path was tested, or the commit and task explicitly mark the product-path item unverified with the concrete missing dependency.
 - Update `roadmap-and-backlog.md` for tracked tasks before committing the task implementation.
 - Do not commit a completed tracked task while its backlog entry still says `In Progress`, `pending`, or lacks validation results.
