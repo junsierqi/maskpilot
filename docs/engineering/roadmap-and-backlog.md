@@ -5854,6 +5854,103 @@ Related Commits:
 
 - `fix(local-api): persist state and desktop UI flows MP-076 MP-077` (type: implementation)
 
+### MP-078 Advance fingerprint runtime evidence one item at a time
+
+Status: In Progress
+
+Primary Module: Diagnostics Center
+
+Affected Modules:
+
+- Fingerprint Core
+- Browser Bridge
+- Browser Carriers
+- Runtime Adapter
+- Diagnostics Center
+- Runtime Settings
+- Governance
+
+Source:
+
+- Maintainer approved splitting the remaining fingerprint work into five separate implementation and validation items, committing each completed item before moving to the next, and skipping items that require maintainer-provided dependencies.
+
+Goal:
+
+Advance the remaining fingerprint evidence work in strict sequence, with each item separately implemented, validated, and committed before starting the next item: product Chromium diagnostics, surface-state reconciliation, Chromium patch/build/runtime evidence, context propagation observations, and endpoint-backed network/WebRTC evidence.
+
+Acceptance:
+
+- MP-078/A1: Item 1 records and validates MaskPilot Chromium real fingerprint diagnostics through the product runtime when the local product executable is available, or records the concrete missing dependency without blocking later items.
+- MP-078/A2: Item 2 reconciles Fingerprint Core surface acceptance states from partial/diagnostic-only to passed, failed, or unverified only where current evidence justifies the status.
+- MP-078/A3: Item 3 records Chromium patch apply, build, package, and runtime evidence from the configured Chromium source/build paths, or records concrete missing artifacts.
+- MP-078/A4: Item 4 records worker, shared worker, service worker, iframe, and worklet propagation observations where the current runtime can provide them, with unsupported contexts explicitly labeled.
+- MP-078/A5: Item 5 records endpoint-backed WebRTC, proxy, DNS, TLS, HTTP, and network-exit evidence where endpoints are locally available, or records concrete missing endpoint dependencies.
+
+Validation Matrix:
+
+- MP-078/A1: expected path: run the MaskPilot Chromium product executable configured by Runtime Settings through the existing fingerprint runtime diagnostics script; negative and invalid inputs: missing product executable or broken CDP startup must be recorded as unavailable instead of treated as pass; boundary cases: page and iframe observations must stay separate from worker observations; unavailable dependencies: local Chromium source/build/product executable paths are read from ignored local config and not committed; state transitions: unverified product-runtime facts become observed runtime evidence or concrete unavailable records; rollback or cancellation: diagnostics use temporary user data and clean up after runtime exit; error reporting: runtime verification failure prints stderr excerpt and failing observable; observability: product runtime output names userAgent, headers, timezone, contexts, canvas, fonts, WebGL, and worker evidence where enabled; real product-path effects: MaskPilot-owned Chromium runtime evidence can advance fingerprint acceptance while non-product browsers cannot; module-specific requirements: Fingerprint Core schema and browser-observable diagnostics plan, Browser Bridge ExecutionPlan expectations, Browser Carriers carrier application evidence and diagnostic-only status, Runtime Adapter product executable path handling, Diagnostics Center observed evidence and acceptance summary.
+- MP-078/A2: expected path: compare Fingerprint Core surface registry, fingerprint implementation matrix, Browser Bridge mapping, carrier inventory, and diagnostics evidence; negative and invalid inputs: no surface is marked closed from planned configuration alone; boundary cases: diagnostic-only and config-only surfaces remain explicitly labeled; unavailable dependencies: missing runtime or endpoint evidence keeps a surface unverified rather than passed; state transitions: partial surfaces move only to evidence-supported states; rollback or cancellation: status changes are documentation and schema-record changes only; error reporting: mismatched source and matrix states fail tests; observability: source tests inspect surface IDs, states, reopen conditions, and diagnostics expectations; real product-path effects: reconciled states clarify which browser-observable fingerprint behavior is accepted by product evidence; module-specific requirements: Fingerprint Core schema defaults invalid fields coherence rules migration impact Browser Bridge mapping expectations and browser-observable diagnostics plan, Browser Bridge owned input mapping and carrier selection, Browser Carriers diagnostic-only status and reopen conditions, Diagnostics Center evidence source separation.
+- MP-078/A3: expected path: run patch verification, apply/build/package/runtime verification against configured Chromium source/build paths; negative and invalid inputs: patch conflicts, missing build output, or package failures remain unverified with exact artifact names; boundary cases: clean-index patch verification is not the same as worktree apply or runtime evidence; unavailable dependencies: local Chromium checkout, depot tools, build output, and package dist are local dependencies; state transitions: patchset metadata evidence becomes apply/build/runtime evidence when commands pass; rollback or cancellation: patch checks must not destructively reset the Chromium checkout; error reporting: failing patch or build command names the patch, GN/Ninja output, or missing executable; observability: command output records clean-index apply, build output, package path, and runtime marker; real product-path effects: Chromium-source carriers can only advance acceptance when MaskPilot Chromium build and runtime evidence exist; module-specific requirements: Browser Carriers runtime-level versus Chromium-source-level classification, carrier application evidence, diagnostics evidence and reopen conditions, Runtime Adapter launch arguments profile directory process state and product executable path handling, Diagnostics Center planned configuration carrier evidence observed evidence and acceptance summary.
+- MP-078/A4: expected path: collect context propagation observations from page, iframe, dedicated worker, shared worker, service worker, and worklet contexts; negative and invalid inputs: unsupported contexts must not be counted as passed; boundary cases: worker evidence can be partial by context and observable; unavailable dependencies: contexts unavailable in headless product runtime are recorded with concrete browser capability reasons; state transitions: evidence-gated contexts move to observed pass, fail, or unverified per context; rollback or cancellation: temporary pages, workers, and registrations are removed after validation; error reporting: failed context reports context name and observable; observability: diagnostics output lists context names and observed values; real product-path effects: product runtime context evidence validates cross-context fingerprint propagation; module-specific requirements: Fingerprint Core browser-observable diagnostics plan, Browser Bridge ExecutionPlan context propagation mapping, Browser Carriers runtime-level versus Chromium-source-level evidence and reopen conditions, Runtime Adapter process state and cleanup, Diagnostics Center observed evidence and evidence source separation.
+- MP-078/A5: expected path: collect endpoint-backed WebRTC, proxy, DNS, TLS, HTTP header, and network-exit evidence through the product runtime where endpoints are configured; negative and invalid inputs: dead endpoints or missing proxies must produce failure or unavailable records, not pass; boundary cases: proxy configuration evidence does not prove browser network exit without endpoint observations; unavailable dependencies: public or private diagnostic endpoints, proxy credentials, or network permissions may be missing and must be recorded concretely; state transitions: diagnostic-only network surfaces move only when endpoint-backed evidence exists; rollback or cancellation: no proxy secrets or endpoint credentials are committed; error reporting: endpoint failures name the failed evidence type; observability: diagnostics output records ICE candidates, exit IP, HTTP headers, DNS/TLS/QUIC evidence where available; real product-path effects: endpoint-backed network evidence is required before network identity moves beyond diagnostic-only; module-specific requirements: Proxy Core proxy schema check behavior binding behavior unavailable proxy handling and browser network exit evidence, Browser Bridge carrier selection and failure handling, Browser Carriers proxy carrier diagnostics evidence, Runtime Adapter launch arguments and product executable path handling, Diagnostics Center network evidence and acceptance summary.
+
+Discoveries:
+
+- MP-078/D1: Planner preflight by current agent. Current request is to execute the five fingerprint evidence items sequentially, commit each completed item independently, and skip items that require maintainer-only confirmation or unavailable local dependencies. Task classification: file changes yes; semantic impact yes; track required yes because the work changes fingerprint diagnostics evidence, Browser Bridge/Carrier validation state, Runtime Adapter/runtime evidence, and task acceptance records. Affected product path is Profile-bound Fingerprint Core -> Browser Bridge -> Browser Carriers -> Runtime Adapter -> MaskPilot Chromium -> Diagnostics Center. Planned validation types are real product-path when local product Chromium dependencies exist, source-only and governance validation for records/tests, and unverified records for missing external endpoints or artifacts.
+- MP-078/D2: Local preflight found `config/chromium/chromium-paths.local.json` present and ignored by Git, with existing local Chromium source, build output, `chrome.exe`, depot tools, and `browser/chromium/patchsets/chromium-122` paths. Item 1 can proceed against the configured MaskPilot Chromium build without asking the maintainer for paths.
+- MP-078/D3: Item 1 runtime diagnostics discovery: MaskPilot Chromium product executable at the configured local build path produced product-runtime observations for UA, UA-CH, Accept-Language, timezone, page, iframe, dedicated worker, service worker, canvas readback, canvas float, WebGL, and native font behavior. AudioWorklet returned `AudioWorklet navigator unavailable`, which is a concrete context result for MP-078/A4 rather than an MP-078/A1 blocker.
+
+Iterations:
+
+- MP-078/I1: Planner gate by current agent recorded before product edits.
+- MP-078/I2: Validator gate for item 1 by current agent. Ran the configured MaskPilot Chromium product executable through `npm run chromium:verify-runtime -- -CanvasNative -CanvasFloat -WebGlNative -FontsNative -WorkerNative` and captured product-runtime fingerprint observations.
+
+Role Gates:
+
+- Planner: Current agent recorded goal, scope, acceptance, classification, product path, planned item order, and validation types for MP-078/A1 through MP-078/A5 before item implementation.
+- Implementer: MP-078/I2 records validation-only progress for MP-078/A1; no product code changes were needed for item 1 because the runtime verification path already existed.
+- Validator: MP-078/I2 and MP-078/V1 record validation type real product-path for MP-078/A1 using the configured MaskPilot Chromium executable and observed browser evidence.
+- Reviewer: pending
+- Closer: pending
+
+Risks:
+
+- MP-078/R1: Product fingerprint acceptance must not rely on system Chrome, third-party Chromium, Playwright bundled browsers, Puppeteer bundled browsers, or downloaded browsers.
+- MP-078/R2: Local Chromium source/build/output paths are developer-local dependencies and must not be hardcoded into committed code or docs.
+- MP-078/R3: Network and WebRTC acceptance may require external endpoints, proxy credentials, or network permissions that are unavailable in the current environment.
+
+Residual Risks:
+
+- none
+
+Validation:
+
+- MP-078/V1: Passed for MP-078/A1. Real product-path validation: `npm run chromium:verify-runtime -- -CanvasNative -CanvasFloat -WebGlNative -FontsNative -WorkerNative` launched the configured MaskPilot Chromium product executable and returned `status: ok`, with observed values including userAgent `MaskPilotVerify/1.0`, Accept-Language `fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7`, Sec-CH-UA containing `MaskPilotBrand`, timezone `America/New_York`, winterOffset `300`, summerOffset `240`, contexts `iframe` and `worker`, service worker UA/platform/language/timezone/hardware evidence, canvas RGBA `[1,0,0,255]`, canvas float samples, WebGL vendor `MaskPilot WebGL Vendor`, and font fallback metrics.
+
+Unverified Items:
+
+- MP-078/U1: Items MP-078/A3 and MP-078/A5 may require long-running Chromium build steps or endpoint/proxy dependencies; they will be recorded with concrete unavailable artifacts if the local environment cannot run them.
+- MP-078/U2: AudioWorklet context returned `AudioWorklet navigator unavailable` during MP-078/A1 runtime verification; MP-078/A4 must classify this context explicitly when context propagation observations are reconciled.
+
+Follow-up Tasks:
+
+- none
+
+Related Architecture Docs:
+
+- `docs/engineering/00-project-charter.md`
+- `docs/engineering/01-architecture-overview.md`
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/fingerprint-implementation-matrix.md`
+- `docs/engineering/chromium-bridge-architecture.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `test(fingerprint): record product runtime diagnostics MP-078` (type: validation)
+
 ### MP-077 Persist mutable storage and runtime settings UI state
 
 Status: In Progress
