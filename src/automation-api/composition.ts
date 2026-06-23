@@ -3,9 +3,10 @@ import { createCarrierExecutorRegistry, createRuntimeScriptCarrierExecutor } fro
 import {
   createBrowserStorageReference,
   createBrowserStorageService,
-  createInMemoryBrowserStorageRepository,
+  type BrowserStorageRepository,
   type BrowserStorageReference,
-  type BrowserStorageService
+  type BrowserStorageService,
+  type CookieSnapshot
 } from "../browser-storage/index.js";
 import {
   createDiagnosticsRunner,
@@ -22,6 +23,11 @@ import {
 } from "../fingerprint-core/index.js";
 import { createInMemoryPersistenceRepositories } from "../persistence/index.js";
 import {
+  createPersistenceRepositories,
+  type PersistenceDataset,
+  type PersistenceRepository
+} from "../persistence/index.js";
+import {
   createProfileApplicationService,
   type Profile,
   type ProfileApplicationService,
@@ -32,12 +38,15 @@ import {
   type ProfileStopIntent
 } from "../profile-core/index.js";
 import {
-  createInMemoryProxyRepository,
   createProxyManagementService,
   toProxyBridgeInput,
+  type ProxyCheckResult,
+  type ProxyConfig,
+  type ProxyProfileBinding,
   type ProxyCheckerPort,
   type ProxyManagementService,
-  type ProxyOperationRecord
+  type ProxyOperationRecord,
+  type ProxyRepository
 } from "../proxy-core/index.js";
 import {
   createInMemoryRuntimeSessionRepository,
@@ -52,6 +61,7 @@ import {
   toRuntimeSettingsBridgeInput,
   type RuntimeSettings,
   type RuntimePathPolicy,
+  type RuntimeSettingsReference,
   type RuntimeSettingsRepository
 } from "../runtime-settings/index.js";
 
@@ -64,10 +74,16 @@ export interface MaskPilotApplication {
     readonly create: (input: unknown) => Promise<Fingerprint>;
     readonly update: (fingerprintId: string, input: unknown) => Promise<Fingerprint>;
   };
+  readonly runtimeSettings: {
+    readonly list: () => Promise<readonly RuntimeSettings[]>;
+    readonly read: (runtimeSettingsId: string) => Promise<RuntimeSettings | undefined>;
+    readonly update: (runtimeSettingsId: string, input: unknown) => Promise<RuntimeSettings>;
+  };
   readonly diagnostics: DiagnosticsRunner;
   readonly runtime: RuntimeExecutionBridge;
   readonly listProfiles: () => Promise<readonly Profile[]>;
   readonly seedProfileResources: (input: SeedProfileResourcesInput) => Promise<SeedProfileResourcesResult>;
+  readonly runDiagnosticsForProfile: (profileId: string) => Promise<DiagnosticApiProjection>;
   readonly diagnosticsForProfile: (profileId: string) => Promise<readonly DiagnosticApiProjection[]>;
   readonly operations: {
     readonly profile: readonly ProfileOperationRecord[];
@@ -103,15 +119,19 @@ export function createMaskPilotApplication(input: {
     readonly runtimeSettings: RuntimeSettings;
   }) => Promise<string | undefined>;
   readonly proxyChecker?: ProxyCheckerPort;
+  readonly persistenceRoot?: string;
 } = {}): MaskPilotApplication {
   const now = input.now ?? (() => new Date());
-  const profilesRepository = createInMemoryProfileRepository();
-  const fingerprintsRepository = createInMemoryFingerprintRepository();
-  const runtimeSettingsRepository = createInMemoryRuntimeSettingsRepository();
+  const persistenceRepositories = input.persistenceRoot
+    ? createPersistenceRepositories({ backend: "file-store", fileStoreRoot: input.persistenceRoot })
+    : createInMemoryPersistenceRepositories();
+  const profilesRepository = createPersistentProfileRepository(persistenceRepositories.profiles);
+  const fingerprintsRepository = createPersistentFingerprintRepository(persistenceRepositories.fingerprints);
+  const runtimeSettingsRepository = createPersistentRuntimeSettingsRepository(persistenceRepositories.runtimeSettings);
   const browserStorage = createBrowserStorageService({
-    repository: createInMemoryBrowserStorageRepository()
+    repository: createPersistentBrowserStorageRepository(persistenceRepositories.browserStorage)
   });
-  const proxyRepository = createInMemoryProxyRepository();
+  const proxyRepository = createPersistentProxyRepository(persistenceRepositories.proxies);
   const proxies = createProxyManagementService({
     repository: proxyRepository,
     checker: input.proxyChecker,
@@ -133,34 +153,15 @@ export function createMaskPilotApplication(input: {
     ]),
     sessions: runtimeSessions
   });
-  const persistenceRepositories = createInMemoryPersistenceRepositories();
   const profileOperations: ProfileOperationRecord[] = [];
   const proxyOperations: ProxyOperationRecord[] = [];
   const profileRuntimePort: ProfileRuntimePort = {
     async launch(intent) {
-      const profile = await requireProfile(profilesRepository, intent.profileId);
-      const fingerprint = await requireFingerprint(fingerprintsRepository, intent.references.fingerprintId);
-      const runtimeSettings = await requireRuntimeSettings(runtimeSettingsRepository, intent.references.runtimeSettingsId);
-      const proxy = await proxyRepository.read(intent.references.proxyId);
-      const runtimeSettingsBridgeInput = toRuntimeSettingsBridgeInput(runtimeSettings);
+      const { fingerprint, runtimeSettings, runtimeSettingsBridgeInput, plan } = await createPlanForProfile(intent.profileId, intent.requestedAt);
       const runtimeConfigPath = await input.writeRuntimeConfig?.({
         profileId: intent.profileId,
         fingerprint,
         runtimeSettings
-      });
-      const plan = createExecutionPlan({
-        profileId: intent.profileId,
-        fingerprint: {
-          id: fingerprint.id,
-          schemaVersion: fingerprint.schemaVersion,
-          schema: fingerprint.schema
-        },
-        browserStorage: {
-          id: intent.references.browserStorageId
-        },
-        proxy: proxy ? toProxyBridgeInput(proxy) : undefined,
-        runtimeSettings: runtimeSettingsBridgeInput,
-        requestedAt: intent.requestedAt
       });
       const launch = await runtime.launch({
         sessionId: `${intent.profileId}:runtime:${intent.requestedAt.toISOString()}`,
@@ -296,14 +297,237 @@ export function createMaskPilotApplication(input: {
       create: (input) => createFingerprintRecord(fingerprintsRepository, normalizeFingerprintCreate(input)),
       update: (fingerprintId, update) => updateFingerprintRecord(fingerprintsRepository, fingerprintId, normalizeFingerprintUpdate(update))
     },
+    runtimeSettings: {
+      list: () => runtimeSettingsRepository.list(),
+      read: (runtimeSettingsId) => runtimeSettingsRepository.read(runtimeSettingsId),
+      update: (runtimeSettingsId, update) => updateRuntimeSettingsRecord(runtimeSettingsRepository, runtimeSettingsId, normalizeRuntimeSettingsUpdate(update), now())
+    },
     diagnostics,
     runtime,
     listProfiles: () => Promise.resolve().then(() => listProfiles(profilesRepository)),
     seedProfileResources,
+    runDiagnosticsForProfile: async (profileId) => {
+      await profiles.reconcileStatus(profileId);
+      const requestedAt = now();
+      const { plan } = await createPlanForProfile(profileId, requestedAt);
+      const report = await diagnostics.run({
+        plan,
+        createdAt: requestedAt,
+        requestedBy: "local-user"
+      });
+      const projection = await diagnostics.read(report.id);
+      if (!projection) throw new Error(`Diagnostic report not found after run: ${report.id}`);
+      return projection;
+    },
     diagnosticsForProfile: (profileId) => diagnostics.listByProfile(profileId),
     operations: {
       profile: profileOperations,
       proxy: proxyOperations
+    }
+  };
+
+  async function createPlanForProfile(profileId: string, requestedAt: Date) {
+    const profile = await requireProfile(profilesRepository, profileId);
+    const fingerprint = await requireFingerprint(fingerprintsRepository, profile.references.fingerprintId);
+    const runtimeSettings = await requireRuntimeSettings(runtimeSettingsRepository, profile.references.runtimeSettingsId);
+    const proxy = await proxyRepository.read(profile.references.proxyId);
+    const runtimeSettingsBridgeInput = toRuntimeSettingsBridgeInput(runtimeSettings);
+    const plan = createExecutionPlan({
+      profileId,
+      fingerprint: {
+        id: fingerprint.id,
+        schemaVersion: fingerprint.schemaVersion,
+        schema: fingerprint.schema
+      },
+      browserStorage: {
+        id: profile.references.browserStorageId
+      },
+      proxy: proxy ? toProxyBridgeInput(proxy) : undefined,
+      runtimeSettings: runtimeSettingsBridgeInput,
+      requestedAt
+    });
+
+    return {
+      fingerprint,
+      runtimeSettings,
+      runtimeSettingsBridgeInput,
+      plan
+    };
+  }
+}
+
+function createPersistentProfileRepository(repository: PersistenceRepository<Record<string, unknown>>): ProfileRepository & { readonly list: () => Promise<readonly Profile[]> } {
+  return {
+    async create(profile) {
+      await repository.put(persistenceRecord("profiles", profile.id, serializeProfile(profile), profile.createdAt, profile.updatedAt));
+    },
+    async read(id) {
+      const record = await repository.get(id);
+      return record ? deserializeProfile(record.data) : undefined;
+    },
+    async update(profile) {
+      await repository.put(persistenceRecord("profiles", profile.id, serializeProfile(profile), profile.createdAt, profile.updatedAt));
+    },
+    async delete(id) {
+      await repository.delete(id);
+    },
+    async list() {
+      const result = await repository.list();
+      return result.records.map((record) => deserializeProfile(record.data));
+    }
+  };
+}
+
+function createPersistentFingerprintRepository(repository: PersistenceRepository<Record<string, unknown>>): FingerprintRepository & { readonly list: () => Promise<readonly Fingerprint[]> } {
+  return {
+    async create(fingerprint) {
+      await repository.put(persistenceRecord("fingerprints", fingerprint.id, serializeFingerprint(fingerprint), fingerprint.createdAt, fingerprint.updatedAt));
+    },
+    async read(id) {
+      const record = await repository.get(id);
+      return record ? deserializeFingerprint(record.data) : undefined;
+    },
+    async update(fingerprint) {
+      await repository.put(persistenceRecord("fingerprints", fingerprint.id, serializeFingerprint(fingerprint), fingerprint.createdAt, fingerprint.updatedAt));
+    },
+    async delete(id) {
+      await repository.delete(id);
+    },
+    async list() {
+      const result = await repository.list();
+      return result.records.map((record) => deserializeFingerprint(record.data));
+    }
+  };
+}
+
+function createPersistentBrowserStorageRepository(repository: PersistenceRepository<Record<string, unknown>>): BrowserStorageRepository {
+  return {
+    async saveReference(reference) {
+      await repository.put(persistenceRecord("browserStorage", browserStorageReferenceKey(reference.id), {
+        kind: "reference",
+        ...serializeBrowserStorageReference(reference)
+      }, reference.createdAt, reference.updatedAt));
+    },
+    async readReference(id) {
+      const record = await repository.get(browserStorageReferenceKey(id));
+      return record ? deserializeBrowserStorageReference(record.data) : undefined;
+    },
+    async listReferences() {
+      const result = await repository.list();
+      return result.records
+        .filter((record) => record.data.kind === "reference")
+        .map((record) => deserializeBrowserStorageReference(record.data));
+    },
+    async saveCookieSnapshot(snapshot) {
+      await repository.put(persistenceRecord("browserStorage", browserStorageSnapshotKey(snapshot.id), {
+        kind: "cookieSnapshot",
+        ...serializeCookieSnapshot(snapshot)
+      }, snapshot.createdAt, snapshot.updatedAt));
+    },
+    async listCookieSnapshots(profileId) {
+      const result = await repository.list({ profileId });
+      return result.records
+        .filter((record) => record.data.kind === "cookieSnapshot")
+        .map((record) => deserializeCookieSnapshot(record.data));
+    },
+    async deleteCookieSnapshot(id) {
+      await repository.delete(browserStorageSnapshotKey(id));
+    },
+    async deleteByProfile(profileId) {
+      const result = await repository.list({ profileId });
+      await Promise.all(result.records.map((record) => repository.delete(record.id)));
+    }
+  };
+}
+
+function createPersistentProxyRepository(repository: PersistenceRepository<Record<string, unknown>>): ProxyRepository {
+  return {
+    async save(proxy) {
+      await repository.put(persistenceRecord("proxies", proxyKey(proxy.id), {
+        kind: "proxy",
+        ...serializeProxy(proxy)
+      }, proxy.createdAt, proxy.updatedAt));
+    },
+    async read(id) {
+      const record = await repository.get(proxyKey(id));
+      return record ? deserializeProxy(record.data) : undefined;
+    },
+    async list() {
+      const result = await repository.list();
+      return result.records
+        .filter((record) => record.data.kind === "proxy")
+        .map((record) => deserializeProxy(record.data));
+    },
+    async delete(id) {
+      await repository.delete(proxyKey(id));
+      await repository.delete(proxyCheckKey(id));
+      const bindings = await repository.list();
+      await Promise.all(bindings.records
+        .filter((record) => record.data.kind === "binding" && record.data.proxyId === id)
+        .map((record) => repository.delete(record.id)));
+    },
+    async bindProfile(binding) {
+      await repository.put(persistenceRecord("proxies", proxyBindingKey(binding.profileId), {
+        kind: "binding",
+        ...serializeProxyBinding(binding)
+      }, binding.boundAt, binding.boundAt));
+    },
+    async unbindProfile(profileId) {
+      await repository.delete(proxyBindingKey(profileId));
+    },
+    async readBinding(profileId) {
+      const record = await repository.get(proxyBindingKey(profileId));
+      return record ? deserializeProxyBinding(record.data) : undefined;
+    },
+    async listBindings(proxyId) {
+      const result = await repository.list();
+      return result.records
+        .filter((record) => record.data.kind === "binding" && record.data.proxyId === proxyId)
+        .map((record) => deserializeProxyBinding(record.data));
+    },
+    async saveCheckResult(result) {
+      await repository.put(persistenceRecord("proxies", proxyCheckKey(result.proxyId), {
+        kind: "check",
+        ...serializeProxyCheckResult(result)
+      }, result.checkedAt, result.checkedAt));
+    },
+    async readLastCheck(proxyId) {
+      const record = await repository.get(proxyCheckKey(proxyId));
+      return record ? deserializeProxyCheckResult(record.data) : undefined;
+    }
+  };
+}
+
+function createPersistentRuntimeSettingsRepository(repository: PersistenceRepository<Record<string, unknown>>): RuntimeSettingsRepository {
+  return {
+    async save(settings) {
+      await repository.put(persistenceRecord("runtimeSettings", runtimeSettingsKey(settings.id), {
+        kind: "settings",
+        ...serializeRuntimeSettings(settings)
+      }, settings.createdAt, settings.updatedAt));
+    },
+    async read(id) {
+      const record = await repository.get(runtimeSettingsKey(id));
+      return record ? deserializeRuntimeSettings(record.data) : undefined;
+    },
+    async list() {
+      const result = await repository.list();
+      return result.records
+        .filter((record) => record.data.kind === "settings")
+        .map((record) => deserializeRuntimeSettings(record.data));
+    },
+    async delete(id) {
+      await repository.delete(runtimeSettingsKey(id));
+    },
+    async bindProfile(reference) {
+      await repository.put(persistenceRecord("runtimeSettings", runtimeSettingsBindingKey(reference.profileId), {
+        kind: "binding",
+        ...reference
+      }));
+    },
+    async readProfileReference(profileId) {
+      const record = await repository.get(runtimeSettingsBindingKey(profileId));
+      return record ? record.data as unknown as RuntimeSettingsReference : undefined;
     }
   };
 }
@@ -410,6 +634,88 @@ function normalizeFingerprintUpdate(input: unknown) {
   };
 }
 
+function normalizeRuntimeSettingsUpdate(input: unknown) {
+  const record = input && typeof input === "object" && "runtimeSettings" in input
+    ? (input as { readonly runtimeSettings?: unknown }).runtimeSettings
+    : input;
+  const body = record && typeof record === "object" ? record as Record<string, unknown> : {};
+  const paths = body.paths && typeof body.paths === "object" ? body.paths as Record<string, unknown> : undefined;
+  const launchArgs = body.launchArgs && typeof body.launchArgs === "object" ? body.launchArgs as Record<string, unknown> : undefined;
+  const extensionPolicy = body.extensionPolicy && typeof body.extensionPolicy === "object" ? body.extensionPolicy as Record<string, unknown> : undefined;
+
+  return {
+    ...(body.target === undefined ? {} : { target: String(body.target) }),
+    ...(body.browserMajorVersion === undefined ? {} : { browserMajorVersion: Number(body.browserMajorVersion) }),
+    ...(body.mode === undefined ? {} : { mode: String(body.mode) }),
+    ...(paths === undefined ? {} : {
+      paths: {
+        ...(paths.userDataRoot === undefined ? {} : { userDataRoot: String(paths.userDataRoot) }),
+        ...(paths.downloadRoot === undefined ? {} : { downloadRoot: String(paths.downloadRoot) }),
+        ...(paths.chromiumSourceRoot === undefined ? {} : { chromiumSourceRoot: optionalString(paths.chromiumSourceRoot) }),
+        ...(paths.chromiumBuildOutputRoot === undefined ? {} : { chromiumBuildOutputRoot: optionalString(paths.chromiumBuildOutputRoot) }),
+        ...(paths.productExecutablePath === undefined ? {} : { productExecutablePath: optionalString(paths.productExecutablePath) }),
+        ...(paths.executablePath === undefined ? {} : { executablePath: optionalString(paths.executablePath) })
+      }
+    }),
+    ...(launchArgs === undefined ? {} : {
+      launchArgs: {
+        ...(launchArgs.allowlist === undefined ? {} : { allowlist: stringArray(launchArgs.allowlist) }),
+        ...(launchArgs.denylist === undefined ? {} : { denylist: stringArray(launchArgs.denylist) }),
+        ...(launchArgs.extraArgs === undefined ? {} : { extraArgs: stringArray(launchArgs.extraArgs) })
+      }
+    }),
+    ...(extensionPolicy === undefined ? {} : {
+      extensionPolicy: {
+        ...(extensionPolicy.mode === undefined ? {} : { mode: normalizeExtensionPolicyMode(extensionPolicy.mode) }),
+        ...(extensionPolicy.allowedExtensionIds === undefined ? {} : { allowedExtensionIds: stringArray(extensionPolicy.allowedExtensionIds) }),
+        ...(extensionPolicy.allowedExtensionPaths === undefined ? {} : { allowedExtensionPaths: stringArray(extensionPolicy.allowedExtensionPaths) })
+      }
+    }),
+    ...(body.browserUiLocale === undefined ? {} : { browserUiLocale: optionalString(body.browserUiLocale) }),
+    ...(body.certificateErrorPolicy === undefined ? {} : { certificateErrorPolicy: String(body.certificateErrorPolicy) }),
+    ...(body.allowedCarriers === undefined ? {} : { allowedCarriers: stringArray(body.allowedCarriers) })
+  };
+}
+
+async function updateRuntimeSettingsRecord(
+  repository: RuntimeSettingsRepository,
+  runtimeSettingsId: string,
+  update: ReturnType<typeof normalizeRuntimeSettingsUpdate>,
+  updatedAt: Date
+): Promise<RuntimeSettings> {
+  const current = await requireRuntimeSettings(repository, runtimeSettingsId);
+  const next = createRuntimeSettings({
+    id: current.id,
+    profileId: current.profileId,
+    target: (update.target ?? current.target) as Parameters<typeof createRuntimeSettings>[0]["target"],
+    browserMajorVersion: update.browserMajorVersion ?? current.browserMajorVersion,
+    mode: (update.mode ?? current.mode) as Parameters<typeof createRuntimeSettings>[0]["mode"],
+    paths: {
+      ...current.paths,
+      ...(update.paths ?? {})
+    },
+    launchArgs: {
+      ...current.launchArgs,
+      ...(update.launchArgs ?? {})
+    },
+    extensionPolicy: {
+      ...current.extensionPolicy,
+      ...(update.extensionPolicy ?? {})
+    },
+    browserUiLocale: update.browserUiLocale ?? current.browserUiLocale,
+    certificateErrorPolicy: (update.certificateErrorPolicy ?? current.certificateErrorPolicy) as Parameters<typeof createRuntimeSettings>[0]["certificateErrorPolicy"],
+    allowedCarriers: (update.allowedCarriers ?? current.allowedCarriers) as Parameters<typeof createRuntimeSettings>[0]["allowedCarriers"],
+    now: current.createdAt
+  });
+  const saved: RuntimeSettings = {
+    ...next,
+    createdAt: current.createdAt,
+    updatedAt
+  };
+  await repository.save(saved);
+  return saved;
+}
+
 function createInMemoryRuntimeSettingsRepository(): RuntimeSettingsRepository {
   const settings = new Map<string, RuntimeSettings>();
 
@@ -419,6 +725,9 @@ function createInMemoryRuntimeSettingsRepository(): RuntimeSettingsRepository {
     },
     async read(id) {
       return settings.get(id);
+    },
+    async list() {
+      return Array.from(settings.values());
     },
     async delete(id) {
       settings.delete(id);
@@ -466,4 +775,243 @@ async function requireRuntimeSettings(repository: RuntimeSettingsRepository, id:
   const settings = await repository.read(id);
   if (!settings) throw new Error(`Runtime Settings not found: ${id}`);
   return settings;
+}
+
+function optionalString(value: unknown): string | undefined {
+  const text = String(value ?? "").trim();
+  return text ? text : undefined;
+}
+
+function normalizeExtensionPolicyMode(value: unknown): "disabled" | "allowlist" {
+  return value === "allowlist" ? "allowlist" : "disabled";
+}
+
+function stringArray(value: unknown): readonly string[] {
+  if (Array.isArray(value)) {
+    return value.map((entry) => String(entry)).filter((entry) => entry.trim());
+  }
+
+  if (typeof value === "string") {
+    return value
+      .split(/\r?\n|,/u)
+      .map((entry) => entry.trim())
+      .filter(Boolean);
+  }
+
+  return [];
+}
+
+function persistenceRecord(
+  dataset: PersistenceDataset,
+  id: string,
+  data: Record<string, unknown>,
+  createdAt = new Date(),
+  updatedAt = createdAt
+) {
+  return {
+    dataset,
+    id,
+    version: 1,
+    data,
+    createdAt,
+    updatedAt
+  };
+}
+
+function serializeProfile(profile: Profile): Record<string, unknown> {
+  return {
+    ...profile,
+    createdAt: profile.createdAt.toISOString(),
+    updatedAt: profile.updatedAt.toISOString()
+  };
+}
+
+function deserializeProfile(data: Record<string, unknown>): Profile {
+  return {
+    id: String(data.id),
+    name: String(data.name),
+    status: data.status as Profile["status"],
+    references: data.references as Profile["references"],
+    createdAt: dateFrom(data.createdAt),
+    updatedAt: dateFrom(data.updatedAt)
+  };
+}
+
+function serializeFingerprint(fingerprint: Fingerprint): Record<string, unknown> {
+  return {
+    ...fingerprint,
+    createdAt: fingerprint.createdAt.toISOString(),
+    updatedAt: fingerprint.updatedAt.toISOString()
+  };
+}
+
+function deserializeFingerprint(data: Record<string, unknown>): Fingerprint {
+  return {
+    id: String(data.id),
+    name: String(data.name),
+    status: data.status as Fingerprint["status"],
+    templateId: typeof data.templateId === "string" ? data.templateId : undefined,
+    schemaVersion: 1,
+    schema: data.schema as Fingerprint["schema"],
+    createdAt: dateFrom(data.createdAt),
+    updatedAt: dateFrom(data.updatedAt)
+  };
+}
+
+function serializeBrowserStorageReference(reference: BrowserStorageReference): Record<string, unknown> {
+  return {
+    ...reference,
+    createdAt: reference.createdAt.toISOString(),
+    updatedAt: reference.updatedAt.toISOString()
+  };
+}
+
+function deserializeBrowserStorageReference(data: Record<string, unknown>): BrowserStorageReference {
+  return {
+    id: String(data.id),
+    profileId: String(data.profileId),
+    schemaVersion: 1,
+    isolationKey: String(data.isolationKey),
+    createdAt: dateFrom(data.createdAt),
+    updatedAt: dateFrom(data.updatedAt)
+  };
+}
+
+function serializeCookieSnapshot(snapshot: CookieSnapshot): Record<string, unknown> {
+  return {
+    ...snapshot,
+    createdAt: snapshot.createdAt.toISOString(),
+    updatedAt: snapshot.updatedAt.toISOString()
+  };
+}
+
+function deserializeCookieSnapshot(data: Record<string, unknown>): CookieSnapshot {
+  return {
+    id: String(data.id),
+    browserStorageId: String(data.browserStorageId),
+    profileId: String(data.profileId),
+    name: String(data.name),
+    cookies: data.cookies as CookieSnapshot["cookies"],
+    createdAt: dateFrom(data.createdAt),
+    updatedAt: dateFrom(data.updatedAt)
+  };
+}
+
+function serializeProxy(proxy: ProxyConfig): Record<string, unknown> {
+  return {
+    ...proxy,
+    createdAt: proxy.createdAt.toISOString(),
+    updatedAt: proxy.updatedAt.toISOString()
+  };
+}
+
+function deserializeProxy(data: Record<string, unknown>): ProxyConfig {
+  return {
+    id: String(data.id),
+    schemaVersion: 1,
+    name: typeof data.name === "string" ? data.name : undefined,
+    type: data.type as ProxyConfig["type"],
+    host: String(data.host),
+    port: Number(data.port),
+    credentials: data.credentials as ProxyConfig["credentials"],
+    geoHint: data.geoHint as ProxyConfig["geoHint"],
+    createdAt: dateFrom(data.createdAt),
+    updatedAt: dateFrom(data.updatedAt)
+  };
+}
+
+function serializeProxyBinding(binding: ProxyProfileBinding): Record<string, unknown> {
+  return {
+    ...binding,
+    boundAt: binding.boundAt.toISOString()
+  };
+}
+
+function deserializeProxyBinding(data: Record<string, unknown>): ProxyProfileBinding {
+  return {
+    profileId: String(data.profileId),
+    proxyId: String(data.proxyId),
+    boundAt: dateFrom(data.boundAt)
+  };
+}
+
+function serializeProxyCheckResult(result: ProxyCheckResult): Record<string, unknown> {
+  return {
+    ...result,
+    checkedAt: result.checkedAt.toISOString()
+  };
+}
+
+function deserializeProxyCheckResult(data: Record<string, unknown>): ProxyCheckResult {
+  return {
+    proxyId: String(data.proxyId),
+    kind: data.kind as ProxyCheckResult["kind"],
+    status: data.status as ProxyCheckResult["status"],
+    checkedAt: dateFrom(data.checkedAt),
+    latencyMs: typeof data.latencyMs === "number" ? data.latencyMs : undefined,
+    exitIp: typeof data.exitIp === "string" ? data.exitIp : undefined,
+    route: data.route as ProxyCheckResult["route"],
+    geoFact: data.geoFact as ProxyCheckResult["geoFact"],
+    unavailableFacts: data.unavailableFacts as ProxyCheckResult["unavailableFacts"],
+    message: typeof data.message === "string" ? data.message : undefined
+  };
+}
+
+function serializeRuntimeSettings(settings: RuntimeSettings): Record<string, unknown> {
+  return {
+    ...settings,
+    createdAt: settings.createdAt.toISOString(),
+    updatedAt: settings.updatedAt.toISOString()
+  };
+}
+
+function deserializeRuntimeSettings(data: Record<string, unknown>): RuntimeSettings {
+  return {
+    id: String(data.id),
+    schemaVersion: 1,
+    profileId: typeof data.profileId === "string" ? data.profileId : undefined,
+    target: data.target as RuntimeSettings["target"],
+    browserMajorVersion: typeof data.browserMajorVersion === "number" ? data.browserMajorVersion : undefined,
+    mode: data.mode as RuntimeSettings["mode"],
+    paths: data.paths as RuntimeSettings["paths"],
+    launchArgs: data.launchArgs as RuntimeSettings["launchArgs"],
+    extensionPolicy: data.extensionPolicy as RuntimeSettings["extensionPolicy"],
+    browserUiLocale: typeof data.browserUiLocale === "string" ? data.browserUiLocale : undefined,
+    certificateErrorPolicy: data.certificateErrorPolicy as RuntimeSettings["certificateErrorPolicy"],
+    allowedCarriers: data.allowedCarriers as RuntimeSettings["allowedCarriers"],
+    createdAt: dateFrom(data.createdAt),
+    updatedAt: dateFrom(data.updatedAt)
+  };
+}
+
+function browserStorageReferenceKey(id: string): string {
+  return `reference:${id}`;
+}
+
+function browserStorageSnapshotKey(id: string): string {
+  return `snapshot:${id}`;
+}
+
+function proxyKey(id: string): string {
+  return `proxy:${id}`;
+}
+
+function proxyBindingKey(profileId: string): string {
+  return `binding:${profileId}`;
+}
+
+function proxyCheckKey(proxyId: string): string {
+  return `check:${proxyId}`;
+}
+
+function runtimeSettingsKey(id: string): string {
+  return `settings:${id}`;
+}
+
+function runtimeSettingsBindingKey(profileId: string): string {
+  return `binding:${profileId}`;
+}
+
+function dateFrom(value: unknown): Date {
+  return value instanceof Date ? value : new Date(String(value));
 }

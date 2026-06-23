@@ -51,6 +51,9 @@ expect(result.runningStartExists === false, "running profile must not render Sta
 expect(result.runningStopExists === true, "running profile must render Stop");
 expect(result.stoppedStartExists === true, "stopped profile must render Start");
 expect(result.stoppedStopExists === false, "stopped profile must not render Stop");
+expect(result.profilesListHasHorizontalScroll === true, "profiles list must expose horizontal scroll in a non-maximized window");
+expect(result.proxiesListHasHorizontalScroll === true, "proxies list must expose horizontal scroll in a non-maximized window");
+expect(result.profileDiagnoseNavigatedToDiagnostics === true, "profile Diagnose must show the generated diagnostics report");
 expectRequest("POST", "http://maskpilot.test/v1/profiles/profile-1/stop");
 expectRequest("POST", "http://maskpilot.test/v1/profiles/profile-2/launch");
 expectRequest("POST", "http://maskpilot.test/v1/profiles/profile-2/diagnostics");
@@ -80,7 +83,7 @@ expect(result.allButtonAudit.proxyDeleteVisible === true, "proxy rows must expos
 expect(result.allButtonAudit.storageImportDisabled === true, "storage Import must stay disabled until the running Browser Storage runtime path exists");
 expect(result.allButtonAudit.storageExportDisabled === true, "storage Export must stay disabled until the running Browser Storage runtime path exists");
 expect(result.allButtonAudit.storageClearDisabled === true, "storage Clear must stay disabled until the running Browser Storage runtime path exists");
-expect(result.allButtonAudit.settingsSaveDisabled === true, "settings Save must be disabled until runtime settings edit support exists");
+expect(result.allButtonAudit.settingsSaveDisabled === false, "settings Save must be enabled because runtime settings edit support exists");
 expect(result.allButtonAudit.diagnosticsExportDisabled === false, "diagnostics Export must be enabled as a UI-only projection export");
 expect(result.allButtonAudit.diagnosticsCompareDisabledBeforeSelection === true, "diagnostics Compare must stay disabled until two reports are selected");
 expect(result.allButtonAudit.diagnosticsCompareDisabledAfterSelection === false, "diagnostics Compare must enable after selecting two reports");
@@ -93,6 +96,8 @@ expect(result.profileCreateErrorVisible === true, "profile Create empty submit m
 expect(result.profileCreateTypedName === true, "profile Create must accept user-typed Profile Name input");
 expect(result.profileCreateInputStillFocused === true, "profile Create input must remain focused after slow typing across status polling");
 expect(result.profileCreateProxyStepActive === true, "profile Create Next must advance after valid Account input");
+expect(result.profileCreateQuickProxyTypedName === true, "profile Create Quick Add Proxy must accept user-typed Proxy Name input");
+expect(result.profileCreateQuickProxyTypedUrl === true, "profile Create Quick Add Proxy must accept user-typed Proxy URL input");
 expect(result.profileCreateNamePersisted === true, "profile Create must preserve Profile Name after wizard step changes");
 expect(result.fingerprintCardEditVisible === true, "fingerprint templates must expose visible per-card Edit controls");
 expect(result.fingerprintCardDuplicateVisible === true, "fingerprint templates must expose visible per-card Duplicate controls");
@@ -113,8 +118,10 @@ expect(result.storageRuntimeNoteVisible === true, "storage live runtime actions 
 expect(result.topbarUtilityScoped === true, "topbar must not keep Language or global Refresh as primary utilities");
 expect(result.viewRefreshWorked === true, "active view Refresh must be clickable from the view header");
 expect(result.settingsLanguageVisible === true, "Language must be available from Settings");
+expect(result.settingsSaveWorked === true, "settings Save must PATCH the selected Runtime Settings record");
 expect(result.statusStripSpecific === true, "status strip must show specific action feedback");
 expect(result.diagnosticsFilterWorked === true, "diagnostics filter must narrow visible reports by status");
+expect(result.diagnosticsFilterStableDuringRefresh === true, "diagnostics filter select must not close from silent refresh while focused");
 expect(result.diagnosticsCompareWorked === true, "diagnostics Compare must show selected evidence side by side");
 expect(result.diagnosticsExportWorked === true, "diagnostics Export must generate a UI-side diagnostics payload and status");
 expect(result.launchAuditSeparated === true, "Launch Logs and Audit must render distinct evidence surfaces");
@@ -124,6 +131,8 @@ expect(result.proxyBatchCheckWorked === true, "proxy Check selected must dispatc
 expect(result.proxyCheckStatusUpdated === true, "proxy Check must update visible status and Last check details");
 expect(result.proxyDeleteWorked === true, "proxy row Delete must remove the selected proxy from the rendered list");
 expect(result.proxyCreateOpened === true, "proxy Create must open the proxy drawer");
+expect(result.proxyCreateTypedName === true, "proxy Create must accept user-typed Proxy Name input");
+expect(result.proxyCreateInputStillFocused === true, "proxy Create input must remain focused during typing");
 expectRequest("POST", "http://maskpilot.test/v1/profiles");
 expectRequest("POST", "http://maskpilot.test/v1/proxies");
 expectRequest("POST", "http://maskpilot.test/v1/proxies/proxy-1/check");
@@ -131,6 +140,7 @@ expectRequest("DELETE", "http://maskpilot.test/v1/proxies/proxy-created");
 expectNoRequest("POST", "http://maskpilot.test/v1/browser-storage/browser-storage-1/import-cookies");
 expectNoRequest("POST", "http://maskpilot.test/v1/browser-storage/browser-storage-1/export-cookies");
 expectNoRequest("POST", "http://maskpilot.test/v1/browser-storage/browser-storage-1/clear");
+expectRequest("PATCH", "http://maskpilot.test/v1/runtime-settings/runtime-settings-1");
 
 if (failures.length > 0) {
   process.stderr.write([
@@ -336,6 +346,75 @@ function renderHarnessHtml() {
             })
           };
         }
+        if (method === "GET" && String(url).endsWith("/v1/browser-storage/browser-storage-1")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              browserStorage: {
+                reference: { id: "browser-storage-1", profileId: "profile-1" },
+                snapshots: [
+                  {
+                    id: "profile-1-snapshot-1",
+                    name: "Profile Cookies",
+                    cookies: [{ name: "session", value: "masked", domain: "example.test", path: "/", httpOnly: true }]
+                  }
+                ]
+              }
+            })
+          };
+        }
+        if (method === "POST" && String(url).endsWith("/v1/browser-storage/browser-storage-1/snapshots")) {
+          return { ok: true, status: 200, json: async () => ({ snapshot: JSON.parse(String(options?.body || "{}")).snapshot }) };
+        }
+        if (method === "DELETE" && String(url).includes("/v1/browser-storage/browser-storage-1/snapshots/")) {
+          return { ok: true, status: 200, json: async () => ({ result: { status: "deleted" } }) };
+        }
+        if (method === "GET" && String(url).endsWith("/v1/runtime-settings")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              items: [
+                {
+                  id: "runtime-settings-1",
+                  name: "Packaged MaskPilot Chromium",
+                  status: "ready",
+                  mode: "headful",
+                  browserUiLocale: "en-US",
+                  certificateErrorPolicy: "default",
+                  paths: {
+                    userDataRoot: "runtime/profiles",
+                    downloadRoot: "runtime/downloads",
+                    productExecutablePath: "runtime/chromium/maskpilot.exe"
+                  },
+                  launchArgs: { extraArgs: [] },
+                  updatedAt: "2026-06-19 07:00"
+                }
+              ]
+            })
+          };
+        }
+        if (method === "PATCH" && String(url).endsWith("/v1/runtime-settings/runtime-settings-1")) {
+          return { ok: true, status: 200, json: async () => ({ runtimeSettings: JSON.parse(String(options?.body || "{}")).runtimeSettings }) };
+        }
+        if (method === "POST" && String(url).endsWith("/v1/profiles/profile-2/diagnostics")) {
+          return {
+            ok: true,
+            status: 202,
+            json: async () => ({
+              report: {
+                reportId: "diagnostics-profile-2-generated",
+                profileId: "profile-2",
+                planId: "plan-profile-2-generated",
+                status: "partial",
+                acceptance: { status: "partial", passed: 1, failed: 0, pending: 0, partial: 1, unverified: 1 },
+                sections: { planned: 8, carrier: 2, observed: 0, operational: 1 },
+                createdAt: "2026-06-20T10:09:00.000Z"
+              }
+            })
+          };
+        }
         if (method === "GET" && String(url).endsWith("/v1/diagnostics")) {
           return {
             ok: true,
@@ -371,6 +450,8 @@ void bootstrap();
 async function bootstrap() {
   await app.whenReady();
   const window = new BrowserWindow({
+    width: 900,
+    height: 640,
     show: false,
     webPreferences: {
       contextIsolation: false,
@@ -413,11 +494,18 @@ async function bootstrap() {
           }
         };
         const query = (selector) => document.querySelector(selector);
+        const hasUsableHorizontalScroll = (selector) => {
+          const element = query(selector);
+          if (!element) return false;
+          const style = window.getComputedStyle(element);
+          return element.scrollWidth > element.clientWidth && style.overflowX !== "hidden";
+        };
         const profileCreatePostCount = () => window.__maskPilotRequests.filter((request) => request.method === "POST" && request.url === "http://maskpilot.test/v1/profiles").length;
         const runningStartExists = Boolean(query('[data-inline-row="profile-1"][data-inline-action="profile.start"]'));
         const runningStopExists = Boolean(query('[data-inline-row="profile-1"][data-inline-action="profile.stop"]'));
         const stoppedStartExists = Boolean(query('[data-inline-row="profile-2"][data-inline-action="profile.start"]'));
         const stoppedStopExists = Boolean(query('[data-inline-row="profile-2"][data-inline-action="profile.stop"]'));
+        const profilesListHasHorizontalScroll = hasUsableHorizontalScroll('[data-view="profiles"] .table-scroll');
         const batchButton = query('[data-action="profile.batchStart"]');
         const batchDisabledBeforeSelection = Boolean(batchButton?.disabled);
         const profileToolbarSingleActionsAbsent = ["profile.edit", "profile.start", "profile.stop", "profile.diagnose"]
@@ -430,6 +518,9 @@ async function bootstrap() {
         await click('[data-inline-row="profile-1"][data-inline-action="profile.stop"]');
         await click('[data-inline-row="profile-2"][data-inline-action="profile.start"]');
         await click('[data-inline-row="profile-2"][data-inline-action="profile.diagnose"]');
+        const profileDiagnoseNavigatedToDiagnostics = Boolean(query('[data-view="diagnostics"].active')) && Boolean(query('[data-row-id="diagnostics-profile-2-generated"]'));
+        await click('[data-view-target="profiles"]');
+        await delay(300);
         await click('[data-profile-select="profile-2"]');
         const batchDisabledAfterSelection = Boolean(query('[data-action="profile.batchStart"]')?.disabled);
         await click('[data-action="profile.batchStart"]');
@@ -484,7 +575,7 @@ async function bootstrap() {
           storageImportDisabled: await disabledInView("browserStorage", '[data-action="browserStorage.importCookies"]'),
           storageExportDisabled: Boolean(query('[data-action="browserStorage.exportCookies"]')?.disabled),
           storageClearDisabled: Boolean(query('[data-action="browserStorage.clear"]')?.disabled),
-          settingsSaveDisabled: await disabledInView("settings", '[data-action="settings.update"]'),
+          settingsSaveDisabled: await disabledInView("settings", '[data-settings-save]'),
           diagnosticsExportDisabled: await disabledInView("diagnostics", '[data-action="diagnostics.export"]'),
           diagnosticsCompareDisabledBeforeSelection: Boolean(query('[data-action="diagnostics.compare"]')?.disabled)
         };
@@ -525,6 +616,10 @@ async function bootstrap() {
         const profileCreateInputStillFocused = document.activeElement === query('#profile-drawer.open [name="name"]');
         await click('#wizard-next');
         const profileCreateProxyStepActive = Boolean(query('#profile-drawer.open [data-pane="proxy"].active'));
+        await typeIntoSlowly('#profile-drawer.open [name="quickProxyName"]', "Wizard Proxy");
+        await typeIntoSlowly('#profile-drawer.open [name="quickProxyUrl"]', "http://127.0.0.1:18080");
+        const profileCreateQuickProxyTypedName = query('#profile-drawer.open [name="quickProxyName"]')?.value === "Wizard Proxy";
+        const profileCreateQuickProxyTypedUrl = query('#profile-drawer.open [name="quickProxyUrl"]')?.value === "http://127.0.0.1:18080";
         await click('#wizard-prev');
         const profileCreateNamePersisted = query('#profile-drawer.open [name="name"]')?.value === "Created Profile";
         query('#profile-drawer.open [data-editor-save]').click();
@@ -571,13 +666,16 @@ async function bootstrap() {
         const fingerprintCreateVisible = Boolean(Array.from(document.querySelectorAll('[data-template-list] .cell-title')).some((entry) => entry.textContent.trim() === "Created Fingerprint"));
         await click('[data-view-target="proxies"]');
         await delay(300);
+        const proxiesListHasHorizontalScroll = hasUsableHorizontalScroll('[data-view="proxies"] .table-scroll');
         const proxiesText = query('[data-view="proxies"]')?.textContent || '';
         const proxyLayoutImproved = proxiesText.includes('Endpoint') && proxiesText.includes('Usage') && proxiesText.includes('Last check');
         const proxyDirectNotReady = proxiesText.includes('No proxy route') && proxiesText.includes('Direct') && !Array.from(document.querySelectorAll('[data-row-id="proxy-2"] .pill')).some((entry) => entry.textContent.trim() === 'Ready');
         await click('[data-action="proxy.create"]');
         await delay(150);
         const proxyCreateOpened = Boolean(query('#asset-drawer.open [data-editor-kind="proxy"]'));
-        query('#asset-drawer.open [name="name"]').value = "Created Proxy";
+        await typeIntoSlowly('#asset-drawer.open [name="name"]', "Created Proxy");
+        const proxyCreateTypedName = query('#asset-drawer.open [name="name"]')?.value === "Created Proxy";
+        const proxyCreateInputStillFocused = document.activeElement === query('#asset-drawer.open [name="name"]');
         query('#asset-drawer.open [data-editor-save]').click();
         await delay(300);
         await click('[data-proxy-select="proxy-1"]');
@@ -656,9 +754,17 @@ async function bootstrap() {
         await click('[data-view-target="settings"]');
         await delay(150);
         const settingsLanguageVisible = Boolean(query('[data-view="settings"] [data-locale-select]'));
+        const settingsPatchRequestsBefore = window.__maskPilotRequests.filter((request) => request.method === "PATCH" && request.url === "http://maskpilot.test/v1/runtime-settings/runtime-settings-1").length;
+        await click('[data-settings-save]');
+        await delay(300);
+        const settingsPatchRequestsAfter = window.__maskPilotRequests.filter((request) => request.method === "PATCH" && request.url === "http://maskpilot.test/v1/runtime-settings/runtime-settings-1").length;
+        const settingsSaveWorked = settingsPatchRequestsAfter === settingsPatchRequestsBefore + 1;
         await click('[data-view-target="diagnostics"]');
         await delay(300);
         const diagnosticsFilter = query('[data-diagnostics-filter]');
+        diagnosticsFilter.focus();
+        await delay(1300);
+        const diagnosticsFilterStableDuringRefresh = document.activeElement === diagnosticsFilter && document.body.contains(diagnosticsFilter);
         diagnosticsFilter.value = "partial";
         diagnosticsFilter.dispatchEvent(new Event("change", { bubbles: true }));
         await delay(150);
@@ -691,6 +797,9 @@ async function bootstrap() {
           runningStopExists,
           stoppedStartExists,
           stoppedStopExists,
+          profilesListHasHorizontalScroll,
+          proxiesListHasHorizontalScroll,
+          profileDiagnoseNavigatedToDiagnostics,
           batchDisabledBeforeSelection,
           batchDisabledAfterSelection,
           profileCreateDisabled,
@@ -715,6 +824,8 @@ async function bootstrap() {
           profileCreateTypedName,
           profileCreateInputStillFocused,
           profileCreateProxyStepActive,
+          profileCreateQuickProxyTypedName,
+          profileCreateQuickProxyTypedUrl,
           profileCreateNamePersisted,
           fingerprintCardEditVisible,
           fingerprintCardDuplicateVisible,
@@ -735,8 +846,10 @@ async function bootstrap() {
           topbarUtilityScoped,
           viewRefreshWorked,
           settingsLanguageVisible,
+          settingsSaveWorked,
           statusStripSpecific,
           diagnosticsFilterWorked,
+          diagnosticsFilterStableDuringRefresh,
           diagnosticsCompareWorked,
           diagnosticsExportWorked,
           launchAuditSeparated,
@@ -746,6 +859,8 @@ async function bootstrap() {
           proxyCheckStatusUpdated,
           proxyDeleteWorked,
           proxyCreateOpened,
+          proxyCreateTypedName,
+          proxyCreateInputStillFocused,
           allButtonAudit,
           requests: window.__maskPilotRequests
         };

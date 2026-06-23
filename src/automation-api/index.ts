@@ -317,10 +317,18 @@ export interface AutomationProxyPort {
 }
 
 export interface AutomationBrowserStoragePort {
+  readonly list?: () => Promise<unknown>;
   readonly read: (browserStorageId: string) => Promise<unknown>;
+  readonly saveSnapshot?: (browserStorageId: string, input: unknown) => Promise<unknown>;
+  readonly deleteSnapshot?: (browserStorageId: string, snapshotId: string) => Promise<unknown>;
   readonly importCookies: (browserStorageId: string, input: unknown) => Promise<unknown>;
   readonly exportCookies: (browserStorageId: string, input: unknown) => Promise<unknown>;
   readonly clear: (browserStorageId: string, input: unknown) => Promise<unknown>;
+}
+
+export interface AutomationRuntimeSettingsPort {
+  readonly list: () => Promise<unknown>;
+  readonly update: (runtimeSettingsId: string, input: unknown) => Promise<unknown>;
 }
 
 export interface AutomationDiagnosticsPort {
@@ -343,6 +351,7 @@ export interface LocalAutomationServiceOptions {
   readonly fingerprintPort?: AutomationFingerprintPort;
   readonly proxyPort?: AutomationProxyPort;
   readonly browserStoragePort?: AutomationBrowserStoragePort;
+  readonly runtimeSettingsPort?: AutomationRuntimeSettingsPort;
   readonly diagnosticsPort?: AutomationDiagnosticsPort;
   readonly runtimePort?: AutomationRuntimePort;
   readonly operationalEvidencePort?: AutomationOperationalEvidencePort;
@@ -739,6 +748,8 @@ export function buildLocalManagementApiContract(): LocalManagementApiContract {
       managementEndpoint("PATCH", "/fingerprints/{fingerprintId}", "fingerprints", "fingerprint.update", ["management:write", "fingerprint:write"], ["Fingerprint Core"], "fingerprint", "fingerprint.update"),
       managementEndpoint("GET", "/fingerprint-templates", "fingerprintTemplates", "fingerprintTemplate.list", ["management:read", "fingerprint:read"], ["Fingerprint Core"], "fingerprint", "fingerprint_template.list"),
       managementEndpoint("GET", "/browser-storage/{browserStorageId}", "browserStorage", "browserStorage.read", ["management:read"], ["Browser Storage"], "storage", "browser_storage.read"),
+      managementEndpoint("POST", "/browser-storage/{browserStorageId}/snapshots", "browserStorage", "browserStorage.saveSnapshot", ["management:write"], ["Browser Storage"], "storage", "browser_storage.save_snapshot"),
+      managementEndpoint("DELETE", "/browser-storage/{browserStorageId}/snapshots/{snapshotId}", "browserStorage", "browserStorage.deleteSnapshot", ["management:write"], ["Browser Storage"], "storage", "browser_storage.delete_snapshot"),
       managementEndpoint("POST", "/browser-storage/{browserStorageId}/import-cookies", "browserStorage", "browserStorage.importCookies", ["management:write"], ["Browser Storage", "Runtime Adapter"], "storage", "browser_storage.import_cookies"),
       managementEndpoint("POST", "/browser-storage/{browserStorageId}/export-cookies", "browserStorage", "browserStorage.exportCookies", ["management:read"], ["Browser Storage", "Runtime Adapter"], "storage", "browser_storage.export_cookies"),
       managementEndpoint("POST", "/browser-storage/{browserStorageId}/clear", "browserStorage", "browserStorage.clear", ["management:write"], ["Browser Storage", "Runtime Adapter"], "storage", "browser_storage.clear"),
@@ -749,6 +760,7 @@ export function buildLocalManagementApiContract(): LocalManagementApiContract {
       managementEndpoint("POST", "/proxies/{proxyId}/check", "proxies", "proxy.check", ["management:write"], ["Proxy Core", "Diagnostics Center"], "proxy", "proxy.check"),
       managementEndpoint("POST", "/profiles/{profileId}/proxy", "proxies", "profile.proxy.bind", ["management:write"], ["Profile Core", "Proxy Core"], "proxy", "profile.proxy.bind"),
       managementEndpoint("GET", "/runtime-settings", "runtimeSettings", "runtimeSettings.list", ["management:read"], ["Runtime Settings"], "settings", "runtime_settings.list"),
+      managementEndpoint("PATCH", "/runtime-settings/{runtimeSettingsId}", "runtimeSettings", "runtimeSettings.update", ["management:write"], ["Runtime Settings"], "settings", "runtime_settings.update"),
       managementEndpoint("GET", "/profiles/{profileId}/diagnostics", "diagnostics", "diagnostics.read", ["management:read", "diagnostics:read"], ["Diagnostics Center"], "diagnostics", "diagnostics.read"),
       managementEndpoint("POST", "/profiles/{profileId}/diagnostics", "diagnostics", "diagnostics.run", ["management:write", "diagnostics:run"], ["Profile Core", "Browser Bridge", "Diagnostics Center"], "diagnostics", "diagnostics.run"),
       managementEndpoint("GET", "/profiles/{profileId}/runtime-status", "profiles", "profile.runtimeStatus", ["management:read"], ["Profile Core", "Runtime Adapter"], "launch", "profile.runtime_status"),
@@ -1273,12 +1285,44 @@ function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRout
     };
   }
 
+  if (request.method === "GET" && request.path === `${AUTOMATION_API_NAMESPACE}/browser-storage`) {
+    return {
+      operationId: "browserStorage.list",
+      requiredScopes: ["management:read"],
+      handle: async (options, _request, responseHeaders) => ok(200, responseHeaders, {
+        browserStorage: await requirePort(requirePort(options.browserStoragePort, "Browser Storage").list, "Browser Storage")()
+      })
+    };
+  }
+
   const browserStorage = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/browser-storage/{browserStorageId}`);
   if (request.method === "GET" && browserStorage) {
     return {
       operationId: "browserStorage.read",
       requiredScopes: ["management:read"],
       handle: async (options, _request, responseHeaders) => ok(200, responseHeaders, { browserStorage: await requirePort(options.browserStoragePort, "Browser Storage").read(browserStorage.browserStorageId) })
+    };
+  }
+
+  const browserStorageSnapshot = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/browser-storage/{browserStorageId}/snapshots`);
+  if (request.method === "POST" && browserStorageSnapshot) {
+    return {
+      operationId: "browserStorage.saveSnapshot",
+      requiredScopes: ["management:write"],
+      handle: async (options, requestInput, responseHeaders) => ok(200, responseHeaders, {
+        snapshot: await requirePort(requirePort(options.browserStoragePort, "Browser Storage").saveSnapshot, "Browser Storage")(browserStorageSnapshot.browserStorageId, requestInput.body ?? {})
+      })
+    };
+  }
+
+  const browserStorageSnapshotDelete = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/browser-storage/{browserStorageId}/snapshots/{snapshotId}`);
+  if (request.method === "DELETE" && browserStorageSnapshotDelete) {
+    return {
+      operationId: "browserStorage.deleteSnapshot",
+      requiredScopes: ["management:write"],
+      handle: async (options, _requestInput, responseHeaders) => ok(200, responseHeaders, {
+        result: await requirePort(requirePort(options.browserStoragePort, "Browser Storage").deleteSnapshot, "Browser Storage")(browserStorageSnapshotDelete.browserStorageId, browserStorageSnapshotDelete.snapshotId)
+      })
     };
   }
 
@@ -1306,6 +1350,27 @@ function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRout
       operationId: "browserStorage.clear",
       requiredScopes: ["management:write"],
       handle: async (options, requestInput, responseHeaders) => ok(202, responseHeaders, { result: await requirePort(options.browserStoragePort, "Browser Storage").clear(browserStorageClear.browserStorageId, requestInput.body ?? {}) })
+    };
+  }
+
+  if (request.method === "GET" && request.path === `${AUTOMATION_API_NAMESPACE}/runtime-settings`) {
+    return {
+      operationId: "runtimeSettings.list",
+      requiredScopes: ["management:read"],
+      handle: async (options, _request, responseHeaders) => ok(200, responseHeaders, {
+        runtimeSettings: await requirePort(options.runtimeSettingsPort, "Runtime Settings").list()
+      })
+    };
+  }
+
+  const runtimeSettingsUpdate = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/runtime-settings/{runtimeSettingsId}`);
+  if (request.method === "PATCH" && runtimeSettingsUpdate) {
+    return {
+      operationId: "runtimeSettings.update",
+      requiredScopes: ["management:write"],
+      handle: async (options, requestInput, responseHeaders) => ok(200, responseHeaders, {
+        runtimeSettings: await requirePort(options.runtimeSettingsPort, "Runtime Settings").update(runtimeSettingsUpdate.runtimeSettingsId, requestInput.body ?? {})
+      })
     };
   }
 

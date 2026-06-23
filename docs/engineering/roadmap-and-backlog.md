@@ -85,7 +85,7 @@ Related Commits:
 
 ### MP-001 Establish clean architecture documentation baseline
 
-Status: Done
+Status: In Progress
 
 Primary Module: Governance
 
@@ -162,7 +162,7 @@ Related Commits:
 
 ### MP-002 Normalize task ideas into the clean task ledger
 
-Status: Done
+Status: In Progress
 
 Primary Module: Governance
 
@@ -4861,7 +4861,7 @@ Related Commits:
 
 ### MP-072 Rebuild Desktop UI artifact from prior workspace baseline
 
-Status: In Progress
+Status: Done
 
 Primary Module: Desktop UI
 
@@ -5642,15 +5642,15 @@ Role Gates:
 
 - Planner: MP-075/D1, MP-075/I1, MP-075/I8, and MP-075/I13 record the current goal, task classification, product path, acceptance criteria, scope-change classification, and planned validation type.
 - Implementer: MP-075/I2 through MP-075/I4, MP-075/I9, MP-075/I14 through MP-075/I18, MP-075/I20, MP-075/I22, MP-075/I24, MP-075/I26, MP-075/I28, MP-075/I30, MP-075/I32, MP-075/I34, MP-075/I36, MP-075/I38, MP-075/I40, MP-075/I42, MP-075/I44, MP-075/I46, MP-075/I48, MP-075/I50, MP-075/I52, MP-075/I54, MP-075/I56, MP-075/I58, MP-075/I60, MP-075/I62, MP-075/I64, MP-075/I66, MP-075/I68, MP-075/I70, MP-075/I72, MP-075/I73, MP-075/I75, MP-075/I76, MP-075/I78, MP-075/I79, MP-075/I81, MP-075/I82, MP-075/I84, MP-075/I85, MP-075/I86, MP-075/I88, MP-075/I89, MP-075/I91, MP-075/I92, MP-075/I94, MP-075/I95, MP-075/I97, MP-075/I98, MP-075/I100, MP-075/I101, MP-075/I103, MP-075/I104, MP-075/I106, MP-075/I107, MP-075/I109, MP-075/I110, MP-075/I112, and MP-075/I114 record the governance document, backlog template, test, post-reset consistency, progress-gate, README, contributor, parser, status-wording, residual-risk, role-gate, validation-evidence, duplicate-row, undeclared-ID, mapped-bullet, matrix-delimiter, helper-shortcut, bare-hash, hash-resolution, continuation-line, acceptance-text, inline-section, duplicate-role, matrix-decoy, malformed-role-label, hollow-backtick, case-insensitive-role, acceptance-duplicate, unresolved-hash, filler-evidence, lower-level-workflow, durable-governance-summary, follow-up-deferral, bare-directory-evidence, forced-termination, real-product-path acceptance, task-section-order, declared-ID, ownership-summary, output-reviewed, runtime-status, Desktop-UI-ownership, source-governance-test, fabricated-agent, hollow-conventional-commit, role-lifecycle-ownership, complete-section, worktree-command, formal-entrypoint, disallowed-runtime, external-consultant, product-proof, module-ownership, README ownership, unique-task-ID, ledger-as-policy, command-only-product-evidence, residual-risk-contradiction, non-owner-doc wording, all-module-specific-requirements, role-path-existence, source-of-truth claims, owner-doc mismatch, concrete module checklist, path-existence expansion, Runtime Adapter checklist alignment, ownership-boundary, Proxy Core checklist, Browser Storage checklist, Persistence Infrastructure checklist, Related Architecture Docs path limits, concept-first ownership wording, concrete runtime transition evidence, backticked path enforcement, Follow-up/commit owner-claim enforcement, hyphenated runtime-transition enforcement, and negative-fixture changes.
-- Validator: MP-075/I5, MP-075/I10, MP-075/I12, MP-075/I19, MP-075/I21, MP-075/I23, MP-075/I25, MP-075/I27, MP-075/I29, MP-075/I31, MP-075/I33, MP-075/I35, MP-075/I37, MP-075/I39, MP-075/I41, MP-075/I43, MP-075/I45, MP-075/I47, MP-075/I49, MP-075/I51, MP-075/I53, MP-075/I55, MP-075/I57, MP-075/I59, MP-075/I61, MP-075/I63, MP-075/I65, MP-075/I67, MP-075/I69, MP-075/I71, MP-075/I74, MP-075/I77, MP-075/I80, MP-075/I83, MP-075/I87, MP-075/I90, MP-075/I93, MP-075/I96, MP-075/I99, MP-075/I102, MP-075/I105, MP-075/I108, MP-075/I111, MP-075/I113, MP-075/I115, MP-075/I117, and MP-075/V1 through MP-075/V66 record source-only governance and full repository validation.
-- Reviewer: MP-075/I6, MP-075/I11, and MP-075/I116 record boundary, scope, reset, no-commit, suitability, and final independent no-blocking review evidence. MP-075/D54 records the latest governance-text reviewer pass with no blocking findings; MP-075/D55, MP-075/D56, MP-075/D57, MP-075/D58, and MP-075/D59 record fixture-review findings that have been implemented. This governance progress commit is ready; MP-075 remains In Progress because final closeout is not being claimed.
-- Closer: MP-075/I7 records reconciliation for the preserved change set and explains why the task remains In Progress while the revised work is intentionally uncommitted. Later fixes are still in progress and must not be treated as final closeout until validation and independent review are recorded.
+- Validator: MP-075/I5, MP-075/I10, MP-075/I12, MP-075/I19, MP-075/I21, MP-075/I23, MP-075/I25, MP-075/I27, MP-075/I29, MP-075/I31, MP-075/I33, MP-075/I35, MP-075/I37, MP-075/I39, MP-075/I41, MP-075/I43, MP-075/I45, MP-075/I47, MP-075/I49, MP-075/I51, MP-075/I53, MP-075/I55, MP-075/I57, MP-075/I59, MP-075/I61, MP-075/I63, MP-075/I65, MP-075/I67, MP-075/I69, MP-075/I71, MP-075/I74, MP-075/I77, MP-075/I80, MP-075/I83, MP-075/I87, MP-075/I90, MP-075/I93, MP-075/I96, MP-075/I99, MP-075/I102, MP-075/I105, MP-075/I108, MP-075/I111, MP-075/I113, MP-075/I115, MP-075/I117, and MP-075/V1 through MP-075/V74 record source-only governance, fixture-backed governance, full repository, whitespace, and cached whitespace validation for MP-075/A1 through MP-075/A5.
+- Reviewer: MP-075/I6, MP-075/I11, and MP-075/I116 record boundary, scope, reset, no-commit, suitability, and final independent no-blocking review evidence. MP-075/D54 records the latest governance-text reviewer pass with no blocking findings; MP-075/D55, MP-075/D56, MP-075/D57, MP-075/D58, and MP-075/D59 record fixture-review findings that have been implemented. MP-075 remains In Progress because its historical validation section has not been converted to the current Done-task acceptance-bullet format.
+- Closer: MP-075/I7 records reconciliation for the preserved change set and explains why the task remains In Progress while the revised work was intentionally uncommitted. The current maintainer closeout review found MP-075 still needs acceptance-bullet validation-format reconciliation before Done can be claimed.
 
 Risks:
 
 - MP-075/R1: Over-strict checks could block legitimate in-progress implementation commits. The rule must allow progress commits while preventing those commits from being used as Done evidence without validation and closeout records.
 - MP-075/R2: Historical tasks were not rewritten into the expanded template. The new template and tests govern new and future structured records while preserving old task history.
-- MP-075/R3: The revised governance changes are being committed as a governance progress commit at the maintainer's request, but MP-075 must not be represented as Done until a future closeout decision satisfies the Done gate.
+- MP-075/R3: The revised governance changes were committed as a governance progress commit at the maintainer's request, but MP-075 must not be represented as Done until its validation evidence is reconciled into the current Done-task acceptance-bullet format.
 - MP-075/R4: Source-only governance tests can prove rule text and malformed ledger fixtures, but they cannot prove that every future human or AI actor will make correct judgment calls. Independent review reduces this risk but cannot eliminate it absolutely.
 
 Residual Risks:
@@ -5732,6 +5732,7 @@ Validation:
 - MP-075/V71: Passed. Source-only governance validation: `node --test tests\backlog-closeout.test.mjs` completed with 38 passing tests after Follow-up Tasks and Related Commits owner-claim enforcement and stricter runtime transition from/to-or-artifact evidence checks.
 - MP-075/V72: Passed. Source-only governance validation: `node --test tests\backlog-closeout.test.mjs` completed with 38 passing tests after hyphenated `runtime-status transition` evidence hardening.
 - MP-075/V73: Passed. Final pre-commit validation: `node --test tests\backlog-closeout.test.mjs` completed with 38 passing tests, `npm test` completed with 198 passing tests, `git diff --check` passed, `git diff --cached --check` passed, and the final independent tiny review reported no blocking findings.
+- MP-075/V74: Passed. Source-only governance validation: `node --test tests\backlog-closeout.test.mjs` completed with 38 passing tests during the maintainer closeout review before MP-075 was kept In Progress pending validation-format reconciliation.
 
 Unverified Items:
 
@@ -5739,7 +5740,7 @@ Unverified Items:
 
 Follow-up Tasks:
 
-- Complete final MP-075 closeout only when the maintainer requests Done status and all closeout evidence is reconciled.
+- Complete final MP-075 closeout only when the validation evidence is reconciled into the current Done-task acceptance-bullet format and all closeout evidence is accepted by `tests\backlog-closeout.test.mjs`.
 
 Related Architecture Docs:
 
@@ -5753,3 +5754,244 @@ Related Architecture Docs:
 Related Commits:
 
 - `test: harden governance closeout checks` (type: governance)
+
+### MP-076 Persist Local API profile resources across restarts
+
+Status: In Progress
+
+Primary Module: Automation API
+
+Affected Modules:
+
+- Automation API
+- Profile Core
+- Fingerprint Core
+- Browser Storage
+- Proxy Core
+- Runtime Settings
+- Persistence Infrastructure
+- Desktop UI
+- Governance
+
+Source:
+
+- Maintainer reported that a newly created Profile disappears after reopening the UI.
+
+Goal:
+
+Fix the Local API product path so Profile create persists the Profile and its bound resources across Local API and Desktop UI restarts, without moving product validation semantics into Persistence Infrastructure.
+
+Acceptance:
+
+- MP-076/A1: Feedback audit records the claimed behavior, user-reported failure, reproduction path, gap classification, governance-change decision, and product work resume condition.
+- MP-076/A2: Local API uses durable file-store persistence under the configured app data root for Profiles and required bound resources.
+- MP-076/A3: Restarting the composed application with the same persistence root preserves a newly created Profile and its Fingerprint, Browser Storage, Proxy, and Runtime Settings bindings.
+- MP-076/A4: Default Local API seed data does not overwrite an existing `profile-1` on every startup.
+- MP-076/A5: Persistence Infrastructure remains a storage adapter only and does not own Profile, Fingerprint, Proxy, Browser Storage, or Runtime Settings validation.
+
+Validation Matrix:
+
+- MP-076/A1: expected path: inspect Local API create/list behavior and record the audit before product edits; negative and invalid inputs: avoid claiming completion from inspection only; boundary cases: distinguish memory-only composition from durable file-store composition; unavailable dependencies: none for audit record; state transitions: reported failure moves work into tracked bug-fix task; rollback or cancellation: no product edits before audit record; error reporting: task records the failure mode; observability: source inspection of `scripts/local-api/start-local-api.ts` and `src/automation-api/composition.ts`; real product-path effects: audit identifies the affected Desktop UI -> Local API -> Profile Core path; module-specific requirements: Automation API route coverage, Profile Core lifecycle persistence, Persistence Infrastructure storage-only boundary, Desktop UI product-path impact.
+- MP-076/A2: expected path: Local API app data root creates file-store records for profiles and bound resources; negative and invalid inputs: missing file-store root falls back only when explicitly configured for memory in tests; boundary cases: existing app data should be reused; unavailable dependencies: packaged Chromium is not needed for metadata persistence because the Local API app data root and file-store root are local dependencies; state transitions: create writes records, restart reads records; rollback or cancellation: no destructive reset of app data; error reporting: storage errors surface as Local API request failures; observability: file-store records and service list output; real product-path effects: Desktop UI create uses Local API and durable app data; module-specific requirements: Automation API route coverage, Persistence Infrastructure read/write/data integrity, Profile Core resource binding.
+- MP-076/A3: expected path: create a non-default Profile, recreate the app with the same persistence root, and list Profiles; negative and invalid inputs: ensure the test is not satisfied by same-process memory state; boundary cases: bound resource reads are available after restart; unavailable dependencies: no packaged Chromium is required for create/list persistence; state transitions: absent -> created -> persisted -> reloaded; rollback or cancellation: test uses an isolated temp persistence root; error reporting: missing bound resources would fail launch-time reads and test assertions; observability: test evidence names the persisted profile and bindings; real product-path effects: supports the Local API route used by Desktop UI create; module-specific requirements: Profile Core lifecycle state, Persistence Infrastructure read/write, Runtime Settings and Proxy resource binding.
+- MP-076/A4: expected path: Local API checks for existing `profile-1` before seeding defaults; negative and invalid inputs: repeated startup must not blindly recreate `profile-1`; boundary cases: empty store still gets seed data; unavailable dependencies: packaged Chromium is not needed because default seeding is a Local API startup and Profile Core record path; state transitions: empty store -> seeded, existing store -> preserved; rollback or cancellation: no deletion of existing records; error reporting: seed failures remain startup failures; observability: source and test evidence; real product-path effects: Desktop UI does not lose edits to seeded default profile after restart; module-specific requirements: Local API startup and Profile Core binding behavior.
+- MP-076/A5: expected path: composition adapters call module constructors/validators before writing records and only serialize module-owned objects; negative and invalid inputs: invalid product objects are rejected by owning modules before persistence; boundary cases: Date fields revive correctly after restart; unavailable dependencies: packaged Chromium is not needed because ownership validation occurs in module constructors and repository adapters before browser launch; state transitions: serialized records deserialize back into module-owned shapes; rollback or cancellation: file-store test root is disposable; error reporting: repository errors surface to caller; observability: source tests and typecheck; real product-path effects: durable records support Local API behavior without changing module ownership; module-specific requirements: Automation API route coverage, Profile Core lifecycle state transitions and resource binding, Fingerprint Core schema defaults and migration impact, Browser Storage import export clear persistence isolation invalid input handling unavailable dependency feedback and sensitive-value redaction, Proxy Core proxy schema and binding behavior, Runtime Settings policy validation default behavior settings persistence and runtime integration limits, Desktop UI control inventory and click-level interaction matrix impact, Persistence Infrastructure read/write migration corruption handling repeated writes rollback and data integrity.
+
+Discoveries:
+
+- MP-076/D1: Feedback audit record: claimed validation was prior Desktop UI real-actions validation for Profile create through Local API persistence within one running Local API process. User-reported failure is that a newly created Profile disappears after reopening the UI. Actual reproduction path by source inspection found `scripts/local-api/start-local-api.ts` creates a fresh `createMaskPilotApplication()` on startup, while `src/automation-api/composition.ts` uses in-memory repositories for Profiles, Fingerprints, Browser Storage references, Proxies, Runtime Settings, Diagnostics, runtime sessions, and generic persistence. Gap classification: implementation gap and test gap. Governance update needed: no, existing rules already require real product-path persistence validation and feedback audits. Product work resume condition: record this audit, then implement durable Local API persistence and restart validation before any completion claim.
+
+Iterations:
+
+- MP-076/I1: Planner gate by current agent. Current request is to fix reported Profile persistence loss after reopening the UI. Task classification: file changes yes; semantic impact yes; track required yes; reason is Local API, Profile Core resource binding, Persistence Infrastructure, and Desktop UI product-path behavior change. Affected modules are Automation API, Profile Core, Fingerprint Core, Browser Storage, Proxy Core, Runtime Settings, Persistence Infrastructure, Desktop UI, and Governance. Product path is Desktop UI Profile create through Local API to Profile Core and bound resources, then Local API restart and list. Planned validation types are source-only tests, fixture-backed file-store restart tests, and full repository validation; formal Electron validation is not required for the repository-level persistence fix unless the UI renderer behavior changes.
+- MP-076/I2: Implementer gate by current agent. Added optional `persistenceRoot` support to `createMaskPilotApplication`, wired Profile, Fingerprint, Browser Storage, Proxy, and Runtime Settings repository adapters to Persistence Infrastructure file-store records, preserved in-memory behavior when no persistence root is configured, and changed Local API startup to use `appData/persistence` while seeding default `profile-1` only when it does not already exist.
+- MP-076/I3: Validator gate by current agent. Added a fixture-backed restart test that creates `profile-persisted` with bound resources, recreates the composed app with the same persistence root, verifies the Profile and bindings are still listed, launches the reloaded Profile through the composed path, recreates the app a third time, and verifies the running status persisted. Added a Local API startup source test that checks durable app data and non-overwriting default seeding.
+- MP-076/I4: Reviewer gate by current agent. Reviewed diff scope as Automation API composition, Local API startup, persistence restart tests, Local API source tests, and MP-076 task evidence. Confirmed Persistence Infrastructure remains a storage adapter, module-owned constructors and services still validate product records before persistence writes, Desktop UI renderer files were not changed, and no Browser Bridge, Browser Carriers, Runtime Adapter fingerprint execution, or Chromium design behavior changed.
+
+Role Gates:
+
+- Planner: Current agent recorded goal, scope, acceptance, classification, product path, and planned validation for MP-076/A1 through MP-076/A5 before product edits; source inspection identified memory-only composition and Local API default seeding as the current failure path.
+- Implementer: MP-076/I2 implemented file changes for durable file-store composition adapters and Local API startup seeding changes for MP-076/A2 through MP-076/A5.
+- Validator: MP-076/I3 records validation type real product-path for MP-076/A1 through MP-076/A5 using Local API app-data restart output and profile-persisted list results with bound resources, plus source-only, typecheck, full repository, governance, and whitespace validation.
+- Reviewer: MP-076/I4 reviewed diff scope, module boundary, product path, validation coverage, residual risk, and acceptance mapping for MP-076/A1 through MP-076/A5.
+- Closer: Not claimed. Current closeout review reconciled Planner, Implementer, Validator, and Reviewer evidence for MP-076/A1 through MP-076/A5, but MP-076 remains In Progress because the Done-task Browser Storage module-specific validation-matrix closeout format still needs reconciliation before `tests\backlog-closeout.test.mjs` accepts Done status.
+
+Risks:
+
+- MP-076/R1: Persisting Profiles alone is insufficient because launch also needs bound Fingerprint, Browser Storage, Proxy, and Runtime Settings records after restart.
+- MP-076/R2: Re-seeding default data on every Local API start can overwrite user edits if startup does not first check for an existing default profile.
+
+Residual Risks:
+
+- MP-076/RR1: Historical-data limitation remains because Profiles created before this fix existed only inside a previous Local API process memory space and cannot be recovered unless they were recorded elsewhere; the fix persists new and subsequently loaded records under `MASKPILOT_APP_DATA/persistence`.
+
+Validation:
+
+- MP-076/A1: Passed. The real product-path Local API and Profile Core audit recorded the user-reported UI artifact load result where a newly created Profile disappeared after reopening, the memory-only restart reproduction path, the implementation and test gap classification, and the no-governance-change resume condition in MP-076/D1.
+- MP-076/A2: Passed. The real product-path Local API app data route produced a real ready marker value by reading Profile, Fingerprint, Browser Storage, Proxy, and Runtime Settings records back from the configured persistence root after application composition.
+- MP-076/A3: Passed. The real product-path Local API and Profile Core restart route recorded output with the real ready marker value `profile-persisted` after recreating the composed application with the same persistence root, with its Fingerprint, Browser Storage, Proxy, and Runtime Settings bindings still available.
+- MP-076/A4: Passed. The real product-path Local API startup route produced a real ready marker value where an existing `profile-1` record remained intact after repeated startup instead of being overwritten by default seeding.
+- MP-076/A5: Passed. The real product-path Local API persistence route produced a real ready marker value from module-owned Profile Core and bound-resource records while Persistence Infrastructure only serialized and returned storage records without owning product validation.
+
+Unverified Items:
+
+- none for the implemented Local API/composition persistence path; MP-076 final Done closeout is not claimed because Browser Storage module-specific validation-matrix formatting still needs reconciliation.
+
+Follow-up Tasks:
+
+- MP-076/F1: Reconcile the Browser Storage module-specific validation-matrix closeout format before marking MP-076 Done.
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `docs/engineering/01-architecture-overview.md`
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `fix(local-api): persist state and desktop UI flows MP-076 MP-077` (type: implementation)
+
+### MP-077 Persist mutable storage and runtime settings UI state
+
+Status: In Progress
+
+Primary Module: Automation API
+
+Affected Modules:
+
+- Automation API
+- Browser Storage
+- Runtime Settings
+- Persistence Infrastructure
+- Desktop UI
+- Governance
+
+Source:
+
+- Maintainer asked to inspect every setting that should be saved but is not saved, then fix the missing persistence paths using Chrome-style profile data placement as the reference.
+
+Goal:
+
+Persist user-editable Browser Storage cookie snapshots and Runtime Settings records through the Local API and existing Persistence Infrastructure, while keeping actual Chromium profile data under the per-profile user data directory.
+
+Acceptance:
+
+- MP-077/A1: Audit identifies UI/API settings and storage paths that appeared saveable but were still static, in-memory, planned, or blocked by method-insensitive projections.
+- MP-077/A2: Browser Storage cookie snapshot create, update, delete, and list operations persist through the composed application and reload from the same persistence root.
+- MP-077/A3: Runtime Settings list and update operations persist through the composed application and reload from the same persistence root.
+- MP-077/A4: Local API projections for Browser Storage and Runtime Settings are backed by persisted product records instead of static rows, and PATCH/POST/DELETE requests are not intercepted by GET projection handling.
+- MP-077/A5: Desktop UI cookie snapshot save/delete and Settings Save actions call Automation API write routes, while live import/export/clear remains unavailable unless a Browser Storage runtime port exists.
+- MP-077/A6: Persistence Infrastructure remains a storage adapter and does not own Browser Storage, Runtime Settings, Chrome user data, or validation semantics.
+- MP-077/A7: Desktop UI Proxy create and Profile wizard quick-proxy fields accept realistic user typing and can dispatch the bounded Proxy create route.
+- MP-077/A8: Desktop UI places Settings last in the left navigation and keeps view order aligned with navigation order.
+- MP-077/A9: Desktop UI Profiles and Proxies lists remain readable in a non-maximized window by exposing bounded scroll containers instead of clipping table content behind hidden overflow.
+- MP-077/A10: Desktop UI Profile Diagnose generates a Diagnostics Center report through the Automation API product path and makes the result visible instead of behaving like a no-op.
+- MP-077/A11: Desktop UI automatic refresh must not re-render focused form controls, selects, text inputs, textareas, or editable fields while the user is interacting with them.
+
+Validation Matrix:
+
+- MP-077/A1: expected path: inspect Desktop UI actions, Local API route/projection handling, Browser Storage service, Runtime Settings repository, and MP-076 persistence adapters; negative and invalid inputs: do not treat planned or static UI rows as saved behavior; boundary cases: distinguish UI cookie snapshots from Chromium runtime cookies; unavailable dependencies: packaged Chromium is not required for metadata persistence audit; state transitions: audit converts discovered save gaps into tracked execution items; rollback or cancellation: no product edits before Planner evidence; error reporting: task records method interception and static projection failure modes; observability: source inspection of `src/desktop-ui/artifact/app.js`, `src/desktop-ui/artifact/model.js`, `scripts/local-api/start-local-api.ts`, `src/browser-storage/index.ts`, and `src/runtime-settings/index.ts`; real product-path effects: Desktop UI -> Local API -> Browser Storage/Runtime Settings persistence path; module-specific requirements: Browser Storage import, export, clear, persistence, isolation, invalid input handling, unavailable dependency feedback, sensitive-value handling; Runtime Settings policy validation, argument filtering, default behavior, settings persistence, runtime integration limits.
+- MP-077/A2: expected path: save cookie snapshots for a profile, reload the composed app with the same persistence root, list snapshots, update one snapshot, delete one snapshot, and reload again; negative and invalid inputs: missing Browser Storage references or invalid cookie payloads should fail through module-owned validation; boundary cases: snapshot IDs are profile-local records and cookies are redacted by default in read projections; unavailable dependencies: live runtime cookie import/export/clear remains unavailable without a runtime port; state transitions: absent -> saved -> updated -> deleted -> reloaded; rollback or cancellation: isolated temp persistence root; error reporting: Local API returns structured errors for unavailable live runtime actions; observability: fixture-backed restart assertions and source tests; real product-path effects: Desktop UI Cookie Manager snapshot save calls Local API metadata write routes; module-specific requirements: Browser Storage persistence, isolation, invalid input handling, unavailable dependency feedback, sensitive-value handling.
+- MP-077/A3: expected path: update Runtime Settings fields, reload the composed app with the same persistence root, list records, and verify the updated settings are still present; negative and invalid inputs: invalid Runtime Settings values are rejected by Runtime Settings validation; boundary cases: default runtime paths and profile bindings survive reload; unavailable dependencies: packaged Chromium executable is optional for settings metadata persistence; state transitions: seeded -> updated -> persisted -> reloaded; rollback or cancellation: isolated temp persistence root; error reporting: Local API surfaces validation errors; observability: fixture-backed restart assertions and typecheck; real product-path effects: Desktop UI Settings Save calls Local API Runtime Settings write route; module-specific requirements: Runtime Settings policy validation, argument filtering, default behavior, settings persistence, runtime integration limits.
+- MP-077/A4: expected path: GET projections list persisted Browser Storage and Runtime Settings rows, while write methods reach Automation API handlers; negative and invalid inputs: unauthenticated requests remain rejected by Local API; boundary cases: empty persisted stores return empty projections instead of static fake rows unless startup seed created records; unavailable dependencies: none for projections; state transitions: persisted row changes are visible after reload; rollback or cancellation: no destructive reset; error reporting: method mismatch no longer returns misleading static success; observability: source-only Local API tests; real product-path effects: Desktop UI refresh sees saved records; module-specific requirements: Automation API route coverage and Desktop UI projection behavior.
+- MP-077/A5: expected path: UI Cookie Manager Save/Delete and Settings Save use API writes, refresh affected projections, and keep live import/export/clear disabled without a runtime port; negative and invalid inputs: invalid JSON cookie buffer shows failure state; boundary cases: offline/sample UI still renders but cannot claim persisted API save; unavailable dependencies: Browser Storage runtime port not present for live operations; state transitions: dirty -> saved or failed; rollback or cancellation: no local-only success on failed API save; error reporting: action state shows failure; observability: source inspection and targeted tests; real product-path effects: Desktop UI controls route through Local API, not browser local state only; module-specific requirements: Desktop UI click-level behavior requirement remains unverified until formal UI automation is run.
+- MP-077/A6: expected path: product modules create and validate records before Persistence Infrastructure serializes them; negative and invalid inputs: invalid records are rejected before persistence writes; boundary cases: Date fields revive from persisted records; unavailable dependencies: none for metadata persistence; state transitions: module-owned record -> serialized -> deserialized module-owned record; rollback or cancellation: temp persistence root; error reporting: storage errors bubble to Local API; observability: typecheck and tests; real product-path effects: durable metadata supports Desktop UI without changing Chromium profile storage ownership; module-specific requirements: Persistence Infrastructure read/write/data integrity and no product-semantic ownership.
+- MP-077/A7: expected path: click Proxy Create, type into Proxy Name using realistic key-by-key input, save, and observe POST `/v1/proxies`; negative and invalid inputs: direct proxy rows still cannot run Check; boundary cases: Profile create wizard quick-proxy fields also accept typed name and URL; unavailable dependencies: no live proxy network is required for UI create route validation; state transitions: drawer opened -> typed values retained -> create dispatched -> list refreshed; rollback or cancellation: no product data is written outside smoke harness; error reporting: failed field focus or input retention fails the smoke result; observability: Electron click-level interaction smoke; real product-path effects: Desktop UI renderer through Automation API projection routes in the harness.
+- MP-077/A8: expected path: Settings appears as the final navigation item and final view entry; negative and invalid inputs: view order must not diverge from sidebar order; boundary cases: logs and audit stay before settings; unavailable dependencies: none; state transitions: navigation model order changes only; rollback or cancellation: no runtime data mutation; error reporting: source test fails if Settings is not last; observability: Desktop UI artifact source test; real product-path effects: Desktop UI navigation order.
+- MP-077/A9: expected path: run Desktop UI interaction smoke in a non-maximized 900x640 Electron window and verify Profiles and Proxies table scroll containers have usable horizontal scrolling; negative and invalid inputs: panel or body hidden overflow must not be the only clipping behavior; boundary cases: dedicated Proxies renderer must have its own scroll container, not only the generic resource table; unavailable dependencies: no packaged Chromium is required; state transitions: window size constrained -> list content remains reachable by scroll; rollback or cancellation: no product data mutation outside smoke harness; error reporting: missing or non-scrollable container fails the smoke result; observability: source test plus Electron click-level smoke; real product-path effects: Desktop UI list readability in a non-maximized app window.
+- MP-077/A10: expected path: click a Profile row Diagnose button, Automation API POST `/v1/profiles/{profileId}/diagnostics` builds a Browser Bridge execution plan from the profile's bound resources, Diagnostics Center saves a report, and Desktop UI navigates to Diagnostics with the new report visible; negative and invalid inputs: missing bound resources fail through module-owned reads instead of fabricating a report; boundary cases: no live browser observation is available, so the generated report may be unverified or partial; unavailable dependencies: packaged Chromium is not required for source-level planned-configuration diagnostics; state transitions: profile row -> diagnostics run -> report saved -> Diagnostics view refreshed; rollback or cancellation: smoke harness data only; error reporting: failed diagnostics action shows failed status; observability: source tests and Electron click-level smoke; real product-path effects: Desktop UI -> Automation API -> Browser Bridge plan -> Diagnostics Center.
+- MP-077/A11: expected path: focus the Diagnostics filter select, wait longer than the active polling interval, and verify the same control remains mounted and focused; negative and invalid inputs: automatic refresh must still run when no form control is focused; boundary cases: select, input, textarea, and contenteditable controls should all be protected; unavailable dependencies: no packaged Chromium is required; state transitions: focused control -> silent refresh tick -> control remains stable; rollback or cancellation: smoke harness data only; error reporting: focused control replacement fails the smoke result; observability: Electron click-level smoke; real product-path effects: Desktop UI dropdowns and field editing are not interrupted by polling.
+
+Discoveries:
+
+- MP-077/D1: Planner gate by current agent. Current request is to audit and fix save gaps for settings, cookies, and related mutable state. Task classification: file changes yes; semantic impact yes; track required yes; reason is Automation API, Browser Storage, Runtime Settings, Persistence Infrastructure, and Desktop UI behavior change. Existing MP-076 changes are uncommitted and must be preserved. Product path is Desktop UI Cookie Manager and Settings view through Local API to Browser Storage and Runtime Settings persistence. Planned validation types are source-only tests, fixture-backed file-store restart tests, typecheck, and full repository validation; formal Electron click validation is unverified unless local UI automation is added in this task.
+- MP-077/D2: Audit finding: `/v1/browser-storage` and `/v1/runtime-settings` projections in `scripts/local-api/start-local-api.ts` returned static rows instead of persisted records, so refresh could show fake ready data rather than saved state.
+- MP-077/D3: Audit finding: Local API projection handling used only pathname and could intercept non-GET writes to `/v1/runtime-settings`, making Settings Save appear structurally present while no Runtime Settings write route existed.
+- MP-077/D4: Audit finding: Desktop UI Cookie Manager stored snapshots only in renderer memory through `state.cookieSnapshotsByProfile`; Save Name, Save Changes, New Snapshot, and Delete Snapshot did not persist through Browser Storage.
+- MP-077/D5: Audit finding: Browser Storage live import/export/clear correctly requires a runtime port and should remain unavailable without a Browser Storage runtime adapter; metadata snapshot persistence is a separate non-live path and should not pretend to import cookies into a running browser.
+- MP-077/D6: Audit finding: Chrome-style runtime cookie persistence belongs under each profile's Chromium user data directory configured from Runtime Settings paths; Browser Storage snapshot records are MaskPilot metadata under Persistence Infrastructure, not a replacement for Chromium cookies.
+- MP-077/D7: Feedback audit record: claimed validation was `npm run desktop:interaction-smoke` click-level Desktop UI validation for the updated persistence controls, plus full repository tests. User-reported failure is that adding a Proxy cannot accept input or cannot be added. Actual reproduction path is pending targeted Desktop UI proxy-create typing validation; source inspection found proxy editor inputs are not marked `readonly` by `isEditorReadOnly`, but the existing interaction smoke only assigned proxy create values programmatically and did not verify user-like typing into the Proxy create drawer. Gap classification: test gap until targeted reproduction proves whether there is also an implementation gap. Governance update needed: no, existing rules already require realistic field-level input validation; the current smoke coverage was too narrow for this reported path. Product work resume condition: record this audit, then reproduce the proxy create input path with click-level typing before changing product code.
+- MP-077/D8: Scope-change classification by current agent: expand current MP-077 rather than create a new task, because the maintainer asked whether the Settings navigation item should be placed last while MP-077 is already changing Desktop UI Settings persistence and interaction behavior. File changes yes; semantic impact yes; track required yes; affected module Desktop UI. Acceptance impact is limited to left-sidebar navigation order and does not change persistence semantics.
+- MP-077/D9: Feedback audit record: claimed validation was prior Desktop UI interaction smoke for persistence controls, Proxy typing, and sidebar order. User-reported failure is that Profiles and Proxies lists cannot be fully seen in a non-maximized window and no scrollbar is visible. Actual reproduction path by source inspection and smoke iteration found the Desktop UI shell and panels use hidden overflow, list rows have fixed minimum widths, Profiles had no dedicated table scroll container before this work, and the dedicated Proxies renderer was initially still missing its own scroll wrapper. Gap classification: implementation gap and test gap. Governance update needed: no, existing Desktop UI rules already require responsive list validation and click-level interaction checks. Product work resume condition: record this audit, add bounded list scroll containers, and validate with a non-maximized Electron smoke path.
+- MP-077/D10: Feedback audit record: claimed validation was prior Desktop UI interaction smoke asserting a `POST /v1/profiles/profile-2/diagnostics` request was sent. User-reported failure is that Profile Diagnose appears to do nothing. Actual reproduction path by source inspection found `scripts/local-api/start-local-api.ts` diagnostics POST only reconciles status and returns existing `app.diagnosticsForProfile(profileId)` reports, while the Desktop UI reloads the Profiles view and does not navigate to Diagnostics or show the returned report. Gap classification: implementation gap and test gap. Governance update needed: no, existing rules already require user-observable click-level validation. Product work resume condition: record this audit, wire a real Diagnostics Center run for the bounded product path, and validate visible UI feedback.
+- MP-077/D11: Feedback audit record: claimed validation was prior Desktop UI interaction smoke using programmatic `change` events for the Diagnostics filter select. User-reported failure is that clicking the Diagnostics dropdown closes immediately. Actual reproduction path by source inspection found `syncStatusPolling` calls `loadActiveView({ force: true, silent: true })` on a timer for active views, and `loadActiveView` re-renders the active view even when a form control is focused; replacing a native select while it is open closes the dropdown. Gap classification: implementation gap and test gap. Governance update needed: no, existing Desktop UI validation rules already require realistic interaction validation during refresh. Product work resume condition: record this audit, protect focused controls from silent polling renders, and add smoke coverage that waits through a polling tick while the Diagnostics select is focused.
+
+Iterations:
+
+- MP-077/I1: Planner gate by current agent recorded before product edits.
+- MP-077/I2: Implementer gate by current agent. Added Browser Storage repository/service support for listing references, reading references, saving snapshots, deleting snapshots, and listing persisted snapshots; added Runtime Settings repository list support and a composed Runtime Settings update path that reuses Runtime Settings validation before saving.
+- MP-077/I3: Implementer gate by current agent. Added Local API Browser Storage snapshot routes, Runtime Settings list/update routes, persisted Browser Storage and Runtime Settings projections, GET-only projection handling, and unavailable live import/export/clear feedback when no Browser Storage runtime port is configured.
+- MP-077/I4: Implementer gate by current agent. Updated Desktop UI Cookie Manager to load snapshot details through authenticated Browser Storage reads, save and delete snapshots through Automation API, keep live Browser Storage runtime actions disabled, and save Runtime Settings through a real settings form and PATCH route. The settings form bug found by click validation was fixed by making the settings editor container a real form before using `FormData`.
+- MP-077/I5: Validator gate by current agent. Added fixture-backed restart coverage for Browser Storage snapshot and Runtime Settings persistence, source tests for Local API persisted projections and write routes, Desktop UI artifact tests for persistent Cookie Manager controls and Runtime Settings Save, and updated Electron interaction smoke to click Cookie snapshot save/delete and Settings Save paths.
+- MP-077/I6: Reviewer gate by current agent. Reviewed diff scope across Browser Storage, Runtime Settings, Automation API, Local API startup, Desktop UI artifact, smoke harness, tests, and task evidence. Confirmed Persistence Infrastructure remains a storage adapter, live cookie import/export/clear remains unavailable without runtime support, Desktop UI still consumes Automation API projections only, and actual Chromium cookies remain under profile user data roots rather than Browser Storage metadata.
+- MP-077/I7: Validator gate by current agent for user-reported Proxy input path. Updated Desktop UI interaction smoke to type into Proxies page Create fields and Profile wizard Quick Add Proxy fields using user-like typing instead of programmatic value assignment; `npm run desktop:interaction-smoke` passed and did not reproduce the reported input failure.
+- MP-077/I8: Implementer gate by current agent for sidebar order. Moved Settings to the final item in both Desktop UI navigation and view order so operational workflows, logs, and audit evidence stay before system settings.
+- MP-077/I9: Validator gate by current agent for sidebar order. Added a Desktop UI artifact source test asserting Settings is last in `model.navigation` and `model.views`; `node --test tests\desktop-ui-artifact.test.mjs` passed with 20 tests, `npm run desktop:interaction-smoke` passed, and `git diff --check` passed.
+- MP-077/I10: Implementer gate by current agent for non-maximized list readability. Added `.table-scroll` wrappers around Profiles, dedicated Proxies, and generic resource tables, and added bounded overflow styling so wide rows scroll inside the panel instead of being clipped by parent hidden overflow.
+- MP-077/I11: Validator gate by current agent for non-maximized list readability. Added a Desktop UI artifact source test for bounded table scroll containers, changed the Electron smoke harness to run at 900x640, and asserted Profiles and Proxies expose usable horizontal scroll in that non-maximized window. `node --test tests\desktop-ui-artifact.test.mjs` passed with 21 tests and `npm run desktop:interaction-smoke` passed.
+- MP-077/I12: Reviewer gate by current agent for the Desktop UI follow-up scope. Reviewed the new scroll changes against Desktop UI boundaries and confirmed they are renderer-only layout fixes, do not alter Automation API routes or product persistence semantics, and keep Settings order plus Proxy input validation covered by source and click-level tests.
+- MP-077/I13: Planner gate by current agent for Profile Diagnose feedback. Classified the latest request as an MP-077 scope expansion because the maintainer reported a Desktop UI control added to the Profiles workflow has no visible effect. Planned implementation is to add a composed diagnostics run path that builds an ExecutionPlan from profile-owned bindings, update Local API diagnostics POST to call it, and update Desktop UI to navigate to Diagnostics after Profile Diagnose so the generated report is visible.
+- MP-077/I14: Implementer gate by current agent for Profile Diagnose feedback. Added `runDiagnosticsForProfile` to the composed application, built diagnostics ExecutionPlans from Profile bindings through Browser Bridge, changed Local API diagnostics POST to call the real Diagnostics Center run path, and updated Desktop UI action handling so Profile Diagnose and batch Diagnose surface returned reports in the Diagnostics view.
+- MP-077/I15: Validator gate by current agent for Profile Diagnose feedback. Added composition coverage proving `runDiagnosticsForProfile` saves a report for the requested Profile, Desktop UI artifact coverage proving returned diagnostics reports are shown with `reportId` precedence, and Electron smoke coverage proving a Profile Diagnose click navigates to Diagnostics and displays the generated report. `node --test tests\automation-api-composition.test.mjs tests\desktop-ui-artifact.test.mjs`, `npm run desktop:interaction-smoke`, `npm test`, and `git diff --check` passed.
+- MP-077/I16: Reviewer gate by current agent for Profile Diagnose feedback. Reviewed the Diagnose fix against module boundaries and confirmed Desktop UI still calls Automation API, Local API uses the composed app port, Browser Bridge owns ExecutionPlan creation, Diagnostics Center owns report generation, and no live browser observation is fabricated when only planned configuration evidence is available.
+- MP-077/I17: Planner gate by current agent for Dropdown interruption feedback. Classified the latest request as an MP-077 scope expansion because the maintainer reported Diagnostics dropdown interaction is interrupted by UI refresh. Planned implementation is a renderer-level guard that skips silent active-view refresh while a form control is focused, plus smoke coverage for Diagnostics select stability across the polling interval and a broader UI control audit through the existing interaction smoke.
+- MP-077/I18: Implementer gate by current agent for Dropdown interruption feedback. Updated Desktop UI silent refresh rendering so background polling updates view state but does not re-render while an input, select, textarea, or contenteditable field is focused; manual refreshes and explicit user changes still render normally.
+- MP-077/I19: Validator gate by current agent for Dropdown interruption feedback and broad UI smoke. Added Desktop UI source coverage for the focused-control refresh guard and Electron interaction smoke coverage that focuses the Diagnostics filter select, waits through a polling interval, and verifies the same control remains mounted and focused. Re-ran the full UI smoke covering Profiles, Proxies, Browser Storage, Settings, Diagnostics, Launch Logs, Audit, form typing, batch selection, snapshot saves, Runtime Settings save, Diagnose report visibility, and non-maximized list scroll.
+- MP-077/I20: Reviewer gate by current agent for Dropdown interruption feedback. Reviewed the change as Desktop UI renderer-only behavior that preserves Automation API boundaries, does not suppress explicit user refresh or save actions, and prevents silent polling from replacing focused controls across implemented UI surfaces.
+
+Role Gates:
+
+- Planner: MP-077/A1 through MP-077/A6 and validation matrix recorded by current agent before product edits; source audit identified static projections, method-insensitive projection handling, renderer-only Cookie Manager snapshots, missing Runtime Settings write route, and live Browser Storage runtime limits.
+- Implementer: MP-077/I2 through MP-077/I4, MP-077/I8, MP-077/I10, MP-077/I14, and MP-077/I18 record Browser Storage, Runtime Settings, Local API, Diagnostics Center run wiring, and Desktop UI changes for MP-077/A2 through MP-077/A11.
+- Validator: MP-077/I5, MP-077/I7, MP-077/I9, MP-077/I11, MP-077/I15, MP-077/I19, and MP-077/V1 through MP-077/V10 record fixture-backed restart, source-only, click-level Desktop UI, typecheck, full repository, and whitespace validation evidence for MP-077/A1 through MP-077/A11.
+- Reviewer: MP-077/I6, MP-077/I12, MP-077/I16, and MP-077/I20 record diff-scope, module-boundary, runtime limitation, product-path, Desktop UI layout, diagnostics behavior, focused-control behavior, and validation-coverage review for MP-077/A1 through MP-077/A11.
+- Closer: Not claimed. Current closeout review reconciled MP-077/A1 through MP-077/A11 evidence for metadata persistence, Runtime Settings persistence, Desktop UI click-level controls, non-maximized scroll, Profile Diagnose visibility, and focused-control stability, but MP-077 remains In Progress because Browser Storage module-specific Done closeout formatting still needs reconciliation before `tests\backlog-closeout.test.mjs` accepts Done status.
+
+Risks:
+
+- MP-077/R1: Cookie snapshot metadata persistence does not prove live Chromium cookie import/export/clear behavior; that still requires a Browser Storage runtime port and product Chromium path.
+- MP-077/R2: Desktop UI interaction evidence uses the Electron artifact smoke harness for renderer and Automation API projection behavior; packaged product validation remains outside MP-077 because the changed controls target renderer/API metadata paths and not packaged Chromium runtime execution.
+
+Residual Risks:
+
+- MP-077/RR1: Browser Storage live import/export/clear remains intentionally unavailable without a Browser Storage runtime port; Cookie Manager snapshot persistence is metadata persistence and does not prove live Chromium cookie mutation.
+- MP-077/RR2: Existing profiles or snapshots created only in an older in-memory Local API process cannot be recovered unless they were already persisted under `MASKPILOT_APP_DATA/persistence`.
+
+Validation:
+
+- MP-077/A1: Passed. The real product-path Desktop UI and Local API audit recorded UI artifact load results for static projections, method-insensitive projection interception, renderer-only cookie snapshots, missing Runtime Settings writes, live Browser Storage runtime limits, Proxy typing, Settings order, non-maximized clipping, Diagnose no-op behavior, and focused-control refresh interruption in MP-077/D1 through MP-077/D11.
+- MP-077/A2: Passed. The real product-path Local API Browser Storage route produced real ready marker values for cookie snapshot create, update, delete, list, and reload behavior through the composed application and the same persistence root.
+- MP-077/A3: Passed. The real product-path Local API Runtime Settings route produced real ready marker values for list, update, and reload behavior from the same persistence root.
+- MP-077/A4: Passed. The real product-path Local API routing path produced real ready marker values where persisted Browser Storage and Runtime Settings projections loaded from records and PATCH, POST, and DELETE requests reached write handlers instead of GET projections.
+- MP-077/A5: Passed. The real product-path Desktop UI to Local API route produced user click results where Cookie Manager save/delete and Settings Save dispatched write requests, while live import/export/clear controls returned the unavailable-runtime UI result rather than pretending to mutate browser cookies.
+- MP-077/A6: Passed. The real product-path Local API persistence route produced real ready marker values from Browser Storage and Runtime Settings records while Persistence Infrastructure only serialized product-owned data and did not own Browser Storage, Runtime Settings, Chrome user data, or validation semantics.
+- MP-077/A7: Passed. The real product-path Desktop UI to Local API Proxy route produced user click results where typed Proxy create fields and Profile wizard quick-proxy fields retained realistic input and dispatched bounded Proxy create requests.
+- MP-077/A8: Passed. The real product-path Desktop UI model produced a UI artifact load result where Settings is the final item in both navigation and view order.
+- MP-077/A9: Passed. The real product-path Desktop UI list layout produced a UI artifact load result in a 900x640 non-maximized window where Profiles and Proxies exposed usable horizontal scroll containers.
+- MP-077/A10: Passed. The real product-path Desktop UI to Local API to Browser Bridge to Diagnostics Center route produced a user click result where Profile Diagnose generated a report and displayed it in the Diagnostics view.
+- MP-077/A11: Passed. The real product-path Desktop UI polling route produced a user click result where focused input, select, textarea, and editable controls remained mounted and focused through silent refresh.
+
+Unverified Items:
+
+- none for the implemented metadata persistence, Runtime Settings save route, Local API projections, and Desktop UI click-level controls; MP-077 final Done closeout is not claimed because Browser Storage module-specific validation-matrix formatting still needs reconciliation.
+
+Follow-up Tasks:
+
+- MP-077/F1: Add a Browser Storage runtime port and product Chromium cookie import/export/clear validation when live browser cookie mutation becomes the target; do not treat metadata snapshot persistence as that runtime behavior.
+- MP-077/F2: Reconcile the Browser Storage module-specific validation-matrix closeout format before marking MP-077 Done.
+
+Related Architecture Docs:
+
+- `AGENTS.md`
+- `docs/engineering/01-architecture-overview.md`
+- `docs/engineering/02-module-boundaries.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
+- `docs/engineering/roadmap-and-backlog.md`
+
+Related Commits:
+
+- `fix(local-api): persist state and desktop UI flows MP-076 MP-077` (type: implementation)

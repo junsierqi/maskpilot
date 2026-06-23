@@ -52,6 +52,12 @@ test("desktop ui artifact renders from projection model and localization keys", 
   assert.equal(appSource.includes("ui.views.profiles"), false, "Renderer should consume keys from the model instead of hardcoding view labels");
 });
 
+test("desktop ui places settings last in the sidebar", () => {
+  const { model } = loadArtifactData();
+  assert.equal(model.navigation.at(-1)?.id, "settings", "Settings belongs at the end of the left navigation");
+  assert.equal(model.views.at(-1)?.id, "settings", "Settings view order should match the sidebar order");
+});
+
 test("desktop ui artifact covers required workflows and views", () => {
   const { model } = loadArtifactData();
   const viewIds = model.views.map((view) => view.id);
@@ -167,7 +173,8 @@ test("desktop ui enables only actions with bounded product paths", () => {
   for (const action of storageActions) {
     assert.equal(action?.status, "planned", `${action?.id} must stay planned until a running Browser Storage runtime path is wired`);
   }
-  assert.equal(settingsUpdate?.status, "planned", "settings.update must remain planned until runtime settings write support exists");
+  assert.equal(settingsUpdate?.status, "active", "settings.update must be active because runtime settings write support exists");
+  assert.equal(settingsUpdate?.endpoint, "/v1/runtime-settings/{runtimeSettingsId}", "settings.update must target a concrete Runtime Settings record");
   assert.equal(model.actions.find((entry) => entry.id === "diagnostics.export")?.behavior, "ui-only", "diagnostics export must stay UI-only over loaded report projections");
   assert.equal(model.actions.find((entry) => entry.id === "diagnostics.compare")?.behavior, "ui-only", "diagnostics compare must stay UI-only over loaded report projections");
   assert.equal(appSource.includes('action.status !== "active"'), true);
@@ -182,7 +189,7 @@ test("desktop ui covers complete edit and management workflows", () => {
     "syncDrawerFieldsFromDom",
     "findInvalidField",
     "showInvalidField",
-    "options.silent && state.drawer.status === \"open\"",
+    "state.drawer.status === \"open\" || isUserEditingControl()",
     "renderTemplateEditor",
     "template-card-actions",
     "renderDrawerCloseButton",
@@ -259,6 +266,14 @@ test("desktop proxies view uses proxy-specific state and layout", () => {
   assert.equal(css.includes(".proxy-identity"), true, "Proxy rows must have a dedicated identity layout");
 });
 
+test("desktop profile and proxy lists use bounded scroll containers", () => {
+  const scrollContainerCount = (appSource.match(/class="table-scroll"/g) ?? []).length;
+  assert.equal(scrollContainerCount >= 3, true, "Profiles, Proxies, and generic resource lists must render table scroll containers");
+  assert.equal(css.includes(".table-scroll"), true, "Table scroll container styling must exist");
+  assert.equal(css.includes("overflow: auto"), true, "Table scroll containers must expose scrollbars when content exceeds the viewport");
+  assert.equal(css.includes("min-width: max-content"), true, "Table content must keep columns readable inside the scroll container");
+});
+
 test("desktop ui scopes topbar utilities and separates logs from audit", () => {
   assert.equal(appSource.includes('data-action="ui.refresh"'), false, "Refresh must not be a global Automation API action");
   assert.equal(appSource.includes("data-refresh-view"), true, "Refresh must be scoped to the active view header");
@@ -275,7 +290,7 @@ test("desktop ui scopes topbar utilities and separates logs from audit", () => {
   assert.equal(css.includes(".topbar-context"), true, "Topbar must show contextual view summary");
 });
 
-test("desktop cookie manager has stateful local snapshot controls", () => {
+test("desktop cookie manager has persistent snapshot controls", () => {
   for (const requiredTerm of [
     "cookieSnapshotsByProfile",
     "activeCookieSnapshotId",
@@ -284,6 +299,9 @@ test("desktop cookie manager has stateful local snapshot controls", () => {
     "cookieSearch",
     "ensureCookieStore",
     "persistActiveCookieRows",
+    "saveActiveCookieSnapshot",
+    "deleteActiveCookieSnapshot",
+    "enrichProjectionRows",
     "filterCookieRows",
     "data-cookie-set-select",
     "data-cookie-search",
@@ -297,9 +315,24 @@ test("desktop cookie manager has stateful local snapshot controls", () => {
   }
 
   assert.equal(appSource.includes('if (state.cookieBufferDirty && buffer)'), true, "Cookie Save must not let a stale raw buffer overwrite row edits");
-  assert.equal(appSource.includes('store.snapshots.push({ id: snapshotId, name: "New Cookie Snapshot", cookies: [] })'), true, "Cookie New Snapshot must create a selectable local snapshot");
-  assert.equal(appSource.includes('store.snapshots = store.snapshots.filter'), true, "Cookie Delete Snapshot must remove the active local snapshot");
-  assert.equal(appSource.includes('snapshot.cookies = cloneCookieRows(state.cookieRows)'), true, "Cookie Save must persist rows into the active local snapshot");
+  assert.equal(appSource.includes("/v1/browser-storage/${encodeURIComponent(activeStorage.id)}/snapshots"), true, "Cookie Save must persist the active snapshot through Browser Storage");
+  assert.equal(appSource.includes("/v1/browser-storage/${encodeURIComponent(activeStorage.id)}/snapshots/${encodeURIComponent(snapshot.id)}"), true, "Cookie Delete Snapshot must delete through Browser Storage");
+  assert.equal(appSource.includes('snapshot.cookies = cloneCookieRows(state.cookieRows)'), true, "Cookie Save must update rows before sending the active snapshot to Browser Storage");
+});
+
+test("desktop settings view saves runtime settings through automation api", () => {
+  for (const requiredTerm of [
+    "data-settings-save",
+    "saveRuntimeSettings",
+    "/v1/runtime-settings/${encodeURIComponent(selected.id)}",
+    "browserUiLocale",
+    "certificateErrorPolicy",
+    "productExecutablePath",
+    "extraArgs",
+    "maskpilot.ui.locale"
+  ]) {
+    assert.equal(appSource.includes(requiredTerm), true, `Settings view must include ${requiredTerm}`);
+  }
 });
 
 test("desktop profile rows carry bound resource projections", () => {
@@ -317,6 +350,20 @@ test("desktop profile rows carry bound resource projections", () => {
   for (const referenceTerm of ["payload?.profiles", "item.references?.fingerprintId", "item.references?.proxyId", "item.references?.browserStorageId", "item.references?.runtimeSettingsId"]) {
     assert.equal(appSource.includes(referenceTerm), true, `Renderer must normalize real Local API term ${referenceTerm}`);
   }
+});
+
+test("desktop profile diagnose shows generated diagnostics reports", () => {
+  assert.equal(appSource.includes('action.id === "profile.diagnose" || action.id === "profile.batchDiagnose"'), true, "Profile Diagnose must have a visible post-run UI path");
+  assert.equal(appSource.includes("showDiagnosticsRunResults"), true, "Profile Diagnose must surface returned diagnostics reports");
+  assert.equal(appSource.includes('state.activeView = "diagnostics"'), true, "Profile Diagnose must navigate to Diagnostics after a successful run");
+  assert.equal(appSource.includes("payload?.reports ?? payload?.report"), true, "Diagnostics response normalization must accept returned report payloads");
+  assert.equal(appSource.includes("item.reportId ?? item.id ?? item.profileId"), true, "Diagnostics report IDs must take precedence over profile IDs in row normalization");
+});
+
+test("desktop silent refresh preserves focused form controls", () => {
+  assert.equal(appSource.includes("isUserEditingControl"), true, "Renderer must detect active form control editing");
+  assert.equal(appSource.includes("state.drawer.status === \"open\" || isUserEditingControl()"), true, "Silent refresh must not re-render over focused controls");
+  assert.equal(appSource.includes("input, select, textarea, [contenteditable='true']"), true, "Focused-control guard must cover selects and editable fields");
 });
 
 test("desktop profile workspace refreshes live status and exposes resource entry points", () => {

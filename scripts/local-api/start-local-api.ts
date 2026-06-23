@@ -12,6 +12,7 @@ import {
   type LocalAutomationRequest
 } from "../../src/automation-api/index.js";
 import { createMaskPilotApplication } from "../../src/automation-api/composition.js";
+import { createCookieSnapshot, type BrowserCookie } from "../../src/browser-storage/index.js";
 import { createChromiumProcessRuntimeAdapter } from "../../src/runtime-adapter/index.js";
 import type { Fingerprint } from "../../src/fingerprint-core/index.js";
 import type { ProxyCheckerPort } from "../../src/proxy-core/index.js";
@@ -35,6 +36,7 @@ const port = Number(process.env.MASKPILOT_LOCAL_API_PORT ?? 0);
 const token = process.env.MASKPILOT_LOCAL_API_TOKEN ?? randomBytes(24).toString("hex");
 const appData = resolve(process.env.MASKPILOT_APP_DATA ?? "runtime/local-api");
 const productExecutablePath = await resolveProductExecutablePath();
+const persistenceRoot = join(appData, "persistence");
 const runtimeConfigRoot = join(appData, "runtime-configs");
 const userDataRoot = join(appData, "profiles");
 const downloadRoot = join(appData, "downloads");
@@ -42,6 +44,7 @@ const downloadRoot = join(appData, "downloads");
 await mkdir(appData, { recursive: true });
 
 const app = createMaskPilotApplication({
+  persistenceRoot,
   proxyChecker: createTcpProxyChecker(),
   runtimeAdapter: createChromiumProcessRuntimeAdapter({
     defaultExecutablePath: productExecutablePath,
@@ -56,14 +59,16 @@ const app = createMaskPilotApplication({
   writeRuntimeConfig: writeMaskPilotRuntimeConfig
 });
 
-await app.seedProfileResources({
-  profileId: "profile-1",
-  profileName: "Research Desktop",
-  fingerprintId: "fingerprint-1",
-  browserStorageId: "browser-storage-1",
-  proxyId: "proxy-1",
-  runtimeSettingsId: "runtime-settings-1"
-});
+if (!await app.profiles.read("profile-1")) {
+  await app.seedProfileResources({
+    profileId: "profile-1",
+    profileName: "Research Desktop",
+    fingerprintId: "fingerprint-1",
+    browserStorageId: "browser-storage-1",
+    proxyId: "proxy-1",
+    runtimeSettingsId: "runtime-settings-1"
+  });
+}
 
 const service = createLocalAutomationService({
   profilePort: {
@@ -107,12 +112,51 @@ const service = createLocalAutomationService({
     }),
     bindProfile: (profileId, proxyId) => app.proxies.bindProfile({ profileId, proxyId })
   },
+  browserStoragePort: {
+    list: () => listBrowserStorageProjection(),
+    read: async (browserStorageId) => {
+      const reference = await app.browserStorage.readReference(browserStorageId);
+      if (!reference) throw new Error(`Browser Storage not found: ${browserStorageId}`);
+      const snapshots = await app.browserStorage.listSnapshots(reference.profileId, { includeSecrets: true });
+      return { reference, snapshots };
+    },
+    saveSnapshot: async (browserStorageId, input) => {
+      const reference = await app.browserStorage.readReference(browserStorageId);
+      if (!reference) throw new Error(`Browser Storage not found: ${browserStorageId}`);
+      const body = bodyRecord(input);
+      const snapshotBody = body.snapshot && typeof body.snapshot === "object" ? body.snapshot as Record<string, unknown> : body;
+      return app.browserStorage.saveSnapshot(createCookieSnapshot({
+        id: snapshotBody.id === undefined ? `${reference.profileId}-snapshot-${Date.now()}` : String(snapshotBody.id),
+        browserStorageId: reference.id,
+        profileId: reference.profileId,
+        name: snapshotBody.name === undefined ? "Profile Cookie Snapshot" : String(snapshotBody.name),
+        cookies: normalizeCookieRows(snapshotBody.cookies),
+        now: new Date()
+      }));
+    },
+    deleteSnapshot: async (browserStorageId, snapshotId) => {
+      const reference = await app.browserStorage.readReference(browserStorageId);
+      if (!reference) throw new Error(`Browser Storage not found: ${browserStorageId}`);
+      await app.browserStorage.deleteSnapshot(snapshotId);
+      return { browserStorageId, snapshotId, status: "deleted" };
+    },
+    importCookies: async () => {
+      throw new Error("Browser Storage live cookie import requires a configured runtime port.");
+    },
+    exportCookies: async () => {
+      throw new Error("Browser Storage live cookie export requires a configured runtime port.");
+    },
+    clear: async () => {
+      throw new Error("Browser Storage live clear requires a configured runtime port.");
+    }
+  },
+  runtimeSettingsPort: {
+    list: () => app.runtimeSettings.list(),
+    update: (runtimeSettingsId, input) => app.runtimeSettings.update(runtimeSettingsId, input)
+  },
   diagnosticsPort: {
     read: (profileId) => app.diagnosticsForProfile(profileId),
-    run: async (profileId) => {
-      await app.profiles.reconcileStatus(profileId);
-      return app.diagnosticsForProfile(profileId);
-    }
+    run: (profileId) => app.runDiagnosticsForProfile(profileId)
   },
   runtimePort: {
     status: async (profileId) => {
@@ -137,6 +181,40 @@ async function listProfilesWithRuntimeReconciliation() {
   return app.listProfiles();
 }
 
+async function listBrowserStorageProjection() {
+  const references = await app.browserStorage.listReferences();
+  return Promise.all(references.map(async (reference) => {
+    const snapshots = await app.browserStorage.listSnapshots(reference.profileId);
+    const latest = snapshots.reduce((latestSnapshot, snapshot) =>
+      !latestSnapshot || snapshot.updatedAt > latestSnapshot.updatedAt ? snapshot : latestSnapshot, undefined as typeof snapshots[number] | undefined);
+    return {
+      id: reference.id,
+      name: latest?.name ?? "Profile Cookies",
+      profileId: reference.profileId,
+      status: "ready",
+      snapshotCount: snapshots.length,
+      updatedAt: (latest?.updatedAt ?? reference.updatedAt).toISOString()
+    };
+  }));
+}
+
+function toRuntimeSettingsProjection(settings: RuntimeSettings): Record<string, unknown> {
+  return {
+    id: settings.id,
+    name: settings.paths.productExecutablePath ? "Packaged MaskPilot Chromium" : "MaskPilot Chromium",
+    profileId: settings.profileId,
+    status: settings.paths.productExecutablePath ? "ready" : "unverified",
+    mode: settings.mode,
+    browserUiLocale: settings.browserUiLocale,
+    certificateErrorPolicy: settings.certificateErrorPolicy,
+    paths: settings.paths,
+    launchArgs: settings.launchArgs,
+    extensionPolicy: settings.extensionPolicy,
+    allowedCarriers: settings.allowedCarriers,
+    updatedAt: settings.updatedAt.toISOString()
+  };
+}
+
 const server = createServer(async (request, response) => {
   try {
     if (request.method === "OPTIONS") {
@@ -151,7 +229,7 @@ const server = createServer(async (request, response) => {
 
     const url = new URL(request.url, "http://127.0.0.1");
     const body = await readBody(request);
-    const projection = await routeProjection(url.pathname);
+    const projection = await routeProjection((request.method ?? "GET").toUpperCase(), url.pathname);
     if (projection) {
       writeJson(response, 200, projection);
       return;
@@ -180,17 +258,22 @@ server.listen(port, "127.0.0.1", () => {
     url,
     token,
     appData,
+    persistenceRoot,
     productExecutablePath
   })}`);
 });
 
-async function routeProjection(pathname: string): Promise<unknown | undefined> {
+async function routeProjection(method: string, pathname: string): Promise<unknown | undefined> {
+  if (method !== "GET") {
+    return undefined;
+  }
+
   if (pathname === `${AUTOMATION_API_NAMESPACE}/fingerprint-templates`) {
     return { items: await app.fingerprints.list() };
   }
 
   if (pathname === `${AUTOMATION_API_NAMESPACE}/browser-storage`) {
-    return { items: [{ id: "browser-storage-1", name: "Profile Cookies", status: "ready", updatedAt: new Date().toISOString() }] };
+    return { items: await listBrowserStorageProjection() };
   }
 
   if (pathname === `${AUTOMATION_API_NAMESPACE}/diagnostics`) {
@@ -198,7 +281,7 @@ async function routeProjection(pathname: string): Promise<unknown | undefined> {
   }
 
   if (pathname === `${AUTOMATION_API_NAMESPACE}/runtime-settings`) {
-    return { items: [{ id: "runtime-settings-1", name: "Packaged MaskPilot Chromium", status: productExecutablePath ? "ready" : "unverified", updatedAt: new Date().toISOString() }] };
+    return { items: (await app.runtimeSettings.list()).map(toRuntimeSettingsProjection) };
   }
 
   if (pathname === `${AUTOMATION_API_NAMESPACE}/launch-logs`) {
@@ -304,6 +387,47 @@ function normalizeProxyCheckKind(input: unknown): "tcp-connectivity" | "exit-ip"
 function normalizeProxyCheckTimeout(input: unknown): number {
   const timeoutMs = Number(bodyRecord(input).timeoutMs ?? 3000);
   return Number.isInteger(timeoutMs) && timeoutMs >= 500 && timeoutMs <= 30000 ? timeoutMs : 3000;
+}
+
+function normalizeCookieRows(value: unknown): readonly BrowserCookie[] {
+  if (!Array.isArray(value)) {
+    throw new Error("Browser Storage snapshot requires a cookies array.");
+  }
+
+  return value.map((entry, index) => {
+    if (!entry || typeof entry !== "object") {
+      throw new Error(`Cookie row ${index + 1} must be an object.`);
+    }
+
+    const record = entry as Record<string, unknown>;
+    const sameSite = String(record.sameSite ?? "").trim();
+    return {
+      name: String(record.name ?? "").trim(),
+      value: String(record.value ?? ""),
+      domain: optionalString(record.domain),
+      path: optionalString(record.path) ?? "/",
+      url: optionalString(record.url),
+      expires: optionalNumber(record.expires),
+      httpOnly: booleanLike(record.httpOnly) || String(record.flags ?? "").toLowerCase().includes("httponly"),
+      secure: booleanLike(record.secure) || String(record.flags ?? "").toLowerCase().includes("secure"),
+      sameSite: sameSite === "Strict" || sameSite === "Lax" || sameSite === "None" ? sameSite : undefined
+    };
+  });
+}
+
+function optionalString(value: unknown): string | undefined {
+  const text = String(value ?? "").trim();
+  return text ? text : undefined;
+}
+
+function optionalNumber(value: unknown): number | undefined {
+  if (value === undefined || value === null || value === "" || value === "session") return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : undefined;
+}
+
+function booleanLike(value: unknown): boolean {
+  return value === true || value === "true" || value === "1";
 }
 
 function createTcpProxyChecker(): ProxyCheckerPort {

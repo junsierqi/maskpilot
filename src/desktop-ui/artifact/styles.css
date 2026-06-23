@@ -480,6 +480,23 @@ input.attention, select.attention, textarea.attention {
   padding: 0 0 12px;
 }
 
+.table-scroll {
+  max-width: 100%;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+}
+
+.table-scroll .table {
+  min-width: max-content;
+}
+
+.profile-workspace > .panel .table-scroll,
+.workspace-grid > .panel .table-scroll {
+  margin: 0;
+  padding: 0 0 12px;
+}
+
 .panel-header {
   display: flex;
   align-items: center;

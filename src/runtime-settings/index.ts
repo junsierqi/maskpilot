@@ -73,6 +73,7 @@ export interface RuntimeSettingsBridgeInput {
 export interface RuntimeSettingsRepository {
   readonly save: (settings: RuntimeSettings) => Promise<void>;
   readonly read: (id: RuntimeSettingsId) => Promise<RuntimeSettings | undefined>;
+  readonly list: () => Promise<readonly RuntimeSettings[]>;
   readonly delete: (id: RuntimeSettingsId) => Promise<void>;
   readonly bindProfile: (reference: RuntimeSettingsReference) => Promise<void>;
   readonly readProfileReference: (profileId: RuntimeSettingsProfileId) => Promise<RuntimeSettingsReference | undefined>;

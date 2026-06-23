@@ -27,9 +27,9 @@ window.MaskPilotDesktopModel = {
     { id: "proxies", labelKey: "ui.views.proxies", resource: "proxies", icon: "proxies" },
     { id: "browserStorage", labelKey: "ui.views.browserStorage", resource: "browserStorage", icon: "storage" },
     { id: "diagnostics", labelKey: "ui.views.diagnostics", resource: "diagnostics", icon: "diagnostics" },
-    { id: "settings", labelKey: "ui.views.settings", resource: "runtimeSettings", icon: "settings" },
     { id: "logs", labelKey: "ui.views.logs", resource: "launchLogs", icon: "logs" },
-    { id: "audit", labelKey: "ui.views.audit", resource: "auditEvents", icon: "audit" }
+    { id: "audit", labelKey: "ui.views.audit", resource: "auditEvents", icon: "audit" },
+    { id: "settings", labelKey: "ui.views.settings", resource: "runtimeSettings", icon: "settings" }
   ],
   views: [
     { id: "profiles", titleKey: "ui.views.profiles", resource: "profiles", actions: ["profile.create", "profile.batchStart", "profile.batchStop", "profile.batchDiagnose"], emptyKey: "ui.empty.profiles" },
@@ -37,9 +37,9 @@ window.MaskPilotDesktopModel = {
     { id: "proxies", titleKey: "ui.views.proxies", resource: "proxies", actions: ["proxy.create", "proxy.batchCheck"], emptyKey: "ui.empty.proxies" },
     { id: "browserStorage", titleKey: "ui.views.browserStorage", resource: "browserStorage", actions: ["browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"], emptyKey: "ui.empty.browserStorage" },
     { id: "diagnostics", titleKey: "ui.views.diagnostics", resource: "diagnostics", actions: ["diagnostics.export", "diagnostics.compare"], emptyKey: "ui.empty.diagnostics" },
-    { id: "settings", titleKey: "ui.views.settings", resource: "runtimeSettings", actions: ["settings.update"], emptyKey: "ui.empty.settings" },
     { id: "logs", titleKey: "ui.views.logs", resource: "launchLogs", actions: [], emptyKey: "ui.empty.logs" },
-    { id: "audit", titleKey: "ui.views.audit", resource: "auditEvents", actions: [], emptyKey: "ui.empty.audit" }
+    { id: "audit", titleKey: "ui.views.audit", resource: "auditEvents", actions: [], emptyKey: "ui.empty.audit" },
+    { id: "settings", titleKey: "ui.views.settings", resource: "runtimeSettings", actions: ["settings.update"], emptyKey: "ui.empty.settings" }
   ],
   actions: [
     { id: "profile.create", labelKey: "ui.actions.profile.create", icon: "plus", endpoint: "/v1/profiles", method: "POST", status: "active", requiresSelection: false, editor: "profile" },
@@ -59,7 +59,7 @@ window.MaskPilotDesktopModel = {
     { id: "browserStorage.importCookies", labelKey: "ui.actions.browserStorage.importCookies", icon: "upload", endpoint: "/v1/browser-storage/{browserStorageId}/import-cookies", method: "POST", status: "planned", requiresSelection: true },
     { id: "browserStorage.exportCookies", labelKey: "ui.actions.browserStorage.exportCookies", icon: "download", endpoint: "/v1/browser-storage/{browserStorageId}/export-cookies", method: "POST", status: "planned", requiresSelection: true },
     { id: "browserStorage.clear", labelKey: "ui.actions.browserStorage.clear", icon: "trash", endpoint: "/v1/browser-storage/{browserStorageId}/clear", method: "POST", status: "planned", requiresSelection: true },
-    { id: "settings.update", labelKey: "ui.actions.settings.update", icon: "save", endpoint: "/v1/runtime-settings", method: "PATCH", status: "planned", requiresSelection: false },
+    { id: "settings.update", labelKey: "ui.actions.settings.update", icon: "save", endpoint: "/v1/runtime-settings/{runtimeSettingsId}", method: "PATCH", status: "active", requiresSelection: true },
     { id: "diagnostics.export", labelKey: "ui.actions.diagnostics.export", icon: "download", endpoint: "", method: "GET", status: "active", behavior: "ui-only", requiresSelection: false },
     { id: "diagnostics.compare", labelKey: "ui.actions.diagnostics.compare", icon: "compare", endpoint: "", method: "GET", status: "active", behavior: "ui-only", requiresSelection: true }
   ],

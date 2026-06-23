@@ -109,8 +109,10 @@ export interface BrowserStorageSensitiveField {
 export interface BrowserStorageRepository {
   readonly saveReference: (reference: BrowserStorageReference) => Promise<void>;
   readonly readReference: (id: BrowserStorageId) => Promise<BrowserStorageReference | undefined>;
+  readonly listReferences: () => Promise<readonly BrowserStorageReference[]>;
   readonly saveCookieSnapshot: (snapshot: CookieSnapshot) => Promise<void>;
   readonly listCookieSnapshots: (profileId: BrowserStorageProfileId) => Promise<readonly CookieSnapshot[]>;
+  readonly deleteCookieSnapshot: (id: string) => Promise<void>;
   readonly deleteByProfile: (profileId: BrowserStorageProfileId) => Promise<void>;
 }
 
@@ -131,8 +133,11 @@ export interface BrowserStorageActionResult {
 
 export interface BrowserStorageService {
   readonly saveReference: (reference: BrowserStorageReference) => Promise<void>;
+  readonly readReference: (id: BrowserStorageId) => Promise<BrowserStorageReference | undefined>;
+  readonly listReferences: () => Promise<readonly BrowserStorageReference[]>;
   readonly saveSnapshot: (snapshot: CookieSnapshot) => Promise<CookieSnapshot>;
   readonly listSnapshots: (profileId: BrowserStorageProfileId, options?: { readonly includeSecrets?: boolean }) => Promise<readonly CookieSnapshot[]>;
+  readonly deleteSnapshot: (snapshotId: string) => Promise<void>;
   readonly importCookies: (input: {
     readonly reference: BrowserStorageReference;
     readonly cookies: readonly BrowserCookie[];
@@ -274,11 +279,17 @@ export function createInMemoryBrowserStorageRepository(): BrowserStorageReposito
     async readReference(id) {
       return references.get(id);
     },
+    async listReferences() {
+      return Array.from(references.values());
+    },
     async saveCookieSnapshot(snapshot) {
       snapshots.set(snapshot.id, snapshot);
     },
     async listCookieSnapshots(profileId) {
       return Array.from(snapshots.values()).filter((snapshot) => snapshot.profileId === profileId);
+    },
+    async deleteCookieSnapshot(id) {
+      snapshots.delete(id);
     },
     async deleteByProfile(profileId) {
       for (const [id, snapshot] of snapshots.entries()) {
@@ -304,6 +315,12 @@ export function createBrowserStorageService(input: {
     async saveReference(reference) {
       await input.repository.saveReference(reference);
     },
+    async readReference(id) {
+      return input.repository.readReference(id);
+    },
+    async listReferences() {
+      return input.repository.listReferences();
+    },
     async saveSnapshot(snapshot) {
       await input.repository.saveCookieSnapshot(snapshot);
       return snapshot;
@@ -311,6 +328,9 @@ export function createBrowserStorageService(input: {
     async listSnapshots(profileId, options = {}) {
       const snapshots = await input.repository.listCookieSnapshots(profileId);
       return options.includeSecrets ? snapshots : snapshots.map(redactCookieSnapshot);
+    },
+    async deleteSnapshot(snapshotId) {
+      await input.repository.deleteCookieSnapshot(snapshotId);
     },
     async importCookies(request) {
       assertBrowserStorageIsolation(request.reference, request.reference.profileId);
