@@ -119,3 +119,23 @@ test("chromium package scripts copy runtime assets, not only the executable", ()
   assert.match(powershellPackage, /\*\.dll/);
   assert.match(shellPackage, /\*\.dll/);
 });
+
+test("chromium runtime verifier covers worker propagation contexts", () => {
+  const runtimeVerifier = readText("scripts", "chromium", "verify-runtime.mjs");
+
+  for (const expectedTerm of [
+    "/worker.js",
+    "/shared-worker.js",
+    "/service-worker.js",
+    "/audio-worklet.js",
+    "new Worker",
+    "new SharedWorker",
+    "navigator.serviceWorker.register",
+    "new AudioWorkletNode"
+  ]) {
+    assert.match(runtimeVerifier, new RegExp(expectedTerm.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")));
+  }
+
+  assert.match(runtimeVerifier, /sharedWorker/);
+  assert.match(runtimeVerifier, /AudioWorklet navigator unavailable/);
+});

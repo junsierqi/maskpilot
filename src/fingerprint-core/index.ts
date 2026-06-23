@@ -432,7 +432,7 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     runtimeImpact: "Runtime Adapter must install context propagation payloads early and preserve context-specific evidence labels.",
     diagnosticsExpectations: ["iframe sample", "dedicated worker sample", "shared worker sample", "service worker sample", "worklet capability sample"],
     acceptanceState: "unverified",
-    reopenCondition: "Requires shared worker and worklet evidence in addition to the current page, iframe, dedicated worker, and service worker observations; AudioWorklet currently reports navigator unavailable."
+    reopenCondition: "Requires worklet navigator evidence in addition to the current page, iframe, dedicated worker, shared worker, and service worker observations; AudioWorklet currently reports navigator unavailable."
   }),
   surfaceClosure({
     id: "automation.indicators",

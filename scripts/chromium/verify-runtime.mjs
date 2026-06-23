@@ -313,6 +313,9 @@ try {
       console.error("Verifying Service Worker and AudioWorklet native runtime overrides...");
       workerNativeContexts = await evaluate(cdp, sessionId, `(${collectWorkerNativeContextScript.toString()})("${echo.url}")`);
       assertContext("serviceWorker", workerNativeContexts.service);
+      if (contexts.sharedWorker && !contexts.sharedWorker.error) {
+        assertContext("sharedWorker", contexts.sharedWorker);
+      }
       if (workerNativeContexts.worklet && !workerNativeContexts.worklet.error) {
         assertContext("audioWorklet", workerNativeContexts.worklet);
       }
@@ -425,6 +428,19 @@ async function startEchoServer() {
         self.addEventListener("message", async (event) => {
           event.ports[0].postMessage(await (${workerContextSnapshot.toString()})());
         });
+      `);
+      return;
+    }
+    if (request.url === "/shared-worker.js") {
+      response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" });
+      response.end(`
+        self.onconnect = (event) => {
+          const port = event.ports[0];
+          port.onmessage = async () => {
+            port.postMessage(await (${workerContextSnapshot.toString()})());
+          };
+          port.start();
+        };
       `);
       return;
     }
@@ -644,9 +660,31 @@ async function collectContextScript(baseUrl) {
     worker.postMessage("read");
   });
   worker.terminate();
+  const sharedWorkerResult = await (async () => {
+    if (typeof SharedWorker === "undefined") {
+      return { error: "SharedWorker API unavailable." };
+    }
+    const sharedWorker = new SharedWorker(`${baseUrl}shared-worker.js`);
+    return await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error("shared worker diagnostic timed out")), 3000);
+      sharedWorker.port.onmessage = (event) => {
+        clearTimeout(timeout);
+        resolve(event.data);
+      };
+      sharedWorker.port.onmessageerror = () => {
+        clearTimeout(timeout);
+        reject(new Error("shared worker message error"));
+      };
+      sharedWorker.port.start();
+      sharedWorker.port.postMessage("read");
+    }).catch((error) => ({
+      error: error instanceof Error ? error.message : String(error)
+    }));
+  })();
   return {
     iframe: await read(iframe.contentWindow),
-    worker: workerResult
+    worker: workerResult,
+    sharedWorker: sharedWorkerResult
   };
 }
 
