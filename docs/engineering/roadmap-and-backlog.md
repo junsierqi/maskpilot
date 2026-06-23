@@ -5900,6 +5900,7 @@ Discoveries:
 - MP-078/D2: Local preflight found `config/chromium/chromium-paths.local.json` present and ignored by Git, with existing local Chromium source, build output, `chrome.exe`, depot tools, and `browser/chromium/patchsets/chromium-122` paths. Item 1 can proceed against the configured MaskPilot Chromium build without asking the maintainer for paths.
 - MP-078/D3: Item 1 runtime diagnostics discovery: MaskPilot Chromium product executable at the configured local build path produced product-runtime observations for UA, UA-CH, Accept-Language, timezone, page, iframe, dedicated worker, service worker, canvas readback, canvas float, WebGL, and native font behavior. AudioWorklet returned `AudioWorklet navigator unavailable`, which is a concrete context result for MP-078/A4 rather than an MP-078/A1 blocker.
 - MP-078/D4: Item 2 surface reconciliation discovery: current evidence supports marking `identity.ua-client-hints` and `locale.time` as passed because product-runtime diagnostics observed UA, UA-CH, request headers, language, timezone, and Date offsets. The remaining surfaces stay unverified because display lacks screen/viewport/DPR/headful evidence, graphics lacks WebGPU and OfflineAudioContext evidence, font-text lacks ClientRects/DOMRect/text metrics evidence, media lacks plugin/PDF/media/speech/permission/high-signal observations, network lacks endpoint-backed evidence, context propagation lacks shared worker and worklet evidence, and automation lacks side-channel observations.
+- MP-078/D5: Item 3 Chromium evidence discovery: clean-index patch verification passed for all 11 Chromium 122 patch files. Worktree forward patch verification failed at `0001-maskpilot-components-runtime-config.patch` because MaskPilot component files already exist in the external Chromium checkout. Worktree reverse verification also failed at `0009-maskpilot-worker-service-navigator-override.patch`, so the external checkout is not a clean fully applied patch queue state. Chromium build completed in offline mode with `Everything is up-to-date Nothing to do`, packaging produced `browser/chromium/dist/win64-dev/chrome.exe`, and runtime verification passed against the configured product executable.
 
 Iterations:
 
@@ -5907,12 +5908,13 @@ Iterations:
 - MP-078/I2: Validator gate for item 1 by current agent. Ran the configured MaskPilot Chromium product executable through `npm run chromium:verify-runtime -- -CanvasNative -CanvasFloat -WebGlNative -FontsNative -WorkerNative` and captured product-runtime fingerprint observations.
 - MP-078/I3: Implementer gate for item 2 by current agent. Updated Fingerprint Core surface acceptance state type and current surface records from partial/diagnostic-only states to evidence-backed `passed` or `unverified`, synchronized `fingerprint-implementation-matrix.md`, and added source tests that assert code and matrix state alignment.
 - MP-078/I4: Validator gate for item 2 by current agent. `npm test` passed with 209 tests after surface-state reconciliation; `npm run typecheck` was included in the test run and passed. `git diff --check` passed.
+- MP-078/I5: Validator gate for item 3 by current agent. Ran Chromium patch verification, build, package, and product runtime verification. No product code changes were needed for item 3 because the configured local Chromium source/build/package scripts already existed.
 
 Role Gates:
 
 - Planner: Current agent recorded goal, scope, acceptance, classification, product path, planned item order, and validation types for MP-078/A1 through MP-078/A5 before item implementation.
-- Implementer: MP-078/I2 records validation-only progress for MP-078/A1; MP-078/I3 records Fingerprint Core, matrix, and test changes for MP-078/A2.
-- Validator: MP-078/I2 and MP-078/V1 record validation type real product-path for MP-078/A1 using the configured MaskPilot Chromium executable and observed browser evidence; MP-078/I4 and MP-078/V2 record source-only and full repository validation for MP-078/A2.
+- Implementer: MP-078/I2 records validation-only progress for MP-078/A1; MP-078/I3 records Fingerprint Core, matrix, and test changes for MP-078/A2; MP-078/I5 records validation-only progress for MP-078/A3.
+- Validator: MP-078/I2 and MP-078/V1 record validation type real product-path for MP-078/A1 using the configured MaskPilot Chromium executable and observed browser evidence; MP-078/I4 and MP-078/V2 record source-only and full repository validation for MP-078/A2; MP-078/I5 and MP-078/V3 record patch verification, build, package, and real product-path runtime validation for MP-078/A3.
 - Reviewer: Current agent reviewed item 2 scope as Fingerprint Core metadata, fingerprint implementation matrix, and tests only; Browser Bridge, Browser Carriers, Runtime Adapter, and Diagnostics behavior were not changed.
 - Closer: pending
 
@@ -5930,12 +5932,14 @@ Validation:
 
 - MP-078/V1: Passed for MP-078/A1. Real product-path validation: `npm run chromium:verify-runtime -- -CanvasNative -CanvasFloat -WebGlNative -FontsNative -WorkerNative` launched the configured MaskPilot Chromium product executable and returned `status: ok`, with observed values including userAgent `MaskPilotVerify/1.0`, Accept-Language `fr-FR,fr;q=0.9,en-US;q=0.8,en;q=0.7`, Sec-CH-UA containing `MaskPilotBrand`, timezone `America/New_York`, winterOffset `300`, summerOffset `240`, contexts `iframe` and `worker`, service worker UA/platform/language/timezone/hardware evidence, canvas RGBA `[1,0,0,255]`, canvas float samples, WebGL vendor `MaskPilot WebGL Vendor`, and font fallback metrics.
 - MP-078/V2: Passed for MP-078/A2. Source-only and full repository validation: `npm test` completed with 209 passing tests after Fingerprint Core and `fingerprint-implementation-matrix.md` recorded `identity.ua-client-hints` and `locale.time` as `passed`, and `display.hardware`, `graphics.rendering`, `font-text.metrics`, `media.capabilities`, `network.identity`, `context.propagation`, and `automation.indicators` as `unverified` with concrete missing evidence. Whitespace validation passed with `git diff --check`.
+- MP-078/V3: Passed for MP-078/A3 with caveat. Source-only patchset validation: `npm run chromium:verify-patches` passed clean-index apply checks for all 11 Chromium 122 patch files. Worktree validation recorded a concrete non-clean checkout caveat: forward `-Worktree` failed because component files already exist, and reverse `-Worktree -Reverse` failed on `0009-maskpilot-worker-service-navigator-override.patch`. Build validation: `npm run chromium:build` completed with `Everything is up-to-date Nothing to do`. Package validation: `npm run chromium:package` produced `browser\chromium\dist\win64-dev`. Real product-path validation: `npm run chromium:verify-runtime -- -CanvasNative -CanvasFloat -WebGlNative -FontsNative -WorkerNative` returned `status: ok` from the configured MaskPilot Chromium product executable.
 
 Unverified Items:
 
 - MP-078/U1: Items MP-078/A3 and MP-078/A5 may require long-running Chromium build steps or endpoint/proxy dependencies; they will be recorded with concrete unavailable artifacts if the local environment cannot run them.
 - MP-078/U2: AudioWorklet context returned `AudioWorklet navigator unavailable` during MP-078/A1 runtime verification; MP-078/A4 must classify this context explicitly when context propagation observations are reconciled.
 - MP-078/U3: MP-078/A2 intentionally keeps seven surfaces unverified until their missing browser-observable evidence is collected; this is the accepted item 2 output, not a claim that those surfaces passed.
+- MP-078/U4: MP-078/A3 clean-index patch verification, build, package, and runtime verification passed, but the external Chromium checkout worktree is not a clean unapplied or fully reverse-applicable patch queue state; exact checkout drift remains unverified because external Chromium worktree status did not complete within the current command timeout.
 
 Follow-up Tasks:
 
@@ -5956,6 +5960,7 @@ Related Commits:
 
 - `test(fingerprint): record product runtime diagnostics MP-078` (type: validation)
 - `feat(fingerprint): reconcile surface evidence states MP-078` (type: implementation)
+- `test(chromium): record patch build runtime evidence MP-078` (type: validation)
 
 ### MP-077 Persist mutable storage and runtime settings UI state
 
