@@ -17,7 +17,7 @@ export type FingerprintSurfaceId =
   | "network.identity"
   | "context.propagation"
   | "automation.indicators";
-export type FingerprintSurfaceAcceptanceState = "closed" | "partial" | "diagnostic-only" | "config-only" | "planned" | "deferred";
+export type FingerprintSurfaceAcceptanceState = "passed" | "failed" | "unverified" | "config-only" | "planned" | "deferred";
 export type FingerprintSurfaceCarrierStrategy = "patch" | "hook" | "inject" | "cdp" | "args" | "proxy" | "config-only" | "diagnostic-only";
 export type VisibilityPolicy = "real" | "hidden";
 export type NoisePolicy = "off" | "stable";
@@ -347,8 +347,8 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     carrierStrategy: ["patch", "hook", "cdp", "args"],
     runtimeImpact: "Runtime Adapter must preserve profile browser version, launch args, header overrides, and script installation order.",
     diagnosticsExpectations: ["navigator.userAgent", "navigator.userAgentData", "request user agent header", "Client Hints"],
-    acceptanceState: "partial",
-    reopenCondition: "Reopen when browser version or Client Hints behavior changes, or when worker/header observations diverge."
+    acceptanceState: "passed",
+    reopenCondition: "Reopen when browser version or Client Hints behavior changes, or when worker/header observations diverge from the MaskPilot Chromium runtime evidence."
   }),
   surfaceClosure({
     id: "locale.time",
@@ -359,8 +359,8 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     carrierStrategy: ["patch", "hook", "cdp", "args"],
     runtimeImpact: "Runtime Adapter must apply timezone, language, and permission controls before page observation.",
     diagnosticsExpectations: ["navigator.language", "navigator.languages", "Accept-Language", "Intl timezone", "Date offset"],
-    acceptanceState: "partial",
-    reopenCondition: "Reopen when Intl, Date, permission, or header observations diverge from the profile."
+    acceptanceState: "passed",
+    reopenCondition: "Reopen when Intl, Date, permission, or Accept-Language observations diverge from the MaskPilot Chromium runtime evidence."
   }),
   surfaceClosure({
     id: "display.hardware",
@@ -371,8 +371,8 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     carrierStrategy: ["hook", "cdp", "args"],
     runtimeImpact: "Runtime Adapter must keep launch window configuration and runtime script payload coherent.",
     diagnosticsExpectations: ["screen dimensions", "viewport dimensions", "devicePixelRatio", "hardwareConcurrency", "deviceMemory"],
-    acceptanceState: "partial",
-    reopenCondition: "Reopen when headful window manager behavior or worker hardware observations diverge."
+    acceptanceState: "unverified",
+    reopenCondition: "Requires product-runtime screen, viewport, DPR, and headful window manager evidence beyond the current CPU and memory observations."
   }),
   surfaceClosure({
     id: "graphics.rendering",
@@ -383,8 +383,8 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     carrierStrategy: ["patch", "hook", "diagnostic-only"],
     runtimeImpact: "Runtime Adapter must install graphics hooks early and preserve native patch evidence when available.",
     diagnosticsExpectations: ["WebGL vendor", "WebGL renderer", "WebGL parameters", "WebGPU exposure", "canvas hash", "audio hash"],
-    acceptanceState: "partial",
-    reopenCondition: "Reopen when new graphics paths bypass runtime hooks or native patch evidence is missing for a promised behavior."
+    acceptanceState: "unverified",
+    reopenCondition: "Requires product-runtime WebGPU and OfflineAudioContext evidence in addition to the current WebGL, canvas readback, canvas encoding, and canvas float observations."
   }),
   surfaceClosure({
     id: "font-text.metrics",
@@ -395,8 +395,8 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     carrierStrategy: ["patch", "hook", "diagnostic-only"],
     runtimeImpact: "Runtime Adapter must preserve installed-font reality and text metrics probe context.",
     diagnosticsExpectations: ["font availability", "fallback samples", "text metrics", "Element DOMRect", "Range DOMRect"],
-    acceptanceState: "partial",
-    reopenCondition: "Reopen when OS fallback or layout engine evidence contradicts configured expectations."
+    acceptanceState: "unverified",
+    reopenCondition: "Requires product-runtime ClientRects, DOMRect, and text metrics evidence in addition to the current native font fallback observations."
   }),
   surfaceClosure({
     id: "media.capabilities",
@@ -407,8 +407,8 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     carrierStrategy: ["hook", "cdp", "diagnostic-only"],
     runtimeImpact: "Runtime Adapter must apply permission and document-start capability controls before page scripts run.",
     diagnosticsExpectations: ["plugins", "mimeTypes", "pdfViewerEnabled", "mediaDevices", "speech voices", "permissions", "high-signal API presence"],
-    acceptanceState: "partial",
-    reopenCondition: "Reopen when real-device passthrough or hidden policy behavior diverges from diagnostics."
+    acceptanceState: "unverified",
+    reopenCondition: "Requires product-runtime plugins, MIME types, PDF viewer, media devices, speech voices, permissions, and high-signal API observations."
   }),
   surfaceClosure({
     id: "network.identity",
@@ -419,8 +419,8 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     carrierStrategy: ["args", "proxy", "hook", "diagnostic-only"],
     runtimeImpact: "Runtime Adapter must preserve proxy settings, WebRTC policy arguments, and endpoint evidence collection.",
     diagnosticsExpectations: ["ICE candidates", "proxy route evidence", "exit IP", "DNS resolver evidence", "HTTP headers", "TLS/ALPN when available"],
-    acceptanceState: "diagnostic-only",
-    reopenCondition: "Reopen only when endpoint evidence proves a browser-owned leak that proxy-layer controls cannot solve."
+    acceptanceState: "unverified",
+    reopenCondition: "Requires endpoint-backed WebRTC, proxy exit, DNS, TLS, QUIC, and HTTP evidence before network identity can pass."
   }),
   surfaceClosure({
     id: "context.propagation",
@@ -431,8 +431,8 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     carrierStrategy: ["patch", "inject", "hook", "diagnostic-only"],
     runtimeImpact: "Runtime Adapter must install context propagation payloads early and preserve context-specific evidence labels.",
     diagnosticsExpectations: ["iframe sample", "dedicated worker sample", "shared worker sample", "service worker sample", "worklet capability sample"],
-    acceptanceState: "partial",
-    reopenCondition: "Reopen when a browser context observes values that differ from the main page expectation."
+    acceptanceState: "unverified",
+    reopenCondition: "Requires shared worker and worklet evidence in addition to the current page, iframe, dedicated worker, and service worker observations; AudioWorklet currently reports navigator unavailable."
   }),
   surfaceClosure({
     id: "automation.indicators",
@@ -443,8 +443,8 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     carrierStrategy: ["args", "inject", "hook", "diagnostic-only"],
     runtimeImpact: "Runtime Adapter and Automation API must keep Browser Control attached to running MaskPilot profiles only.",
     diagnosticsExpectations: ["navigator.webdriver", "automation-related command line", "browser control audit", "runtime control events"],
-    acceptanceState: "diagnostic-only",
-    reopenCondition: "Reopen when product runtime diagnostics detect an automation side channel not explained by the current adapter."
+    acceptanceState: "unverified",
+    reopenCondition: "Requires product-runtime automation side-channel observations, including webdriver and automation-related command-line evidence."
   })
 ];
 

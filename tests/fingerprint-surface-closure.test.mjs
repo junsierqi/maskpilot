@@ -45,7 +45,7 @@ test("fingerprint surface closure records include closure chain fields", () => {
 });
 
 test("fingerprint surface closure uses approved acceptance and carrier classifications", () => {
-  const acceptanceStates = ["closed", "partial", "diagnostic-only", "config-only", "planned", "deferred"];
+  const acceptanceStates = ["passed", "failed", "unverified", "config-only", "planned", "deferred"];
   const carrierStrategies = ["patch", "hook", "inject", "cdp", "args", "proxy", "config-only", "diagnostic-only"];
 
   for (const state of acceptanceStates) {
@@ -55,6 +55,29 @@ test("fingerprint surface closure uses approved acceptance and carrier classific
   for (const strategy of carrierStrategies) {
     assert.equal(source.includes(`"${strategy}"`), true, `Fingerprint surface closure must allow ${strategy}`);
   }
+});
+
+test("fingerprint surface closure records evidence-backed current states", () => {
+  const expectedStates = new Map([
+    ["identity.ua-client-hints", "passed"],
+    ["locale.time", "passed"],
+    ["display.hardware", "unverified"],
+    ["graphics.rendering", "unverified"],
+    ["font-text.metrics", "unverified"],
+    ["media.capabilities", "unverified"],
+    ["network.identity", "unverified"],
+    ["context.propagation", "unverified"],
+    ["automation.indicators", "unverified"]
+  ]);
+
+  for (const [surfaceId, state] of expectedStates) {
+    const recordPattern = new RegExp(`id: "${surfaceId}"[\\s\\S]*?acceptanceState: "${state}"`);
+    assert.match(source, recordPattern, `${surfaceId} must be recorded as ${state}`);
+    assert.match(matrix, new RegExp(`\\| \`${surfaceId}\` \\|[^\\n]+\\| ${state} \\|`), `${surfaceId} matrix row must be ${state}`);
+  }
+
+  assert.equal(source.includes('acceptanceState: "partial"'), false, "current surface states must not remain partial");
+  assert.equal(source.includes('acceptanceState: "diagnostic-only"'), false, "current surface states must not use diagnostic-only as acceptance state");
 });
 
 test("fingerprint surface closure remains product metadata, not implementation code", () => {

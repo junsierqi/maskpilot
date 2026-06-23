@@ -115,7 +115,7 @@ availableDeviceProfileCatalogEntries() satisfies readonly DeviceProfileCatalogEn
 findDeviceProfileCatalogEntry("desktop_windows_chrome_us") satisfies DeviceProfileCatalogEntry | undefined;
 fingerprintSurfaceClosures satisfies readonly FingerprintSurfaceClosureRecord[];
 findFingerprintSurfaceClosure("identity.ua-client-hints") satisfies FingerprintSurfaceClosureRecord | undefined;
-fingerprintSurfaceClosuresByAcceptance("diagnostic-only") satisfies readonly FingerprintSurfaceClosureRecord[];
+fingerprintSurfaceClosuresByAcceptance("unverified") satisfies readonly FingerprintSurfaceClosureRecord[];
 validateFingerprintSurfaceClosures() satisfies readonly { readonly path: string; readonly message: string }[];
 
 const repository: FingerprintRepository = {
