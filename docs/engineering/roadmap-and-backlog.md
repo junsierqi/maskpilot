@@ -5902,6 +5902,7 @@ Discoveries:
 - MP-078/D4: Item 2 surface reconciliation discovery: current evidence supports marking `identity.ua-client-hints` and `locale.time` as passed because product-runtime diagnostics observed UA, UA-CH, request headers, language, timezone, and Date offsets. The remaining surfaces stay unverified because display lacks screen/viewport/DPR/headful evidence, graphics lacks WebGPU and OfflineAudioContext evidence, font-text lacks ClientRects/DOMRect/text metrics evidence, media lacks plugin/PDF/media/speech/permission/high-signal observations, network lacks endpoint-backed evidence, context propagation lacks shared worker and worklet evidence, and automation lacks side-channel observations.
 - MP-078/D5: Item 3 Chromium evidence discovery: clean-index patch verification passed for all 11 Chromium 122 patch files. Worktree forward patch verification failed at `0001-maskpilot-components-runtime-config.patch` because MaskPilot component files already exist in the external Chromium checkout. Worktree reverse verification also failed at `0009-maskpilot-worker-service-navigator-override.patch`, so the external checkout is not a clean fully applied patch queue state. Chromium build completed in offline mode with `Everything is up-to-date Nothing to do`, packaging produced `browser/chromium/dist/win64-dev/chrome.exe`, and runtime verification passed against the configured product executable.
 - MP-078/D6: Item 4 context propagation discovery: the runtime verifier now serves and collects `/shared-worker.js` in addition to page, iframe, dedicated worker, service worker, and AudioWorklet probes. Product runtime validation observed contexts `iframe`, `worker`, and `sharedWorker`, and service worker evidence matched the configured UA, platform, language, timezone, Client Hints, and hardware values. AudioWorklet remains explicitly unavailable for navigator evidence with `AudioWorklet navigator unavailable`.
+- MP-078/D7: Item 5 endpoint discovery found only generic `http_proxy` and `https_proxy` environment variables and no MaskPilot-specific STUN, TURN, WebRTC, DNS, TLS, QUIC, diagnostic endpoint, or network-exit configuration. Existing code contains Local API/Proxy Core HTTP exit-IP checking through endpoint-backed proxy checks, but the current environment does not provide the broader endpoint set required to validate WebRTC ICE candidates, DNS resolver behavior, TLS/ALPN, QUIC, or product-browser egress for `network.identity`.
 
 Iterations:
 
@@ -5912,13 +5913,15 @@ Iterations:
 - MP-078/I5: Validator gate for item 3 by current agent. Ran Chromium patch verification, build, package, and product runtime verification. No product code changes were needed for item 3 because the configured local Chromium source/build/package scripts already existed.
 - MP-078/I6: Implementer gate for item 4 by current agent. Added SharedWorker diagnostics to `scripts/chromium/verify-runtime.mjs`, added source-test coverage for worker propagation probes, and narrowed the context propagation reopen condition in Fingerprint Core and the fingerprint implementation matrix.
 - MP-078/I7: Validator gate for item 4 by current agent. `node --test tests\chromium-source-assets.test.mjs tests\fingerprint-surface-closure.test.mjs`, `npm run typecheck`, and `npm run chromium:verify-runtime -- -WorkerNative` passed after shared worker propagation evidence was added.
+- MP-078/I8: Validator gate for item 5 by current agent. Inspected local endpoint configuration and relevant network diagnostics code paths. No product code change was made because complete endpoint-backed WebRTC, DNS, TLS, QUIC, and browser-exit evidence requires maintainer-provided diagnostic endpoints or proxy/network credentials that are not locally configured.
+- MP-078/I9: Reviewer gate for item 5 by current agent. Confirmed that existing HTTP exit-IP support is useful supporting evidence but cannot be stretched into WebRTC, DNS, TLS, QUIC, or real product-browser network identity acceptance; `network.identity` therefore remains `unverified` until endpoint-backed observations exist.
 
 Role Gates:
 
 - Planner: Current agent recorded goal, scope, acceptance, classification, product path, planned item order, and validation types for MP-078/A1 through MP-078/A5 before item implementation.
-- Implementer: MP-078/I2 records validation-only progress for MP-078/A1; MP-078/I3 records Fingerprint Core, matrix, and test changes for MP-078/A2; MP-078/I5 records validation-only progress for MP-078/A3; MP-078/I6 records runtime verifier, test, Fingerprint Core, and matrix changes for MP-078/A4.
-- Validator: MP-078/I2 and MP-078/V1 record validation type real product-path for MP-078/A1 using the configured MaskPilot Chromium executable and observed browser evidence; MP-078/I4 and MP-078/V2 record source-only and full repository validation for MP-078/A2; MP-078/I5 and MP-078/V3 record patch verification, build, package, and real product-path runtime validation for MP-078/A3; MP-078/I7 and MP-078/V4 record source-only, typecheck, and real product-path runtime validation for MP-078/A4.
-- Reviewer: Current agent reviewed item 4 scope as Runtime Adapter support script and Fingerprint Core metadata only; Browser Bridge planning and Browser Carriers execution contracts were not changed, and AudioWorklet unavailable evidence remains explicitly unverified.
+- Implementer: MP-078/I2 records validation-only progress for MP-078/A1; MP-078/I3 records Fingerprint Core, matrix, and test changes for MP-078/A2; MP-078/I5 records validation-only progress for MP-078/A3; MP-078/I6 records runtime verifier, test, Fingerprint Core, and matrix changes for MP-078/A4; MP-078/I8 records no product-code change for MP-078/A5 because required external endpoints are not configured.
+- Validator: MP-078/I2 and MP-078/V1 record validation type real product-path for MP-078/A1 using the configured MaskPilot Chromium executable and observed browser evidence; MP-078/I4 and MP-078/V2 record source-only and full repository validation for MP-078/A2; MP-078/I5 and MP-078/V3 record patch verification, build, package, and real product-path runtime validation for MP-078/A3; MP-078/I7 and MP-078/V4 record source-only, typecheck, and real product-path runtime validation for MP-078/A4; MP-078/I8 and MP-078/V5 record source-only and environment inspection for MP-078/A5, with endpoint-backed network identity left unverified.
+- Reviewer: Current agent reviewed item 4 scope as Runtime Adapter support script and Fingerprint Core metadata only; Browser Bridge planning and Browser Carriers execution contracts were not changed, and AudioWorklet unavailable evidence remains explicitly unverified. Current agent reviewed item 5 scope and confirmed no complete network identity pass can be claimed from generic proxy environment variables or Local API HTTP exit-IP support alone.
 - Closer: pending
 
 Risks:
@@ -5929,7 +5932,8 @@ Risks:
 
 Residual Risks:
 
-- none
+- MP-078/RR1: Complete network identity acceptance still depends on endpoint-backed WebRTC ICE, proxy egress, DNS resolver, TLS/ALPN, QUIC, and HTTP evidence collected through the product browser path.
+- MP-078/RR2: Generic `http_proxy` and `https_proxy` environment variables may affect development tooling, but they are not MaskPilot product evidence and must not be treated as configured browser proxy or WebRTC diagnostics.
 
 Validation:
 
@@ -5937,6 +5941,7 @@ Validation:
 - MP-078/V2: Passed for MP-078/A2. Source-only and full repository validation: `npm test` completed with 209 passing tests after Fingerprint Core and `fingerprint-implementation-matrix.md` recorded `identity.ua-client-hints` and `locale.time` as `passed`, and `display.hardware`, `graphics.rendering`, `font-text.metrics`, `media.capabilities`, `network.identity`, `context.propagation`, and `automation.indicators` as `unverified` with concrete missing evidence. Whitespace validation passed with `git diff --check`.
 - MP-078/V3: Passed for MP-078/A3 with caveat. Source-only patchset validation: `npm run chromium:verify-patches` passed clean-index apply checks for all 11 Chromium 122 patch files. Worktree validation recorded a concrete non-clean checkout caveat: forward `-Worktree` failed because component files already exist, and reverse `-Worktree -Reverse` failed on `0009-maskpilot-worker-service-navigator-override.patch`. Build validation: `npm run chromium:build` completed with `Everything is up-to-date Nothing to do`. Package validation: `npm run chromium:package` produced `browser\chromium\dist\win64-dev`. Real product-path validation: `npm run chromium:verify-runtime -- -CanvasNative -CanvasFloat -WebGlNative -FontsNative -WorkerNative` returned `status: ok` from the configured MaskPilot Chromium product executable.
 - MP-078/V4: Passed for MP-078/A4 with one explicit unavailable context. Source-only validation: `node --test tests\chromium-source-assets.test.mjs tests\fingerprint-surface-closure.test.mjs` passed with 11 tests and confirmed the runtime verifier contains worker, shared worker, service worker, and AudioWorklet probes. Typecheck validation: `npm run typecheck` passed. Real product-path validation: `npm run chromium:verify-runtime -- -WorkerNative` returned `status: ok`, contexts `iframe`, `worker`, and `sharedWorker`, service worker evidence matching UA/platform/language/timezone/Client Hints/hardware, and AudioWorklet output `AudioWorklet navigator unavailable`.
+- MP-078/V5: Recorded unavailable endpoint-backed evidence for MP-078/A5. Source-only and environment inspection found no MaskPilot-specific STUN, TURN, WebRTC, DNS, TLS, QUIC, diagnostic endpoint, or network-exit configuration; only generic `http_proxy` and `https_proxy` environment variables were present. Relevant source inspection found existing HTTP exit-IP proxy check support in Local API and Proxy Core, but no complete locally configured endpoint suite for WebRTC ICE, DNS resolver, TLS/ALPN, QUIC, or product-browser exit evidence. `network.identity` remains `unverified`.
 
 Unverified Items:
 
@@ -5945,10 +5950,11 @@ Unverified Items:
 - MP-078/U3: MP-078/A2 intentionally keeps seven surfaces unverified until their missing browser-observable evidence is collected; this is the accepted item 2 output, not a claim that those surfaces passed.
 - MP-078/U4: MP-078/A3 clean-index patch verification, build, package, and runtime verification passed, but the external Chromium checkout worktree is not a clean unapplied or fully reverse-applicable patch queue state; exact checkout drift remains unverified because external Chromium worktree status did not complete within the current command timeout.
 - MP-078/U5: MP-078/A4 still cannot pass the full context propagation surface because AudioWorklet exposes no navigator in the current product runtime; the missing context is now concrete and isolated from page, iframe, dedicated worker, shared worker, and service worker evidence.
+- MP-078/U6: MP-078/A5 lacks endpoint-backed WebRTC ICE, DNS resolver, TLS/ALPN, QUIC, and product-browser network-exit observations. Required missing dependencies are a STUN/TURN or WebRTC diagnostics endpoint, a product proxy endpoint or credentials approved for browser launch, DNS/TLS/QUIC observation endpoints, and an external HTTP or network-exit endpoint that can be reached from the MaskPilot Chromium product runtime.
 
 Follow-up Tasks:
 
-- none
+- MP-078/F1: When maintainer-approved network diagnostics endpoints or proxy credentials are available, add a product-runtime network diagnostic run that records WebRTC ICE candidates, proxy egress, DNS resolver behavior, TLS/ALPN, QUIC, HTTP headers, and browser-observed exit IP before moving `network.identity` beyond `unverified`.
 
 Related Architecture Docs:
 
@@ -5967,6 +5973,7 @@ Related Commits:
 - `feat(fingerprint): reconcile surface evidence states MP-078` (type: implementation)
 - `test(chromium): record patch build runtime evidence MP-078` (type: validation)
 - `test(chromium): add shared worker propagation evidence MP-078` (type: implementation)
+- `docs(fingerprint): record network endpoint evidence gap MP-078` (type: ledger-only)
 
 ### MP-077 Persist mutable storage and runtime settings UI state
 
