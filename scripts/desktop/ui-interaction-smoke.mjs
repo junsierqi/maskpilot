@@ -51,8 +51,13 @@ expect(result.runningStartExists === false, "running profile must not render Sta
 expect(result.runningStopExists === true, "running profile must render Stop");
 expect(result.stoppedStartExists === true, "stopped profile must render Start");
 expect(result.stoppedStopExists === false, "stopped profile must not render Stop");
-expect(result.profilesListHasHorizontalScroll === true, "profiles list must expose horizontal scroll in a non-maximized window");
+expect(result.profileCardsAvoidHorizontalScroll === true, "profiles primary workflow must not require horizontal scroll in a non-maximized window");
+expect(result.profileVerticalScrollPreservedDuringRefresh === true, "profiles vertical scroll must stay stable during silent polling refresh");
 expect(result.proxiesListHasHorizontalScroll === true, "proxies list must expose horizontal scroll in a non-maximized window");
+expect(result.profileCardsExposeBoundResources === true, "profile cards must expose bound resources inside the row");
+expect(result.cookieWorkflowGrouped === true, "cookie manager must separate context, snapshot, runtime, and editor groups");
+expect(result.fingerprintAdvancedDisclosureExists === true, "fingerprint editor must expose progressive advanced sections");
+expect(result.localActionFeedbackVisible === true, "important actions must show local feedback near the affected workflow");
 expect(result.profileDiagnoseNavigatedToDiagnostics === true, "profile Diagnose must show the generated diagnostics report");
 expectRequest("POST", "http://maskpilot.test/v1/profiles/profile-1/stop");
 expectRequest("POST", "http://maskpilot.test/v1/profiles/profile-2/launch");
@@ -505,7 +510,15 @@ async function bootstrap() {
         const runningStopExists = Boolean(query('[data-inline-row="profile-1"][data-inline-action="profile.stop"]'));
         const stoppedStartExists = Boolean(query('[data-inline-row="profile-2"][data-inline-action="profile.start"]'));
         const stoppedStopExists = Boolean(query('[data-inline-row="profile-2"][data-inline-action="profile.stop"]'));
-        const profilesListHasHorizontalScroll = hasUsableHorizontalScroll('[data-view="profiles"] .table-scroll');
+        const profileCardsAvoidHorizontalScroll = Boolean(query('[data-view="profiles"] [data-profile-card]')) && !hasUsableHorizontalScroll('[data-view="profiles"] .profile-list') && !hasUsableHorizontalScroll('[data-view="profiles"] .table-scroll');
+        const profileCardsExposeBoundResources = Array.from(document.querySelectorAll('[data-view="profiles"] [data-profile-card]'))
+          .every((card) => card.querySelectorAll('.profile-resource-card').length >= 5);
+        const profilesView = query('[data-view="profiles"].active');
+        profilesView.scrollTop = profilesView.scrollHeight;
+        const profileScrollBeforeRefresh = profilesView.scrollTop;
+        await delay(1400);
+        const profileScrollAfterRefresh = query('[data-view="profiles"].active')?.scrollTop ?? 0;
+        const profileVerticalScrollPreservedDuringRefresh = profileScrollBeforeRefresh > 0 && profileScrollAfterRefresh > 0;
         const batchButton = query('[data-action="profile.batchStart"]');
         const batchDisabledBeforeSelection = Boolean(batchButton?.disabled);
         const profileToolbarSingleActionsAbsent = ["profile.edit", "profile.start", "profile.stop", "profile.diagnose"]
@@ -517,6 +530,7 @@ async function bootstrap() {
 
         await click('[data-inline-row="profile-1"][data-inline-action="profile.stop"]');
         await click('[data-inline-row="profile-2"][data-inline-action="profile.start"]');
+        const localActionFeedbackVisible = Boolean(query('[data-action-feedback="profile"]'));
         await click('[data-inline-row="profile-2"][data-inline-action="profile.diagnose"]');
         const profileDiagnoseNavigatedToDiagnostics = Boolean(query('[data-view="diagnostics"].active')) && Boolean(query('[data-row-id="diagnostics-profile-2-generated"]'));
         await click('[data-view-target="profiles"]');
@@ -540,6 +554,7 @@ async function bootstrap() {
         await delay(400);
         const fingerprintEditorOpened = query('[data-editor-kind="fingerprint"] input[name="name"]')?.value === "Windows Chrome 126";
         const fingerprintEditorInDrawer = Boolean(query('#asset-drawer.open [data-editor-kind="fingerprint"]'));
+        const fingerprintAdvancedDisclosureExists = Boolean(query('#asset-drawer.open [data-template-section] summary'));
         const fingerprintName = query('[data-editor-kind="fingerprint"] input[name="name"]');
         fingerprintName.value = "Edited Fingerprint";
         fingerprintName.dispatchEvent(new Event("input", { bubbles: true }));
@@ -584,6 +599,9 @@ async function bootstrap() {
         await click('[data-report-select="diagnostics-partial"]');
         await delay(100);
         allButtonAudit.diagnosticsCompareDisabledAfterSelection = Boolean(query('[data-action="diagnostics.compare"]')?.disabled);
+        await click('[data-view-target="browserStorage"]');
+        await delay(150);
+        const cookieWorkflowGrouped = Boolean(query('[data-cookie-context]')) && Boolean(query('[data-cookie-snapshot]')) && Boolean(query('[data-cookie-runtime]')) && Boolean(query('[data-cookie-editor]'));
         await click('[data-view-target="proxies"]');
         await delay(300);
         await click('[data-proxy-select="proxy-1"]');
@@ -797,8 +815,13 @@ async function bootstrap() {
           runningStopExists,
           stoppedStartExists,
           stoppedStopExists,
-          profilesListHasHorizontalScroll,
+          profileCardsAvoidHorizontalScroll,
+          profileVerticalScrollPreservedDuringRefresh,
           proxiesListHasHorizontalScroll,
+          profileCardsExposeBoundResources,
+          cookieWorkflowGrouped,
+          fingerprintAdvancedDisclosureExists,
+          localActionFeedbackVisible,
           profileDiagnoseNavigatedToDiagnostics,
           batchDisabledBeforeSelection,
           batchDisabledAfterSelection,

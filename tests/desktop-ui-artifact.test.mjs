@@ -52,6 +52,48 @@ test("desktop ui artifact renders from projection model and localization keys", 
   assert.equal(appSource.includes("ui.views.profiles"), false, "Renderer should consume keys from the model instead of hardcoding view labels");
 });
 
+test("desktop ui cleanup strings are localized", () => {
+  const { model, locales } = loadArtifactData();
+  const cleanupKeys = [
+    "ui.fingerprint.templates",
+    "ui.fingerprint.newTemplate",
+    "ui.fingerprint.templateSurfaceFields",
+    "ui.cookie.managerHelp",
+    "ui.cookie.snapshot",
+    "ui.cookie.saveName",
+    "ui.cookie.newSnapshot",
+    "ui.cookie.deleteSnapshot",
+    "ui.cookie.rows",
+    "ui.cookie.saveChanges",
+    "ui.profileWizard.newTitle",
+    "ui.profileWizard.step.account",
+    "ui.profileWizard.previous",
+    "ui.profileWizard.profileName",
+    "ui.profileWizard.quickAddProxy",
+    "ui.profileWizard.fingerprintHelp",
+    "ui.profileWizard.review"
+  ];
+
+  for (const locale of model.supportedLocales) {
+    for (const key of cleanupKeys) {
+      assert.equal(typeof locales[locale][key], "string", `${locale} must define ${key}`);
+      assert.equal(locales[locale][key].length > 0, true, `${locale} ${key} must not be empty`);
+    }
+  }
+
+  for (const hardcodedText of [
+    "Create, edit, duplicate and inspect fingerprint templates here.",
+    "Cookies live inside the selected Profile. Sets here are profile-local snapshots, not global assets.",
+    "Create one complete account environment.",
+    ">Previous</button>",
+    ">Create Profile</button>",
+    ">Quick Add Proxy</button>",
+    "Template surface fields"
+  ]) {
+    assert.equal(appSource.includes(hardcodedText), false, `Renderer must not hardcode ${hardcodedText}`);
+  }
+});
+
 test("desktop ui places settings last in the sidebar", () => {
   const { model } = loadArtifactData();
   assert.equal(model.navigation.at(-1)?.id, "settings", "Settings belongs at the end of the left navigation");
@@ -109,6 +151,8 @@ test("desktop profiles view is a multi-profile workspace", () => {
   }
 
   assert.equal(appSource.includes("data-profile-workspace"), true);
+  assert.equal(appSource.includes("renderProfileReadiness(summary)"), true);
+  assert.equal(appSource.includes("data-profile-readiness"), true);
   assert.equal(appSource.includes("data-profile-select"), true);
   assert.equal(appSource.includes("state.selectedIds"), true);
   assert.equal(appSource.includes("action.batch"), true);
@@ -121,6 +165,11 @@ test("desktop profiles view is a multi-profile workspace", () => {
   assert.equal(appSource.includes("renderProfileDrawer"), true);
   assert.equal(appSource.includes("renderAssetDrawer"), true);
   assert.equal(css.includes("profile-workspace"), true);
+  assert.equal(css.includes(".profile-readiness"), true);
+  assert.equal(css.includes("grid-template-columns: minmax(0, 1fr) auto"), true);
+  assert.equal(css.includes("grid-column: 2"), true);
+  assert.equal(css.includes("justify-content: flex-end"), true);
+  assert.equal(css.includes("grid-column: 1"), true);
   assert.equal(css.includes("position: sticky"), true);
   assert.equal(css.includes("profileSelectionBar"), false);
   assert.equal(css.includes("#profile-drawer"), true);
@@ -133,9 +182,14 @@ test("desktop profile row runtime action is state driven", () => {
   assert.equal(appSource.includes("isActionDisabled(action)"), true);
   assert.equal(appSource.includes("isStartableProfile"), true);
   assert.equal(appSource.includes("isRunningProfile"), true);
+  assert.equal(appSource.includes("captureActiveViewScroll(activeView.id)"), true);
+  assert.equal(appSource.includes("restoreActiveViewScroll(scrollSnapshot)"), true);
+  assert.equal(appSource.includes("function captureActiveViewScroll"), true);
+  assert.equal(appSource.includes("function restoreActiveViewScroll"), true);
   assert.equal(appSource.includes("[\"profile.start\", \"profile.stop\", \"profile.diagnose\"].map"), false);
-  assert.equal(appSource.includes("renderInlineAction(\"profile.edit\", row, \"secondary\")"), true);
-  assert.equal(appSource.includes("renderInlineAction(\"profile.diagnose\", row, \"secondary\")"), true);
+  assert.equal(appSource.includes("renderProfileAction(\"profile.edit\", row, \"secondary\")"), true);
+  assert.equal(appSource.includes("renderProfileAction(\"profile.diagnose\", row, \"secondary\")"), true);
+  assert.equal(appSource.includes("renderProfileAction(runtimeAction"), true);
   assert.equal(appSource.includes("data-action-tone=\"${escapeHtml(tone)}\""), true);
   assert.equal(css.includes('.icon-button[data-action-tone="runtime"]'), true);
 });
@@ -229,6 +283,7 @@ test("desktop ui covers complete edit and management workflows", () => {
     "ui.audit.controlledHelp",
     "data-cookie-profile-select",
     "data-cookie-set-select",
+    "data-cookie-steps",
     "data-cookie-search",
     "data-cookie-buffer",
     "data-cookie-empty",
@@ -266,12 +321,62 @@ test("desktop proxies view uses proxy-specific state and layout", () => {
   assert.equal(css.includes(".proxy-identity"), true, "Proxy rows must have a dedicated identity layout");
 });
 
-test("desktop profile and proxy lists use bounded scroll containers", () => {
+test("desktop profile and proxy lists use responsive bounded layouts", () => {
   const scrollContainerCount = (appSource.match(/class="table-scroll"/g) ?? []).length;
-  assert.equal(scrollContainerCount >= 3, true, "Profiles, Proxies, and generic resource lists must render table scroll containers");
+  assert.equal(appSource.includes('class="profile-list"'), true, "Profiles must use a responsive primary workflow list");
+  assert.equal(appSource.includes("data-profile-card"), true, "Profile rows must render as complete workflow cards");
+  assert.equal(appSource.includes("profile-resource-grid"), true, "Profile rows must expose bound resources without side-panel dependency");
+  assert.equal(scrollContainerCount >= 2, true, "Proxies and generic resource lists must still render table scroll containers");
   assert.equal(css.includes(".table-scroll"), true, "Table scroll container styling must exist");
-  assert.equal(css.includes("overflow: auto"), true, "Table scroll containers must expose scrollbars when content exceeds the viewport");
-  assert.equal(css.includes("min-width: max-content"), true, "Table content must keep columns readable inside the scroll container");
+  assert.equal(css.includes(".profile-card-main"), true, "Profile card layout styling must exist");
+  assert.equal(css.includes(".profile-resource-grid"), true, "Profile resource grid styling must exist");
+  assert.equal(css.includes("grid-template-columns: repeat(auto-fit, minmax(126px, 1fr))"), true, "Desktop Profile cards must expose all bound resource sections without fixed horizontal overflow");
+});
+
+test("desktop design rework exposes hierarchy, progressive disclosure, and local feedback", () => {
+  for (const requiredTerm of [
+    "renderActionFeedback",
+    "setActionFeedback",
+    "data-action-feedback",
+    "renderCookieStep",
+    "ui.cookie.step.profile",
+    "ui.cookie.step.snapshot",
+    "ui.cookie.step.edit",
+    "data-cookie-context",
+    "data-cookie-snapshot",
+    "data-cookie-runtime",
+    "data-cookie-editor",
+    "data-fingerprint-guidance",
+    "data-fingerprint-common",
+    "data-fingerprint-advanced",
+    "isAdvancedFingerprintField",
+    "template-editor-card",
+    "ui.cookie.contextTitle",
+    "ui.cookie.snapshotTitle",
+    "ui.cookie.runtimeTitle",
+    "ui.fingerprint.commonFields",
+    "ui.fingerprint.advancedFields",
+    "ui.diagnostics.generated"
+  ]) {
+    assert.equal(appSource.includes(requiredTerm) || localesSource.includes(requiredTerm), true, `Desktop UI design rework must include ${requiredTerm}`);
+  }
+
+  for (const requiredStyle of [
+    ".cookie-workflow",
+    ".cookie-steps",
+    ".cookie-current-pill",
+    ".cookie-group",
+    ".cookie-runtime",
+    ".fingerprint-guidance",
+    ".advanced-surface",
+    ".action-feedback"
+  ]) {
+    assert.equal(css.includes(requiredStyle), true, `Desktop UI design rework styling must include ${requiredStyle}`);
+  }
+
+  assert.equal(appSource.includes('view.id === "browserStorage"'), true, "Browser Storage view must customize its header actions");
+  assert.equal(appSource.includes('"browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"'), true, "Browser Storage live runtime actions must be removed from the page-level header");
+  assert.equal(appSource.includes('<details class="cookie-runtime cookie-group"'), true, "Live runtime actions must sit in a collapsible advanced section");
 });
 
 test("desktop ui scopes topbar utilities and separates logs from audit", () => {
@@ -318,6 +423,12 @@ test("desktop cookie manager has persistent snapshot controls", () => {
   assert.equal(appSource.includes("/v1/browser-storage/${encodeURIComponent(activeStorage.id)}/snapshots"), true, "Cookie Save must persist the active snapshot through Browser Storage");
   assert.equal(appSource.includes("/v1/browser-storage/${encodeURIComponent(activeStorage.id)}/snapshots/${encodeURIComponent(snapshot.id)}"), true, "Cookie Delete Snapshot must delete through Browser Storage");
   assert.equal(appSource.includes('snapshot.cookies = cloneCookieRows(state.cookieRows)'), true, "Cookie Save must update rows before sending the active snapshot to Browser Storage");
+  assert.equal(appSource.includes("cookie-runtime-actions"), true, "Live Browser Storage runtime actions must be separated from local snapshot actions");
+  assert.equal(css.includes(".cookie-runtime-actions"), true, "Cookie runtime action group styling must exist");
+  assert.equal(css.includes(".cookie-manager-header"), true, "Cookie manager must have a clear workflow header");
+  assert.equal(css.includes(".snapshot-controls"), true, "Cookie snapshot controls must have dedicated responsive layout");
+  assert.equal(css.includes("grid-template-columns: repeat(auto-fit, minmax(168px, 1fr))"), true, "Cookie snapshot controls must avoid fixed-width desktop overflow");
+  assert.equal(css.includes(".cookie-steps"), true, "Cookie manager must expose the operation order visually");
 });
 
 test("desktop settings view saves runtime settings through automation api", () => {

@@ -135,6 +135,7 @@
     diagnosticsFilter: "",
     diagnosticsCompareRows: [],
     diagnosticsExportedAt: "",
+    actionFeedback: { scope: "", targetId: "", status: "", messageText: "", messageKey: "" },
     dirtyEditor: false,
     lastFocusedInvalid: "",
     validationErrors: {},
@@ -283,6 +284,9 @@
   }
 
   function renderViewHeader(view, viewState) {
+    const actionIds = view.id === "browserStorage"
+      ? view.actions.filter((actionId) => !["browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"].includes(actionId))
+      : view.actions;
     return `
       <div class="view-header">
         <div>
@@ -294,7 +298,7 @@
             <span class="button-icon">${icon("refresh")}</span>
             <span>${escapeHtml(t("ui.workspace.refresh"))}</span>
           </button>
-          ${view.actions.map((actionId) => renderActionButton(actionId)).join("")}
+          ${actionIds.map((actionId) => renderActionButton(actionId)).join("")}
         </div>
         ${renderStateBanner(viewState)}
       </div>
@@ -328,10 +332,10 @@
         <section class="panel">
           <div class="table-toolbar">
             <div>
-              <h3>Templates</h3>
-              <div class="cell-sub">Create, edit, duplicate and inspect fingerprint templates here.</div>
+              <h3>${escapeHtml(t("ui.fingerprint.templates"))}</h3>
+              <div class="cell-sub">${escapeHtml(t("ui.fingerprint.templatesHelp"))}</div>
             </div>
-            <button class="button primary" type="button" data-template-create>${icon("plus")}<span>New Template</span></button>
+            <button class="button primary" type="button" data-template-create>${icon("plus")}<span>${escapeHtml(t("ui.fingerprint.newTemplate"))}</span></button>
           </div>
           <div class="template-list" data-template-list>
             ${rows.length ? rows.map((row) => renderTemplateCard(row, row.id === state.selectedTemplateId)).join("") : `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`}
@@ -340,12 +344,12 @@
         <section class="panel">
           <div class="table-toolbar">
             <div>
-              <h3>${escapeHtml(selected?.name || "Template Detail")}</h3>
-              <div class="cell-sub">Editing templates does not mutate existing Profile snapshots automatically.</div>
+              <h3>${escapeHtml(selected?.name || t("ui.fingerprint.templateDetail"))}</h3>
+              <div class="cell-sub">${escapeHtml(t("ui.fingerprint.templateMutationHelp"))}</div>
             </div>
             <div class="actions">
-              <button class="button secondary" type="button" data-template-duplicate="${escapeHtml(selected?.id || "")}">${icon("compare")}<span>Duplicate</span></button>
-              <button class="button primary" type="button" data-inline-action="fingerprint.edit" data-inline-row="${escapeHtml(selected?.id || "")}">${icon("edit")}<span>Edit</span></button>
+              <button class="button secondary" type="button" data-template-duplicate="${escapeHtml(selected?.id || "")}">${icon("compare")}<span>${escapeHtml(t("ui.actions.fingerprint.duplicate"))}</span></button>
+              <button class="button primary" type="button" data-inline-action="fingerprint.edit" data-inline-row="${escapeHtml(selected?.id || "")}">${icon("edit")}<span>${escapeHtml(t("ui.actions.fingerprint.edit"))}</span></button>
             </div>
           </div>
           ${selected ? renderTemplateDetail(selected) : `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`}
@@ -402,6 +406,7 @@
           </div>
         `).join("")}
       </div>
+      ${renderProfileReadiness(summary)}
       <div class="profile-workspace">
         <section class="panel">
           <div class="table-toolbar">
@@ -411,17 +416,8 @@
             </div>
             <input class="search" type="search" data-search="profiles" aria-label="${escapeHtml(t("ui.workspace.search"))}" placeholder="${escapeHtml(t("ui.workspace.search"))}">
           </div>
-          <div class="table-scroll">
-            <div class="table">
-              <div class="table-head profile-cols">
-                <span>${escapeHtml(t("ui.profile.column.name"))}</span>
-                <span>${escapeHtml(t("ui.profile.column.proxy"))}</span>
-                <span>${escapeHtml(t("ui.profile.column.fingerprint"))}</span>
-                <span>${escapeHtml(t("ui.profile.column.status"))}</span>
-                <span>${escapeHtml(t("ui.profile.column.actions"))}</span>
-              </div>
-              ${rows.length > 0 ? rows.map(renderProfileRow).join("") : `<p class="empty">${escapeHtml(t("ui.empty.profiles"))}</p>`}
-            </div>
+          <div class="profile-list" data-profile-list>
+            ${rows.length > 0 ? rows.map(renderProfileRow).join("") : `<p class="empty">${escapeHtml(t("ui.empty.profiles"))}</p>`}
           </div>
         </section>
         <aside class="side-stack">
@@ -432,36 +428,76 @@
     `;
   }
 
+  function renderProfileReadiness(summary) {
+    const needsAttention = summary.unverified > 0;
+    const runningLabel = t("ui.profile.summary.running");
+    const stoppedLabel = t("ui.profile.summary.stopped");
+    const unverifiedLabel = t("ui.profile.summary.unverified");
+    return `
+      <div class="profile-readiness" data-profile-readiness data-attention="${String(needsAttention)}">
+        <div>
+          <span class="status-dot"></span>
+          <strong>${escapeHtml(t("ui.profile.workspace"))}</strong>
+        </div>
+        <div class="profile-readiness-stats">
+          <span>${escapeHtml(runningLabel)}: ${summary.running}</span>
+          <span>${escapeHtml(stoppedLabel)}: ${summary.stopped}</span>
+          <span>${escapeHtml(unverifiedLabel)}: ${summary.unverified}</span>
+        </div>
+      </div>
+    `;
+  }
+
   function renderProfileRow(row) {
     const selected = row.id === state.selectedId;
     const checked = state.selectedIds.includes(row.id);
+    const runtimeAction = runtimeActionFor(row);
     return `
-      <div class="row profile-cols" data-row-id="${escapeHtml(row.id)}" data-selected="${String(selected)}" aria-pressed="${String(selected)}">
-        <div>
-          <div class="select-title">
+      <div class="profile-card" data-profile-card data-row-id="${escapeHtml(row.id)}" data-selected="${String(selected)}" aria-pressed="${String(selected)}">
+        <div class="profile-card-main">
+          <div class="profile-identity">
             <label class="select-cell">
               <input type="checkbox" data-profile-select="${escapeHtml(row.id)}" ${checked ? "checked" : ""}>
             </label>
-            <button class="link-button profileName" type="button" data-row-id="${escapeHtml(row.id)}">${escapeHtml(row.name)}</button>
+            <div>
+              <button class="link-button profileName" type="button" data-row-id="${escapeHtml(row.id)}">${escapeHtml(row.name)}</button>
+              <div class="cell-sub">${escapeHtml(row.id)}</div>
+            </div>
           </div>
-          <div class="cell-sub">${escapeHtml(row.id)}</div>
-          <div class="resource-chips">
-            ${renderCompactResource(row, "browserStorage", "browserStorage", row.browserStorageId, row.browserStorageName, "ui.actions.resource.storage")}
-            ${renderCompactResource(row, "runtimeSettings", "settings", row.runtimeSettingsId, row.runtimeName, "ui.actions.resource.runtime")}
+          <div class="profile-state">
+            ${renderStatusPill(row.statusKey)}
+            <span>${escapeHtml(t(row.diagnosticsKey || "ui.status.unverified"))}</span>
+            <span>${escapeHtml(row.updatedAt || t("ui.app.noSelection"))}</span>
+          </div>
+          <div class="profile-actions">
+            ${renderProfileAction(runtimeAction, row, runtimeAction === "profile.stop" ? "danger" : "primary")}
+            ${renderProfileAction("profile.diagnose", row, "secondary")}
+            ${renderProfileAction("profile.edit", row, "secondary")}
           </div>
         </div>
-        ${renderBoundResource(row, "proxy", "proxies", row.proxyId, row.proxyName, "ui.actions.resource.proxy")}
-        ${renderBoundResource(row, "fingerprint", "fingerprints", row.fingerprintId, row.fingerprintName, "ui.actions.resource.fingerprint")}
-        <div>
-          ${renderStatusPill(row.statusKey)}
-          <div class="cell-sub">${escapeHtml(t(row.diagnosticsKey || "ui.status.unverified"))} · ${escapeHtml(row.updatedAt)}</div>
+        <div class="profile-resource-grid">
+          ${renderProfileResource(row, "fingerprint", "fingerprints", row.fingerprintId, row.fingerprintName, "ui.profile.column.fingerprint", "ui.actions.resource.fingerprint")}
+          ${renderProfileResource(row, "proxy", "proxies", row.proxyId, row.proxyName, "ui.profile.column.proxy", "ui.actions.resource.proxy")}
+          ${renderProfileResource(row, "browserStorage", "browserStorage", row.browserStorageId, row.browserStorageName, "ui.profile.column.storage", "ui.actions.resource.storage")}
+          ${renderProfileResource(row, "runtimeSettings", "settings", row.runtimeSettingsId, row.runtimeName, "ui.profile.column.runtime", "ui.actions.resource.runtime")}
+          <div class="profile-resource-card" data-profile-diagnostics>
+            <span>${escapeHtml(t("ui.profile.column.diagnostics"))}</span>
+            <strong>${escapeHtml(t(row.diagnosticsKey || "ui.status.unverified"))}</strong>
+            <small>${escapeHtml(t("ui.profile.row.diagnosticsHelp"))}</small>
+          </div>
         </div>
-        <div class="actions">
-          ${renderInlineAction(runtimeActionFor(row), row, "runtime")}
-          ${renderInlineAction("profile.diagnose", row, "secondary")}
-          ${renderInlineAction("profile.edit", row, "secondary")}
-        </div>
+        ${renderActionFeedback("profile", row.id)}
       </div>
+    `;
+  }
+
+  function renderProfileResource(row, kind, viewId, resourceId, label, labelKey, titleKey) {
+    return `
+      <button class="profile-resource-card" type="button" data-resource-action="${kind}" data-resource-view="${viewId}" data-resource-id="${escapeHtml(resourceId || "")}" data-profile-id="${escapeHtml(row.id)}" title="${escapeHtml(t(titleKey))}">
+        <span>${escapeHtml(t(labelKey))}</span>
+        <strong>${escapeHtml(label || resourceId || t("ui.app.noSelection"))}</strong>
+        <small>${escapeHtml(resourceId || t("ui.profile.row.unbound"))}</small>
+      </button>
     `;
   }
 
@@ -685,7 +721,7 @@
     }
     if (!store.activeSnapshotId) {
       const snapshotId = `${profileId}-snapshot-${Date.now()}`;
-      store.snapshots.push({ id: snapshotId, name: "New Cookie Snapshot", cookies: [] });
+      store.snapshots.push({ id: snapshotId, name: t("ui.cookie.newSnapshot"), cookies: [] });
       store.activeSnapshotId = snapshotId;
     }
     state.activeCookieSnapshotId = store.activeSnapshotId;
@@ -716,7 +752,7 @@
     if (!snapshot || typeof snapshot !== "object") return undefined;
     return {
       id: String(snapshot.id || ""),
-      name: String(snapshot.name || "Profile Cookie Snapshot"),
+      name: String(snapshot.name || t("ui.cookie.snapshot")),
       cookies: Array.isArray(snapshot.cookies) ? snapshot.cookies.map(cookieFromApi) : []
     };
   }
@@ -815,72 +851,115 @@
     const storageUnavailable = escapeHtml(t("ui.actions.browserStorage.runtimeUnavailable"));
     return `
       <section class="panel">
-        <div class="table-toolbar">
+        <div class="cookie-manager-header">
           <div>
             <h3>${escapeHtml(t("ui.workspace.cookieManager"))}</h3>
-            <div class="cell-sub">Cookies live inside the selected Profile. Sets here are profile-local snapshots, not global assets.</div>
+            <div class="cell-sub">${escapeHtml(t("ui.cookie.managerHelp"))}</div>
+          </div>
+          <div class="cookie-current-pill">
+            <strong>${escapeHtml(selectedProfile?.name || t("ui.app.noSelection"))}</strong>
+            <span>${escapeHtml(activeSnapshot.name)} · ${state.cookieRows.length} ${escapeHtml(t("ui.cookie.rowsSuffix"))}</span>
           </div>
         </div>
-        <div class="cookie-toolbar">
-          <label>Profile<select id="cookie-profile-select" data-cookie-profile-select>
-            ${profiles.map((profile) => `<option value="${escapeHtml(profile.id)}" ${profile.id === selectedProfile?.id ? "selected" : ""}>${escapeHtml(profile.name)}</option>`).join("")}
-          </select></label>
-          <div class="snapshot-controls">
-            <label>Profile Cookie Snapshot<select id="cookie-set-select" data-cookie-set-select>
-              ${cookieStore.snapshots.map((snapshot) => `<option value="${escapeHtml(snapshot.id)}" ${snapshot.id === activeSnapshot.id ? "selected" : ""}>${escapeHtml(snapshot.name)} · ${snapshot.cookies.length} cookies</option>`).join("")}
-            </select></label>
-            <label><span class="sr-only">Snapshot name</span><input id="cookie-set-name" value="${escapeHtml(activeSnapshot.name)}" placeholder="Snapshot name"></label>
-            <button id="rename-cookie-set" class="button primary" type="button" data-cookie-action="rename">Save Name</button>
+        <div class="cookie-workflow" data-cookie-workflow>
+          <div class="cookie-steps" data-cookie-steps>
+            ${renderCookieStep("1", "ui.cookie.step.profile", selectedProfile?.name || t("ui.app.noSelection"))}
+            ${renderCookieStep("2", "ui.cookie.step.snapshot", activeSnapshot.name)}
+            ${renderCookieStep("3", "ui.cookie.step.edit", t(state.cookieDirty ? "ui.cookie.unsaved" : "ui.cookie.saved"))}
           </div>
-          <div class="cookie-actions">
-            <button id="new-cookie-set" class="button secondary" type="button" data-cookie-action="new">New Cookie Snapshot</button>
-            ${renderStorageRuntimeButton("browserStorage.clear", activeStorage, "button danger")}
-          </div>
-        </div>
-        <p id="storage-runtime-note" class="status-line-inline" data-storage-runtime-note>${storageUnavailable}</p>
-        <div id="cookie-profile-summary" class="cookie-summary">
-          <div class="cookie-context-main">
-            <div class="cell-title">${escapeHtml(selectedProfile?.name || t("ui.app.noSelection"))}</div>
-            <div class="cell-sub">${escapeHtml(selectedProfile?.id || "")} · ${state.cookieRows.length} cookie row(s) · ${escapeHtml(activeSnapshot.name)} · ${escapeHtml(t(state.cookieDirty ? "ui.cookie.unsaved" : "ui.cookie.saved"))}</div>
-          </div>
-          <div class="cookie-context-actions">
-            <label><span class="sr-only">Search cookie rows</span><input id="cookie-search" data-cookie-search value="${escapeHtml(state.cookieSearch)}" placeholder="Search cookies"></label>
-            <label><span class="sr-only">Cookie transfer format</span><select id="cookie-buffer-format" data-cookie-buffer-format>
-              <option value="json">Chrome JSON</option>
-              <option value="netscape">Netscape jar</option>
-              <option value="set-cookie">Set-Cookie</option>
-            </select></label>
-            ${renderStorageRuntimeButton("browserStorage.importCookies", activeStorage, "button secondary")}
-            ${renderStorageRuntimeButton("browserStorage.exportCookies", activeStorage, "button secondary")}
-            <button class="button secondary" type="button" data-cookie-action="deleteSnapshot">Delete Snapshot</button>
-          </div>
-        </div>
-        <div class="table-toolbar">
-          <div>
-            <h3>Cookie Rows</h3>
-            <div class="cell-sub">Edit cookies inside the active snapshot.</div>
-          </div>
-        </div>
-        <div class="cookie-scroll">
-          <div class="cookie-grid">
-            <div class="table-head cookie-cols">
-              <span>Name</span><span>Value</span><span>Domain / URL</span><span>Path</span><span>Expires</span><span>Flags</span><span>Actions</span>
+          <section class="cookie-group cookie-context" data-cookie-context>
+            <div>
+              <h4>${escapeHtml(t("ui.cookie.contextTitle"))}</h4>
+              <p>${escapeHtml(t("ui.cookie.contextHelp"))}</p>
             </div>
-            <div id="cookie-row-list" class="table">
-              ${visibleCookieRows.length ? visibleCookieRows.map(({ cookie, index }) => renderCookieRow(cookie, index)).join("") : `<p class="empty" data-cookie-empty>${escapeHtml(t("ui.cookie.noMatchingRows"))}</p>`}
+            <label>${escapeHtml(t("ui.cookie.profile"))}<select id="cookie-profile-select" data-cookie-profile-select>
+              ${profiles.map((profile) => `<option value="${escapeHtml(profile.id)}" ${profile.id === selectedProfile?.id ? "selected" : ""}>${escapeHtml(profile.name)}</option>`).join("")}
+            </select></label>
+            <div id="cookie-profile-summary" class="cookie-summary">
+              <div class="cookie-context-main">
+                <div class="cell-title">${escapeHtml(selectedProfile?.name || t("ui.app.noSelection"))}</div>
+                <div class="cell-sub">${escapeHtml(selectedProfile?.id || "")} · ${state.cookieRows.length} ${escapeHtml(t("ui.cookie.rowsSuffix"))} · ${escapeHtml(activeSnapshot.name)} · ${escapeHtml(t(state.cookieDirty ? "ui.cookie.unsaved" : "ui.cookie.saved"))}</div>
+              </div>
             </div>
-          </div>
+          </section>
+          <section class="cookie-group cookie-snapshot" data-cookie-snapshot>
+            <div>
+              <h4>${escapeHtml(t("ui.cookie.snapshotTitle"))}</h4>
+              <p>${escapeHtml(t("ui.cookie.snapshotHelp"))}</p>
+            </div>
+            <div class="snapshot-controls">
+              <label>${escapeHtml(t("ui.cookie.snapshot"))}<select id="cookie-set-select" data-cookie-set-select>
+                ${cookieStore.snapshots.map((snapshot) => `<option value="${escapeHtml(snapshot.id)}" ${snapshot.id === activeSnapshot.id ? "selected" : ""}>${escapeHtml(snapshot.name)} · ${snapshot.cookies.length} ${escapeHtml(t("ui.cookie.countSuffix"))}</option>`).join("")}
+              </select></label>
+              <label><span class="sr-only">${escapeHtml(t("ui.cookie.snapshotName"))}</span><input id="cookie-set-name" value="${escapeHtml(activeSnapshot.name)}" placeholder="${escapeHtml(t("ui.cookie.snapshotName"))}"></label>
+              <button id="rename-cookie-set" class="button primary" type="button" data-cookie-action="rename">${escapeHtml(t("ui.cookie.saveName"))}</button>
+              <button id="new-cookie-set" class="button secondary" type="button" data-cookie-action="new">${escapeHtml(t("ui.cookie.newSnapshot"))}</button>
+              <button class="button secondary" type="button" data-cookie-action="deleteSnapshot">${escapeHtml(t("ui.cookie.deleteSnapshot"))}</button>
+            </div>
+            ${renderActionFeedback("browserStorage", activeSnapshot.id)}
+          </section>
+          <section class="cookie-group cookie-editor" data-cookie-editor>
+            <div class="cookie-editor-head">
+              <div>
+                <h4>${escapeHtml(t("ui.cookie.rows"))}</h4>
+                <p>${escapeHtml(t("ui.cookie.rowsHelp"))}</p>
+              </div>
+              <div class="cookie-context-actions">
+                <label><span class="sr-only">${escapeHtml(t("ui.cookie.searchRows"))}</span><input id="cookie-search" data-cookie-search value="${escapeHtml(state.cookieSearch)}" placeholder="${escapeHtml(t("ui.cookie.search"))}"></label>
+                <label><span class="sr-only">${escapeHtml(t("ui.cookie.transferFormat"))}</span><select id="cookie-buffer-format" data-cookie-buffer-format>
+                  <option value="json">Chrome JSON</option>
+                  <option value="netscape">Netscape jar</option>
+                  <option value="set-cookie">Set-Cookie</option>
+                </select></label>
+                <button id="add-cookie-row" class="button secondary" type="button" data-cookie-action="add">${escapeHtml(t("ui.cookie.add"))}</button>
+                <button id="save-cookie-changes" class="button primary" type="button" data-cookie-action="save">${escapeHtml(t("ui.cookie.saveChanges"))}</button>
+              </div>
+            </div>
+            <div class="cookie-scroll">
+              <div class="cookie-grid">
+                <div class="table-head cookie-cols">
+                  <span>${escapeHtml(t("ui.cookie.column.name"))}</span><span>${escapeHtml(t("ui.cookie.column.value"))}</span><span>${escapeHtml(t("ui.cookie.column.domain"))}</span><span>${escapeHtml(t("ui.cookie.column.path"))}</span><span>${escapeHtml(t("ui.cookie.column.expires"))}</span><span>${escapeHtml(t("ui.cookie.column.flags"))}</span><span>${escapeHtml(t("ui.cookie.column.actions"))}</span>
+                </div>
+                <div id="cookie-row-list" class="table">
+                  ${visibleCookieRows.length ? visibleCookieRows.map(({ cookie, index }) => renderCookieRow(cookie, index)).join("") : `<p class="empty" data-cookie-empty>${escapeHtml(t("ui.cookie.noMatchingRows"))}</p>`}
+                </div>
+              </div>
+            </div>
+            <div class="table-footer">
+              <button id="revert-cookie-edits" class="button secondary" type="button" data-cookie-action="revert">${escapeHtml(t("ui.cookie.revert"))}</button>
+            </div>
+            <details class="cookie-json">
+              <summary class="cell-title">${escapeHtml(t("ui.cookie.rawBuffer"))}</summary>
+              <textarea id="cookie-buffer" rows="10" spellcheck="false" data-cookie-buffer>${escapeHtml(JSON.stringify(state.cookieRows, null, 2))}</textarea>
+            </details>
+          </section>
+          <details class="cookie-runtime cookie-group" data-cookie-runtime>
+            <summary>
+              <span>
+                <strong>${escapeHtml(t("ui.cookie.runtimeTitle"))}</strong>
+                <small id="storage-runtime-note" data-storage-runtime-note>${storageUnavailable}</small>
+              </span>
+            </summary>
+            <div class="cookie-runtime-actions">
+              ${renderStorageRuntimeButton("browserStorage.importCookies", activeStorage, "button secondary")}
+              ${renderStorageRuntimeButton("browserStorage.exportCookies", activeStorage, "button secondary")}
+              ${renderStorageRuntimeButton("browserStorage.clear", activeStorage, "button danger")}
+            </div>
+          </details>
         </div>
-        <div class="table-footer">
-          <button id="add-cookie-row" class="button secondary" type="button" data-cookie-action="add">Add Cookie</button>
-          <button id="revert-cookie-edits" class="button secondary" type="button" data-cookie-action="revert">Revert</button>
-          <button id="save-cookie-changes" class="button primary" type="button" data-cookie-action="save">Save Changes</button>
-        </div>
-        <details class="cookie-json">
-          <summary class="cell-title">Raw Buffer Preview / Editor</summary>
-          <textarea id="cookie-buffer" rows="10" spellcheck="false" data-cookie-buffer>${escapeHtml(JSON.stringify(state.cookieRows, null, 2))}</textarea>
-        </details>
       </section>
+    `;
+  }
+
+  function renderCookieStep(index, labelKey, value) {
+    return `
+      <div class="cookie-step">
+        <span>${escapeHtml(index)}</span>
+        <div>
+          <strong>${escapeHtml(t(labelKey))}</strong>
+          <small>${escapeHtml(value)}</small>
+        </div>
+      </div>
     `;
   }
 
@@ -968,6 +1047,7 @@
           <div>
             <h3>${escapeHtml(t("ui.views.settings"))}</h3>
             <p class="sub">${escapeHtml(selected?.id || t("ui.editor.runtimeSettings.readonly"))}</p>
+            ${renderActionFeedback("settings", selected?.id || "")}
           </div>
           <div class="table-footer">
             <button class="button primary" type="button" data-settings-save ${selected?.id ? "" : "disabled"}>
@@ -1032,11 +1112,13 @@
             `).join("") : `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`}
           </div>
           ${state.diagnosticsExportedAt ? `<p class="status-line-inline" data-diagnostics-exported>${escapeHtml(t("ui.diagnostics.exported").replace("{time}", state.diagnosticsExportedAt))}</p>` : ""}
+          ${renderActionFeedback("diagnostics", "workflow")}
         </section>
         <section class="panel">
           <h3>Evidence Detail</h3>
           ${selected ? `
             <div class="side-item"><div><div class="cell-title">${escapeHtml(selected.name)}</div><div class="cell-sub">${escapeHtml(selected.id)}</div></div>${renderStatusPill(selected.statusKey)}</div>
+            ${renderActionFeedback("diagnostics", selected.id)}
             <dl class="meta-list">
               <div><dt>Planned</dt><dd>Profile configuration projection</dd></div>
               <div><dt>Carrier</dt><dd>Carrier evidence remains separate from final acceptance</dd></div>
@@ -1262,17 +1344,17 @@
   function renderProfileWizard() {
     const fields = state.drawer.fields || {};
     const steps = [
-      ["account", "1. Account", "Name and platform"],
-      ["proxy", "2. Proxy", "Select or quick add"],
-      ["fingerprint", "3. Fingerprint", "Template and overrides"],
-      ["cookies", "4. Cookies", "Optional initialization"],
-      ["review", "5. Review", "Confirm bindings"]
+      ["account", t("ui.profileWizard.step.account"), t("ui.profileWizard.step.accountHelp")],
+      ["proxy", t("ui.profileWizard.step.proxy"), t("ui.profileWizard.step.proxyHelp")],
+      ["fingerprint", t("ui.profileWizard.step.fingerprint"), t("ui.profileWizard.step.fingerprintHelp")],
+      ["cookies", t("ui.profileWizard.step.cookies"), t("ui.profileWizard.step.cookiesHelp")],
+      ["review", t("ui.profileWizard.step.review"), t("ui.profileWizard.step.reviewHelp")]
     ];
     return `
       <div class="drawer-head">
         <div>
-          <h3>${escapeHtml(state.drawer.rowId ? "Edit Profile" : "New Profile")}</h3>
-          <p>Create one complete account environment.</p>
+          <h3>${escapeHtml(t(state.drawer.rowId ? "ui.profileWizard.editTitle" : "ui.profileWizard.newTitle"))}</h3>
+          <p>${escapeHtml(t("ui.profileWizard.help"))}</p>
         </div>
         ${renderDrawerCloseButton()}
       </div>
@@ -1296,11 +1378,11 @@
         </div>
       </div>
       <div class="drawer-foot">
-        <button id="wizard-prev" class="button secondary" type="button" data-wizard-move="-1">Previous</button>
+        <button id="wizard-prev" class="button secondary" type="button" data-wizard-move="-1">${escapeHtml(t("ui.profileWizard.previous"))}</button>
         <div class="actions">
-          <button id="wizard-next" class="button secondary" type="button" data-wizard-move="1">Next</button>
-          <button id="reset-profile-form" class="button secondary" type="button" data-profile-randomize>Randomize</button>
-          <button id="save-profile" class="button primary" type="submit" form="drawer-form" data-editor-save>${escapeHtml(state.drawer.rowId ? "Save Profile" : "Create Profile")}</button>
+          <button id="wizard-next" class="button secondary" type="button" data-wizard-move="1">${escapeHtml(t("ui.profileWizard.next"))}</button>
+          <button id="reset-profile-form" class="button secondary" type="button" data-profile-randomize>${escapeHtml(t("ui.profileWizard.randomize"))}</button>
+          <button id="save-profile" class="button primary" type="submit" form="drawer-form" data-editor-save>${escapeHtml(t(state.drawer.rowId ? "ui.profileWizard.saveProfile" : "ui.profileWizard.createProfile"))}</button>
         </div>
       </div>
     `;
@@ -1321,14 +1403,14 @@
   function renderAccountPane(fields) {
     const nameError = state.validationErrors.name;
     return `
-      <h3>Account</h3>
+      <h3>${escapeHtml(t("ui.profileWizard.account"))}</h3>
       <div class="form-grid">
-        <label class="${nameError ? "field-invalid" : ""}">Profile Name<input class="${nameError ? "attention" : ""}" name="name" required aria-invalid="${nameError ? "true" : "false"}" aria-describedby="${nameError ? "profile-name-error" : ""}" value="${escapeHtml(fields.name || "")}" placeholder="Amazon Store A">${nameError ? `<span id="profile-name-error" class="field-error">${escapeHtml(t(nameError))}</span>` : ""}</label>
-        <label>Group<input name="groupId" value="${escapeHtml(fields.groupId || "")}" placeholder="Team 1"></label>
-        <label>Platform<input name="platform" value="${escapeHtml(fields.platform || "")}" placeholder="Amazon"></label>
-        <label>Login<input name="loginUsername" value="${escapeHtml(fields.loginUsername || "")}" placeholder="seller@example.com"></label>
-        <label class="span-2">Startup URL<input name="startupUrl" value="${escapeHtml(fields.startupUrl || "")}" placeholder="https://example.com"></label>
-        <label class="span-2">Notes<textarea name="notes" rows="4">${escapeHtml(fields.notes || "")}</textarea></label>
+        <label class="${nameError ? "field-invalid" : ""}">${escapeHtml(t("ui.profileWizard.profileName"))}<input class="${nameError ? "attention" : ""}" name="name" required aria-invalid="${nameError ? "true" : "false"}" aria-describedby="${nameError ? "profile-name-error" : ""}" value="${escapeHtml(fields.name || "")}" placeholder="${escapeHtml(t("ui.profileWizard.profileNamePlaceholder"))}">${nameError ? `<span id="profile-name-error" class="field-error">${escapeHtml(t(nameError))}</span>` : ""}</label>
+        <label>${escapeHtml(t("ui.profileWizard.group"))}<input name="groupId" value="${escapeHtml(fields.groupId || "")}" placeholder="${escapeHtml(t("ui.profileWizard.groupPlaceholder"))}"></label>
+        <label>${escapeHtml(t("ui.profileWizard.platform"))}<input name="platform" value="${escapeHtml(fields.platform || "")}" placeholder="${escapeHtml(t("ui.profileWizard.platformPlaceholder"))}"></label>
+        <label>${escapeHtml(t("ui.profileWizard.login"))}<input name="loginUsername" value="${escapeHtml(fields.loginUsername || "")}" placeholder="seller@example.com"></label>
+        <label class="span-2">${escapeHtml(t("ui.profileWizard.startupUrl"))}<input name="startupUrl" value="${escapeHtml(fields.startupUrl || "")}" placeholder="https://example.com"></label>
+        <label class="span-2">${escapeHtml(t("ui.profileWizard.notes"))}<textarea name="notes" rows="4">${escapeHtml(fields.notes || "")}</textarea></label>
       </div>
     `;
   }
@@ -1336,18 +1418,18 @@
   function renderProxyPane(fields) {
     const proxies = getViewState("proxies").rows;
     return `
-      <h3>Proxy</h3>
-      <label>Proxy<select name="proxyId">
-        <option value="">No proxy</option>
+      <h3>${escapeHtml(t("ui.profileWizard.proxy"))}</h3>
+      <label>${escapeHtml(t("ui.profileWizard.proxy"))}<select name="proxyId">
+        <option value="">${escapeHtml(t("ui.profileWizard.noProxy"))}</option>
         ${proxies.map((proxy) => `<option value="${escapeHtml(proxy.id)}" ${proxy.id === fields.proxyId ? "selected" : ""}>${escapeHtml(proxy.name)} · ${escapeHtml(proxy.host || proxy.id)}</option>`).join("")}
       </select></label>
-      <button id="profile-quick-proxy" class="button secondary" type="button" data-toggle-quick-proxy>Quick Add Proxy</button>
+      <button id="profile-quick-proxy" class="button secondary" type="button" data-toggle-quick-proxy>${escapeHtml(t("ui.profileWizard.quickAddProxy"))}</button>
       <div class="quick-add open" id="quick-proxy-box">
         <div class="form-grid">
-          <label>Name<input name="quickProxyName" placeholder="US Denver SOCKS"></label>
-          <label>URL<input name="quickProxyUrl" placeholder="socks5://10.20.11.30:10808"></label>
-          <label>Country<input name="quickProxyCountry" placeholder="US"></label>
-          <label>City<input name="quickProxyCity" placeholder="Denver"></label>
+          <label>${escapeHtml(t("ui.editor.field.name"))}<input name="quickProxyName" placeholder="${escapeHtml(t("ui.profileWizard.quickProxyNamePlaceholder"))}"></label>
+          <label>${escapeHtml(t("ui.profileWizard.url"))}<input name="quickProxyUrl" placeholder="socks5://10.20.11.30:10808"></label>
+          <label>${escapeHtml(t("ui.profileWizard.country"))}<input name="quickProxyCountry" placeholder="US"></label>
+          <label>${escapeHtml(t("ui.profileWizard.city"))}<input name="quickProxyCity" placeholder="${escapeHtml(t("ui.profileWizard.cityPlaceholder"))}"></label>
         </div>
       </div>
     `;
@@ -1358,12 +1440,17 @@
     return `
       <div class="fingerprint-top">
         <div>
-          <h3>Fingerprint</h3>
-          <p class="cell-sub">Profile identity controls. Template values stay active unless overridden.</p>
+          <h3>${escapeHtml(t("ui.profileWizard.fingerprint"))}</h3>
+          <p class="cell-sub">${escapeHtml(t("ui.profileWizard.fingerprintHelp"))}</p>
         </div>
-        <label>Template<select name="fingerprintId">
+        <label>${escapeHtml(t("ui.profileWizard.template"))}<select name="fingerprintId">
           ${templates.map((template) => `<option value="${escapeHtml(template.id)}" ${template.id === fields.fingerprintId ? "selected" : ""}>${escapeHtml(template.name)}</option>`).join("")}
         </select></label>
+      </div>
+      <div class="fingerprint-guidance" data-fingerprint-guidance>
+        <div><span>${escapeHtml(t("ui.fingerprint.commonFields"))}</span><strong>${escapeHtml(t("ui.fingerprint.commonFieldsHelp"))}</strong></div>
+        <div><span>${escapeHtml(t("ui.fingerprint.advancedFields"))}</span><strong>${escapeHtml(t("ui.fingerprint.advancedFieldsHelp"))}</strong></div>
+        <div><span>${escapeHtml(t("ui.fingerprint.diagnostics"))}</span><strong>${escapeHtml(t("ui.fingerprint.observedEvidenceRequired"))}</strong></div>
       </div>
       <div class="fingerprint-layout">
         <nav class="fingerprint-rail" aria-label="Fingerprint sections">
@@ -1381,34 +1468,44 @@
   }
 
   function renderFingerprintCard(section) {
+    const commonFields = section.fields.filter((fieldId) => !isAdvancedFingerprintField(fieldId));
+    const advancedFields = section.fields.filter(isAdvancedFingerprintField);
     return `
       <section class="fingerprint-card ${section.tone}" id="fingerprint-${section.id}" data-surface-id="${section.id}">
         <header>
           <span class="card-index">${section.index}</span>
           <div>
             <h4>${escapeHtml(section.title)}</h4>
-            <p>${escapeHtml(section.hint)} controls with template fallback and diagnostics context.</p>
+            <p>${escapeHtml(t("ui.fingerprint.cardHelp").replace("{hint}", section.hint))}</p>
           </div>
         </header>
         <div class="surface-summary">
-          <div><span>Surface</span><strong>${escapeHtml(section.id)}</strong></div>
-          <div><span>Carrier</span><strong>Bridge planned</strong></div>
-          <div><span>Diagnostics</span><strong>Observed evidence required</strong></div>
-          <div class="span-2"><span>Current intent</span><strong>Use selected template unless this profile overrides fields below.</strong></div>
+          <div><span>${escapeHtml(t("ui.fingerprint.surface"))}</span><strong>${escapeHtml(section.id)}</strong></div>
+          <div><span>${escapeHtml(t("ui.fingerprint.carrier"))}</span><strong>${escapeHtml(t("ui.fingerprint.bridgePlanned"))}</strong></div>
+          <div><span>${escapeHtml(t("ui.fingerprint.diagnostics"))}</span><strong>${escapeHtml(t("ui.fingerprint.observedEvidenceRequired"))}</strong></div>
+          <div class="span-2"><span>${escapeHtml(t("ui.fingerprint.currentIntent"))}</span><strong>${escapeHtml(t("ui.fingerprint.currentIntentHelp"))}</strong></div>
         </div>
-        <div class="form-grid">
-          ${section.fields.map((fieldId) => renderFingerprintField(fieldId)).join("")}
+        <div class="form-grid fingerprint-common-fields" data-fingerprint-common>
+          ${commonFields.map((fieldId) => renderFingerprintField(fieldId)).join("")}
         </div>
+        ${advancedFields.length ? `
+          <details class="advanced-surface" data-fingerprint-advanced>
+            <summary><span>${escapeHtml(t("ui.fingerprint.advancedFields"))}</span><small>${escapeHtml(t("ui.fingerprint.advancedFieldsSummary"))}</small></summary>
+            <div class="form-grid">
+              ${advancedFields.map((fieldId) => renderFingerprintField(fieldId)).join("")}
+            </div>
+          </details>
+        ` : ""}
       </section>
     `;
   }
 
   function renderFingerprintField(fieldId) {
     const label = fieldLabels[fieldId] || fieldId;
-    const textarea = /JSON|Origins|Args|Features|Limits|Devices|Voices|Extensions/u.test(label);
+    const textarea = isAdvancedFingerprintField(fieldId);
     return `
-      <label class="${textarea ? "span-2" : ""}">
-        ${escapeHtml(label)}
+      <label class="${textarea ? "span-2 advanced-field" : ""}">
+        <span>${escapeHtml(label)}</span>
         ${textarea
           ? `<textarea name="${escapeHtml(fieldId)}" rows="3" placeholder="${escapeHtml(label)}"></textarea>`
           : `<input name="${escapeHtml(fieldId)}" placeholder="${escapeHtml(label)}">`}
@@ -1416,12 +1513,17 @@
     `;
   }
 
+  function isAdvancedFingerprintField(fieldId) {
+    const label = fieldLabels[fieldId] || fieldId;
+    return /JSON|Origins|Args|Features|Limits|Devices|Voices|Extensions|Allowlist|Candidates/u.test(label);
+  }
+
   function renderCookiesPane() {
     return `
-      <h3>Cookies / Storage</h3>
+      <h3>${escapeHtml(t("ui.profileWizard.cookies"))}</h3>
       <div class="choice-grid" id="cookie-mode">
-        <button class="choice ${state.selectedCookieMode === "clean" ? "active" : ""}" type="button" data-cookie="clean"><strong>Start clean</strong><span class="cell-sub">No initial cookies.</span></button>
-        <button class="choice ${state.selectedCookieMode === "json" ? "active" : ""}" type="button" data-cookie="json"><strong>Import JSON</strong><span class="cell-sub">Optional initialization only.</span></button>
+        <button class="choice ${state.selectedCookieMode === "clean" ? "active" : ""}" type="button" data-cookie="clean"><strong>${escapeHtml(t("ui.profileWizard.startClean"))}</strong><span class="cell-sub">${escapeHtml(t("ui.profileWizard.startCleanHelp"))}</span></button>
+        <button class="choice ${state.selectedCookieMode === "json" ? "active" : ""}" type="button" data-cookie="json"><strong>${escapeHtml(t("ui.profileWizard.importJson"))}</strong><span class="cell-sub">${escapeHtml(t("ui.profileWizard.importJsonHelp"))}</span></button>
       </div>
       <textarea name="initialCookies" rows="8" placeholder='[{"name":"session","value":"...","url":"https://example.com"}]'></textarea>
     `;
@@ -1429,12 +1531,12 @@
 
   function renderReviewPane(fields) {
     return `
-      <h3>Review</h3>
+      <h3>${escapeHtml(t("ui.profileWizard.review"))}</h3>
       <div id="profile-review" class="table">
-        ${reviewRow("Account", `${fields.name || "Unnamed"} / ${fields.platform || "No platform"} / ${fields.loginUsername || "No login"}`)}
-        ${reviewRow("Proxy", fields.proxyId || "No proxy")}
-        ${reviewRow("Fingerprint", fields.fingerprintName || fields.fingerprintId || "Template selected")}
-        ${reviewRow("Cookies", state.selectedCookieMode === "json" ? "Import JSON during save" : "Start clean")}
+        ${reviewRow(t("ui.profileWizard.account"), `${fields.name || t("ui.profileWizard.unnamed")} / ${fields.platform || t("ui.profileWizard.noPlatform")} / ${fields.loginUsername || t("ui.profileWizard.noLogin")}`)}
+        ${reviewRow(t("ui.profileWizard.proxy"), fields.proxyId || t("ui.profileWizard.noProxy"))}
+        ${reviewRow(t("ui.profileWizard.fingerprint"), fields.fingerprintName || fields.fingerprintId || t("ui.profileWizard.templateSelected"))}
+        ${reviewRow(t("ui.profileWizard.cookies"), state.selectedCookieMode === "json" ? t("ui.profileWizard.importJsonDuringSave") : t("ui.profileWizard.startClean"))}
       </div>
     `;
   }
@@ -1489,13 +1591,13 @@
           <span>${escapeHtml(t("ui.editor.field.name"))}</span>
           <input name="name" value="${escapeHtml(fields.name || "")}" placeholder="${escapeHtml(t("ui.editor.field.name"))}">
         </label>
-        ${templateSections.map((section) => `
-          <section class="template-editor-card">
-            <header><h3>${escapeHtml(section.title)}</h3><span>Template surface fields</span></header>
+        ${templateSections.map((section, index) => `
+          <details class="template-editor-card" ${index === 0 ? "open" : ""} data-template-section="${escapeHtml(section.title)}">
+            <summary><span>${escapeHtml(section.title)}</span><small>${escapeHtml(t("ui.fingerprint.templateSurfaceFields"))} · ${escapeHtml(t(index === 0 ? "ui.fingerprint.commonFieldsHelp" : "ui.fingerprint.advancedFieldsSummary"))}</small></summary>
             <div class="form-grid">
               ${section.fields.map((fieldId) => renderTemplateField(fieldId, fields)).join("")}
             </div>
-          </section>
+          </details>
         `).join("")}
       </div>
     `;
@@ -1541,6 +1643,41 @@
         ${icon(action.icon)}
       </button>
     `;
+  }
+
+  function renderProfileAction(actionId, row, tone) {
+    const action = model.actions.find((entry) => entry.id === actionId);
+    if (!action) return "";
+    const disabled = action.status !== "active"
+      || (action.id === "profile.start" && !isStartableProfile(row))
+      || (action.id === "profile.stop" && !isRunningProfile(row));
+    return `
+      <button class="button ${escapeHtml(tone)} profile-action" type="button" data-inline-action="${action.id}" data-inline-row="${escapeHtml(row.id)}" data-action-status="${escapeHtml(action.status)}" ${disabled ? "disabled" : ""}>
+        <span class="button-icon">${icon(action.icon)}</span>
+        <span>${escapeHtml(t(action.labelKey))}</span>
+      </button>
+    `;
+  }
+
+  function renderActionFeedback(scope, targetId) {
+    if (state.actionFeedback.scope !== scope || state.actionFeedback.targetId !== targetId) return "";
+    const message = state.actionFeedback.messageText || t(state.actionFeedback.messageKey || "ui.state.ready");
+    return `
+      <div class="action-feedback" data-action-feedback="${escapeHtml(scope)}" data-status="${escapeHtml(state.actionFeedback.status || "ready")}">
+        <span class="status-dot"></span>
+        <span>${escapeHtml(message)}</span>
+      </div>
+    `;
+  }
+
+  function setActionFeedback(scope, targetId, status, messageTextOrKey, options = {}) {
+    state.actionFeedback = {
+      scope,
+      targetId: String(targetId || ""),
+      status,
+      messageText: options.text === true ? messageTextOrKey : "",
+      messageKey: options.text === true ? "" : messageTextOrKey
+    };
   }
 
   function renderStatusPill(statusKey) {
@@ -1880,7 +2017,7 @@
         store.snapshots = store.snapshots.filter((entry) => entry.id !== snapshot.id);
         if (store.snapshots.length === 0) {
           const snapshotId = `${state.activeCookieProfileId || "profile"}-snapshot-${Date.now()}`;
-          store.snapshots.push({ id: snapshotId, name: "New Cookie Snapshot", cookies: [] });
+          store.snapshots.push({ id: snapshotId, name: t("ui.cookie.newSnapshot"), cookies: [] });
         }
         store.activeSnapshotId = store.snapshots[0].id;
         state.activeCookieSnapshotId = store.activeSnapshotId;
@@ -1890,7 +2027,7 @@
       }
       if (action === "new") {
         const snapshotId = `${state.activeCookieProfileId || "profile"}-snapshot-${Date.now()}`;
-        store.snapshots.push({ id: snapshotId, name: "New Cookie Snapshot", cookies: [] });
+        store.snapshots.push({ id: snapshotId, name: t("ui.cookie.newSnapshot"), cookies: [] });
         store.activeSnapshotId = snapshotId;
         state.activeCookieSnapshotId = snapshotId;
         state.cookieRows = [];
@@ -1905,10 +2042,12 @@
       }
       if (action === "save" || action === "rename" || action === "new" || action === "deleteSnapshot") {
         state.actionState = { status: "ready", messageText: t("ui.cookie.saved") };
+        setActionFeedback("browserStorage", activeCookieSnapshot(store).id, "ready", state.actionState.messageText, { text: true });
         state.viewStates.browserStorage = { ...getViewState("browserStorage"), status: "idle" };
       }
     } catch {
       state.actionState = { status: "failed", messageKey: "ui.state.actionFailed" };
+      setActionFeedback("browserStorage", snapshot?.id || "", "failed", "ui.state.actionFailed");
     }
     render();
   }
@@ -1977,9 +2116,34 @@
       };
     }
 
-    if (!(options.silent && (state.drawer.status === "open" || isUserEditingControl()))) {
+    const shouldRender = !(options.silent && (state.drawer.status === "open" || isUserEditingControl()));
+    const scrollSnapshot = shouldRender && options.silent ? captureActiveViewScroll(activeView.id) : undefined;
+    if (shouldRender) {
       render();
+      restoreActiveViewScroll(scrollSnapshot);
     }
+  }
+
+  function captureActiveViewScroll(viewId) {
+    const view = document.querySelector(`.view.active[data-view="${cssEscapeValue(viewId)}"]`);
+    if (!view) return undefined;
+    return {
+      viewId,
+      scrollTop: view.scrollTop,
+      scrollLeft: view.scrollLeft
+    };
+  }
+
+  function restoreActiveViewScroll(snapshot) {
+    if (!snapshot) return;
+    const view = document.querySelector(`.view.active[data-view="${cssEscapeValue(snapshot.viewId)}"]`);
+    if (!view) return;
+    view.scrollTop = Math.min(snapshot.scrollTop, Math.max(0, view.scrollHeight - view.clientHeight));
+    view.scrollLeft = Math.min(snapshot.scrollLeft, Math.max(0, view.scrollWidth - view.clientWidth));
+  }
+
+  function cssEscapeValue(value) {
+    return window.CSS?.escape ? window.CSS.escape(String(value)) : String(value).replaceAll('"', '\\"');
   }
 
   function isUserEditingControl() {
@@ -2041,6 +2205,9 @@
         }));
       }
       state.actionState = { status: "ready", messageText: t("ui.state.actionSent").replace("{action}", t(action.labelKey)) };
+      if (targetRows[0]) {
+        setActionFeedback(activeView.id === "profiles" ? "profile" : activeView.id, targetRows[0].id, "ready", state.actionState.messageText, { text: true });
+      }
       if (action.id === "profile.diagnose" || action.id === "profile.batchDiagnose") {
         showDiagnosticsRunResults(responses);
         render();
@@ -2050,6 +2217,7 @@
       await loadActiveView({ force: true, silent: true });
     } catch {
       state.actionState = { status: "failed", messageKey: "ui.state.actionFailed" };
+      if (selectedRow) setActionFeedback(activeView.id === "profiles" ? "profile" : activeView.id, selectedRow.id, "failed", "ui.state.actionFailed");
     }
 
     render();
@@ -2075,12 +2243,16 @@
       status: "idle",
       rows: mergedRows
     };
+    if (reportRows[0]) {
+      setActionFeedback("diagnostics", reportRows[0].id, "ready", t("ui.diagnostics.generated").replace("{name}", reportRows[0].name), { text: true });
+    }
   }
 
   function runUiOnlyAction(actionId) {
     if (actionId === "diagnostics.export") {
       exportDiagnosticsRows();
       state.actionState = { status: "ready", messageText: t("ui.diagnostics.exported").replace("{time}", state.diagnosticsExportedAt) };
+      setActionFeedback("diagnostics", "workflow", "ready", state.actionState.messageText, { text: true });
       render();
       return;
     }
@@ -2092,6 +2264,7 @@
         .filter(Boolean);
       state.diagnosticsCompareRows = selectedRows;
       state.actionState = { status: "ready", messageText: t("ui.diagnostics.compared").replace("{count}", String(selectedRows.length)) };
+      setActionFeedback("diagnostics", "workflow", "ready", state.actionState.messageText, { text: true });
       render();
     }
   }
@@ -2173,10 +2346,12 @@
         })
       });
       state.actionState = { status: "ready", messageText: t("ui.state.actionSent").replace("{action}", t("ui.actions.settings.update")) };
+      setActionFeedback("settings", selected.id, "ready", state.actionState.messageText, { text: true });
       state.viewStates.settings = { ...getViewState("settings"), status: "idle" };
       await loadActiveView({ force: true, silent: true });
     } catch {
       state.actionState = { status: "failed", messageKey: "ui.state.actionFailed" };
+      setActionFeedback("settings", selected?.id || "", "failed", "ui.state.actionFailed");
     }
 
     render();
