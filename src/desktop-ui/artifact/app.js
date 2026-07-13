@@ -287,11 +287,17 @@
     const actionIds = view.id === "browserStorage"
       ? view.actions.filter((actionId) => !["browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"].includes(actionId))
       : view.actions;
+    const rows = getViewState(view.id).rows;
     return `
-      <div class="view-header">
-        <div>
+      <div class="view-header" data-ops-header>
+        <div class="view-title-block">
           <h2>${escapeHtml(t(view.titleKey))}</h2>
           <p>${escapeHtml(t(view.emptyKey))}</p>
+        </div>
+        <div class="ops-meta" data-ops-meta>
+          <span>${escapeHtml(t("ui.app.records"))}: <strong>${rows.length}</strong></span>
+          <span>${escapeHtml(t("ui.app.selected"))}: <strong>${activeSelectedIds(view.id).length}</strong></span>
+          <span>${escapeHtml(t("ui.app.api"))}: <strong>${escapeHtml(getLocalApiConnection()?.token ? t("ui.app.apiConnected") : t("ui.app.apiLocal"))}</strong></span>
         </div>
         <div class="actions">
           <button class="button secondary view-refresh" type="button" data-refresh-view>
@@ -437,7 +443,7 @@
       <div class="profile-readiness" data-profile-readiness data-attention="${String(needsAttention)}">
         <div>
           <span class="status-dot"></span>
-          <strong>${escapeHtml(t("ui.profile.workspace"))}</strong>
+          <strong>${escapeHtml(t(needsAttention ? "ui.profile.opsAttention" : "ui.profile.opsReady"))}</strong>
         </div>
         <div class="profile-readiness-stats">
           <span>${escapeHtml(runningLabel)}: ${summary.running}</span>
@@ -465,9 +471,18 @@
             </div>
           </div>
           <div class="profile-state">
-            ${renderStatusPill(row.statusKey)}
-            <span>${escapeHtml(t(row.diagnosticsKey || "ui.status.unverified"))}</span>
-            <span>${escapeHtml(row.updatedAt || t("ui.app.noSelection"))}</span>
+            <div class="profile-state-item">
+              <span>${escapeHtml(t("ui.profile.column.status"))}</span>
+              ${renderStatusPill(row.statusKey)}
+            </div>
+            <div class="profile-state-item">
+              <span>${escapeHtml(t("ui.profile.column.diagnostics"))}</span>
+              <strong>${escapeHtml(t(row.diagnosticsKey || "ui.status.unverified"))}</strong>
+            </div>
+            <div class="profile-state-item">
+              <span>${escapeHtml(t("ui.profile.column.updated"))}</span>
+              <strong>${escapeHtml(row.updatedAt || t("ui.app.noSelection"))}</strong>
+            </div>
           </div>
           <div class="profile-actions">
             ${renderProfileAction(runtimeAction, row, runtimeAction === "profile.stop" ? "danger" : "primary")}
@@ -1084,6 +1099,7 @@
     return `
       <div class="logs-grid">
         <section class="panel">
+          ${renderEvidenceSummary(rows, filteredRows)}
           <div class="table-toolbar">
             <div>
               <h3>${escapeHtml(t(view.titleKey))}</h3>
@@ -1115,18 +1131,42 @@
           ${renderActionFeedback("diagnostics", "workflow")}
         </section>
         <section class="panel">
-          <h3>Evidence Detail</h3>
+          <h3>${escapeHtml(t("ui.diagnostics.evidenceDetail"))}</h3>
           ${selected ? `
             <div class="side-item"><div><div class="cell-title">${escapeHtml(selected.name)}</div><div class="cell-sub">${escapeHtml(selected.id)}</div></div>${renderStatusPill(selected.statusKey)}</div>
             ${renderActionFeedback("diagnostics", selected.id)}
-            <dl class="meta-list">
-              <div><dt>Planned</dt><dd>Profile configuration projection</dd></div>
-              <div><dt>Carrier</dt><dd>Carrier evidence remains separate from final acceptance</dd></div>
-              <div><dt>Observed</dt><dd>${escapeHtml(selected.detailText || t(selected.detailKey))}</dd></div>
-            </dl>
+            <div class="evidence-stack" data-evidence-stack>
+              ${renderEvidenceCard("ui.diagnostics.planned", "ui.diagnostics.plannedHelp", "planned")}
+              ${renderEvidenceCard("ui.diagnostics.carrier", "ui.diagnostics.carrierHelp", "carrier")}
+              ${renderEvidenceCard("ui.diagnostics.observed", selected.detailText || t(selected.detailKey), "observed")}
+            </div>
           ` : `<p class="empty">${escapeHtml(t("ui.app.noSelection"))}</p>`}
           ${renderDiagnosticsComparePanel()}
         </section>
+      </div>
+    `;
+  }
+
+  function renderEvidenceSummary(rows, filteredRows) {
+    const ready = rows.filter((row) => row.statusKey === "ui.status.ready").length;
+    const partial = rows.filter((row) => row.statusKey === "ui.status.partial").length;
+    const unverified = rows.filter((row) => row.statusKey === "ui.status.unverified").length;
+    return `
+      <div class="evidence-summary" data-evidence-summary>
+        <div><span>${escapeHtml(t("ui.status.ready"))}</span><strong>${ready}</strong></div>
+        <div><span>${escapeHtml(t("ui.status.partial"))}</span><strong>${partial}</strong></div>
+        <div><span>${escapeHtml(t("ui.status.unverified"))}</span><strong>${unverified}</strong></div>
+        <div><span>${escapeHtml(t("ui.diagnostics.filtered"))}</span><strong>${filteredRows.length}</strong></div>
+      </div>
+    `;
+  }
+
+  function renderEvidenceCard(titleKey, body, tone) {
+    const bodyText = String(body || "");
+    return `
+      <div class="evidence-card" data-evidence-tone="${escapeHtml(tone)}">
+        <span>${escapeHtml(t(titleKey))}</span>
+        <strong>${escapeHtml(bodyText.startsWith("ui.") ? t(bodyText) : bodyText)}</strong>
       </div>
     `;
   }

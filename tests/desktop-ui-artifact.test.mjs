@@ -339,6 +339,13 @@ test("desktop design rework exposes hierarchy, progressive disclosure, and local
     "setActionFeedback",
     "data-action-feedback",
     "renderCookieStep",
+    "data-ops-header",
+    "data-ops-meta",
+    "profile-state-item",
+    "renderEvidenceSummary",
+    "renderEvidenceCard",
+    "data-evidence-summary",
+    "data-evidence-stack",
     "ui.cookie.step.profile",
     "ui.cookie.step.snapshot",
     "ui.cookie.step.edit",
@@ -356,7 +363,13 @@ test("desktop design rework exposes hierarchy, progressive disclosure, and local
     "ui.cookie.runtimeTitle",
     "ui.fingerprint.commonFields",
     "ui.fingerprint.advancedFields",
-    "ui.diagnostics.generated"
+    "ui.diagnostics.generated",
+    "ui.diagnostics.evidenceDetail",
+    "ui.diagnostics.planned",
+    "ui.diagnostics.carrier",
+    "ui.diagnostics.observed",
+    "ui.profile.opsReady",
+    "ui.profile.opsAttention"
   ]) {
     assert.equal(appSource.includes(requiredTerm) || localesSource.includes(requiredTerm), true, `Desktop UI design rework must include ${requiredTerm}`);
   }
@@ -367,6 +380,10 @@ test("desktop design rework exposes hierarchy, progressive disclosure, and local
     ".cookie-current-pill",
     ".cookie-group",
     ".cookie-runtime",
+    ".ops-meta",
+    ".profile-state-item",
+    ".evidence-summary",
+    ".evidence-card",
     ".fingerprint-guidance",
     ".advanced-surface",
     ".action-feedback"

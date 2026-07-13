@@ -78,7 +78,9 @@ for (const [name, textLength] of Object.entries(result.textLengths ?? {})) {
 }
 
 if (result.profileDrawerOpen !== true) failures.push("profile create drawer did not open");
+if (result.operationsHeaderVisible !== true) failures.push("operations header metadata did not render");
 if (result.diagnosticsVisible !== true) failures.push("diagnostics workspace did not render");
+if (result.diagnosticsEvidenceSummaryVisible !== true) failures.push("diagnostics evidence summary did not render");
 if (result.storageVisible !== true) failures.push("browser storage workspace did not render");
 if (result.fingerprintDrawerOpen !== true) failures.push("fingerprint editor drawer did not open");
 
@@ -243,6 +245,7 @@ async function bootstrap() {
     const textLengths = {};
     await capture(window, "profiles.png");
     textLengths.profiles = await visibleTextLength(window);
+    const operationsHeaderVisible = await exists(window, '[data-ops-header] [data-ops-meta]');
 
     await click(window, '[data-action="profile.create"]');
     await delay(300);
@@ -269,6 +272,7 @@ async function bootstrap() {
     await delay(200);
     await capture(window, "diagnostics.png");
     textLengths.diagnostics = await visibleTextLength(window);
+    const diagnosticsEvidenceSummaryVisible = await exists(window, '[data-evidence-summary]') && await exists(window, '[data-evidence-stack] .evidence-card');
 
     await click(window, '[data-view-target="browserStorage"]');
     await delay(500);
@@ -286,8 +290,10 @@ async function bootstrap() {
 
     await writeFile(process.env.MASKPILOT_UI_VISUAL_RESULT, JSON.stringify({
       profileDrawerOpen,
+      operationsHeaderVisible,
       proxiesVisible,
       diagnosticsVisible,
+      diagnosticsEvidenceSummaryVisible,
       storageVisible,
       fingerprintDrawerOpen,
       textLengths

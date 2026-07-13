@@ -52,6 +52,8 @@ expect(result.runningStopExists === true, "running profile must render Stop");
 expect(result.stoppedStartExists === true, "stopped profile must render Start");
 expect(result.stoppedStopExists === false, "stopped profile must not render Stop");
 expect(result.profileCardsAvoidHorizontalScroll === true, "profiles primary workflow must not require horizontal scroll in a non-maximized window");
+expect(result.operationsHeaderVisible === true, "workspace must expose compact operations header metadata");
+expect(result.profileStateItemsVisible === true, "profile cards must expose labeled runtime, diagnostics, and updated fields");
 expect(result.profileVerticalScrollPreservedDuringRefresh === true, "profiles vertical scroll must stay stable during silent polling refresh");
 expect(result.proxiesListHasHorizontalScroll === true, "proxies list must expose horizontal scroll in a non-maximized window");
 expect(result.profileCardsExposeBoundResources === true, "profile cards must expose bound resources inside the row");
@@ -129,6 +131,7 @@ expect(result.diagnosticsFilterWorked === true, "diagnostics filter must narrow 
 expect(result.diagnosticsFilterStableDuringRefresh === true, "diagnostics filter select must not close from silent refresh while focused");
 expect(result.diagnosticsCompareWorked === true, "diagnostics Compare must show selected evidence side by side");
 expect(result.diagnosticsExportWorked === true, "diagnostics Export must generate a UI-side diagnostics payload and status");
+expect(result.diagnosticsEvidenceSummaryVisible === true, "diagnostics must expose scan-friendly evidence summary and detail cards");
 expect(result.launchAuditSeparated === true, "Launch Logs and Audit must render distinct evidence surfaces");
 expect(result.proxyLayoutImproved === true, "Proxies must show proxy-specific endpoint, usage, and Last check columns");
 expect(result.proxyDirectNotReady === true, "Direct proxy rows must not display as healthy Ready proxy checks");
@@ -511,6 +514,9 @@ async function bootstrap() {
         const stoppedStartExists = Boolean(query('[data-inline-row="profile-2"][data-inline-action="profile.start"]'));
         const stoppedStopExists = Boolean(query('[data-inline-row="profile-2"][data-inline-action="profile.stop"]'));
         const profileCardsAvoidHorizontalScroll = Boolean(query('[data-view="profiles"] [data-profile-card]')) && !hasUsableHorizontalScroll('[data-view="profiles"] .profile-list') && !hasUsableHorizontalScroll('[data-view="profiles"] .table-scroll');
+        const operationsHeaderVisible = Boolean(query('[data-ops-header] [data-ops-meta]')) && (query('[data-ops-header]')?.textContent || "").includes("Records");
+        const profileStateItemsVisible = Array.from(document.querySelectorAll('[data-view="profiles"] [data-profile-card]'))
+          .every((card) => card.querySelectorAll('.profile-state-item').length === 3);
         const profileCardsExposeBoundResources = Array.from(document.querySelectorAll('[data-view="profiles"] [data-profile-card]'))
           .every((card) => card.querySelectorAll('.profile-resource-card').length >= 5);
         const profilesView = query('[data-view="profiles"].active');
@@ -802,6 +808,7 @@ async function bootstrap() {
         await click('[data-action="diagnostics.export"]');
         await delay(150);
         const diagnosticsExportWorked = Boolean(query('[data-diagnostics-exported]')?.textContent.includes("Diagnostics exported"));
+        const diagnosticsEvidenceSummaryVisible = Boolean(query('[data-evidence-summary]')) && document.querySelectorAll('[data-evidence-stack] .evidence-card').length >= 3;
         await click('[data-view-target="logs"]');
         await delay(150);
         const launchText = query('[data-view="logs"]')?.textContent || '';
@@ -816,6 +823,8 @@ async function bootstrap() {
           stoppedStartExists,
           stoppedStopExists,
           profileCardsAvoidHorizontalScroll,
+          operationsHeaderVisible,
+          profileStateItemsVisible,
           profileVerticalScrollPreservedDuringRefresh,
           proxiesListHasHorizontalScroll,
           profileCardsExposeBoundResources,
@@ -875,6 +884,7 @@ async function bootstrap() {
           diagnosticsFilterStableDuringRefresh,
           diagnosticsCompareWorked,
           diagnosticsExportWorked,
+          diagnosticsEvidenceSummaryVisible,
           launchAuditSeparated,
           proxyLayoutImproved,
           proxyDirectNotReady,
