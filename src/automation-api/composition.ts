@@ -800,7 +800,7 @@ function normalizeFingerprintCreate(input: unknown) {
     : input;
   const body = record && typeof record === "object" ? record as Record<string, unknown> : {};
   return {
-    id: body.id === undefined ? `fingerprint-${Date.now()}` : String(body.id),
+    id: body.id === undefined ? `fingerprint-${randomUUID()}` : String(body.id),
     name: body.name === undefined ? "New Fingerprint" : String(body.name),
     schema: body.schema && typeof body.schema === "object" ? body.schema as Parameters<typeof createFingerprintRecord>[1]["schema"] : undefined,
     templateId: body.templateId === undefined ? undefined : String(body.templateId),

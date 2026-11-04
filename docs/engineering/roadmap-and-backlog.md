@@ -83,6 +83,99 @@ Related Commits:
 
 ## Current Tasks
 
+### MP-085 Preserve independently created resources with generated IDs
+
+Status: Done
+
+Primary Module: Automation API
+
+Affected Modules:
+
+- Automation API
+- Fingerprint Core
+- Proxy Core
+- Browser Storage
+- Persistence Infrastructure
+
+Source:
+
+- Continued authorized defect verification after MP-077; actual public Local API concurrent requests reproduce generated-ID collisions.
+
+Goal:
+
+Preserve distinct resource creations when callers omit IDs, without changing explicit identifiers, schema validation, ownership or persisted data layout. This task targets the Local API resource creation path, not formal Desktop controls or native fingerprint behavior.
+
+Task Classification: file changes yes; semantic impact yes; track required yes; reason: reproduced API creation failures and silent record replacement change persisted product output.
+
+Acceptance:
+
+- MP-085/A1: Concurrent ID-omitting Fingerprint, Proxy and Cookie snapshot HTTP creates each produce a distinct successful persisted resource.
+- MP-085/A2: Explicit identifiers and same-owner snapshot updates retain existing semantics; invalid and unauthorized requests remain rejected without replacing accepted resources.
+- MP-085/A3: Independent Local API restart retains exact generated resource IDs and contents, with unchanged module validation ownership and record layout.
+
+Validation Matrix:
+
+- MP-085/A1: expected path: concurrent public creates without IDs return distinct IDs and retain every resource; negative and invalid inputs: malformed resource data is rejected; boundary cases: same-millisecond requests and independent API processes sharing a store; unavailable dependencies: none for local metadata HTTP; state transitions: absent -> individually created -> individually readable; rollback or cancellation: test roots are isolated and removed after sidecars stop; error reporting: existing structured API errors remain; observability: response IDs, status and stored lists/counts; real product-path effects: actual HTTP sidecar resource creation, not browser execution or formal Desktop input; module-specific requirements: Automation API route coverage and permission rejection, Fingerprint Core schema/defaults unchanged, Proxy Core proxy schema validation retained, Browser Storage metadata persistence and isolation with invalid input handling and sensitive-value redaction unchanged, import/export/clear native paths are unaffected by the three metadata fallbacks and unavailable dependency feedback remains module-owned.
+- MP-085/A2: expected path: explicit IDs pass through and same-owner snapshot save updates that entity; negative and invalid inputs: unauthorized or invalid create fails without accepted-record changes; boundary cases: UUID defaults apply only when ID is omitted, preserving explicit strings and existing validation; unavailable dependencies: local metadata sidecars and file-store root are available; state transitions: create -> update or reject; rollback or cancellation: no successful overwrite by unrelated generated resource; error reporting: existing HTTP status/error contracts; observability: exact explicit IDs and before/after lists; real product-path effects: actual metadata API requests; module-specific requirements: Fingerprint/Proxy/Browser Storage validation remains module-owned, no generic Persistence policy.
+- MP-085/A3: expected path: stop/restart separate API process on same root and compare generated IDs and resource contents; negative and invalid inputs: no reseeding overwrite; boundary cases: IDs remain opaque and existing dataset records remain readable; unavailable dependencies: none for API metadata, native browser is not affected; state transitions: stored -> process restart -> same records; rollback or cancellation: no migration or user data rewrite; error reporting: persistence failures continue to surface; observability: exact API list comparisons and source diff/typecheck; real product-path effects: public metadata persistence across process lifetime; module-specific requirements: Persistence Infrastructure read/write data integrity under concurrent writes, no migration, existing corruption handling and rollback regression retained, unchanged dataset/schema and module boundaries require actual API restart evidence.
+
+Discoveries:
+
+- MP-085/D1: Actual Local API probe runtime/generated-id-probe.log: 60 concurrent Fingerprint creates without IDs returned 27 HTTP 201 and 33 HTTP 400; 60 Proxy creates all returned 201 but only 23 unique IDs/resources remained; 60 snapshot saves all returned 200 but only 10 unique IDs/resources remained. Default IDs use Date.now in API normalization; explicit IDs were not involved. These are real metadata HTTP observations, with no native Cookie or formal Desktop claim.
+
+Iterations:
+
+- MP-085/I1: Planner by current agent: latest user goal remains continued evidence-based fixes, rigorous tests, synchronized documentation and authorized commits. Workspace is clean except untouched .idea-to-code; previous snapshot Progress commit is 80da3ed. Read affected normalization/service/repository code, current tests and governance. Scope classification: new bounded tracked defect after MP-077, not an expansion into UI/native behavior. Replace only three ID-omission fallbacks with the existing Node crypto UUID primitive; preserve resource prefixes and explicit identifiers, avoid counters/shared mutable generators or new dependencies. The existing composition already imports randomUUID. Add actual independent-sidecar concurrent HTTP creation, invalid/auth/explicit-ID checks and exact restart persistence assertions. Required validation types: real product-path metadata HTTP plus source/typecheck/regression; no mock or native launch is needed to prove this metadata-only change. Sequential Implementer, Validator, Reviewer and Closer gates are required before closeout.
+
+- MP-085/I2: Implementer by current agent: replaced exactly three ID-omission fallbacks with node:crypto randomUUID, reusing the existing composition import and adding the existing built-in import to the HTTP entry point. Resource prefixes and explicitly supplied IDs remain unchanged. Added an actual two-sidecar HTTP case with 180 concurrent generated creates across three resource types, explicit identifiers, same-owner snapshot updates, invalid/unauthorized requests and exact persisted-content comparison after an independent restart. Focused metadata product-path test passes; final repository validation and independent diff review remain required. No schema, module ownership, fingerprint scheme, native patch or Desktop UI code changed.
+
+- MP-085/I3: Validator by current agent: real product-path focused HTTP test passes with two independent sidecars, 180 distinct generated resources, exact explicit IDs, same-owner snapshot creation-time retention, three invalid requests and three unauthorized requests rejected, and exact resource contents retained after independent process restart (`runtime/mp-085-api-focused.log`). Final npm test passes all 254 cases with zero failures/skips, including typecheck, the new actual metadata case and prior snapshot/persistence/authorization cases (runtime/mp-085-repository.log). No native fingerprint execution or formal Desktop input is inferred from these results. The initial 60-request probe remains the actual pre-fix counterexample.
+
+- MP-085/I4: Reviewer by current agent: reviewed the three fallback substitutions, crypto imports, entire added real-API case and passing test output. Defaults remain in existing API normalization, resource prefixes and explicit-ID branches stay unchanged, and no counters, dependencies, schema migrations or generic storage business rules were added. Actual pre-fix collisions establish a concrete defect; normal-clock concurrent sidecars and exact restarted records prove corrected public behavior. Invalid/auth cases and the existing snapshot-owner regression retain negative-path coverage. UUID uniqueness is probabilistic, not a universal proof; historical overwritten records are not recoverable. No native/runtime/UI acceptance is required for these metadata-only changes, and none is claimed. No missing A1-A3 coverage or boundary blocker found.
+
+- MP-085/I6: Validation return by current agent: the Done ledger check rejected acceptance punctuation (Passed comma versus required Passed period); subsequent checks required an explicit residual-risk description and exact empty unverified marker; corrected record formats only, with no product change or new behavior claim. Further record checks required explicit Local API observation provenance and module checklist text; reconciled those fields with existing actual HTTP and repository results without adding acceptance claims. Required final Done check is rerun before commit.
+
+- MP-085/I5: Closer by current agent: reconciled Planner I1, Implementer I2, Validator I3 and Reviewer I4 with current mapped A1-A3 results. All bounded metadata criteria have actual API evidence, including independent processes, rejected inputs, state updates and persistence; full 254-case/typecheck regression and focused governance checks pass. No accepted item is incomplete or unverified. Mark MP-085 Done with commit intent closeout. MP-076/MP-077/MP-078/MP-081 and the overall autonomous goal remain open for their separate requirements. No formal Desktop or whole-fingerprint completion is represented.
+
+Role Gates:
+
+- Planner: Current agent MP-085/I1 records goal, scope, MP-085/A1 through MP-085/A3, classification, boundaries and planned real product-path metadata validation before edits.
+- Implementer: Current agent MP-085/I2 changed three API default-ID fallbacks and added the actual two-sidecar metadata test without changing core schema or storage layout.
+- Validator: Current agent MP-085/I3 maps real product-path Local API HTTP evidence to MP-085/A1 through MP-085/A3 and supporting source-only/typecheck regression to the unchanged validation boundaries; 254 cases pass.
+- Reviewer: Current agent MP-085/I4 reviewed diff scope, module boundary, collision risk, validation coverage and explicit-ID preservation for MP-085/A1 through MP-085/A3.
+- Closer: Current agent MP-085/I5 reconciled Planner, Implementer, Validator and Reviewer evidence for bounded MP-085/A1 through MP-085/A3 metadata closeout.
+
+Risks:
+
+- MP-085/R1: Random UUID identifiers have probabilistic uniqueness; no claim of mathematical impossibility of collision is made. Existing resource validation remains responsible for explicit ID conflicts.
+
+Residual Risks:
+
+- MP-085/RR1: Historical-data limitation: records overwritten before this correction cannot be reconstructed because their earlier values are absent.
+
+Validation:
+
+- MP-085/A1: Passed. Real product-path Local API HTTP output exposes sidecar metadata field id is unique for all 180 generated Fingerprint, Proxy and snapshot creations through two independent sidecars, with 60 retained resources per kind in `runtime/mp-085-api-focused.log`. Initial D1 retains the pre-fix counterexample.
+- MP-085/A2: Passed. Real product-path Local API HTTP output exposes sidecar metadata field id retains each explicit value and snapshot createdAt survives same-owner update; invalid requests return 400 and unauthorized requests return 401 without changing accepted lists (`runtime/mp-085-api-focused.log`).
+- MP-085/A3: Passed. Real product-path Local API HTTP output exposes sidecar metadata field id and complete resource contents match before and after independent process restart in `runtime/mp-085-api-focused.log`; supporting source-only/typecheck review confirms unchanged schema/layout and module-owned validation.
+
+Unverified Items:
+
+- none
+
+Follow-up Tasks:
+
+- none outside this bounded metadata defect.
+
+Related Architecture Docs:
+
+- docs/engineering/02-module-boundaries.md
+- docs/engineering/04-testing-and-acceptance.md
+
+Related Commits:
+
+- `fix(api): generate collision-resistant resource IDs MP-085` (type: closeout)
+
 ### MP-084 Preserve Profile directory ownership across filesystem aliases
 
 Status: Done

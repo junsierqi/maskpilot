@@ -1,6 +1,6 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { Socket } from "node:net";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -97,7 +97,7 @@ const service = createLocalAutomationService({
   },
   proxyPort: {
     list: () => app.proxies.list(),
-    create: (input) => app.proxies.create(normalizeProxyInput(input, `proxy-${Date.now()}`)),
+    create: (input) => app.proxies.create(normalizeProxyInput(input, `proxy-${randomUUID()}`)),
     update: (proxyId, input) => app.proxies.update(proxyId, normalizeProxyUpdate(input)),
     delete: async (proxyId) => {
       await app.proxies.delete(proxyId);
@@ -125,7 +125,7 @@ const service = createLocalAutomationService({
       const body = bodyRecord(input);
       const snapshotBody = body.snapshot && typeof body.snapshot === "object" ? body.snapshot as Record<string, unknown> : body;
       return app.browserStorage.saveSnapshot(createCookieSnapshot({
-        id: snapshotBody.id === undefined ? `${reference.profileId}-snapshot-${Date.now()}` : String(snapshotBody.id),
+        id: snapshotBody.id === undefined ? `${reference.profileId}-snapshot-${randomUUID()}` : String(snapshotBody.id),
         browserStorageId: reference.id,
         profileId: reference.profileId,
         name: snapshotBody.name === undefined ? "Profile Cookie Snapshot" : String(snapshotBody.name),

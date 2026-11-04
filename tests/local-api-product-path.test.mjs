@@ -13,6 +13,78 @@ async function temporaryAppData(prefix) {
   return root;
 }
 
+test("real API generated resource IDs remain distinct across concurrent sidecars and restart", async () => {
+  const root = await temporaryAppData("maskpilot-api-generated-ids-");
+  let first, second;
+  try {
+    first = await startLocalApi(root);
+    second = await startLocalApi(root);
+    const cases = [
+      { path: "/v1/fingerprints", key: "fingerprint", list: response => response.body.fingerprints,
+        body: name => ({ fingerprint: { name } }), invalid: { fingerprint: { name: "" } } },
+      { path: "/v1/proxies", key: "proxy", list: response => response.body.proxies,
+        body: name => ({ proxy: { name, type: "direct" } }), invalid: { proxy: { type: "http", host: "" } } },
+      { path: "/v1/browser-storage/browser-storage-1/snapshots", key: "snapshot",
+        read: "/v1/browser-storage/browser-storage-1", list: response => response.body.browserStorage.snapshots,
+        body: name => ({ snapshot: { name, cookies: [] } }), invalid: { snapshot: { cookies: null } } }
+    ];
+    const expected = [];
+    for (const item of cases) {
+      const responses = await Promise.all(Array.from({ length: 60 }, (_, index) =>
+        (index % 2 ? first : second).request(item.path, { method: "POST", body: item.body(`Generated ${item.key} ${index}`) })));
+      const rows = responses.map(response => {
+        assert.equal(response.status, item.key === "snapshot" ? 200 : 201, JSON.stringify(response.body));
+        assert.ok(response.headers.get("x-maskpilot-request-id"));
+        return response.body[item.key];
+      });
+      const ids = new Set(rows.map(row => row.id));
+      assert.equal(ids.size, 60, item.key);
+      const explicitId = `explicit-${item.key}`;
+      const explicitBody = item.body("Explicit resource");
+      explicitBody[item.key].id = explicitId;
+      const explicit = await first.request(item.path, { method: "POST", body: explicitBody });
+      assert.equal(explicit.status, item.key === "snapshot" ? 200 : 201);
+      assert.equal(explicit.body[item.key].id, explicitId);
+      ids.add(explicitId);
+      if (item.key === "snapshot") {
+        explicitBody.snapshot.name = "Updated explicit snapshot";
+        const updated = await second.request(item.path, { method: "POST", body: explicitBody });
+        assert.equal(updated.status, 200);
+        assert.equal(updated.body.snapshot.id, explicitId);
+        assert.equal(updated.body.snapshot.name, explicitBody.snapshot.name);
+        assert.equal(updated.body.snapshot.createdAt, explicit.body.snapshot.createdAt);
+      }
+      const read = async () => {
+        const response = await first.request(item.read ?? item.path);
+        assert.equal(response.status, 200);
+        return item.list(response).filter(row => ids.has(row.id)).sort((a, b) => a.id.localeCompare(b.id));
+      };
+      const before = await read();
+      assert.equal(before.length, 61);
+      for (const row of rows) assert.equal(before.find(value => value.id === row.id)?.name, row.name);
+      assert.equal((await first.request(item.path, { method: "POST", token: null, body: item.body("Denied") })).status, 401);
+      assert.equal((await second.request(item.path, { method: "POST", body: item.invalid })).status, 400);
+      assert.deepEqual(await read(), before);
+      expected.push({ item, ids, rows: before });
+    }
+    await second.stop(); second = undefined;
+    await first.stop(); first = await startLocalApi(root);
+    for (const { item, ids, rows } of expected) {
+      const response = await first.request(item.read ?? item.path);
+      assert.equal(response.status, 200);
+      const actual = item.list(response).filter(row => ids.has(row.id)).sort((a, b) => a.id.localeCompare(b.id));
+      assert.deepEqual(actual, rows, item.key);
+      assert.equal(item.list(response).filter(row => row.name.startsWith(`Generated ${item.key} `)).length, 60);
+    }
+    console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API metadata", independentSidecars: 2,
+      generatedCreates: 180, generatedIdsUnique: true, explicitIdsPreserved: true, invalidAndUnauthorizedRejected: true,
+      exactContentsSurviveRestart: true, nativeFingerprintBehaviorProven: false }));
+  } finally {
+    await Promise.allSettled([first?.stop(), second?.stop()]);
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
 test("real Local API projection reads use the same token boundary as management routes", async () => {
   const root = await temporaryAppData("maskpilot-api-authorization-");
   let api;
