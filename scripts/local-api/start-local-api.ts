@@ -158,13 +158,13 @@ const service = createLocalAutomationService({
       const profiles = await app.listProfiles();
       return profiles.find((profile) => profile.id === profileId)?.status ?? "unverified";
     },
-    control: async (profileId, input) => ({ profileId, status: "unavailable", input })
+    control: (profileId, input, context) => app.controlBrowserForProfile(profileId, input, context?.requestId)
   },
   operationalEvidencePort: {
     listAllLaunchLogs: async () => app.operations.profile.filter((operation) => operation.kind !== "create").map(toLaunchLogProjection),
-    listAllAuditEvents: async () => app.operations.profile.map(toAuditEventProjection),
+    listAllAuditEvents: async () => [...app.operations.profile.map(toAuditEventProjection), ...await app.browserControlAuditEvents()],
     listLaunchLogs: async (profileId) => app.operations.profile.filter((operation) => operation.profileId === profileId && operation.kind !== "create").map(toLaunchLogProjection),
-    listAuditEvents: async (profileId) => app.operations.profile.filter((operation) => operation.profileId === profileId).map(toAuditEventProjection)
+    listAuditEvents: async (profileId) => [...app.operations.profile.filter((operation) => operation.profileId === profileId).map(toAuditEventProjection), ...await app.browserControlAuditEvents(profileId)]
   },
   tokenScopes: {
     [token]: allScopes

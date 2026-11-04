@@ -69,7 +69,7 @@ const runtimePort: AutomationRuntimePort = {
     return { profileId, status: "running" };
   },
   async control(profileId, input) {
-    return { profileId, input };
+    return { action: "pageState", status: "completed", data: { pageState: { url: "https://example.test/", title: "Fixture", readyState: "complete" } } };
   }
 };
 

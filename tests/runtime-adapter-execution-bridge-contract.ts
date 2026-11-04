@@ -1,4 +1,4 @@
-import { createExecutionPlan } from "../src/browser-bridge/index.js";
+import { createBrowserControlExecutionPlan, createExecutionPlan, type BrowserBridgeInput } from "../src/browser-bridge/index.js";
 import { createCarrierExecutorRegistry, createCarrierResult } from "../src/browser-carriers/index.js";
 import { createFingerprint } from "../src/fingerprint-core/index.js";
 import {
@@ -17,7 +17,7 @@ import {
 
 const now = new Date("2026-01-01T00:00:00.000Z");
 const fingerprint = createFingerprint({ id: "fingerprint-1", name: "Desktop", now });
-const plan = createExecutionPlan({
+const configuration = {
   profileId: "profile-1",
   fingerprint: {
     id: fingerprint.id,
@@ -30,7 +30,8 @@ const plan = createExecutionPlan({
     headless: false
   },
   requestedAt: now
-});
+} satisfies BrowserBridgeInput;
+const plan = createExecutionPlan(configuration);
 const events: RuntimeEvent[] = [];
 
 const adapter: RuntimeAdapter = {
@@ -64,11 +65,10 @@ const control: RuntimeControlPort = {
   async execute(session, request) {
     return {
       sessionId: session.id,
-      profileId: request.profileId,
-      action: request.action,
+      profileId: request.plan.profileId,
+      action: request.plan.control.action.action,
       status: "completed",
       data: {
-        typedText: request.value,
         page: "ready"
       },
       redactedFields: []
@@ -108,11 +108,10 @@ launched satisfies RuntimeLaunchResult;
 await sessions.save(markRuntimeSessionRunning(launched.session, now));
 
 const controlResult = await bridge.control({
-  sessionId: launched.session.id,
-  profileId: plan.profileId,
-  action: "type",
-  value: "secret",
-  requestedAt: now
+  plan: createBrowserControlExecutionPlan({
+    configuration, actionId: "control-1", sessionId: launched.session.id, launchPlanId: plan.id,
+    intent: { profileId: plan.profileId, action: { action: "type", selector: "input", text: "secret" }, requestedAt: now }
+  })
 });
 
 controlResult satisfies RuntimeControlResult;

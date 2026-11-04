@@ -366,6 +366,29 @@ Network, TLS, DNS, QUIC, and WebRTC claims require endpoint-backed diagnostics b
 - Desktop UI and Automation API must request profile actions, not direct carrier actions.
 - Diagnostics Center records which carrier produced or attempted each observable value.
 
+## Bounded Browser Control Execution
+
+Profile Core owns typed browser action intent and input validation. Browser Bridge produces a distinct BrowserControlExecutionPlan for each action, bound to the active session and its launch plan, and validates the current CDP carrier policy. Action requirements contain the action name only; private text and expressions stay in the in-memory command payload. Runtime actions do not reapply a changed fingerprint configuration to an already launched browser.
+
+Runtime Adapter executes the nine named Browser Control actions against its own active process and checks session/Profile/launch-plan ownership before and after execution. It selects the first eligible HTTP, HTTPS or about:blank page; page inventory lists eligible pages. Public responses contain the declared action data at the response root. Runtime endpoints, download directories and internal execution artifacts are not public control inputs or response metadata.
+
+| Action | Native execution and bounds |
+| --- | --- |
+| listPages | Owned bounded page inventory, at most 100 eligible pages |
+| pageState | Native DOM URL, title and ready state in the utility world |
+| screenshot | PNG/base64, viewport or full-page, at most 4 Mi CSS pixels and 3 MiB encoded characters |
+| navigate | HTTP/HTTPS without embedded credentials, at most 8192 URL characters; committed loader/readiness or explicit failure |
+| waitForSelector | At most 2048 selector characters and 30000 ms requested wait; found=false after the bounded wait |
+| click/type | Native hit-tested pointer input and text insertion; disabled, covered and non-editable targets reject; text at most 65536 characters |
+| evaluateJson | Bounded native/DOM data-query syntax, at most 8192 expression characters, 256 syntax nodes, 32 levels and 16384 serialized result bytes |
+| listDownloads | At most 1000 completed regular files with name/size only; no directory or arbitrary path input |
+
+User queries are parsed before execution. The supported subset includes JSON values, native/DOM property reads, static property access, arithmetic/conditions and selected native read methods. Functions, callbacks, iterable conversion, loops, constructors, assignments, reflective/event-handler access and dynamic call aliases are excluded. For collections, read native properties such as `document.querySelectorAll('a').length`; `Array.from` is unsupported. Eligible syntax must also pass native side-effect rejection; a nominally read-only native call can still be rejected conservatively. Queries and locator helpers use a named isolated utility world without universal access, so page-defined globals, getters and overwritten query methods do not enter that world. The current owned Chromium build did not reliably interrupt an unbounded function under that native check; the timeout flag is supplementary and cannot establish safety or acceptance. Unbounded function syntax is rejected before dispatch, and the accepted subset and world isolation require actual runtime verification.
+
+Runtime Adapter retains one bounded browser-domain control connection per runtime session because Chromium resets download overrides when that connection detaches. Controlled navigation/input configures the per-Profile download directory derived from Runtime Settings; ordinary page, Cookie and diagnostic connections remain scoped. Stop and native process exit release retained connections and pending commands. Download inventory omits temporary files and links.
+
+Diagnostics Center records sanitized started/completed/failed action audit in the existing auditEvents dataset. Completed records include validated session, launch-plan, action-plan and actual carrier-status evidence, separately from private result data. Failure before execution has no applied evidence. These operational records do not replace fingerprint diagnostic reports or upgrade fingerprint acceptance. POST replay is isolated by authenticated token, method and resource path, with one in-flight execution for an identical key/body; conflicting bodies reject. Replay is process-local, and uncertain external page effects cannot be rolled back by the API.
+
 ## Default Browser Carriers Registry
 
 The default Browser Carriers registry is an execution baseline, not a planning layer.
@@ -374,7 +397,7 @@ It must register every planned carrier category so Runtime Adapter and Diagnosti
 
 - Hook and inject requirements use the runtime script carrier baseline.
 - Patch requirements supported by native configuration report prepared; other patch requirements remain unsupported until their version-scoped implementation exists.
-- CDP requirements are unsupported until Runtime Adapter provides the bounded CDP integration path.
+- Bounded Browser Control CDP action plans execute through Runtime Adapter with actual action evidence. The default fingerprint registry has no generic CDP executor; other CDP requirements remain unsupported instead of reusing this action path for fingerprint enforcement.
 - Args requirements report prepared because Runtime Adapter prepares launch arguments from the plan; that is not browser-observable application evidence.
 - Proxy requirements report prepared from the Browser Bridge `network.proxy` requirement. Direct configuration maps to the existing none mode without a proxy-server argument. Endpoint reachability and observed exit-IP evidence remain Diagnostics Center evidence and are not proven by preparation status alone.
 - Config-only requirements are skipped because no direct browser carrier action is required.

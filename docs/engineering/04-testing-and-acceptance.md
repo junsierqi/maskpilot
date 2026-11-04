@@ -276,6 +276,7 @@ Validate:
 - Browser Control behavior.
 - Audit entries.
 - Permission and bounds.
+- Sequential and concurrent idempotency replay, conflicting bodies, token/resource isolation and per-request error/header identity.
 
 ### Diagnostics Center
 

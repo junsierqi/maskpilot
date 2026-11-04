@@ -28,22 +28,25 @@ test("runtime control requires active maskpilot sessions", () => {
   assert.equal(source.includes("Runtime control port is not configured."), true);
 });
 
-test("runtime adapter keeps control bounded and redacted", () => {
+test("runtime adapter keeps canonical control bounded and operational evidence redacted", () => {
+  const controlSource = readFileSync(join(process.cwd(), "src", "runtime-adapter", "browser-control.ts"), "utf8");
   const requiredTerms = [
+    "listPages",
+    "pageState",
     "navigate",
-    "reload",
+    "waitForSelector",
     "click",
     "type",
     "screenshot",
-    "page-state",
-    "downloads",
+    "evaluateJson",
+    "listDownloads",
     "typedText",
     "rawCdpPayload",
     "[REDACTED]"
   ];
 
   for (const requiredTerm of requiredTerms) {
-    assert.equal(source.includes(requiredTerm), true, `Runtime Adapter must include ${requiredTerm}`);
+    assert.equal((source + controlSource).includes(requiredTerm), true, `Runtime Adapter must include ${requiredTerm}`);
   }
 
   assert.equal(source.includes("exposeRawCdp"), false, "Runtime Adapter must not define raw CDP browser control");

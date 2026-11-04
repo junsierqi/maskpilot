@@ -1,5 +1,12 @@
 import type { RuntimeSession } from "./index.js";
 
+export class ChromiumCommandError extends Error {
+  constructor(readonly reason: "rejected" | "execution-terminated" | "context-unavailable") {
+    super(reason === "execution-terminated" ? "Product browser terminated the runtime evaluation." : "Product browser rejected the runtime command.");
+    this.name = "ChromiumCommandError";
+  }
+}
+
 export interface ChromiumPage {
   readonly id: string;
   readonly type: string;
@@ -11,6 +18,8 @@ export interface ChromiumPage {
 export interface ChromiumConnection {
   readonly send: <T = Record<string, unknown>>(method: string, params?: Record<string, unknown>) => Promise<T>;
   readonly evaluate: <T = unknown>(expression: string) => Promise<T>;
+  readonly close: () => void;
+  readonly isClosed: () => boolean;
 }
 
 function runtimeOrigin(session: RuntimeSession): URL {
@@ -55,12 +64,11 @@ export async function listChromiumPages(session: RuntimeSession): Promise<readon
   return targets.filter((target) => target?.type === "page" && typeof target.url === "string");
 }
 
-export async function withChromiumConnection<T>(
+export async function openChromiumConnection(
   session: RuntimeSession,
   target: "browser" | "page" | ChromiumPage,
-  run: (connection: ChromiumConnection) => Promise<T>,
   maxResponseBytes = 65536
-): Promise<T> {
+): Promise<ChromiumConnection> {
   const origin = runtimeOrigin(session);
   let endpointValue: unknown;
   if (target === "browser") {
@@ -88,6 +96,10 @@ export async function withChromiumConnection<T>(
     }
     pending.clear();
   };
+  const close = () => {
+    rejectPending("Product browser runtime connection was released.");
+    socket.close();
+  };
   socket.addEventListener("message", (event) => {
     try {
       const text = String(event.data);
@@ -97,7 +109,11 @@ export async function withChromiumConnection<T>(
       if (!request) return;
       clearTimeout(request.timeout);
       pending.delete(message.id);
-      if (message.error) request.reject(new Error("Product browser rejected the runtime command."));
+      if (message.error) {
+        const reason = message.error.message === "Execution was terminated" ? "execution-terminated"
+          : ["Cannot find context with specified id", "Execution context was destroyed.", "Cannot find default execution context"].includes(message.error.message) ? "context-unavailable" : "rejected";
+        request.reject(new ChromiumCommandError(reason));
+      }
       else request.complete(message.result);
     } catch {
       rejectPending("Product browser returned an invalid protocol response.");
@@ -114,14 +130,20 @@ export async function withChromiumConnection<T>(
       socket.addEventListener("close", () => { clearTimeout(timeout); reject(new Error("Product browser closed the runtime connection.")); }, { once: true });
     });
     const send: ChromiumConnection["send"] = (method, params = {}) => new Promise((complete, reject) => {
+      if (socket.readyState !== WebSocket.OPEN) {
+        reject(new Error("Product browser runtime connection is unavailable."));
+        return;
+      }
       const id = ++nextId;
       const timeout = setTimeout(() => { pending.delete(id); reject(new Error("Product browser runtime command timed out.")); }, 4000);
       pending.set(id, { complete: complete as (value: unknown) => void, reject, timeout });
       try { socket.send(JSON.stringify({ id, method, params })); }
       catch { rejectPending("Product browser runtime connection is unavailable."); }
     });
-    return await run({
+    return {
       send,
+      close,
+      isClosed: () => socket.readyState !== WebSocket.OPEN,
       async evaluate<TValue>(expression: string) {
         const result = await send<{ result?: { value?: TValue }; exceptionDetails?: unknown }>("Runtime.evaluate", {
           expression, awaitPromise: true, returnByValue: true, timeout: 2000
@@ -129,9 +151,20 @@ export async function withChromiumConnection<T>(
         if (result.exceptionDetails || !result.result) throw new Error("Product browser evaluation failed.");
         return result.result.value as TValue;
       }
-    });
-  } finally {
-    rejectPending("Product browser runtime connection was released.");
-    socket.close();
+    };
+  } catch (error) {
+    close();
+    throw error;
   }
+}
+
+export async function withChromiumConnection<T>(
+  session: RuntimeSession,
+  target: "browser" | "page" | ChromiumPage,
+  run: (connection: ChromiumConnection) => Promise<T>,
+  maxResponseBytes = 65536
+): Promise<T> {
+  const connection = await openChromiumConnection(session, target, maxResponseBytes);
+  try { return await run(connection); }
+  finally { connection.close(); }
 }

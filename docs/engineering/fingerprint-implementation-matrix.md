@@ -175,6 +175,7 @@ Acceptance rules:
 - Diagnostic-only and config-only requirements still need observed evidence or an explicit unverified reason before they are explainable.
 - Operational evidence can degrade acceptance but does not replace browser observations.
 - Profile Diagnose collects read-only current-page UA, platform, Client Hints, language, languages, timezone, CPU and memory through the active Runtime Adapter session. Diagnostics Center compares those actual values with the current Bridge plan and records session, runtime plan and collection time as provenance. Current-page observations do not establish request-header, iframe, worker, rendering, media, network or automation acceptance; these requirements retain explicit unavailable reasons until their own probes exist. Reports are sanitized before storage in the diagnosticReports dataset and remain available after a service restart.
+- Browser Control uses an isolated utility world for bounded native/DOM queries and locator helpers. Its API product test observes the configured native UA in that world; this does not establish all fingerprint fields or page-defined JavaScript state there. Runtime action plans bind to the original launch and do not reapply later fingerprint edits. Browser Control audit is operational evidence, not a substitute for Profile Diagnose or full context-propagation acceptance.
 
 ## Fingerprint Task Flow
 

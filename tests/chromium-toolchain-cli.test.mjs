@@ -64,6 +64,7 @@ test("patch apply stops before later patches when Git rejects input", { skip: pr
   await writeFile(join(source, "text.txt"), "after\n");
   await writeFile(join(patches, "two.patch"), git("diff", "--binary"));
   await writeFile(join(source, "text.txt"), "before\n");
+  git("update-index", "--refresh");
   await writeFile(join(patches, "one.patch"), "invalid patch\n");
   const index = await readFile(join(source, ".git", "index"));
   const result = run("apply-patches");

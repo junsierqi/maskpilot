@@ -1,4 +1,4 @@
-import { createProfile, type Profile } from "../profile-core/index.js";
+import { createProfile, parseProfileBrowserAction, ProfileBrowserActionError, PROFILE_BROWSER_ACTION_LIMITS, type Profile, type ProfileBrowserAction, type ProfileBrowserActionResult } from "../profile-core/index.js";
 
 export const automationApiModule = "Automation API";
 export const AUTOMATION_API_SCHEMA_VERSION = 1 as const;
@@ -45,16 +45,7 @@ export type LocalManagementResourceId =
   | "launchLogs"
   | "auditEvents";
 
-export type BrowserControlActionName =
-  | "listPages"
-  | "pageState"
-  | "screenshot"
-  | "navigate"
-  | "waitForSelector"
-  | "click"
-  | "type"
-  | "evaluateJson"
-  | "listDownloads";
+export type BrowserControlActionName = ProfileBrowserAction["action"];
 
 export interface JsonObjectSchema {
   readonly type: "object";
@@ -65,11 +56,16 @@ export interface JsonObjectSchema {
 
 export type JsonSchema =
   | JsonObjectSchema
+  | { readonly anyOf: readonly JsonSchema[]; readonly description?: string }
   | {
-      readonly type: "string" | "number" | "boolean" | "array";
+      readonly type: "string" | "number" | "integer" | "boolean" | "array" | "null";
       readonly enum?: readonly string[];
       readonly items?: JsonSchema;
       readonly description?: string;
+      readonly minimum?: number;
+      readonly maximum?: number;
+      readonly maxLength?: number;
+      readonly minLength?: number;
     };
 
 export interface AutomationApiOperation {
@@ -339,7 +335,7 @@ export interface AutomationDiagnosticsPort {
 
 export interface AutomationRuntimePort {
   readonly status: (profileId: string) => Promise<unknown>;
-  readonly control: (profileId: string, input: unknown) => Promise<unknown>;
+  readonly control: (profileId: string, input: unknown, context?: { readonly requestId: string }) => Promise<ProfileBrowserActionResult>;
 }
 
 export interface AutomationOperationalEvidencePort {
@@ -613,7 +609,7 @@ export function buildAutomationApiOperations(): readonly AutomationApiOperation[
       path: `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}/browser-control`,
       scopes: ["browser-control:run"],
       risk: "low",
-      routeThrough: ["Profile Core", "Runtime Adapter", "Diagnostics Center"],
+      routeThrough: ["Profile Core", "Browser Bridge", "Runtime Adapter", "Diagnostics Center"],
       requestSchema: objectSchema({ action: literalSchema("pageState") }),
       responseSchema: objectSchema({ pageState: objectSchema({ url: stringSchema(), title: stringSchema(), readyState: stringSchema() }) }),
       audit: auditPolicy("browser-control", "browser_control.page_state", [])
@@ -627,7 +623,7 @@ export function buildAutomationApiOperations(): readonly AutomationApiOperation[
         path: `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}/browser-control`,
         scopes: ["browser-control:run"],
         risk: actionDefinition.risk,
-        routeThrough: ["Profile Core", "Runtime Adapter", "Diagnostics Center"],
+        routeThrough: ["Profile Core", "Browser Bridge", "Runtime Adapter", "Diagnostics Center"],
         requestSchema: actionDefinition.inputSchema,
         responseSchema: actionDefinition.outputSchema,
         audit: actionDefinition.audit
@@ -780,16 +776,16 @@ export function buildBrowserControlApiContract(): BrowserControlApiContract {
     rawCdpAllowed: false,
     externalBrowserAttachmentAllowed: false,
     arbitraryScriptAllowed: false,
-    routeThrough: ["Profile Core", "Runtime Adapter", "Diagnostics Center"],
+    routeThrough: ["Profile Core", "Browser Bridge", "Runtime Adapter", "Diagnostics Center"],
     actions: [
       browserControlAction("listPages", "browserControl.listPages", "low", objectSchema({ action: literalSchema("listPages") }), objectSchema({ pages: arraySchema(objectSchema({ id: stringSchema(), url: stringSchema(), title: stringSchema() })) }), []),
       browserControlAction("pageState", "browserControl.pageState", "low", objectSchema({ action: literalSchema("pageState") }), objectSchema({ pageState: objectSchema({ url: stringSchema(), title: stringSchema(), readyState: stringSchema() }) }), []),
-      browserControlAction("screenshot", "browserControl.screenshot", "medium", objectSchema({ action: literalSchema("screenshot"), fullPage: booleanSchema() }), objectSchema({ screenshot: objectSchema({ mimeType: stringSchema(), encoding: stringSchema() }) }), []),
-      browserControlAction("navigate", "browserControl.navigate", "medium", objectSchema({ action: literalSchema("navigate"), url: stringSchema("HTTP or HTTPS URL only.") }), objectSchema({ navigation: objectSchema({ url: stringSchema(), status: stringSchema() }) }), []),
-      browserControlAction("waitForSelector", "browserControl.waitForSelector", "low", objectSchema({ action: literalSchema("waitForSelector"), selector: stringSchema(), timeoutMs: numberSchema() }), objectSchema({ wait: objectSchema({ selector: stringSchema(), found: booleanSchema() }) }), []),
-      browserControlAction("click", "browserControl.click", "medium", objectSchema({ action: literalSchema("click"), selector: stringSchema() }), objectSchema({ input: objectSchema({ selector: stringSchema() }) }), []),
-      browserControlAction("type", "browserControl.type", "high", objectSchema({ action: literalSchema("type"), selector: stringSchema(), text: stringSchema() }), objectSchema({ input: objectSchema({ selector: stringSchema() }) }), ["input.text", "text", "typedText"]),
-      browserControlAction("evaluateJson", "browserControl.evaluateJson", "high", objectSchema({ action: literalSchema("evaluateJson"), expression: stringSchema("Read-only expression that must return a JSON-serializable value.") }), objectSchema({ evaluation: objectSchema({ type: stringSchema() }) }), ["expression", "evaluation.value", "rawEvaluation"]),
+      browserControlAction("screenshot", "browserControl.screenshot", "medium", { ...objectSchema({ action: literalSchema("screenshot"), fullPage: booleanSchema() }), required: ["action"] }, objectSchema({ screenshot: objectSchema({ mimeType: literalSchema("image/png"), encoding: literalSchema("base64"), data: { type: "string", maxLength: 3 * 1024 * 1024 } }) }), ["screenshot.data"]),
+      browserControlAction("navigate", "browserControl.navigate", "medium", objectSchema({ action: literalSchema("navigate"), url: browserActionStringSchema("url", false, "HTTP or HTTPS without embedded credentials.") }), objectSchema({ navigation: objectSchema({ url: stringSchema(), status: stringSchema() }) }), []),
+      browserControlAction("waitForSelector", "browserControl.waitForSelector", "low", objectSchema({ action: literalSchema("waitForSelector"), selector: browserActionStringSchema("selector"), timeoutMs: { type: "integer", minimum: 0, maximum: PROFILE_BROWSER_ACTION_LIMITS.timeoutMs } }), objectSchema({ wait: objectSchema({ selector: stringSchema(), found: booleanSchema() }) }), []),
+      browserControlAction("click", "browserControl.click", "medium", objectSchema({ action: literalSchema("click"), selector: browserActionStringSchema("selector") }), objectSchema({ input: objectSchema({ selector: stringSchema() }) }), []),
+      browserControlAction("type", "browserControl.type", "high", objectSchema({ action: literalSchema("type"), selector: browserActionStringSchema("selector"), text: browserActionStringSchema("text", true) }), objectSchema({ input: objectSchema({ selector: stringSchema() }) }), ["input.text", "text", "typedText"]),
+      browserControlAction("evaluateJson", "browserControl.evaluateJson", "high", objectSchema({ action: literalSchema("evaluateJson"), expression: browserActionStringSchema("expression", false, "Bounded DOM/native data query in an isolated reader world. At most 256 syntax nodes and 32 levels; functions, callbacks, constructors, assignments and page-defined globals are unsupported.") }), objectSchema({ evaluation: objectSchema({ type: stringSchema(), value: browserJsonValueSchema() }) }), ["expression", "evaluation.value", "rawEvaluation"]),
       browserControlAction("listDownloads", "browserControl.listDownloads", "low", objectSchema({ action: literalSchema("listDownloads") }), objectSchema({ downloads: arraySchema(objectSchema({ name: stringSchema(), size: numberSchema() })) }), [])
     ]
   };
@@ -905,7 +901,8 @@ export function buildSdkContractExamples(): readonly SdkContractExample[] {
 
 export function createLocalAutomationService(options: LocalAutomationServiceOptions): LocalAutomationService {
   const idempotencyCache = new Map<string, { readonly bodyHash: string; readonly response: LocalAutomationResponse }>();
-  const requestIdFactory = options.requestIdFactory ?? (() => `request_${Date.now()}`);
+  const inFlight = new Map<string, { readonly bodyHash: string; readonly response: Promise<LocalAutomationResponse> }>();
+  const requestIdFactory = options.requestIdFactory ?? (() => `request_${globalThis.crypto.randomUUID()}`);
 
   return {
     async handle(request) {
@@ -931,7 +928,19 @@ export function createLocalAutomationService(options: LocalAutomationServiceOpti
 
       const idempotencyKey = headerValue(request.headers, "idempotency-key");
       const idempotencyBodyHash = JSON.stringify(request.body ?? null);
-      const cacheKey = idempotencyKey ? `${route.operationId}:${idempotencyKey}` : undefined;
+      const cacheKey = idempotencyKey && request.method === "POST"
+        ? JSON.stringify([token, request.method, request.path, route.operationId, idempotencyKey]) : undefined;
+
+      const replay = (response: LocalAutomationResponse, repeated: boolean): LocalAutomationResponse => {
+        const body = response.body && typeof response.body === "object" && !Array.isArray(response.body) ? response.body as Record<string, unknown> : undefined;
+        const error = body?.error;
+        return {
+          ...response,
+          body: response.status >= 400 && body && error && typeof error === "object"
+            ? { ...body, requestId, error: { ...error, requestId } } : response.body,
+          headers: { ...response.headers, ...responseHeaders, "x-maskpilot-idempotency-replay": String(repeated) }
+        };
+      };
 
       if (cacheKey) {
         const cached = idempotencyCache.get(cacheKey);
@@ -940,57 +949,42 @@ export function createLocalAutomationService(options: LocalAutomationServiceOpti
             return localError("MP_AUTOMATION_CONFLICT", "Idempotency key was already used with a different request body.", 409, requestId, responseHeaders);
           }
 
-          return {
-            ...cached.response,
-            headers: {
-              ...cached.response.headers,
-              ...responseHeaders,
-              "x-maskpilot-idempotency-replay": "true"
-            }
-          };
+          return replay(cached.response, true);
+        }
+        const pending = inFlight.get(cacheKey);
+        if (pending) {
+          if (pending.bodyHash !== idempotencyBodyHash) {
+            return localError("MP_AUTOMATION_CONFLICT", "Idempotency key is in use with a different request body.", 409, requestId, responseHeaders);
+          }
+          return replay(await pending.response, true);
         }
       }
 
-      let response: LocalAutomationResponse;
+      const execute = async (): Promise<LocalAutomationResponse> => {
+        try {
+          return await route.handle(options, request, responseHeaders);
+        } catch (error) {
+          if (error instanceof AutomationRouteUnavailableError || (error instanceof ProfileBrowserActionError && error.kind === "unavailable")) {
+            return localError("MP_AUTOMATION_UNAVAILABLE", error.message, 503, requestId, responseHeaders);
+          }
+          return localError(
+            "MP_AUTOMATION_VALIDATION_FAILED",
+            error instanceof Error ? error.message : "Request validation failed.",
+            400, requestId, responseHeaders
+          );
+        }
+      };
+      if (!cacheKey) return execute();
 
+      const response = Promise.resolve().then(execute);
+      inFlight.set(cacheKey, { bodyHash: idempotencyBodyHash, response });
       try {
-        response = await route.handle(options, request, responseHeaders);
-      } catch (error) {
-        if (error instanceof AutomationRouteUnavailableError) {
-          return localError("MP_AUTOMATION_UNAVAILABLE", error.message, 503, requestId, responseHeaders);
-        }
-
-        return localError(
-          "MP_AUTOMATION_VALIDATION_FAILED",
-          error instanceof Error ? error.message : "Request validation failed.",
-          400,
-          requestId,
-          responseHeaders
-        );
+        const completed = await response;
+        if (completed.status < 400) idempotencyCache.set(cacheKey, { bodyHash: idempotencyBodyHash, response: completed });
+        return replay(completed, false);
+      } finally {
+        inFlight.delete(cacheKey);
       }
-
-      if (cacheKey && request.method === "POST" && response.status < 400) {
-        idempotencyCache.set(cacheKey, {
-          bodyHash: idempotencyBodyHash,
-          response: {
-            ...response,
-            headers: {
-              ...response.headers,
-              "x-maskpilot-idempotency-replay": "false"
-            }
-          }
-        });
-
-        return {
-          ...response,
-          headers: {
-            ...response.headers,
-            "x-maskpilot-idempotency-replay": "false"
-          }
-        };
-      }
-
-      return response;
     }
   };
 }
@@ -1444,7 +1438,14 @@ function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRout
     return {
       operationId: "browserControl.run",
       requiredScopes: ["browser-control:run"],
-      handle: async (options, requestInput, responseHeaders) => ok(200, responseHeaders, { result: await requirePort(options.runtimePort, "Runtime Adapter").control(browserControl.profileId, requestInput.body ?? {}) })
+      handle: async (options, requestInput, responseHeaders) => {
+        const action = parseProfileBrowserAction(requestInput.body);
+        const result = await requirePort(options.runtimePort, "Profile Core").control(
+          browserControl.profileId, action, { requestId: responseHeaders["x-maskpilot-request-id"] }
+        );
+        if (result.action !== action.action || result.status !== "completed" || !result.data) throw new AutomationRouteUnavailableError("Browser control returned no matching completed action data.");
+        return ok(200, responseHeaders, result.data);
+      }
     };
   }
 
@@ -1687,6 +1688,17 @@ function objectSchema(properties: Readonly<Record<string, JsonSchema>>): JsonObj
     required: Object.keys(properties),
     additionalProperties: false,
     properties
+  };
+}
+
+function browserActionStringSchema(field: "selector" | "text" | "url" | "expression", empty = false, description?: string): JsonSchema {
+  return { type: "string", maxLength: PROFILE_BROWSER_ACTION_LIMITS[field], minLength: empty ? 0 : 1, description };
+}
+
+function browserJsonValueSchema(): JsonSchema {
+  return {
+    anyOf: [stringSchema(), numberSchema(), booleanSchema(), { type: "null" }, { type: "array" }, { type: "object", additionalProperties: true, properties: {} }],
+    description: "Authorized JSON value, bounded to 16384 serialized UTF-8 bytes; excluded from audit persistence."
   };
 }
 

@@ -1,6 +1,8 @@
-import { randomUUID } from "node:crypto";
-import { createExecutionPlan } from "../browser-bridge/index.js";
-import { AutomationRouteUnavailableError } from "./index.js";
+import { createHash, randomUUID } from "node:crypto";
+import { join } from "node:path";
+import { createBrowserControlExecutionPlan, createExecutionPlan } from "../browser-bridge/index.js";
+import { browserControlAuditProjection, createBrowserControlAudit, parseBrowserControlExecutionEvidence, serializeBrowserControlAudit, type BrowserControlExecutionEvidence } from "../diagnostics-center/browser-control-audit.js";
+import { AutomationRouteUnavailableError, buildBrowserControlApiContract } from "./index.js";
 import { createDefaultCarrierExecutorRegistry, type CarrierExecutionResult } from "../browser-carriers/index.js";
 import {
   createBrowserStorageReference,
@@ -44,6 +46,7 @@ import {
   type ProfileOperationRecord,
   type ProfileRepository,
   type ProfileRuntimePort,
+  type ProfileBrowserActionResult,
   type ProfileStopIntent
 } from "../profile-core/index.js";
 import {
@@ -61,6 +64,7 @@ import {
   createInMemoryRuntimeSessionRepository,
   createRuntimeExecutionBridge,
   type RuntimeAdapter,
+  type RuntimeControlResult,
   type RuntimeExecutionBridge
 } from "../runtime-adapter/index.js";
 import {
@@ -73,6 +77,8 @@ import {
 } from "../runtime-settings/index.js";
 
 export interface MaskPilotApplication {
+  readonly controlBrowserForProfile: (profileId: string, input: unknown, requestId?: string) => Promise<ProfileBrowserActionResult>;
+  readonly browserControlAuditEvents: (profileId?: string) => Promise<readonly Record<string, unknown>[]>;
   readonly profiles: ProfileApplicationService;
   readonly browserStorage: BrowserStorageService;
   readonly proxies: ProxyManagementService;
@@ -218,6 +224,14 @@ export function createMaskPilotApplication(input: {
     return reference;
   }
   const profileRuntimePort: ProfileRuntimePort = {
+    async control(intent) {
+      const sessionId = await activeSessionId(intent.profileId);
+      const session = await runtime.status(sessionId);
+      if (!session || session.status !== "running") throw new AutomationRouteUnavailableError("Browser control requires a running Profile.");
+      const { configuration } = await configurationForProfile(intent.profileId, intent.requestedAt);
+      const plan = createBrowserControlExecutionPlan({ configuration, intent, actionId: randomUUID(), sessionId, launchPlanId: session.planId });
+      return runtime.control({ plan });
+    },
     async launch(intent) {
       const { runtimeSettings, runtimeSettingsBridgeInput, plan } = await createPlanForProfile(intent.profileId, intent.requestedAt);
       const launch = await runtime.launch({
@@ -226,6 +240,7 @@ export function createMaskPilotApplication(input: {
         adapterKind: "chromium",
         executablePath: runtimeSettings.paths.productExecutablePath ?? runtimeSettings.paths.executablePath,
         userDataDir: `${runtimeSettings.paths.userDataRoot}/${intent.profileId}`,
+        downloadDirectory: join(runtimeSettings.paths.downloadRoot, `profile-${createHash("sha256").update(intent.profileId).digest("hex")}`),
         launchArgs: [...runtimeSettingsBridgeInput.filteredArgs, ...(input.runtimeLaunchArgs ?? [])],
         requestedAt: intent.requestedAt
       });
@@ -360,6 +375,57 @@ export function createMaskPilotApplication(input: {
 
   return {
     profiles,
+    async controlBrowserForProfile(profileId, input, requestId) {
+      const createdAt = now();
+      const name = input && typeof input === "object" ? (input as { action?: unknown }).action : undefined;
+      const definition = buildBrowserControlApiContract().actions.find(candidate => candidate.name === name);
+      const action = definition?.name ?? "invalid";
+      const audit = { id: `browser-control-${randomUUID()}`, profileId, action: `browserControl.${action}`, requestId, createdAt,
+        risk: definition?.risk ?? "low" };
+      async function record(status: "started" | "completed" | "failed", execution?: BrowserControlExecutionEvidence) {
+        const updatedAt = now();
+        const data = serializeBrowserControlAudit(createBrowserControlAudit({ ...audit, status, updatedAt, execution }));
+        try {
+          await persistenceRepositories.auditEvents.put(persistenceRecord("auditEvents", audit.id, data, createdAt, updatedAt));
+        } catch {
+          throw new AutomationRouteUnavailableError(status === "started"
+            ? "Browser control audit storage is unavailable; the action was not started."
+            : "Browser control audit update failed; the action may have taken effect.");
+        }
+      }
+      await record("started");
+      let result: ProfileBrowserActionResult;
+      try {
+        await profiles.reconcileStatus(profileId);
+        result = await profiles.controlBrowser(profileId, input, createdAt);
+      } catch (error) {
+        await record("failed");
+        throw error;
+      }
+      let execution: BrowserControlExecutionEvidence;
+      try {
+        const runtimeResult = result as Partial<RuntimeControlResult>;
+        execution = parseBrowserControlExecutionEvidence({ sessionId: runtimeResult.sessionId, launchPlanId: runtimeResult.launchPlanId,
+          actionPlanId: runtimeResult.actionPlanId, carrier: runtimeResult.carrierResult?.kind, carrierStatus: runtimeResult.carrierResult?.status });
+      } catch {
+        await record("failed");
+        throw new AutomationRouteUnavailableError("Browser control execution evidence is unavailable; the action may have taken effect.");
+      }
+      await record(result.status, execution);
+      if (result.status === "failed") {
+        if (["MP_BROWSER_RUNTIME_UNAVAILABLE", "MP_BROWSER_DOWNLOADS_UNAVAILABLE"].includes(result.code ?? "")) throw new AutomationRouteUnavailableError(result.message ?? "Browser control is unavailable.");
+        throw new Error(result.message ?? "Browser control failed.");
+      }
+      return result;
+    },
+    async browserControlAuditEvents(profileId) {
+      try {
+        const records = await persistenceRepositories.auditEvents.list(profileId ? { profileId } : undefined);
+        return records.records.filter(record => record.data.kind === "browser-control").map(record => browserControlAuditProjection(record.data));
+      } catch {
+        throw new AutomationRouteUnavailableError("Browser control audit storage is unavailable or corrupt.");
+      }
+    },
     browserStorage,
     importCookiesForStorage: async (browserStorageId, cookies) => browserStorage.importCookies({ reference: await requireBoundStorage(browserStorageId), cookies: parseLiveCookies(cookies) }),
     exportCookiesForStorage: async (browserStorageId) => {
@@ -403,12 +469,17 @@ export function createMaskPilotApplication(input: {
   };
 
   async function createPlanForProfile(profileId: string, requestedAt: Date) {
+    const configured = await configurationForProfile(profileId, requestedAt);
+    return { ...configured, plan: createExecutionPlan(configured.configuration) };
+  }
+
+  async function configurationForProfile(profileId: string, requestedAt: Date) {
     const profile = await requireProfile(profilesRepository, profileId);
     const fingerprint = await requireFingerprint(fingerprintsRepository, profile.references.fingerprintId);
     const runtimeSettings = await requireRuntimeSettings(runtimeSettingsRepository, profile.references.runtimeSettingsId);
     const proxy = await proxyRepository.read(profile.references.proxyId);
     const runtimeSettingsBridgeInput = toRuntimeSettingsBridgeInput(runtimeSettings);
-    const plan = createExecutionPlan({
+    const configuration = {
       profileId,
       fingerprint: {
         id: fingerprint.id,
@@ -421,13 +492,13 @@ export function createMaskPilotApplication(input: {
       proxy: proxy ? toProxyBridgeInput(proxy) : undefined,
       runtimeSettings: runtimeSettingsBridgeInput,
       requestedAt
-    });
+    };
 
     return {
       fingerprint,
       runtimeSettings,
       runtimeSettingsBridgeInput,
-      plan
+      configuration
     };
   }
 }

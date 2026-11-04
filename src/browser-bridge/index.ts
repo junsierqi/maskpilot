@@ -1,4 +1,6 @@
 import { resolveClientHints, type FingerprintSchema } from "../fingerprint-core/index.js";
+import { parseProfileBrowserAction, type ProfileBrowserAction, type ProfileBrowserActionIntent } from "../profile-core/index.js";
+export type { ProfileBrowserAction, ProfileBrowserActionResult } from "../profile-core/index.js";
 
 export const browserBridgeModule = "Browser Bridge";
 
@@ -88,6 +90,57 @@ export interface ExecutionPlan {
   readonly target: BrowserBridgeTarget;
   readonly createdAt: Date;
   readonly requirements: readonly CarrierRequirement[];
+}
+
+export interface BrowserControlExecutionPlan extends ExecutionPlan {
+  readonly control: {
+    readonly sessionId: string;
+    readonly launchPlanId: string;
+    readonly action: ProfileBrowserAction;
+  };
+}
+
+export function createBrowserControlExecutionPlan(input: {
+  readonly configuration: BrowserBridgeInput;
+  readonly intent: ProfileBrowserActionIntent;
+  readonly actionId: string;
+  readonly sessionId: string;
+  readonly launchPlanId: string;
+}): BrowserControlExecutionPlan {
+  const action = parseProfileBrowserAction(input.intent.action);
+  if (input.intent.profileId !== input.configuration.profileId) {
+    throw new BrowserBridgeValidationError("Browser action does not match the Profile configuration.", []);
+  }
+  const plan: BrowserControlExecutionPlan = {
+    id: `${input.intent.profileId}:control:${input.actionId}`,
+    profileId: input.intent.profileId,
+    target: input.configuration.runtimeSettings.target,
+    createdAt: input.intent.requestedAt,
+    control: { sessionId: input.sessionId, launchPlanId: input.launchPlanId, action },
+    requirements: [requirement("runtime.browser-control", "Config Bridge", "Profile Core", "profile.browserAction", "cdp", {
+      expectedValue: { action: action.action },
+      observable: `Browser Control ${action.action}`,
+      evidenceSource: "Runtime Adapter owned browser action"
+    })]
+  };
+  assertValidExecutionPlan(input.configuration, plan);
+  assertBrowserControlExecutionPlan(plan);
+  if (!input.actionId.trim()) throw new BrowserBridgeValidationError("Browser action ID is required.", []);
+  return plan;
+}
+
+export function assertBrowserControlExecutionPlan(plan: BrowserControlExecutionPlan): void {
+  const control = plan.control;
+  const requirement = plan.requirements[0];
+  if (!plan.id || !plan.profileId || plan.target !== "chromium" || !control?.sessionId || !control.launchPlanId ||
+      plan.requirements.length !== 1 || requirement.id !== "runtime.browser-control" || requirement.kind !== "cdp" ||
+      requirement.bridgeGroup !== "Config Bridge" || requirement.owner !== "Profile Core" || requirement.sourcePath !== "profile.browserAction") {
+    throw new BrowserBridgeValidationError("Browser control requires an owned bounded execution plan.", []);
+  }
+  const action = parseProfileBrowserAction(control.action);
+  if ((requirement.expectedValue as { action?: unknown })?.action !== action.action) {
+    throw new BrowserBridgeValidationError("Browser control action differs from its execution requirement.", []);
+  }
 }
 
 export interface CarrierRequirement {

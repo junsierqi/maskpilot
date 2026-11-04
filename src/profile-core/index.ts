@@ -1,3 +1,7 @@
+import { parseProfileBrowserAction, ProfileBrowserActionError, type ProfileBrowserActionIntent, type ProfileBrowserActionResult } from "./browser-actions.js";
+export { parseProfileBrowserAction, ProfileBrowserActionError, PROFILE_BROWSER_ACTION_LIMITS } from "./browser-actions.js";
+export type { ProfileBrowserAction, ProfileBrowserActionIntent, ProfileBrowserActionResult } from "./browser-actions.js";
+
 export const profileCoreModule = "Profile Core";
 
 export type ProfileId = string;
@@ -98,12 +102,14 @@ export interface ProfileOperationSink {
 }
 
 export interface ProfileRuntimePort {
+  readonly control?: (intent: ProfileBrowserActionIntent) => Promise<ProfileBrowserActionResult>;
   readonly launch: (intent: ProfileLaunchIntent) => Promise<{ readonly status: "running" | "failed"; readonly message?: string; readonly errorCode?: string }>;
   readonly stop: (intent: ProfileStopIntent) => Promise<{ readonly status: "stopped" | "failed"; readonly message?: string; readonly errorCode?: string }>;
   readonly status: (profileId: ProfileId) => Promise<ProfileLifecycleStatus | undefined>;
 }
 
 export interface ProfileApplicationService {
+  readonly controlBrowser: (id: ProfileId, input: unknown, requestedAt?: Date) => Promise<ProfileBrowserActionResult>;
   readonly create: (input: CreateProfileInput) => Promise<Profile>;
   readonly read: (id: ProfileId) => Promise<Profile | undefined>;
   readonly update: (id: ProfileId, input: UpdateProfileInput) => Promise<Profile>;
@@ -293,6 +299,15 @@ export function createProfileApplicationService(options: ProfileApplicationServi
   }
 
   return {
+    async controlBrowser(id, input, requestedAt = new Date()) {
+      const action = parseProfileBrowserAction(input);
+      const profile = await requireProfile(id);
+      const live = await options.runtime?.status(id);
+      if (profile.status !== "running" || live !== "running" || !options.runtime?.control) {
+        throw new ProfileBrowserActionError("Browser control requires a running MaskPilot Profile and an available runtime.", "unavailable");
+      }
+      return options.runtime.control({ profileId: id, action, requestedAt });
+    },
     async create(input) {
       const profile = await createProfileRecord(options.profiles, input);
       await record(profile, "create", input.now ?? profile.createdAt);

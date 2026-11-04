@@ -5,10 +5,12 @@ import { createServer } from "node:net";
 import { writeChromiumRuntimeConfiguration } from "./chromium-runtime-config.js";
 import { collectChromiumBrowserSnapshot, type RuntimeBrowserSnapshot } from "./browser-snapshot.js";
 import { executeChromiumCookieOperation, type RuntimeCookieRequest, type RuntimeCookieResult } from "./browser-cookies.js";
-import { withChromiumConnection } from "./chromium-connection.js";
-import type { ExecutionPlan } from "../browser-bridge/index.js";
+import { openChromiumConnection, withChromiumConnection, type ChromiumConnection } from "./chromium-connection.js";
+import { ChromiumBrowserControlError, executeChromiumBrowserControl } from "./browser-control.js";
+import { assertBrowserControlExecutionPlan, type BrowserControlExecutionPlan, type ExecutionPlan, type ProfileBrowserAction } from "../browser-bridge/index.js";
 import {
   executeCarrierRequirements,
+  createCarrierResult,
   type CarrierExecutionContext,
   type CarrierExecutionResult,
   type CarrierExecutorRegistry
@@ -22,7 +24,7 @@ export type RuntimeSessionStatus = "starting" | "running" | "stopping" | "stoppe
 export type RuntimeStopReason = "normal-stop" | "failed-start" | "crash" | "timeout";
 export type RuntimeAdapterKind = "chromium" | "playwright" | "puppeteer" | "desktop";
 export type RuntimeEventKind = "launch-started" | "launch-failed" | "launch-ready" | "carrier-results" | "control-action" | "stopped" | "crashed" | "timeout";
-export type RuntimeControlActionKind = "navigate" | "reload" | "click" | "type" | "screenshot" | "page-state" | "downloads";
+export type RuntimeControlActionKind = ProfileBrowserAction["action"];
 
 export interface RuntimeLaunchRequest {
   readonly sessionId: RuntimeSessionId;
@@ -30,6 +32,7 @@ export interface RuntimeLaunchRequest {
   readonly adapterKind: RuntimeAdapterKind;
   readonly executablePath?: string;
   readonly userDataDir?: string;
+  readonly downloadDirectory?: string;
   readonly runtimeConfigPath?: string;
   readonly launchArgs?: readonly string[];
   readonly startupUrl?: string;
@@ -49,6 +52,7 @@ export interface RuntimeSession {
   readonly cdpEndpoint?: string;
   readonly cdpPort?: number;
   readonly startedAt: Date;
+  readonly downloadDirectory?: string;
   readonly updatedAt: Date;
   readonly endedAt?: Date;
   readonly failure?: RuntimeFailure;
@@ -89,12 +93,7 @@ export interface RuntimeEventSink {
 }
 
 export interface RuntimeControlRequest {
-  readonly sessionId: RuntimeSessionId;
-  readonly profileId: string;
-  readonly action: RuntimeControlActionKind;
-  readonly target?: string;
-  readonly value?: unknown;
-  readonly requestedAt: Date;
+  readonly plan: BrowserControlExecutionPlan;
 }
 
 export interface RuntimeControlResult {
@@ -105,6 +104,10 @@ export interface RuntimeControlResult {
   readonly data?: Record<string, unknown>;
   readonly redactedFields: readonly string[];
   readonly message?: string;
+  readonly code?: string;
+  readonly actionPlanId?: string;
+  readonly launchPlanId?: string;
+  readonly carrierResult?: CarrierExecutionResult;
 }
 
 export interface RuntimeControlPort {
@@ -127,6 +130,7 @@ export interface RuntimeAdapter {
   readonly attachCdp: (session: RuntimeSession, requestedAt: Date) => Promise<RuntimeCdpAttachment>;
   readonly observe?: (session: RuntimeSession) => Promise<RuntimeBrowserSnapshot>;
   readonly cookies?: (session: RuntimeSession, request: RuntimeCookieRequest) => Promise<RuntimeCookieResult>;
+  readonly control?: (session: RuntimeSession, plan: BrowserControlExecutionPlan) => Promise<Record<string, unknown>>;
 }
 
 export interface RuntimeExecutionBridge {
@@ -166,6 +170,37 @@ export function createChromiumProcessRuntimeAdapter(input: {
   const processes = new Map<RuntimeSessionId, ChildProcess>();
   const knownSessions = new Map<RuntimeSessionId, RuntimeSession>();
   const managedConfigurations = new Map<RuntimeSessionId, string>();
+  const controlConnections = new Map<RuntimeSessionId, Promise<ChromiumConnection>>();
+
+  async function releaseControlConnection(sessionId: string): Promise<void> {
+    const pending = controlConnections.get(sessionId);
+    controlConnections.delete(sessionId);
+    try { (await pending)?.close(); }
+    catch { /* Failed openings have no active connection to release. */ }
+  }
+
+  async function controlConnection(session: RuntimeSession): Promise<ChromiumConnection> {
+    const current = controlConnections.get(session.id);
+    if (current) {
+      const connection = await current;
+      if (!connection.isClosed()) return connection;
+      if (controlConnections.get(session.id) !== current) return controlConnection(session);
+      controlConnections.delete(session.id);
+    }
+    const opening = openChromiumConnection(session, "browser");
+    controlConnections.set(session.id, opening);
+    try {
+      const connection = await opening;
+      if (!processes.has(session.id)) {
+        connection.close();
+        throw new Error("The owned product process stopped during connection setup.");
+      }
+      return connection;
+    } catch (error) {
+      if (controlConnections.get(session.id) === opening) controlConnections.delete(session.id);
+      throw error;
+    }
+  }
 
   async function cleanupConfiguration(sessionId: string) {
     const path = managedConfigurations.get(sessionId);
@@ -178,6 +213,12 @@ export function createChromiumProcessRuntimeAdapter(input: {
     kind: "chromium",
     observe: collectChromiumBrowserSnapshot,
     cookies: executeChromiumCookieOperation,
+    async control(session, plan) {
+      assertBrowserControlExecutionPlan(plan);
+      const owned = requireRunningRuntimeSession(knownSessions.get(session.id), plan);
+      if (!processes.has(owned.id)) throw new RuntimeAdapterError("Browser control requires an owned active process.", ["owned process is unavailable"]);
+      return executeChromiumBrowserControl(owned, plan, await controlConnection(owned));
+    },
     async launch(request) {
       let child: ChildProcess | undefined;
       try {
@@ -229,7 +270,8 @@ export function createChromiumProcessRuntimeAdapter(input: {
           request: {
             ...request,
             cdpPort,
-            runtimeConfigPath
+            runtimeConfigPath,
+            downloadDirectory: resolve(request.downloadDirectory ?? join(userDataDir, "Downloads"))
           },
           processId: child.pid,
           cdpEndpoint: `http://127.0.0.1:${cdpPort}`
@@ -239,6 +281,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
         processes.set(request.sessionId, child);
         child.once("exit", () => {
           processes.delete(request.sessionId);
+          void releaseControlConnection(request.sessionId);
         });
 
         return session;
@@ -257,7 +300,8 @@ export function createChromiumProcessRuntimeAdapter(input: {
         throw new RuntimeAdapterError("Runtime session was not found.", [`session not found: ${sessionId}`]);
       }
       const child = processes.get(sessionId);
-      if (child) await closeChromiumProcess(child, session);
+      try { if (child) await closeChromiumProcess(child, session); }
+      finally { await releaseControlConnection(sessionId); }
       processes.delete(sessionId);
       await cleanupConfiguration(sessionId);
       const stopped = stopRuntimeSession(session, requestedAt);
@@ -427,26 +471,35 @@ export function createRuntimeExecutionBridge(input: {
       return stored;
     },
     async control(request) {
-      const session = await requireRunningRuntimeSession(input.sessions, request);
-      if (!input.control) {
-        return {
-          sessionId: request.sessionId,
-          profileId: request.profileId,
-          action: request.action,
-          status: "failed",
-          redactedFields: [],
-          message: "Runtime control port is not configured."
-        };
+      const plan = request.plan;
+      assertBrowserControlExecutionPlan(plan);
+      const session = requireRunningRuntimeSession(await input.adapter.status(plan.control.sessionId), plan);
+      const action = plan.control.action.action;
+      const base = { sessionId: session.id, profileId: session.profileId, action, actionPlanId: plan.id,
+        redactedFields: action === "type" ? ["text"] : action === "evaluateJson" ? ["expression", "evaluation.value"] : action === "screenshot" ? ["screenshot.data"] : [] };
+      let result: RuntimeControlResult;
+      try {
+        if (input.control) result = await input.control.execute(session, request);
+        else if (input.adapter.control) result = { ...base, status: "completed", data: await input.adapter.control(session, plan) };
+        else result = { ...base, status: "failed", code: "MP_BROWSER_RUNTIME_UNAVAILABLE", message: "Runtime control port is not configured." };
+        if (result.sessionId !== session.id || result.profileId !== session.profileId || result.action !== action || !["completed", "failed"].includes(result.status)) {
+          throw new Error("Control result ownership differs from its plan.");
+        }
+        const live = await input.adapter.status(session.id);
+        if (!live || live.status !== "running" || live.planId !== session.planId || live.profileId !== session.profileId) {
+          result = { ...base, status: "failed", code: "MP_BROWSER_RUNTIME_UNAVAILABLE", message: "The Profile stopped during browser control; the action may have taken effect." };
+        }
+      } catch (error) {
+        result = { ...base, status: "failed", code: error instanceof ChromiumBrowserControlError ? error.code : "MP_BROWSER_RUNTIME_UNAVAILABLE",
+          message: error instanceof ChromiumBrowserControlError ? error.message : "Browser control could not complete in the owned Profile; the action may have taken effect." };
       }
-
-      const result = await input.control.execute(session, request);
-      const sanitized = redactRuntimeControlResult(result);
-      await input.events?.record(runtimeEvent(session, "control-action", sanitized.status === "completed" ? "info" : "warning", `Runtime control ${request.action} completed.`, {
-        action: request.action,
-        target: request.target,
-        value: request.value
-      }, request.requestedAt));
-      return sanitized;
+      const carrierResult = createCarrierResult(plan.requirements[0], result.status === "completed" ? "applied" : "failed", {
+        actualValue: { action, status: result.status }
+      });
+      await input.events?.record(runtimeEvent(session, "control-action", result.status === "completed" ? "info" : "warning", `Runtime control ${action} ${result.status}.`, {
+        action, actionPlanId: plan.id, status: result.status
+      }, plan.createdAt));
+      return { ...result, actionPlanId: plan.id, launchPlanId: session.planId, carrierResult };
     },
     async listByProfile(profileId) {
       return input.sessions.listByProfile(profileId);
@@ -470,6 +523,7 @@ export function createRuntimeSession(input: {
     processId: input.processId,
     cdpEndpoint: input.cdpEndpoint,
     cdpPort: input.request.cdpPort,
+    downloadDirectory: input.request.downloadDirectory,
     startedAt: input.request.requestedAt,
     updatedAt: input.request.requestedAt
   };
@@ -682,34 +736,20 @@ async function requireRuntimeSession(repository: RuntimeSessionRepository, sessi
   return session;
 }
 
-async function requireRunningRuntimeSession(
-  repository: RuntimeSessionRepository,
-  request: RuntimeControlRequest
-): Promise<RuntimeSession> {
-  const session = await requireRuntimeSession(repository, request.sessionId);
-  if (session.profileId !== request.profileId) {
+function requireRunningRuntimeSession(
+  session: RuntimeSession | undefined,
+  plan: BrowserControlExecutionPlan
+): RuntimeSession {
+  if (!session || session.status !== "running") {
+    throw new RuntimeAdapterError("Runtime control requires a running MaskPilot profile session.", ["runtime is unavailable"]);
+  }
+  if (session.profileId !== plan.profileId || session.planId !== plan.control.launchPlanId || session.id !== plan.control.sessionId) {
     throw new RuntimeAdapterError("Runtime control request is attached to a different profile.", [
       "runtime control profileId must match the active session"
     ]);
   }
 
-  if (session.status !== "running") {
-    throw new RuntimeAdapterError("Runtime control requires a running MaskPilot profile session.", [
-      `session status is ${session.status}`
-    ]);
-  }
-
   return session;
-}
-
-function redactRuntimeControlResult(result: RuntimeControlResult): RuntimeControlResult {
-  const redacted = result.data ? redactRecord(result.data) : { data: undefined, redactedFields: [] };
-
-  return {
-    ...result,
-    data: redacted.data,
-    redactedFields: [...result.redactedFields, ...redacted.redactedFields]
-  };
 }
 
 function redactRecord(data: Record<string, unknown>): { readonly data: Record<string, unknown>; readonly redactedFields: readonly string[] } {
