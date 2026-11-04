@@ -20,13 +20,25 @@ if (!(Test-Path -LiteralPath $config.sourceDir)) {
   throw "Chromium source dir not found: $($config.sourceDir). Run fetch-chromium.ps1 first."
 }
 
-$env:PATH = "$($config.depotToolsDir);$env:PATH"
-$env:DEPOT_TOOLS_WIN_TOOLCHAIN = "0"
-
-Push-Location $config.sourceDir
+$previousPath = $env:PATH
+$previousToolchain = $env:DEPOT_TOOLS_WIN_TOOLCHAIN
+$locationPushed = $false
 try {
+  $env:PATH = "$($config.depotToolsDir);$env:PATH"
+  $env:DEPOT_TOOLS_WIN_TOOLCHAIN = "0"
+  Push-Location $config.sourceDir
+  $locationPushed = $true
   gclient sync
+  if ($LASTEXITCODE -ne 0) {
+    throw "Chromium sync failed with exit code $LASTEXITCODE."
+  }
 }
 finally {
-  Pop-Location
+  if ($locationPushed) { Pop-Location }
+  $env:PATH = $previousPath
+  if ($null -eq $previousToolchain) {
+    Remove-Item Env:DEPOT_TOOLS_WIN_TOOLCHAIN -ErrorAction SilentlyContinue
+  } else {
+    $env:DEPOT_TOOLS_WIN_TOOLCHAIN = $previousToolchain
+  }
 }

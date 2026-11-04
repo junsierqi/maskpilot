@@ -30,6 +30,9 @@ try {
   foreach ($patch in $patches) {
     Write-Host "Applying $($patch.FullName)"
     git apply --index $patch.FullName
+    if ($LASTEXITCODE -ne 0) {
+      throw "Chromium patch apply failed for $($patch.FullName) with exit code $LASTEXITCODE. Earlier patches may already be applied."
+    }
   }
 }
 finally {
