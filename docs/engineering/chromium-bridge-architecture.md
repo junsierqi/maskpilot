@@ -391,6 +391,8 @@ Every bridge behavior should produce diagnostics that include:
 
 Logs are inputs. They do not replace diagnostics evidence.
 
+The live Profile diagnostic path uses Runtime Adapter's bounded internal page-observation transport. It reads the active owned session without navigation, page edits, permission changes or worker registration, validates loopback page endpoints, and closes the connection after collection or failure. Diagnostics Center owns snapshot-to-probe mapping and comparison; transport must not derive observations from Fingerprint Core settings or Bridge expected values. Existing Browser Carrier preparation remains separate from this observed evidence. A changed current plan is compared against the still-running browser and does not replace that browser's recorded launch-plan provenance.
+
 ## Reopen Conditions
 
 Reopen Browser Bridge or Browser Carriers design when:

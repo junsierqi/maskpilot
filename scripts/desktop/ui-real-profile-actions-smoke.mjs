@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
@@ -162,6 +162,32 @@ try {
   const browserNetworkProbe = await probeProfileBrowserNetwork(launchCommandLine, "http://api.ipify.org?format=json");
   expect(browserNetworkProbe.blockedByProxy === true, "profile browser navigation through dead default proxy must fail instead of bypassing proxy settings");
 
+  await clickControl(debugPort, `[data-inline-row="${profileId}"][data-inline-action="profile.diagnose"]`);
+  await waitFor(() => evaluateBoolean(debugPort,
+    `Boolean(document.querySelector('[data-observed-requirement="identity.userAgent"]'))`
+  ), "actual browser evidence after formal Diagnose click", 15000);
+  const observedUi = await evaluateJson(debugPort, `({
+    userAgent: document.querySelector('[data-observed-requirement="identity.userAgent"]')?.textContent || "",
+    unsupported: [...document.querySelectorAll('[data-observed-requirement]')].some(row => row.textContent.includes("outside the current page snapshot"))
+  })`);
+  expect(observedUi.userAgent.includes("Mozilla/") && observedUi.userAgent.includes("Runtime Adapter page snapshot"), "formal Diagnose must display actual browser UA and runtime provenance");
+  expect(observedUi.unsupported === true, "formal Diagnose must explain unverified probes");
+  await evaluate(debugPort, `document.querySelector('[data-observed-requirement="identity.userAgent"]').scrollIntoView({ block: "center" }); true`);
+  const diagnosticsLayout = await evaluateJson(debugPort, `({
+    overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    observedCards: [...document.querySelectorAll('[data-observed-requirement]')].every(row => row.scrollWidth <= row.clientWidth + 1)
+  })`);
+  expect(diagnosticsLayout.overflow === false && diagnosticsLayout.observedCards === true, "actual diagnostic values and provenance must wrap inside existing evidence cards");
+  const screenshotConnection = await connectRenderer(debugPort);
+  try {
+    const screenshot = await screenshotConnection.send("Page.captureScreenshot", { format: "png" });
+    await writeFile(join(runtimeDir, "diagnostics-observed.png"), Buffer.from(screenshot.result.data, "base64"));
+  } finally {
+    screenshotConnection.close();
+  }
+  await evaluate(debugPort, `document.querySelector('[data-view-target="profiles"]').click(); true`);
+  await waitFor(() => evaluateBoolean(debugPort, `Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.stop"]'))`), "return to running Profile after Diagnose", 10000);
+
   const closedWindowCount = closeProfileWindowWithUserAction(profileId);
   expect(closedWindowCount > 0, "real user-window close validation must post WM_CLOSE to a visible profile browser window");
 
@@ -181,6 +207,13 @@ try {
   expect(closedStatus.status === "stopped", "runtime-status must be stopped after user-window close");
   expect(closedUi.start === true, "formal Desktop UI must render Start after user-window close reconciliation");
   expect(closedUi.stop === false, "formal Desktop UI must not keep rendering Stop after user-window close reconciliation");
+
+  await clickControl(debugPort, `[data-inline-row="${profileId}"][data-inline-action="profile.diagnose"]`);
+  await waitFor(() => evaluateBoolean(debugPort,
+    `document.querySelector('[data-observed-requirement="identity.userAgent"]')?.textContent.includes("No running product browser session") === true`
+  ), "unavailable evidence after stopped Profile Diagnose click", 15000);
+  await evaluate(debugPort, `document.querySelector('[data-view-target="profiles"]').click(); true`);
+  await waitFor(() => evaluateBoolean(debugPort, `Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]'))`), "return to stopped Profile after Diagnose", 10000);
 
   await evaluate(debugPort, `document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]').click(); true`);
   await waitFor(() => evaluateBoolean(
@@ -505,6 +538,24 @@ async function evaluate(debugPort, expression) {
     }
 
     return result.result.result.value;
+  } finally {
+    cdp.close();
+  }
+}
+
+async function clickControl(debugPort, selector) {
+  const point = await evaluateJson(debugPort, `(() => {
+    const control = document.querySelector(${JSON.stringify(selector)});
+    if (!control) throw new Error("Click target was not found.");
+    control.scrollIntoView({ block: "center" });
+    const rect = control.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  })()`);
+  const cdp = await connectRenderer(debugPort);
+  try {
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point, button: "none" });
+    await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 });
+    await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 });
   } finally {
     cdp.close();
   }

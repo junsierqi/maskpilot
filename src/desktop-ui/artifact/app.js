@@ -1139,6 +1139,7 @@
               ${renderEvidenceCard("ui.diagnostics.planned", "ui.diagnostics.plannedHelp", "planned")}
               ${renderEvidenceCard("ui.diagnostics.carrier", "ui.diagnostics.carrierHelp", "carrier")}
               ${renderEvidenceCard("ui.diagnostics.observed", selected.detailText || t(selected.detailKey), "observed")}
+              ${renderObservedEvidence(selected.diagnosticEvidence ?? [])}
             </div>
           ` : `<p class="empty">${escapeHtml(t("ui.app.noSelection"))}</p>`}
           ${renderDiagnosticsComparePanel()}
@@ -1159,6 +1160,21 @@
         <div><span>${escapeHtml(t("ui.diagnostics.filtered"))}</span><strong>${filteredRows.length}</strong></div>
       </div>
     `;
+  }
+
+  function renderObservedEvidence(rows) {
+    return rows.filter((row) => row.kind === "observed").map((row) => `
+      <div class="evidence-card" data-observed-requirement="${escapeHtml(row.requirementId || "")}">
+        <span>${escapeHtml(row.label)}</span>
+        ${renderStatusPill(statusKey(row.status))}
+        <dl>
+          <dt>${escapeHtml(t("ui.diagnostics.expected"))}</dt><dd>${escapeHtml(JSON.stringify(row.expected) ?? "—")}</dd>
+          <dt>${escapeHtml(t("ui.diagnostics.actual"))}</dt><dd>${escapeHtml(JSON.stringify(row.actual) ?? "—")}</dd>
+        </dl>
+        <p>${escapeHtml(row.message || "")}</p>
+        <small>${escapeHtml(row.source || "")}</small>
+      </div>
+    `).join("");
   }
 
   function renderEvidenceCard(titleKey, body, tone) {
@@ -2467,6 +2483,7 @@
       snapshots: item.snapshots,
       snapshotCount: item.snapshotCount,
       detailKey: "ui.panel.detail",
+      diagnosticEvidence: Array.isArray(item.rows) ? item.rows : [],
       detailText: item.lastCheck?.message ?? item.message ?? item.detail ?? item.description ?? "",
       updatedAt: String(item.lastCheck?.checkedAt ?? item.updatedAt ?? item.createdAt ?? item.timestamp ?? "")
     }));

@@ -545,6 +545,19 @@ input.attention, select.attention, textarea.attention {
   gap: 8px;
   margin-top: 12px;
 }
+.evidence-card[data-observed-requirement] {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.evidence-card[data-observed-requirement] dl {
+  margin: 0;
+}
+
+.evidence-card[data-observed-requirement] dd {
+  margin: 4px 0 12px;
+}
+
 .evidence-card[data-evidence-tone="carrier"] {
   border-color: rgba(124, 58, 237, 0.22);
   background: #f6f3ff;

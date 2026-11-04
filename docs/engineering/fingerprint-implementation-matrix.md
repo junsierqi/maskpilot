@@ -168,6 +168,7 @@ Acceptance rules:
 - Observed evidence can pass, fail, become unverified, or remain partial per requirement.
 - Diagnostic-only and config-only requirements still need observed evidence or an explicit unverified reason before they are explainable.
 - Operational evidence can degrade acceptance but does not replace browser observations.
+- Profile Diagnose collects read-only current-page UA, platform, Client Hints, language, languages, timezone, CPU and memory through the active Runtime Adapter session. Diagnostics Center compares those actual values with the current Bridge plan and records session, runtime plan and collection time as provenance. Current-page observations do not establish request-header, iframe, worker, rendering, media, network or automation acceptance; these requirements retain explicit unavailable reasons until their own probes exist. Reports are sanitized before storage in the diagnosticReports dataset and remain available after a service restart.
 
 ## Fingerprint Task Flow
 

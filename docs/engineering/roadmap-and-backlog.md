@@ -83,6 +83,115 @@ Related Commits:
 
 ## Current Tasks
 
+### MP-080 Collect and persist live Profile diagnostic evidence
+
+Status: Done
+
+Primary Module: Diagnostics Center
+
+Affected Modules:
+
+- Diagnostics Center
+- Runtime Adapter
+- Automation API
+- Persistence Infrastructure
+- Desktop UI
+
+Source:
+
+- Maintainer requested continued implementation of unfinished work after reviewing and committing MP-079.
+
+Goal:
+
+Connect the existing Profile Diagnose workflow to bounded read-only observations from its actual running product browser, compare supported identity/locale/hardware values against the current Bridge plan, and preserve reports across Local API restarts. This has a separate product workflow goal from MP-078's offline verification scripts. Unsupported contexts and endpoint-backed surfaces remain explicit limitations.
+
+Acceptance:
+
+- MP-080/A1: Runtime Adapter collects a bounded page snapshot only from the active owned Profile session without navigation, page edits, permissions prompts, or persistent browser changes; absent sessions/pages, unavailable capabilities, transport errors and timeouts yield concrete unavailable reasons.
+- MP-080/A2: Diagnostics Center compares actual UA, platform, Client Hints, language, languages, timezone, CPU and memory against the current plan; mismatches fail, unsupported probes remain unverified, and collected data is correlated with Profile/session/runtime plan without using expected configuration as observation.
+- MP-080/A3: Sanitized diagnostic reports retain their identity, date, evidence and comparison after Local API restart, with profile isolation and explicit corruption/storage errors.
+- MP-080/A4: Existing authenticated Local API and formal Desktop Diagnose controls expose actual observed evidence for a running product browser and explicit unavailable reasons after stop, preserving Start/Stop/window-close workflows.
+
+Validation Matrix:
+
+- MP-080/A1: expected path: active Profile session read through Runtime Adapter CDP transport; negative and invalid inputs: foreign websocket endpoints malformed messages and failed evaluations reject; boundary cases: absent page and unavailable userAgentData remain explicit; unavailable dependencies: no runtime or no observation port reports a concrete reason; state transitions: running session becomes stopped during observation without stale success; rollback or cancellation: bounded timers and sockets close without navigation or browser mutation; error reporting: stable transport failure reasons omit sensitive page content; observability: actual snapshot and runtime correlation; real product-path effects: actual packaged MaskPilot Chromium is read through the launched session; module-specific requirements: Runtime Adapter launch arguments environment profile directory process state shutdown crash timeout product executable path handling cleanup and bounded observation transport.
+- MP-080/A2: expected path: supported observed values compare against current Bridge expectations; negative and invalid inputs: altered expected UA produces mismatch against unchanged browser; boundary cases: Client Hints object ordering is normalized and omitted capabilities are not accepted; unavailable dependencies: unsupported contexts and endpoint observations remain unverified; state transitions: report keeps actual runtime plan provenance while current configuration changes; rollback or cancellation: report construction never writes fingerprint data; error reporting: each unverified probe names its reason; observability: requirement-level actual expected status and evidence source; real product-path effects: current Profile launch values are independently observed; module-specific requirements: Diagnostics Center planned configuration carrier evidence observed evidence acceptance summary observation probe comparison result report output.
+- MP-080/A3: expected path: report save then restart reload retains evidence; negative and invalid inputs: corrupt report data fails explicitly; boundary cases: repeated runs and multiple Profiles remain isolated; unavailable dependencies: file-store errors propagate without pretending to save; state transitions: in-memory result becomes durable history; rollback or cancellation: Persistence Infrastructure atomic write ownership remains unchanged; error reporting: corrupt records identify report shape failure; observability: stable report ID date actual values and comparisons after restart; real product-path effects: authenticated diagnostics history survives sidecar restart; module-specific requirements: Persistence Infrastructure read/write migration corruption handling repeated writes rollback and data integrity, Diagnostics Center report serialization and sanitization.
+- MP-080/A4: expected path: user clicks Diagnose on running Profile and sees actual evidence; negative and invalid inputs: authenticated route checks remain enforced and stopped Profile cannot supply live observations; boundary cases: pending native preparation is separate from observed values; unavailable dependencies: missing browser evidence remains visible as unverified; state transitions: Start Diagnose Stop Diagnose retains accurate process state; rollback or cancellation: diagnostics does not alter running page or Profile settings; error reporting: explicit unavailable rows and existing UI error feedback; observability: API projection and formal window report; real product-path effects: formal Electron entry to Local API Profile Core Bridge Runtime Adapter and Diagnostics Center; module-specific requirements: Automation API route coverage structured errors token scopes idempotency and audit, Desktop UI control inventory click-level interaction matrix formal entry-point validation and input/focus behavior.
+
+Discoveries:
+
+- MP-080/D1: Current-task preflight after commit 01fe066: goal continues the latest maintainer request as a new tracked workflow task; file changes yes, semantic impact yes, track required yes. Workspace is clean except unrelated .idea-to-code history. Governance, module contracts, existing runner/probes/composition/runtime/persistence and formal smoke were read. Existing Diagnose builds planned reports with zero observations and an in-memory repository. Local product Chromium and Electron dependencies exist. Runtime Adapter owns bounded transport, Diagnostics Center owns probe mapping/comparison and report semantics, composition wires ports and repository adapters, Persistence Infrastructure stores generic records, Desktop UI keeps rendering existing projections. Real product-path validation will use actual API launch/Diagnose/stop/restart and formal Electron clicks; fixture-only transport failures and report corruption support those observations. No new module, raw CDP product API, schema rule, or endpoint acceptance is introduced.
+
+- MP-080/D2: Integration validation found Runtime Adapter retained starting in its own known-session map after actual debugging readiness while the execution bridge stored running. Reconciliation then downgraded the repository to starting and excluded the live session from collection. Correct the adapter state after confirmed readiness and validate actual launch/observe/status/stop again. This is an implementation gap found by new product-path validation before any completion claim, within A1/A4 lifecycle ownership. Report serialization fixtures also compared in-memory undefined optional properties against JSON-omitted properties; compare serialized semantics while checking revived Date separately.
+
+- MP-080/D3: Implementation review identified a new report-persistence failure boundary: after a real browser launch, report-save failure must not leave a live browser behind a failed Profile result. Extend the launch transaction cleanup to shut down its owned session if initial report persistence fails, preserve the original storage error, release carrier cache entries on stop/reconciliation, and add an actual product launch with corrupted diagnostic storage. This is within A1/A3/A4 cleanup and storage-error acceptance.
+
+- MP-080/D4: Report identity review confirmed buildDiagnosticReport used only plan ID and timestamp, so repeated runs with one fixed clock instant produced the same key and overwrote history. Add a report-owned unique suffix while preserving creation time, and validate concurrent fixed-time runs remain distinct after reload. This is the repeated-write boundary of A3, not a new module or product rule.
+
+Iterations:
+
+- MP-080/I1: Planner by current agent: A1 through A4 and the matrix define one acceptance-linked implementation item. Add a scoped page snapshot port to Runtime Adapter, translate snapshot fields to existing probes in Diagnostics Center, inject the provider through composition, and wire the existing diagnosticReports dataset. Validate supported matches, changed expected UA mismatch, stopped/absent runtime, same-page preservation, durable reload, corrupt reports, bounded CDP failure cleanup and formal Diagnose click. Reviewer must check module boundaries, sensitive data, unsupported evidence and product-path equivalence before Closer reconciles the task.
+
+- MP-080/I1: Implementer by current agent: added src/runtime-adapter/browser-snapshot.ts for bounded current-page collection, an optional adapter observation port and session-correlated execution-bridge observation. The real adapter records running only after its owned listener is ready. Added Diagnostics Center snapshot mapping and report serialization, preserved computed comparison outcomes during normalization, wired the existing diagnosticReports dataset and evidence provider in composition, and added typed observed rows rendered by the existing Desktop diagnostics view with English/Chinese labels. Updated fingerprint and bridge implementation records. Added failure/corruption/provenance fixtures and actual API launch/diagnose/mismatch/stop/restart plus formal Diagnose click coverage. No worker, network or raw CDP API capability is claimed.
+
+- MP-080/I1: Implementer refinement by current agent: initial diagnostic save errors now stop the owned launch session and clear its cached carrier evidence; status reconciliation also clears stopped-session cache entries. Report IDs have a UUID suffix so concurrent fixed-time runs cannot overwrite history. The formal smoke additionally asserts evidence-card wrapping and captures runtime/desktop-real-profile-actions-smoke/diagnostics-observed.png for manual inspection. Product tests cover actual corrupted-store launch cleanup and preservation of the corrupt dataset.
+
+- MP-080/I1: Validator by current agent: npm test passed all 223 tests and default production typecheck. Fixture-only live-diagnostics tests independently covered missing capabilities, reversed Client Hints object ordering, mismatch preservation, foreign Profile/session provenance, browser closure during collection, wrong endpoints, absent pages, oversized/malformed inventory, malformed websocket response, bounded timeout, corrupt report shape/date/acceptance and dataset preservation/recovery. Concurrent runs with a fixed clock retained four distinct same-Profile reports after reload, and another Profile stayed isolated. Real product-path npm run test:product-runtime observed actual MaskPilotAudit UA, Client Hints, fr-FR and Europe/Paris, detected changed expected UA against the unchanged running page, preserved location.href, returned unavailable observations after Stop, restored identical API reports after sidecar restart, and stopped the real launch after corrupt diagnostic storage without leaking native files or overwriting corruption. Real product-path npm run desktop:real-actions-smoke emitted MASKPILOT_DESKTOP_REAL_ACTIONS_SMOKE_OK for running and stopped Diagnose clicks, visible actual/provenance/unavailable rows, plus existing create/edit/Start/Stop/WM_CLOSE/error paths. npm run desktop:smoke emitted MASKPILOT_DESKTOP_SMOKE_OK. Manual inspection of the captured formal diagnostics PNG confirmed expected/actual fields, status, provenance and wrapping; layout assertions found no horizontal overflow. No new editable fields exist, so existing name typing/focus regression is the relevant input matrix; no reference UI parity task is involved.
+
+- MP-080/I1: Implementer final refinement by current agent: report reload rejects malformed evidence statuses/required fields in addition to header/date/acceptance corruption. Client Hints normalization and imports were aligned with surrounding code style. Diagnose smoke clicks now use renderer mouse movement/press/release events against visible control coordinates.
+
+- MP-080/I1: Validator refresh by current agent: default production typecheck passed; fixture-only live-diagnostics suite passed all three executable cases after stricter evidence validation. Real product-path runtime suite passed and emitted nine actual observed values, a differing expected UA against the unchanged actual UA, four identical restored reports, the stopped-session reason and corrupt-store launch cleanup. Formal physical-pointer Diagnose validation is the final pending check before review/closeout.
+
+- MP-080/I1: Validator final refresh by current agent: real product-path formal Electron smoke passed with actual mouse movement/press/release Diagnose clicks for running and stopped Profiles and emitted MASKPILOT_DESKTOP_REAL_ACTIONS_SMOKE_OK. Existing Profile controls, real keyboard focus, process lifecycle and WM_CLOSE regression still pass. Manual inspection of the captured diagnostics image showed readable expected/observed values and provenance using the existing evidence-card style, and layout checks found no horizontal overflow. Source-only TypeScript import inventory found 13 approved modules and zero inter-module cycles. git diff --check passed.
+
+- MP-080/I1: Reviewer by current agent: reviewed final runtime transport, snapshot mapping, report serialization, composition, UI projection rendering, tests and actual runtime/desktop outputs after validation. Runtime Adapter has no Diagnostics Center/Fingerprint Core imports or expected-value derivation; it uses bounded loopback transport and closes sockets. Diagnostics Center owns typed comparisons, report identity, sanitization and corruption checks. Composition only wires ports/adapters and cleans its launch transaction when initial report storage fails. Desktop UI renders provided observed rows without business acceptance logic, reuses evidence-card/status styling, escapes values and localizes field labels. Fixed-time and concurrent history tests cover overwrites, actual changed-expected-UA evidence prevents configuration-as-observation acceptance, and stopped snapshots cannot pass as live evidence. No new module, raw CDP product API, source Chromium patch or schema acceptance promotion is introduced; the 13-module import inventory has no cycles. Reviewed one-page and broader network/context limitations and recorded them as residual scope limits rather than accepted full fingerprint coverage. No missing A1 through A4 coverage remains.
+
+- MP-080/I1: Closer by current agent: reconciled the local Planner, Implementer, Validator and Reviewer evidence with A1 through A4 and the structured validation matrix. All scoped items have actual product-route observations plus appropriate supporting negative fixtures; formal Diagnose uses pointer input, and report persistence is verified across a real sidecar restart. Unsupported fingerprint surfaces and unrelated unfinished features are explicit scope limits under the existing broader backlog, not hidden acceptance claims. The Done gate is satisfied for this independently deliverable diagnostic workflow. Commit intent is closeout under the maintainer request and excludes unrelated .idea-to-code history and runtime artifacts.
+
+Role Gates:
+
+- Planner: Current agent recorded the goal, tracked task classification, scope, acceptance matrix and planned validation for MP-080/A1 through MP-080/A4 in MP-080/I1 before product edits with module boundaries, expected and negative behavior, real product-path dependencies and supporting fixture-only and source-only checks.
+- Implementer: Current agent implemented MP-080/A1 through MP-080/A4 in src/runtime-adapter/browser-snapshot.ts, src/diagnostics-center/browser-evidence.ts, src/diagnostics-center/report-storage.ts, composition and the Desktop UI projection renderer, with integration corrections and test additions recorded in MP-080/I1.
+- Validator: Current agent recorded real product-path evidence for MP-080/A1 through MP-080/A4 and supporting fixture-only, source-only and manual inspection evidence in MP-080/I1. All 223 default tests, actual product runtime and formal desktop smokes passed; the structured mappings below identify actual observations.
+- Reviewer: Current agent reviewed MP-080/A1 through MP-080/A4 implementation boundaries, diff scope, privacy, cleanup risks, actual runtime evidence, formal user clicks, component consistency and negative acceptance coverage in MP-080/I1 after Validator evidence. No missing scoped acceptance coverage remains.
+- Closer: Current agent reconciled Planner, Implementer, Validator and Reviewer evidence for MP-080/A1 through MP-080/A4 and MP-080/I1 against the Done gate. Structured mappings below all pass, no scoped item is unverified, owner design docs are current, and residual one-page/stale-lock limitations plus unfinished broader features are explicitly separated. Commit intent is maintainer-authorized closeout.
+
+Risks:
+
+- MP-080/R1: Current page capabilities can be unavailable; collecting page values cannot prove worker, network or header behavior.
+
+Residual Risks:
+
+- Live collection observes one existing eligible page context only. It does not establish headers, iframe/worker/worklet, rendering/media/network or automation acceptance; these remain outside this scoped task with explicit per-probe reasons. The current page may disable a capability, in which case that value remains unavailable rather than inferred. Broader browser-control and live Browser Storage ports remain unfinished outside this task, and endpoint-backed network work retains the concrete missing dependencies recorded in MP-078.
+- Persistence Infrastructure retains the manual stale-lock recovery risk documented in MP-079 after a writer crash.
+
+Validation:
+
+- MP-080/A1: Passed. Real product-path Local API to Runtime Adapter and MaskPilot Chromium collection returned nine actual browser values. The browser observation artifact reports preservedCurrentPage true, and runtime-status transition from running to stopped yielded the concrete No running product browser session reason with no stale actual values. Transport bounds, invalid endpoints and concurrent-close evidence are separately recorded in I1.
+- MP-080/A2: Passed. Real product-path npm run test:product-runtime browser observation artifact contains UA MaskPilotAudit/1.0, Client Hints platformVersion 10.0.0, x86, 64, mobile false and MaskPilotAudit brand, locale fr-FR and timezone Europe/Paris. After changing the current expected UA to include UpdatedExpected, Local API diagnostics retained the original actual UA and reported a mismatch. Session/runtime-plan/time provenance and availability reasons remained separate from prepared carrier configuration.
+- MP-080/A3: Passed. Real product-path Local API stop and sidecar restart restored four identical report projections with original IDs dates and actual evidence. The browser observation artifact reports restoredReports 4 and corruptStoreLaunchCleanup true. A corrupted diagnostic dataset produced HTTP 503 during launch, preserved its original bytes and released generated native configuration. Fixed-clock concurrency and record-shape validation evidence are separately recorded in I1.
+- MP-080/A4: Passed. Real product-path formal Desktop UI to Local API to Runtime Adapter and Diagnostics Center emitted user click result showing expected/actual UA, runtime provenance and availability reasons after mouse-driven Diagnose actions on running and stopped Profiles. Formal entry startup emitted MASKPILOT_DESKTOP_SMOKE_OK and the operation suite emitted MASKPILOT_DESKTOP_REAL_ACTIONS_SMOKE_OK. The existing create/edit/Start/Stop/WM_CLOSE/error paths and input focus regression also passed.
+
+Unverified Items:
+
+- none
+
+Follow-up Tasks:
+
+- none
+
+Related Architecture Docs:
+
+- docs/engineering/02-module-boundaries.md
+- docs/engineering/04-testing-and-acceptance.md
+- docs/engineering/fingerprint-implementation-matrix.md
+- docs/engineering/chromium-bridge-architecture.md
+
+Related Commits:
+
+- `feat(diagnostics): collect and persist live browser evidence MP-080` (type: closeout)
+
 ### MP-079 Repair persistence, API routing, and fingerprint execution consistency
 
 Status: Done

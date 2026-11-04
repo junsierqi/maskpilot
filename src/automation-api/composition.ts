@@ -1,5 +1,5 @@
 import { createExecutionPlan } from "../browser-bridge/index.js";
-import { createDefaultCarrierExecutorRegistry } from "../browser-carriers/index.js";
+import { createDefaultCarrierExecutorRegistry, type CarrierExecutionResult } from "../browser-carriers/index.js";
 import {
   createBrowserStorageReference,
   createBrowserStorageService,
@@ -10,10 +10,12 @@ import {
 } from "../browser-storage/index.js";
 import {
   createDiagnosticsRunner,
-  createInMemoryDiagnosticReportRepository,
   type DiagnosticApiProjection,
+  type DiagnosticReportRepository,
   type DiagnosticsRunner
 } from "../diagnostics-center/index.js";
+import { observationsFromBrowserSnapshot } from "../diagnostics-center/browser-evidence.js";
+import { deserializeDiagnosticReport, serializeDiagnosticReport } from "../diagnostics-center/report-storage.js";
 import {
   createFingerprint,
   createFingerprintRecord,
@@ -134,14 +136,35 @@ export function createMaskPilotApplication(input: {
       }
     }
   });
-  const diagnostics = createDiagnosticsRunner({
-    repository: createInMemoryDiagnosticReportRepository()
-  });
   const runtimeSessions = createInMemoryRuntimeSessionRepository();
   const runtime = createRuntimeExecutionBridge({
     adapter: input.runtimeAdapter ?? createUnconfiguredRuntimeAdapter(),
     carrierRegistry: createDefaultCarrierExecutorRegistry(),
     sessions: runtimeSessions
+  });
+  const carrierEvidence = new Map<string, readonly CarrierExecutionResult[]>();
+  const diagnostics = createDiagnosticsRunner({
+    repository: createPersistentDiagnosticReportRepository(persistenceRepositories.diagnosticReports),
+    evidenceProvider: {
+      async collect(request) {
+        const sessions = await runtime.listByProfile(request.plan.profileId);
+        const active = sessions.find((session) => session.status === "running");
+        let snapshot;
+        let unavailableReason = "No running product browser session is available.";
+        if (active) {
+          try {
+            snapshot = await runtime.observe(active.id);
+          } catch (error) {
+            unavailableReason = error instanceof Error && /^(?:No |The |Runtime Adapter |Product browser |Browser observation )/u.test(error.message)
+              ? error.message : "Product browser observation failed because the connection or page response was unavailable.";
+          }
+        }
+        return {
+          carrierResults: request.carrierResults ?? (active ? carrierEvidence.get(active.id) : undefined),
+          observations: observationsFromBrowserSnapshot(request.plan, snapshot, unavailableReason)
+        };
+      }
+    }
   });
   const profileOperations: ProfileOperationRecord[] = [];
   const proxyOperations: ProxyOperationRecord[] = [];
@@ -157,12 +180,22 @@ export function createMaskPilotApplication(input: {
         launchArgs: [...runtimeSettingsBridgeInput.filteredArgs, ...(input.runtimeLaunchArgs ?? [])],
         requestedAt: intent.requestedAt
       });
+      carrierEvidence.set(launch.session.id, launch.carrierResults);
 
-      await diagnostics.run({
-        plan,
-        carrierResults: launch.carrierResults,
-        createdAt: intent.requestedAt
-      });
+      try {
+        await diagnostics.run({
+          plan,
+          carrierResults: launch.carrierResults,
+          createdAt: intent.requestedAt
+        });
+      } catch (error) {
+        try {
+          await runtime.shutdown(launch.session.id, intent.requestedAt);
+        } finally {
+          carrierEvidence.delete(launch.session.id);
+        }
+        throw error;
+      }
 
       return launch.session.status === "running"
         ? { status: "running", message: "Profile launched through composed MaskPilot services." }
@@ -176,6 +209,7 @@ export function createMaskPilotApplication(input: {
       }
 
       await runtime.shutdown(active.id, intent.requestedAt);
+      carrierEvidence.delete(active.id);
       return { status: "stopped", message: "Profile stopped through composed MaskPilot services." };
     },
     async status(profileId) {
@@ -186,6 +220,7 @@ export function createMaskPilotApplication(input: {
       const live = await runtime.status(active.id);
       if (!live) return undefined;
       if (live.status === "running" || live.status === "starting") return "running";
+      carrierEvidence.delete(active.id);
       if (live.status === "stopped") return "stopped";
       if (live.status === "crashed") return "crashed";
       if (live.status === "failed" || live.status === "timeout") return "failed";
@@ -512,6 +547,22 @@ function createPersistentRuntimeSettingsRepository(repository: PersistenceReposi
     async readProfileReference(profileId) {
       const record = await repository.get(runtimeSettingsBindingKey(profileId));
       return record ? record.data as unknown as RuntimeSettingsReference : undefined;
+    }
+  };
+}
+
+function createPersistentDiagnosticReportRepository(repository: PersistenceRepository<Record<string, unknown>>): DiagnosticReportRepository {
+  return {
+    async save(report) {
+      await repository.put(persistenceRecord("diagnosticReports", report.id, serializeDiagnosticReport(report), report.createdAt, report.createdAt));
+    },
+    async read(id) {
+      const record = await repository.get(id);
+      return record ? deserializeDiagnosticReport(record.data) : undefined;
+    },
+    async listByProfile(profileId) {
+      const result = await repository.list({ profileId });
+      return result.records.map((record) => deserializeDiagnosticReport(record.data));
     }
   };
 }

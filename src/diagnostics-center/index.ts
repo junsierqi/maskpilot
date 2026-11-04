@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { CarrierRequirement, ExecutionPlan } from "../browser-bridge/index.js";
 import type { CarrierExecutionResult } from "../browser-carriers/index.js";
 
@@ -217,6 +218,7 @@ export interface DiagnosticViewModel {
 }
 
 export interface DiagnosticViewRow {
+  readonly kind?: "planned" | "carrier" | "observed" | "operational";
   readonly requirementId?: string;
   readonly label: string;
   readonly status: DiagnosticEvidenceStatus;
@@ -298,7 +300,7 @@ export function buildDiagnosticReport(input: DiagnosticReportInput): DiagnosticR
   const createdAt = input.createdAt ?? new Date();
 
   return {
-    id: `${input.plan.id}:diagnostics:${createdAt.toISOString()}`,
+    id: `${input.plan.id}:diagnostics:${createdAt.toISOString()}:${randomUUID()}`,
     profileId: input.plan.profileId,
     planId: input.plan.id,
     createdAt,
@@ -378,6 +380,7 @@ export function toDiagnosticViewModel(report: DiagnosticReport): DiagnosticViewM
     status: report.acceptance.status,
     rows: [
       ...report.plannedConfiguration.map((item) => ({
+        kind: "planned" as const,
         requirementId: item.requirementId,
         label: item.observable,
         status: "pending" as const,
@@ -386,6 +389,7 @@ export function toDiagnosticViewModel(report: DiagnosticReport): DiagnosticViewM
         message: "Planned configuration is waiting for carrier and browser evidence."
       })),
       ...report.carrierEvidence.map((item) => ({
+        kind: "carrier" as const,
         requirementId: item.requirementId,
         label: item.observable,
         status: item.status,
@@ -395,6 +399,7 @@ export function toDiagnosticViewModel(report: DiagnosticReport): DiagnosticViewM
         message: item.message
       })),
       ...report.observedEvidence.map((item) => ({
+        kind: "observed" as const,
         requirementId: item.requirementId,
         label: item.observable,
         status: item.status,
@@ -404,6 +409,7 @@ export function toDiagnosticViewModel(report: DiagnosticReport): DiagnosticViewM
         message: item.message
       })),
       ...report.operationalEvidence.map((item) => ({
+        kind: "operational" as const,
         label: item.kind,
         status: item.status,
         source: item.evidenceSource,
@@ -627,6 +633,7 @@ function normalizeBrowserObservations(
           evidenceSource: observation.evidenceSource,
           message: observation.message
         }),
+        ...(observation.comparison ? { comparison: observation.comparison } : {}),
         expectedValue: observation.expectedValue === undefined ? probe.expectedValue : sanitizeDiagnosticValue(observation.expectedValue)
       };
     }

@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage } from "./helpers/chromium-cdp.mjs";
 
-test("Local API Profile launch delivers plan-derived native Client Hints to product Chromium", async () => {
+test("Local API Profile execution observes native values and preserves live diagnostic history", async () => {
   const root = await mkdtemp(join(tmpdir(), "maskpilot-native-product-"));
   const requests = [];
   const echo = createServer((request, response) => {
@@ -90,9 +90,28 @@ test("Local API Profile launch delivers plan-derived native Client Hints to prod
     assert.equal(configuration.fingerprint.clientHints.platformVersion, observed.clientHints.platformVersion);
     const diagnostics = await api.request("/v1/profiles/profile-1/diagnostics");
     assert.equal(diagnostics.status, 200);
-    assert.ok(diagnostics.body.reports.every((report) => report.status !== "passed" && report.sections.observed === 0));
+    assert.ok(diagnostics.body.reports.every((report) => report.status !== "passed" && report.sections.observed > 0));
     assert.ok(diagnostics.body.reports.some((report) => report.rows.some((row) => row.status === "pending" && row.message?.includes("configuration is prepared"))));
-    console.log(JSON.stringify({ status: "ok", path: "Local API -> Profile Core -> Browser Bridge -> Browser Carriers -> Runtime Adapter -> MaskPilot Chromium", observed }));
+    const live = await api.request("/v1/profiles/profile-1/diagnostics", { method: "POST", body: {} });
+    assert.equal(live.status, 202);
+    const liveRows = live.body.report.rows.filter((row) => row.kind === "observed");
+    for (const [id, actual] of [["identity.userAgent", ua], ["locale.primary", "fr-FR"], ["locale.timezone", "Europe/Paris"]]) {
+      const row = liveRows.find((row) => row.requirementId === id);
+      assert.equal(row.actual, actual, JSON.stringify(row));
+      assert.equal(row.status, "passed");
+      assert.match(row.source, /session .*runtime plan .*collected/);
+    }
+    assert.equal(liveRows.find((row) => row.requirementId === "identity.clientHintsMetadata").status, "passed");
+    assert.ok(liveRows.some((row) => row.status === "unverified" && row.message));
+    assert.equal(await cdp.evaluate("location.href"), url, "Diagnose must preserve the user's current page");
+    const changedUa = `${ua} UpdatedExpected`;
+    assert.equal((await api.request("/v1/fingerprints/fingerprint-1", { method: "PATCH", body: { fingerprint: { schema: { browser: { userAgent: changedUa } } } } })).status, 200);
+    const mismatch = await api.request("/v1/profiles/profile-1/diagnostics", { method: "POST", body: {} });
+    const mismatchRow = mismatch.body.report.rows.find((row) => row.kind === "observed" && row.requirementId === "identity.userAgent");
+    assert.equal(mismatchRow.actual, ua);
+    assert.equal(mismatchRow.expected, changedUa);
+    assert.equal(mismatchRow.status, "failed");
+    assert.equal(mismatch.body.report.status, "failed");
     cdp.close();
     cdp = undefined;
     const stopped = await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} });
@@ -100,6 +119,9 @@ test("Local API Profile launch delivers plan-derived native Client Hints to prod
     assert.equal(stopped.body.status, "stopped");
     launched = false;
     assert.deepEqual(await readdir(join(root, "runtime-configs")), [], "Stopped sessions must release generated native files");
+    const stoppedReport = await api.request("/v1/profiles/profile-1/diagnostics", { method: "POST", body: {} });
+    assert.equal(stoppedReport.status, 202);
+    assert.ok(stoppedReport.body.report.rows.filter((row) => row.kind === "observed").every((row) => row.status === "unverified" && row.actual === undefined && /No running/.test(row.message)));
     const invalid = await api.request("/v1/runtime-settings/runtime-settings-1", {
       method: "PATCH", body: { runtimeSettings: { paths: { productExecutablePath: join(root, "missing-product-browser.exe") } } }
     });
@@ -112,6 +134,34 @@ test("Local API Profile launch delivers plan-derived native Client Hints to prod
     const failedStatus = await api.request("/v1/profiles/profile-1/runtime-status");
     assert.equal(failedStatus.body.status, "failed");
     assert.deepEqual(await readdir(join(root, "runtime-configs")), []);
+    const beforeRestart = (await api.request("/v1/profiles/profile-1/diagnostics")).body.reports;
+    await api.stop();
+    api = await startLocalApi(root);
+    const afterRestart = (await api.request("/v1/profiles/profile-1/diagnostics")).body.reports;
+    assert.deepEqual(afterRestart, beforeRestart, "Actual evidence and report dates must survive a Local API restart");
+    const failedStoreId = "diagnostic-store-failure";
+    assert.equal((await api.request("/v1/profiles", { method: "POST", body: { profile: {
+      id: failedStoreId, name: failedStoreId, fingerprintId: `${failedStoreId}-fp`, browserStorageId: `${failedStoreId}-bs`, proxyId: `${failedStoreId}-proxy`, runtimeSettingsId: `${failedStoreId}-rs`
+    } } })).status, 201);
+    assert.equal((await api.request(`/v1/runtime-settings/${failedStoreId}-rs`, { method: "PATCH", body: { runtimeSettings: { mode: "headless" } } })).status, 200);
+    const reportsPath = join(root, "persistence", "diagnosticReports.json");
+    const storedReports = await readFile(reportsPath, "utf8");
+    try {
+      await writeFile(reportsPath, "{broken", "utf8");
+      const failedStore = await api.request(`/v1/profiles/${failedStoreId}/launch`, { method: "POST", body: {} });
+      if (failedStore.body.profile?.status === "running") extraRunningProfiles.push(failedStoreId);
+      assert.equal(failedStore.status, 503);
+      assert.equal(failedStore.body.profile.status, "failed");
+      assert.deepEqual(await readdir(join(root, "runtime-configs")), [], "Report-save failure must release the launched browser's native configuration");
+      assert.equal(await readFile(reportsPath, "utf8"), "{broken", "A corrupt diagnostics dataset must be preserved");
+    } finally {
+      await writeFile(reportsPath, storedReports, "utf8");
+    }
+    console.log(JSON.stringify({ status: "ok", path: "Local API -> Profile Core -> Browser Bridge -> Browser Carriers -> Runtime Adapter -> MaskPilot Chromium", observed,
+      diagnostics: { reportId: live.body.report.reportId, observedValues: liveRows.filter((row) => row.actual !== undefined).length,
+        mismatch: { actual: mismatchRow.actual, expected: mismatchRow.expected, status: mismatchRow.status },
+        restoredReports: afterRestart.length, stoppedReason: stoppedReport.body.report.rows.find((row) => row.kind === "observed").message,
+        preservedCurrentPage: true, corruptStoreLaunchCleanup: true } }));
   } finally {
     cdp?.close();
     for (const id of extraRunningProfiles) await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});

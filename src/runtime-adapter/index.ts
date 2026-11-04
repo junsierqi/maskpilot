@@ -3,6 +3,7 @@ import { access, mkdir, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { createServer } from "node:net";
 import { writeChromiumRuntimeConfiguration } from "./chromium-runtime-config.js";
+import { collectChromiumBrowserSnapshot, type RuntimeBrowserSnapshot } from "./browser-snapshot.js";
 import type { ExecutionPlan } from "../browser-bridge/index.js";
 import {
   executeCarrierRequirements,
@@ -122,6 +123,7 @@ export interface RuntimeAdapter {
   readonly shutdown: (sessionId: RuntimeSessionId, requestedAt: Date) => Promise<RuntimeSession>;
   readonly status: (sessionId: RuntimeSessionId) => Promise<RuntimeSession | undefined>;
   readonly attachCdp: (session: RuntimeSession, requestedAt: Date) => Promise<RuntimeCdpAttachment>;
+  readonly observe?: (session: RuntimeSession) => Promise<RuntimeBrowserSnapshot>;
 }
 
 export interface RuntimeExecutionBridge {
@@ -130,6 +132,7 @@ export interface RuntimeExecutionBridge {
   readonly status: (sessionId: RuntimeSessionId) => Promise<RuntimeSession | undefined>;
   readonly control: (request: RuntimeControlRequest) => Promise<RuntimeControlResult>;
   readonly listByProfile: (profileId: string) => Promise<readonly RuntimeSession[]>;
+  readonly observe: (sessionId: RuntimeSessionId) => Promise<RuntimeBrowserSnapshot>;
 }
 
 export function createInMemoryRuntimeSessionRepository(): RuntimeSessionRepository {
@@ -169,6 +172,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
 
   return {
     kind: "chromium",
+    observe: collectChromiumBrowserSnapshot,
     async launch(request) {
       let child: ChildProcess | undefined;
       try {
@@ -216,7 +220,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
         });
         await waitForChromiumReady(launchedProcess, cdpPort);
 
-        const session = createRuntimeSession({
+        const session = markRuntimeSessionRunning(createRuntimeSession({
           request: {
             ...request,
             cdpPort,
@@ -224,7 +228,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
           },
           processId: child.pid,
           cdpEndpoint: `http://127.0.0.1:${cdpPort}`
-        });
+        }));
 
         knownSessions.set(request.sessionId, session);
         processes.set(request.sessionId, child);
@@ -327,6 +331,18 @@ export function createRuntimeExecutionBridge(input: {
   readonly events?: RuntimeEventSink;
 }): RuntimeExecutionBridge {
   return {
+    async observe(sessionId) {
+      const session = await input.adapter.status(sessionId);
+      if (!session || session.status !== "running") throw new Error("No running product browser session is available.");
+      if (!input.adapter.observe) throw new Error("Runtime Adapter does not provide browser observations.");
+      const snapshot = await input.adapter.observe(session);
+      const current = await input.adapter.status(sessionId);
+      if (!current || current.status !== "running") throw new Error("The product browser stopped during observation.");
+      if (snapshot.sessionId !== session.id || snapshot.profileId !== session.profileId || snapshot.planId !== session.planId) {
+        throw new Error("Browser observation does not match the owned runtime session.");
+      }
+      return snapshot;
+    },
     async launch(request) {
       const launchStarted = runtimeEventFromRequest(request, "launch-started", "info", "MaskPilot runtime launch started.");
       await input.events?.record(launchStarted);
