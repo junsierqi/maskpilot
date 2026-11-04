@@ -1,5 +1,6 @@
 param(
-  [string]$ConfigPath = "config/chromium/chromium-paths.local.json"
+  [string]$ConfigPath = "config/chromium/chromium-paths.local.json",
+  [switch]$Offline
 )
 
 $ErrorActionPreference = "Stop"
@@ -16,17 +17,39 @@ if (!(Test-Path -LiteralPath $config.sourceDir)) {
   throw "Chromium source dir not found: $($config.sourceDir)"
 }
 
-$env:PATH = "$($config.depotToolsDir);$env:PATH"
-$env:DEPOT_TOOLS_WIN_TOOLCHAIN = "0"
+if (!(Test-Path -LiteralPath $config.depotToolsDir)) {
+  throw "depot_tools not found: $($config.depotToolsDir)"
+}
 
-Push-Location $config.sourceDir
+$previousPath = $env:PATH
+$previousToolchain = $env:DEPOT_TOOLS_WIN_TOOLCHAIN
+$locationPushed = $false
 try {
+  $env:PATH = "$($config.depotToolsDir);$env:PATH"
+  $env:DEPOT_TOOLS_WIN_TOOLCHAIN = "0"
+  Push-Location $config.sourceDir
+  $locationPushed = $true
+
   if (!(Test-Path -LiteralPath $config.buildDir)) {
     gn gen $config.buildDir --args="$($config.gnArgs)"
+    if ($LASTEXITCODE -ne 0) {
+      throw "Chromium GN generation failed with exit code $LASTEXITCODE."
+    }
   }
 
-  autoninja -C $config.buildDir chrome
+  $buildArgs = @("-C", $config.buildDir, "chrome")
+  if ($Offline) { $buildArgs = @("--offline") + $buildArgs }
+  autoninja @buildArgs
+  if ($LASTEXITCODE -ne 0) {
+    throw "Chromium build failed with exit code $LASTEXITCODE."
+  }
 }
 finally {
-  Pop-Location
+  if ($locationPushed) { Pop-Location }
+  $env:PATH = $previousPath
+  if ($null -eq $previousToolchain) {
+    Remove-Item Env:DEPOT_TOOLS_WIN_TOOLCHAIN -ErrorAction SilentlyContinue
+  } else {
+    $env:DEPOT_TOOLS_WIN_TOOLCHAIN = $previousToolchain
+  }
 }

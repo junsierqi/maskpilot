@@ -252,6 +252,8 @@ Validate:
 
 Ordered Chromium patch queues must be verified through sequential application or reversal in disposable state. Independent checks of overlapping patches against unchanged files cannot establish queue applicability or checkout drift. Worktree verification must preserve the source files and caller index, report the failing patch, and remove temporary index state on success and failure; regression coverage must include overlapping patches, additions/deletions and conflicts.
 
+Changed build/validation wrappers require native-command failure injection that verifies the outer process fails, dependent stages do not run, and caller state is restored. Fixture commands validate wrapper control flow; real build/runtime claims still require the configured tools and product artifacts.
+
 ### Runtime Adapter
 
 Validate:

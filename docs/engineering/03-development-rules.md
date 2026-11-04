@@ -34,6 +34,8 @@ Localized user documentation must live under `docs/user/<locale>`.
 
 ## Hard Rules
 
+Build and validation wrappers must propagate native-command failures and stop dependent stages. In PowerShell, check native exit codes explicitly; ErrorActionPreference alone does not establish native command success. Restore caller-owned location and script-modified environment when a wrapper returns or throws.
+
 Default TypeScript validation must include production entry points and scripts that start or compose the product, in addition to source modules and test contracts. A passing check limited to library code must not be described as production-entry type safety. HTTP transport scripts should compose module services and typed API projections rather than maintain a second routing, authorization, fingerprint-mapping, or record-interpretation implementation.
 
 - Treat `AGENTS.md`, `CONTRIBUTING.md`, and engineering docs `00` through `04` as mandatory policy, not optional reference material.
