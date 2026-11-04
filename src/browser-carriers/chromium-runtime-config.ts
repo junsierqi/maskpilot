@@ -41,7 +41,7 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
       },
       ...(canvas.policy === "stable" ? { canvas: { noiseSeed: seed, noiseAmplitude: 1 } } : {}),
       fonts: { expectedFamilies: value("fontText.expectedFamilies") },
-      webgl: { expectedParameters: { VENDOR: graphics.vendor, RENDERER: graphics.renderer } }
+      webgl: { expectedParameters: { UNMASKED_VENDOR_WEBGL: graphics.vendor, UNMASKED_RENDERER_WEBGL: graphics.renderer } }
     }
   };
 }

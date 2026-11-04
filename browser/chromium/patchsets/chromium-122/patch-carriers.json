@@ -178,7 +178,7 @@
       "bridgeGroup": "Graphics Bridge",
       "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium 122 build containing graphics source carriers before native graphics behavior can be accepted.",
       "diagnosticsEvidence": [
-        "WebGL vendor and renderer",
+        "WebGL unmasked GPU vendor and renderer with native extension semantics",
         "WebGL parameters",
         "canvas getImageData hash",
         "canvas encoding hash",

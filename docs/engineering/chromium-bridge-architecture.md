@@ -159,6 +159,8 @@ Current desktop mapping:
 
 `src/browser-carriers/chromium-runtime-config.ts` translates Browser Bridge requirements into the versioned native runtime configuration. It consumes ExecutionPlan values only and does not import Fingerprint Core or Profile Core data. `src/runtime-adapter/chromium-runtime-config.ts` owns local file creation; the real Chromium adapter writes the prepared configuration before spawning the product executable. The Local API transport and application composition do not maintain an alternate Fingerprint-to-native mapping or write callback. Existing explicit runtime configuration paths remain a lower-level adapter input, not a public Automation API shortcut. New native fields must first receive schema ownership, Bridge mapping, and diagnostics expectations.
 
+The `graphics.webgl` requirement carries GPU driver identity. Native translation selects `UNMASKED_VENDOR_WEBGL` and `UNMASKED_RENDERER_WEBGL`; it does not repurpose masked browser strings. The Chromium parameter carrier preserves the native context-loss check and enables these overrides only after the debug renderer extension is enabled, allowing the original invalid-enum path to handle premature reads. Acceptance includes WebGL1/WebGL2 and applicable Window/Worker contexts rather than configuration-file presence alone.
+
 `runtime.launch` carries launch-mode, browser-UI-locale, and certificate policy into Runtime Adapter arguments. Runtime argument generation remains separate from native fingerprint JSON generation, while both consume the same Bridge plan. A prepared configuration establishes delivery intent, not browser observation or complete fingerprint acceptance.
 
 Native configuration serialization enforces the Chromium reader's 1 MiB UTF-8 byte limit before creating a file. Runtime Adapter rejects invalid or occupied debugging ports and verifies the exact browser endpoint announced by its own child process against the listener response. Another browser's existing listener must not establish readiness for a new Profile.
@@ -178,6 +180,8 @@ Current planned patch areas:
 - Canvas readback, encoding, and float paths.
 - Service worker and worker navigator inheritance.
 - Font availability and fallback paths.
+
+Canvas encoding carriers use the shared ImageDataBuffer preparation helper for supported 8-bit RGBA/BGRA pixels. CanvasAsyncBlobCreator retains a private prepared image for main-thread progressive PNG/JPEG encoding, with an exact-once guard across encoder initialization retries; background and synchronous encoding prepare their own private snapshots. Browser Carriers owns this native pixel and lifetime handling, while Bridge retains the existing Canvas policy and seed mapping. Diagnostics must compare decoded lossless pixels rather than assuming different PNG encoders emit identical bytes.
 
 Patch carriers require:
 

@@ -460,6 +460,8 @@ Stored JSON alone does not complete fingerprint behavior.
 
 Diagnostic-only observation must be labeled as diagnostic-only.
 
+Canvas enforcement acceptance must compare independently decoded lossless export pixels with configured behavior and browser readback across the affected encoding routes. A stable encoded hash proves byte stability only; it does not prove noise was applied to the correct pixels or channels. Different legitimate codec outputs must not be declared inconsistent from byte hashes alone. Validate source-pixel preservation, repeated operations and native error behavior, and keep lossy-codec comparisons distinct from lossless PNG pixel checks.
+
 ## UI Acceptance Standard
 
 Desktop UI work must show:

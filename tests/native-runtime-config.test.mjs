@@ -22,6 +22,10 @@ test("native configuration preserves validated Client Hints and derives all fiel
     assert.equal(native.fingerprint.clientHints.bitness, "64");
     assert.equal(native.fingerprint.clientHints.brands[0].brand, "MaskPilotFixture");
     assert.equal(native.fingerprint.locale.language, "fr-FR");
+    assert.equal(native.fingerprint.webgl.expectedParameters.UNMASKED_VENDOR_WEBGL, fingerprint.schema.graphics.webglVendor);
+    assert.equal(native.fingerprint.webgl.expectedParameters.UNMASKED_RENDERER_WEBGL, fingerprint.schema.graphics.webglRenderer);
+    assert.equal("VENDOR" in native.fingerprint.webgl.expectedParameters, false, "GPU identity must not replace masked browser metadata");
+    assert.equal("RENDERER" in native.fingerprint.webgl.expectedParameters, false);
     assert.ok(Number.isSafeInteger(native.fingerprint.canvas.noiseSeed));
     assert.equal(native.fingerprint.canvas.noiseSeed, buildChromiumRuntimeConfiguration(plan).fingerprint.canvas.noiseSeed);
     const args = buildChromiumLaunchArgs({ plan, profileId: plan.profileId, userDataDir: "fixture/profile", cdpPort: 12345, startupUrl: "about:blank" });

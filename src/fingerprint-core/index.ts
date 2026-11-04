@@ -76,6 +76,7 @@ export interface HardwareProfile {
 }
 
 export interface GraphicsProfile {
+  // GPU driver identity exposed by WEBGL_debug_renderer_info.
   readonly webglVendor: string;
   readonly webglRenderer: string;
   readonly canvasNoiseSeed?: string;
@@ -452,7 +453,7 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     runtimeImpact: "Runtime Adapter must install context propagation payloads early and preserve context-specific evidence labels.",
     diagnosticsExpectations: ["iframe sample", "dedicated worker sample", "shared worker sample", "service worker sample", "worklet capability sample"],
     acceptanceState: "unverified",
-    reopenCondition: "Navigator, locale/time and hardware evidence covers applicable contexts, including exposed AudioWorklet time fields; worker-context graphics observations remain unverified. AudioWorklet navigator is not applicable."
+    reopenCondition: "Navigator, locale/time and hardware evidence covers applicable contexts, including exposed AudioWorklet time fields. WebGL and Canvas observations cover page, iframe, dedicated/shared workers and applicable service-worker APIs; context-specific display and capability expectations remain unverified. AudioWorklet navigator is not applicable."
   }),
   surfaceClosure({
     id: "automation.indicators",

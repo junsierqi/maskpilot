@@ -6,6 +6,7 @@ import { createServer as createNetServer } from "node:net";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { workletContextSnapshot, workletSnapshotIssues } from "./worklet-observation.mjs";
+import { graphicsContextSnapshot, graphicsSnapshotIssues, canvasSnapshotIssues } from "./graphics-observation.mjs";
 
 const chromePath = process.argv[2];
 if (!chromePath) {
@@ -114,7 +115,8 @@ const fingerprint = {
       expectedParameters: {
         MAX_TEXTURE_SIZE: 8192,
         MAX_CUBE_MAP_TEXTURE_SIZE: 4096,
-        VENDOR: "MaskPilot WebGL Vendor"
+        UNMASKED_VENDOR_WEBGL: "MaskPilot WebGL Vendor",
+        UNMASKED_RENDERER_WEBGL: "MaskPilot WebGL Renderer"
       }
     }
   } : {})
@@ -163,57 +165,19 @@ try {
         const canvas = document.createElement("canvas");
         const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
         if (!gl) return { apiAvailable: false };
+        const debug = gl.getExtension("WEBGL_debug_renderer_info");
         return {
           apiAvailable: true,
           maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE),
           maxCubeMapTextureSize: gl.getParameter(gl.MAX_CUBE_MAP_TEXTURE_SIZE),
-          vendor: gl.getParameter(gl.VENDOR)
+          vendor: debug ? gl.getParameter(debug.UNMASKED_VENDOR_WEBGL) : undefined,
+          renderer: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : undefined,
+          maskedVendor: gl.getParameter(gl.VENDOR), maskedRenderer: gl.getParameter(gl.RENDERER)
         };
-      };
-      const blobToHash = async (blob) => {
-        const bytes = new Uint8Array(await blob.arrayBuffer());
-        let hash = 2166136261;
-        for (let index = 0; index < bytes.length; index += 1) {
-          hash ^= bytes[index];
-          hash = Math.imul(hash, 16777619);
-        }
-        return hash >>> 0;
       };
       const readCanvas = async () => {
-        const canvas = document.createElement("canvas");
-        canvas.width = 1;
-        canvas.height = 1;
-        const context = canvas.getContext("2d");
-        if (!context) return { apiAvailable: false };
-        context.fillStyle = "rgb(0, 0, 0)";
-        context.fillRect(0, 0, 1, 1);
-        const data = context.getImageData(0, 0, 1, 1).data;
-        const toBlobHash = await new Promise((resolve, reject) => {
-          canvas.toBlob(async (blob) => {
-            if (!blob) {
-              reject(new Error("canvas.toBlob returned null"));
-              return;
-            }
-            resolve(await blobToHash(blob));
-          }, "image/png");
-        });
-        let offscreenBlobHash;
-        if (typeof OffscreenCanvas !== "undefined") {
-          const offscreen = new OffscreenCanvas(1, 1);
-          const offscreenContext = offscreen.getContext("2d");
-          if (offscreenContext) {
-            offscreenContext.fillStyle = "rgb(0, 0, 0)";
-            offscreenContext.fillRect(0, 0, 1, 1);
-            offscreenBlobHash = await blobToHash(await offscreen.convertToBlob({ type: "image/png" }));
-          }
-        }
-        return {
-          apiAvailable: true,
-          rgba: [data[0], data[1], data[2], data[3]],
-          dataUrlHash: (${hashString.toString()})(canvas.toDataURL("image/png")),
-          toBlobHash,
-          offscreenBlobHash
-        };
+        const sample = await (${graphicsContextSnapshot.toString()})();
+        return { ...sample.canvas, offscreen: sample.offscreen };
       };
       const readCanvasFloat = () => {
         const readFormat = (storageFormat) => {
@@ -289,12 +253,15 @@ try {
         webgl: readWebGl()
       };
     })()`);
-    const contexts = await evaluate(cdp, sessionId, `(${collectContextScript.toString()})("${echo.url}")`);
+    const contexts = await evaluate(cdp, sessionId, `(${collectContextScript.toString()})("${echo.url}", ${graphicsContextSnapshot.toString()})`);
     const headers = await evaluate(cdp, sessionId, "JSON.parse(document.body.textContent)");
 
     assertContext("main", observed);
     assertContext("iframe", contexts.iframe);
     assertContext("worker", contexts.worker);
+    for (const name of ["worker", "sharedWorker"]) {
+      if (contexts[name]?.graphics) assertWorkerGraphics(name, contexts[name].graphics);
+    }
     if (verifyWebGlNative) {
       assertWebGlContext("main", observed.webgl);
       assertWebGlContext("iframe", contexts.iframe.webgl);
@@ -314,6 +281,7 @@ try {
       console.error("Verifying Service Worker and AudioWorklet native runtime overrides...");
       workerNativeContexts = await evaluate(cdp, sessionId, `(${collectWorkerNativeContextScript.toString()})("${echo.url}")`);
       assertContext("serviceWorker", workerNativeContexts.service);
+      if (workerNativeContexts.service.graphics) assertWorkerGraphics("serviceWorker", workerNativeContexts.service.graphics);
       if (contexts.sharedWorker && !contexts.sharedWorker.error) {
         assertContext("sharedWorker", contexts.sharedWorker);
       }
@@ -400,26 +368,13 @@ async function waitForCdpEndpoint(port) {
 
 async function startEchoServer() {
   const port = await getFreePort();
+  const graphicsProbe = verifyCanvasNative || verifyWebGlNative ? graphicsContextSnapshot.toString() : "undefined";
   const server = createServer((request, response) => {
     if (request.url === "/worker.js") {
       response.writeHead(200, { "content-type": "text/javascript; charset=utf-8" });
       response.end(`
         self.onmessage = async () => {
-          self.postMessage({
-            userAgent: navigator.userAgent,
-            language: navigator.language,
-            languages: Array.from(navigator.languages || []),
-            timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-            winterOffset: new Date("2024-01-15T12:00:00Z").getTimezoneOffset(),
-            summerOffset: new Date("2024-07-15T12:00:00Z").getTimezoneOffset(),
-            userAgentData: navigator.userAgentData ? navigator.userAgentData.toJSON() : undefined,
-            highEntropy: navigator.userAgentData ? await navigator.userAgentData.getHighEntropyValues([
-              "architecture",
-              "bitness",
-              "fullVersionList",
-              "platformVersion"
-            ]) : undefined
-          });
+          self.postMessage(await (${workerContextSnapshot.toString()})(${graphicsProbe}));
         };
       `);
       return;
@@ -430,7 +385,7 @@ async function startEchoServer() {
         self.addEventListener("install", (event) => event.waitUntil(self.skipWaiting()));
         self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
         self.addEventListener("message", async (event) => {
-          event.ports[0].postMessage(await (${workerContextSnapshot.toString()})());
+          event.ports[0].postMessage(await (${workerContextSnapshot.toString()})(${graphicsProbe}));
         });
       `);
       return;
@@ -441,7 +396,7 @@ async function startEchoServer() {
         self.onconnect = (event) => {
           const port = event.ports[0];
           port.onmessage = async () => {
-            port.postMessage(await (${workerContextSnapshot.toString()})());
+            port.postMessage(await (${workerContextSnapshot.toString()})(${graphicsProbe}));
           };
           port.start();
         };
@@ -513,7 +468,7 @@ function withTimeout(promise, ms, message) {
   ]);
 }
 
-async function workerContextSnapshot() {
+async function workerContextSnapshot(readGraphics) {
   const highEntropyHints = [
     "architecture",
     "bitness",
@@ -530,6 +485,7 @@ async function workerContextSnapshot() {
     summerOffset: new Date("2024-07-15T12:00:00Z").getTimezoneOffset(),
     userAgentData: navigator.userAgentData ? navigator.userAgentData.toJSON() : undefined,
     highEntropy: navigator.userAgentData ? await navigator.userAgentData.getHighEntropyValues(highEntropyHints) : undefined,
+    graphics: readGraphics ? await readGraphics() : undefined,
     hardware: {
       cpuCores: navigator.hardwareConcurrency,
       memoryGb: navigator.deviceMemory
@@ -537,72 +493,25 @@ async function workerContextSnapshot() {
   };
 }
 
-async function collectContextScript(baseUrl) {
-  const hashString = (value) => {
-    let hash = 2166136261;
-    for (let index = 0; index < value.length; index += 1) {
-      hash ^= value.charCodeAt(index);
-      hash = Math.imul(hash, 16777619);
-    }
-    return hash >>> 0;
-  };
+async function collectContextScript(baseUrl, graphicsProbe) {
   const readWebGl = (target) => {
     if (!target.document) return undefined;
     const canvas = target.document.createElement("canvas");
     const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
     if (!gl) return { apiAvailable: false };
+    const debug = gl.getExtension("WEBGL_debug_renderer_info");
     return {
       apiAvailable: true,
       maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE),
       maxCubeMapTextureSize: gl.getParameter(gl.MAX_CUBE_MAP_TEXTURE_SIZE),
-      vendor: gl.getParameter(gl.VENDOR)
+      vendor: debug ? gl.getParameter(debug.UNMASKED_VENDOR_WEBGL) : undefined,
+      renderer: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : undefined,
+      maskedVendor: gl.getParameter(gl.VENDOR), maskedRenderer: gl.getParameter(gl.RENDERER)
     };
   };
-  const blobToHash = async (blob) => {
-    const bytes = new Uint8Array(await blob.arrayBuffer());
-    let hash = 2166136261;
-    for (let index = 0; index < bytes.length; index += 1) {
-      hash ^= bytes[index];
-      hash = Math.imul(hash, 16777619);
-    }
-    return hash >>> 0;
-  };
-  const readCanvas = async (target) => {
-    if (!target.document) return undefined;
-    const canvas = target.document.createElement("canvas");
-    canvas.width = 1;
-    canvas.height = 1;
-    const context = canvas.getContext("2d");
-    if (!context) return { apiAvailable: false };
-    context.fillStyle = "rgb(0, 0, 0)";
-    context.fillRect(0, 0, 1, 1);
-    const data = context.getImageData(0, 0, 1, 1).data;
-    const toBlobHash = await new Promise((resolve, reject) => {
-      canvas.toBlob(async (blob) => {
-        if (!blob) {
-          reject(new Error("canvas.toBlob returned null"));
-          return;
-        }
-        resolve(await blobToHash(blob));
-      }, "image/png");
-    });
-    let offscreenBlobHash;
-    if (typeof target.OffscreenCanvas !== "undefined") {
-      const offscreen = new target.OffscreenCanvas(1, 1);
-      const offscreenContext = offscreen.getContext("2d");
-      if (offscreenContext) {
-        offscreenContext.fillStyle = "rgb(0, 0, 0)";
-        offscreenContext.fillRect(0, 0, 1, 1);
-        offscreenBlobHash = await blobToHash(await offscreen.convertToBlob({ type: "image/png" }));
-      }
-    }
-    return {
-      apiAvailable: true,
-      rgba: [data[0], data[1], data[2], data[3]],
-      dataUrlHash: hashString(canvas.toDataURL("image/png")),
-      toBlobHash,
-      offscreenBlobHash
-    };
+  const readCanvas = async target => {
+    const sample = await target.eval("(" + graphicsProbe.toString() + ")()");
+    return { ...sample.canvas, offscreen: sample.offscreen };
   };
   const read = async (target) => ({
     userAgent: target.navigator.userAgent,
@@ -761,16 +670,19 @@ function assertContext(name, observed) {
   }
 }
 
+function assertWorkerGraphics(name, observed) {
+  const parameters = fingerprint.webgl?.expectedParameters;
+  assert.deepEqual(graphicsSnapshotIssues(observed, {
+    vendor: parameters?.UNMASKED_VENDOR_WEBGL, renderer: parameters?.UNMASKED_RENDERER_WEBGL,
+    maxTextureSize: parameters?.MAX_TEXTURE_SIZE, maxCubeMapTextureSize: parameters?.MAX_CUBE_MAP_TEXTURE_SIZE,
+    ...(verifyCanvasNative ? { rgba: [1, 0, 0, 255] } : {})
+  }), [], `${name} graphics observations differ; inspect the isolated native diagnostic output.`);
+}
+
 function assertCanvasContext(name, canvas) {
-  assert.equal(canvas?.apiAvailable, true, `${name} Canvas apiAvailable`);
-  assert.deepEqual(canvas.rgba, [1, 0, 0, 255], `${name} Canvas RGBA`);
-  assert.equal(canvas.dataUrlHash, 121422056, `${name} Canvas dataUrlHash`);
-  assert.equal(canvas.toBlobHash, 1513709569, `${name} Canvas toBlobHash`);
-  assert.equal(
-    canvas.offscreenBlobHash,
-    1513709569,
-    `${name} Canvas offscreenBlobHash`
-  );
+  assert.deepEqual(canvasSnapshotIssues(canvas, { rgba: [1, 0, 0, 255] }), [], `${name} Canvas pixels`);
+  assert.equal(canvas?.offscreen?.apiAvailable, true, `${name} Window OffscreenCanvas available`);
+  assert.deepEqual(canvasSnapshotIssues(canvas.offscreen, { rgba: [1, 0, 0, 255] }), [], `${name} OffscreenCanvas pixels`);
 }
 
 function assertCanvasFloatContext(name, canvasFloat) {
@@ -799,20 +711,14 @@ function assertFontsNativeContext(name, fontsNative) {
   );
 }
 
-function hashString(value) {
-  let hash = 2166136261;
-  for (let index = 0; index < value.length; index += 1) {
-    hash ^= value.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
-  }
-  return hash >>> 0;
-}
-
 function assertWebGlContext(name, webgl) {
   assert.equal(webgl?.apiAvailable, true, `${name} WebGL apiAvailable`);
   assert.equal(webgl.maxTextureSize, 8192, `${name} MAX_TEXTURE_SIZE`);
   assert.equal(webgl.maxCubeMapTextureSize, 4096, `${name} MAX_CUBE_MAP_TEXTURE_SIZE`);
   assert.equal(webgl.vendor, "MaskPilot WebGL Vendor", `${name} VENDOR`);
+  assert.equal(webgl.renderer, "MaskPilot WebGL Renderer", `${name} unmasked renderer`);
+  assert.equal(webgl.maskedVendor, "WebKit", `${name} masked vendor`);
+  assert.equal(webgl.maskedRenderer, "WebKit WebGL", `${name} masked renderer`);
 }
 
 function waitForProcessExit(process) {

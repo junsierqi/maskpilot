@@ -313,7 +313,7 @@ index 84d8ae950aee2..52810b9337653 100644
  #include "gpu/GLES2/gl2extchromium.h"
  #include "gpu/command_buffer/client/gles2_interface.h"
  #include "gpu/command_buffer/common/capabilities.h"
-@@ -3632,10 +3633,100 @@ void WebGLRenderingContextBase::RecordANGLEImplementation() {
+@@ -3632,10 +3633,106 @@ void WebGLRenderingContextBase::RecordANGLEImplementation() {
                              webgl_angle_implementation);
  }
  
@@ -407,9 +407,15 @@ index 84d8ae950aee2..52810b9337653 100644
                                                      GLenum pname) {
    if (isContextLost())
      return ScriptValue::CreateNull(script_state->GetIsolate());
-+  if (absl::optional<ScriptValue> override =
-+          MaskPilotWebGlParameterOverride(script_state, pname)) {
-+    return override.value();
++  const bool is_debug_renderer_parameter =
++      pname == WebGLDebugRendererInfo::kUnmaskedVendorWebgl ||
++      pname == WebGLDebugRendererInfo::kUnmaskedRendererWebgl;
++  if (!is_debug_renderer_parameter ||
++      ExtensionEnabled(kWebGLDebugRendererInfoName)) {
++    if (absl::optional<ScriptValue> override =
++            MaskPilotWebGlParameterOverride(script_state, pname)) {
++      return override.value();
++    }
 +  }
    const int kIntZero = 0;
    switch (pname) {
