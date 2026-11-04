@@ -233,6 +233,8 @@ Does not own:
 
 Browser Carriers must emit enough metadata for Diagnostics Center to explain what was attempted.
 
+Proxy credential execution consumes a protected launch descriptor bound to the Bridge plan, Profile, Proxy reference and endpoint. Composition resolves that snapshot from Proxy Core; Browser Carriers must not fetch Proxy repositories or place passwords in plans, fingerprint configuration or public execution results. Native proxy authentication and its browser-only credential transport are execution mechanisms, not Fingerprint Core data. Runtime Adapter manages their launch and terminal cleanup; the detailed native contract is recorded in `chromium-bridge-architecture.md`.
+
 ## Runtime Adapter
 
 Owns concrete runtime integration.

@@ -22,7 +22,7 @@ test("chromium patchset records include required ownership and evidence fields",
 
   for (const record of patchsetMetadata.records) {
     assert.equal(typeof record.id, "string");
-    assert.equal(record.fingerprintOwner, "Fingerprint Core");
+    assert.equal(record.inputOwner, record.id === "chromium-122-native-proxy-authentication" ? "Proxy Core" : "Fingerprint Core");
     assert.equal(typeof record.capability, "string");
     assert.equal(typeof record.bridgeGroup, "string");
     assert.equal(typeof record.runtimeAdapterImpact, "string");

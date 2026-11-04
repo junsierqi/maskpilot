@@ -70,6 +70,7 @@ export interface ProxyBridgeInput {
   readonly id: string;
   readonly mode: "none" | "http" | "socks5";
   readonly endpoint?: string;
+  readonly requiresAuthentication?: boolean;
 }
 
 export interface RuntimeSettingsBridgeInput {
@@ -501,8 +502,10 @@ function networkRequirements(schema: FingerprintSchema, proxy: ProxyBridgeInput 
   requirements.push(
     requirement("network.proxy", "Network Identity Bridge", "Proxy Core", "proxy", "proxy", {
       expectedValue: {
+        proxyId: proxy.id,
         mode: proxy.mode,
-        endpoint: proxy.endpoint
+        endpoint: proxy.endpoint,
+        ...(proxy.requiresAuthentication ? { authentication: proxy.mode === "http" ? "native-http-basic" : "unsupported" } : {})
       },
       observable: "network exit",
       evidenceSource: "diagnostics endpoint"

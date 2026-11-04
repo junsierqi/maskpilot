@@ -105,6 +105,7 @@ export interface ProxyBridgeInput {
   readonly endpoint: string;
   readonly username?: string;
   readonly hasPassword: boolean;
+  readonly requiresAuthentication?: boolean;
 }
 
 export interface ProxyDiagnosticExpectation {
@@ -293,7 +294,8 @@ export function toProxyBridgeInput(proxy: ProxyConfig): ProxyBridgeInput {
     mode: proxy.type === "https" ? "http" : proxy.type,
     endpoint: `${proxy.type}://${proxy.host}:${proxy.port}`,
     username: proxy.credentials?.username,
-    hasPassword: Boolean(proxy.credentials?.password)
+    hasPassword: Boolean(proxy.credentials?.password),
+    requiresAuthentication: Boolean(proxy.credentials?.username || proxy.credentials?.password)
   };
 }
 

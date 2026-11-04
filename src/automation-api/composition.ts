@@ -4,6 +4,7 @@ import { createBrowserControlExecutionPlan, createExecutionPlan } from "../brows
 import { browserControlAuditProjection, createBrowserControlAudit, parseBrowserControlExecutionEvidence, serializeBrowserControlAudit, type BrowserControlExecutionEvidence } from "../diagnostics-center/browser-control-audit.js";
 import { AutomationRouteUnavailableError, buildBrowserControlApiContract } from "./index.js";
 import { createDefaultCarrierExecutorRegistry, type CarrierExecutionResult } from "../browser-carriers/index.js";
+import { ChromiumProxyAuthenticationError } from "../browser-carriers/chromium-proxy-auth.js";
 import {
   createBrowserStorageReference,
   createBrowserStorageService,
@@ -237,7 +238,7 @@ export function createMaskPilotApplication(input: {
       return runtime.control({ plan });
     },
     async launch(intent) {
-      const { runtimeSettings, runtimeSettingsBridgeInput, plan } = await createPlanForProfile(intent.profileId, intent.requestedAt);
+      const { runtimeSettings, runtimeSettingsBridgeInput, configuration, plan, proxy } = await createPlanForProfile(intent.profileId, intent.requestedAt);
       const profileDirectoryBindings = await Promise.all((await listProfiles(profilesRepository)).map(async profile => {
         const settings = await runtimeSettingsRepository.read(profile.references.runtimeSettingsId);
         return { profileId: profile.id, userDataRoot: settings?.paths.userDataRoot ?? runtimeSettings.paths.userDataRoot };
@@ -247,6 +248,9 @@ export function createMaskPilotApplication(input: {
         launch = await runtime.launch({
           sessionId: `${intent.profileId}:runtime:${intent.requestedAt.toISOString()}`,
           plan,
+          proxyCredentials: configuration.proxy?.requiresAuthentication && proxy?.credentials ? {
+            planId: plan.id, profileId: plan.profileId, proxyId: proxy.id, endpoint: configuration.proxy.endpoint, ...proxy.credentials
+          } : undefined,
           adapterKind: "chromium",
           executablePath: runtimeSettings.paths.productExecutablePath ?? runtimeSettings.paths.executablePath,
           userDataRoot: runtimeSettings.paths.userDataRoot,
@@ -256,7 +260,7 @@ export function createMaskPilotApplication(input: {
           requestedAt: intent.requestedAt
         });
       } catch (error) {
-        if (error instanceof RuntimeLaunchBindingError || error instanceof RuntimeProfileDirectoryError) {
+        if (error instanceof RuntimeLaunchBindingError || error instanceof RuntimeProfileDirectoryError || error instanceof ChromiumProxyAuthenticationError) {
           return { status: "failed", message: error.message, errorCode: error.code };
         }
         throw error;
@@ -513,6 +517,7 @@ export function createMaskPilotApplication(input: {
 
     return {
       fingerprint,
+      proxy,
       runtimeSettings,
       runtimeSettingsBridgeInput,
       configuration

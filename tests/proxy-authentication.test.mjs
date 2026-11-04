@@ -1,0 +1,56 @@
+import { execFileSync } from "node:child_process";
+import test from "node:test";
+
+test("protected proxy carrier binds secrets to its declared plan and preserves native argument ownership", () => {
+  execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import {mkdtemp,readdir,rm} from "node:fs/promises";
+    import {tmpdir} from "node:os";
+    import {basename,dirname,join,resolve} from "node:path";
+    import {serializeChromiumProxyAuthentication,ChromiumProxyAuthenticationError} from "./src/browser-carriers/chromium-proxy-auth.ts";
+    import {writeChromiumProxyAuthentication} from "./src/runtime-adapter/chromium-proxy-auth.ts";
+    import {buildChromiumLaunchArgs,proxyLaunchArgs} from "./src/runtime-adapter/index.ts";
+    import {createProxyConfig,toProxyBridgeInput} from "./src/proxy-core/index.ts";
+    const endpoint="http://proxy.example:1088", secret="protected-password";
+    const expected={proxyId:"proxy",mode:"http",endpoint,authentication:"native-http-basic"};
+    const plan={id:"plan",profileId:"profile",requirements:[{id:"network.proxy",kind:"proxy",expectedValue:expected}]};
+    const credentials={planId:"plan",profileId:"profile",proxyId:"proxy",endpoint,username:"user",password:secret};
+    for(const input of [undefined,{}, {username:" "}]) {
+      const proxy=createProxyConfig({id:"empty",type:"http",host:"proxy.example",port:1088,credentials:input});
+      assert.equal(toProxyBridgeInput(proxy).requiresAuthentication,false);
+    }
+    assert.equal(JSON.parse(serializeChromiumProxyAuthentication(plan,credentials)).password,secret);
+    assert.equal(JSON.stringify(plan).includes(secret),false);
+    for(const [endpoint,normalized] of [["http://proxy.example:80","http://proxy.example"],["https://proxy.example:443","https://proxy.example"],["http://proxy.example:1088","http://proxy.example:1088"]]) {
+      assert.deepEqual(proxyLaunchArgs({...plan,requirements:[{...plan.requirements[0],expectedValue:{endpoint}}]}),["--proxy-server="+normalized]);
+    }
+    for(const change of [{planId:"other"},{profileId:"other"},{proxyId:"other"},{endpoint:"http://other:1088"},{username:"ambiguous:user"},{password:"x".repeat(65536)},{username:1}]) {
+      assert.throws(()=>serializeChromiumProxyAuthentication(plan,{...credentials,...change}),ChromiumProxyAuthenticationError);
+    }
+    assert.throws(()=>serializeChromiumProxyAuthentication(plan,undefined),ChromiumProxyAuthenticationError);
+    const direct={...plan,requirements:[]};
+    assert.equal(serializeChromiumProxyAuthentication(direct,undefined),undefined);
+    assert.throws(()=>serializeChromiumProxyAuthentication(direct,credentials),ChromiumProxyAuthenticationError);
+    assert.throws(()=>serializeChromiumProxyAuthentication({...plan,requirements:[{...plan.requirements[0],expectedValue:{...expected,authentication:"unsupported"}}]},credentials),ChromiumProxyAuthenticationError);
+    for(const pair of [{username:"user"},{password:secret}]) {
+      const serialized=JSON.parse(serializeChromiumProxyAuthentication(plan,{planId:"plan",profileId:"profile",proxyId:"proxy",endpoint,...pair}));
+      assert.equal(serialized.username,pair.username??"");assert.equal(serialized.password,pair.password??"");
+    }
+    const args={plan,profileId:"profile",userDataDir:"owned",cdpPort:1234,startupUrl:"about:blank",proxyAuthenticationPath:"protected-file"};
+    assert.equal(buildChromiumLaunchArgs(args).some(value=>value.includes(secret)),false);
+    assert.ok(buildChromiumLaunchArgs(args).includes("--maskpilot-proxy-auth-config=protected-file"));
+    for(const name of ["maskpilot-proxy-auth-config","proxy-server","proxy-pac-url","proxy-auto-detect","no-proxy-server","proxy-bypass-list"]) {
+      assert.throws(()=>buildChromiumLaunchArgs({...args,extraArgs:["--"+name+"=untrusted"]}));
+    }
+    const root=await mkdtemp(join(tmpdir(),"maskpilot-proxy-auth-contract-"));
+    assert.equal(dirname(resolve(root)),resolve(tmpdir()));assert.ok(basename(root).startsWith("maskpilot-proxy-auth-contract-"));
+    try {
+      await assert.rejects(writeChromiumProxyAuthentication(plan,{...credentials,proxyId:"other"},root));
+      assert.deepEqual(await readdir(root),[]);
+      assert.equal(await writeChromiumProxyAuthentication(direct,undefined,root),undefined);
+      assert.deepEqual(await readdir(root),[]);
+      const path=await writeChromiumProxyAuthentication(plan,credentials,root);assert.ok(path.startsWith(root));
+      assert.equal((await readdir(root)).length,1);
+    } finally {await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:100});}
+  `], { encoding: "utf8", windowsHide: true, timeout: 20000 });
+});

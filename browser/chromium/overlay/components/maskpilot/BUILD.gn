@@ -6,7 +6,19 @@ source_set("maskpilot") {
     "switches.h",
   ]
 
+  deps = [ "//base" ]
+}
+
+source_set("proxy_authentication") {
+  sources = [
+    "proxy_authentication.cc",
+    "proxy_authentication.h",
+  ]
   deps = [
+    ":maskpilot",
     "//base",
+    "//content/public/browser",
+    "//net",
+    "//url",
   ]
 }

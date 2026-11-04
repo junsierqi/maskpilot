@@ -7,7 +7,7 @@ const source = readFileSync(join(process.cwd(), "src", "browser-carriers", "inde
 
 test("patchset governance requires ownership, bridge, runtime, diagnostics, and reopen gates", () => {
   const requiredTerms = [
-    "fingerprintOwner",
+    "inputOwner",
     "Fingerprint Core",
     "bridgeGroup",
     "runtimeAdapterImpact",

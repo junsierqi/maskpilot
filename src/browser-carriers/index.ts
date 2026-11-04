@@ -38,7 +38,7 @@ export interface ChromiumPatchUnverifiedFact {
 export interface ChromiumPatchCarrierRecord {
   readonly id: string;
   readonly capability: string;
-  readonly fingerprintOwner: "Fingerprint Core";
+  readonly inputOwner: "Fingerprint Core" | "Proxy Core";
   readonly bridgeGroup: string;
   readonly sourceImplementationLevel?: "runtime" | "chromium-source" | "runtime-and-chromium-source";
   readonly patchFiles?: readonly string[];
@@ -292,7 +292,7 @@ export function validateChromiumPatchCarrierRecord(record: ChromiumPatchCarrierR
   const issues = [
     requiredText("id", record.id),
     requiredText("capability", record.capability),
-    record.fingerprintOwner === "Fingerprint Core" ? undefined : "fingerprintOwner must be Fingerprint Core",
+    ["Fingerprint Core", "Proxy Core"].includes(record.inputOwner) ? undefined : "inputOwner must be Fingerprint Core or Proxy Core",
     requiredText("bridgeGroup", record.bridgeGroup),
     requiredText("runtimeAdapterImpact", record.runtimeAdapterImpact),
     record.diagnosticsEvidence.length > 0 ? undefined : "diagnosticsEvidence is required",

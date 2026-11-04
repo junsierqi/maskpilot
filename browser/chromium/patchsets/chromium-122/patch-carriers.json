@@ -21,7 +21,7 @@
     {
       "id": "chromium-122-runtime-config-component",
       "capability": "Shared MaskPilot runtime config component and switches",
-      "fingerprintOwner": "Fingerprint Core",
+      "inputOwner": "Fingerprint Core",
       "bridgeGroup": "Config Bridge",
       "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium build with runtime config switches and config file path support before source-level carriers can read profile-owned runtime values.",
       "diagnosticsEvidence": [
@@ -71,7 +71,7 @@
     {
       "id": "chromium-122-ua-client-hints-native",
       "capability": "User agent and Client Hints native paths",
-      "fingerprintOwner": "Fingerprint Core",
+      "inputOwner": "Fingerprint Core",
       "bridgeGroup": "Identity Bridge",
       "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium 122 build containing identity source carriers before native identity behavior can be accepted.",
       "diagnosticsEvidence": [
@@ -121,7 +121,7 @@
     {
       "id": "chromium-122-locale-time-native",
       "capability": "Accept-Language, navigator languages, timezone, and Date native paths",
-      "fingerprintOwner": "Fingerprint Core",
+      "inputOwner": "Fingerprint Core",
       "bridgeGroup": "Locale/Time Bridge",
       "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium 122 build containing locale and timezone source carriers before locale/time behavior can be accepted.",
       "diagnosticsEvidence": [
@@ -174,7 +174,7 @@
     {
       "id": "chromium-122-webgl-canvas-native",
       "capability": "WebGL parameters and canvas readback or encoding native paths",
-      "fingerprintOwner": "Fingerprint Core",
+      "inputOwner": "Fingerprint Core",
       "bridgeGroup": "Graphics Bridge",
       "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium 122 build containing graphics source carriers before native graphics behavior can be accepted.",
       "diagnosticsEvidence": [
@@ -228,7 +228,7 @@
     {
       "id": "chromium-122-font-worker-native",
       "capability": "Font availability and worker or service worker navigator inheritance native paths",
-      "fingerprintOwner": "Fingerprint Core",
+      "inputOwner": "Fingerprint Core",
       "bridgeGroup": "Font/Text Bridge",
       "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium 122 build containing font and worker source carriers before native font or worker behavior can be accepted.",
       "diagnosticsEvidence": [
@@ -281,7 +281,7 @@
     {
       "id": "chromium-122-screen-metrics-native",
       "capability": "Native logical screen metadata and device media query consistency",
-      "fingerprintOwner": "Fingerprint Core",
+      "inputOwner": "Fingerprint Core",
       "bridgeGroup": "Config Bridge",
       "runtimeAdapterImpact": "Runtime Adapter serializes the screen requirement and maps the paired viewport requirement into native window and device scale launch arguments. Content viewport and layout retain native behavior.",
       "diagnosticsEvidence": [
@@ -334,7 +334,7 @@
     {
       "id": "chromium-122-webrtc-block-native",
       "capability": "Native Profile WebRTC connection creation blocking",
-      "fingerprintOwner": "Fingerprint Core",
+      "inputOwner": "Fingerprint Core",
       "bridgeGroup": "Network Identity Bridge",
       "runtimeAdapterImpact": "Runtime Adapter delivers the Bridge-derived native configuration; block rejects PeerConnection creation before backend allocation, without page scripts or global machine policy.",
       "diagnosticsEvidence": [
@@ -396,7 +396,7 @@
     {
       "id": "chromium-122-webgpu-policy-native",
       "capability": "Native Profile WebGPU adapter allocation policy",
-      "fingerprintOwner": "Fingerprint Core",
+      "inputOwner": "Fingerprint Core",
       "bridgeGroup": "Graphics Bridge",
       "runtimeAdapterImpact": "Runtime Adapter delivers the Bridge-derived disabled policy; the shared native GPU requestAdapter path resolves null before Dawn adapter allocation while preserving the native API and other graphics paths.",
       "diagnosticsEvidence": [
@@ -459,7 +459,7 @@
     {
       "id": "chromium-122-hardware-numbers-native",
       "capability": "Native fractional device memory and unsigned concurrency",
-      "fingerprintOwner": "Fingerprint Core",
+      "inputOwner": "Fingerprint Core",
       "bridgeGroup": "Capability Bridge",
       "runtimeAdapterImpact": "Runtime Adapter delivers Bridge-projected native numeric values; native hardware parsing preserves positive float32 memory and unsigned concurrency without clamping invalid values into invented hardware.",
       "diagnosticsEvidence": [
@@ -516,7 +516,7 @@
     {
       "id": "chromium-122-audio-policy-native",
       "capability": "Native stable generated audio and analyser sample policy",
-      "fingerprintOwner": "Fingerprint Core",
+      "inputOwner": "Fingerprint Core",
       "bridgeGroup": "Graphics Bridge",
       "runtimeAdapterImpact": "Runtime Adapter delivers the Bridge-derived audio policy and stable Fingerprint seed through native configuration; no JavaScript audio accessor replacement or realtime graph write is introduced.",
       "diagnosticsEvidence": [
@@ -564,6 +564,56 @@
         {
           "kind": "runtime-evidence",
           "command": "run actual native Profile generated audio and analyser policy observations",
+          "required": true,
+          "status": "passed"
+        }
+      ],
+      "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-122-native-proxy-authentication",
+      "capability": "Native HTTP Basic proxy challenge authentication from protected launch input",
+      "inputOwner": "Proxy Core",
+      "bridgeGroup": "Network Identity Bridge",
+      "sourceImplementationLevel": "chromium-source",
+      "runtimeAdapterImpact": "Resolve a separate plan-bound credential snapshot before spawn, write an exclusive protected browser-only file, retain no secrets in fingerprint/public output, and clean launch resources on rejection, Stop and native exit. Browser startup consumes the validated file and holds an immutable memory snapshot independently of its manager.",
+      "diagnosticsEvidence": [
+        "Actual controlled native proxy challenge and authenticated request",
+        "HTTP/HTTPS proxy routing, CONNECT and context evidence distinct from endpoint checker results",
+        "Wrong/absent credentials and origin challenge isolation",
+        "Protected-input bindings, consumption, lifecycle cleanup and redacted public output"
+      ],
+      "patchFiles": [
+        "0017-maskpilot-native-proxy-authentication.patch"
+      ],
+      "reopenCondition": "Reopen when Chromium proxy challenges, LoginDelegate callback lifetime, Basic authentication, browser-client startup, native proxy routing or launch-input protection changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "node --test tests/local-api-proxy-auth-product.mjs",
           "required": true,
           "status": "passed"
         }

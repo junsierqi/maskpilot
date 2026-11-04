@@ -3,6 +3,8 @@ import { access, mkdir, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { createServer } from "node:net";
 import { writeChromiumRuntimeConfiguration } from "./chromium-runtime-config.js";
+import { writeChromiumProxyAuthentication } from "./chromium-proxy-auth.js";
+import type { ChromiumProxyCredentials } from "../browser-carriers/chromium-proxy-auth.js";
 import { chromiumSwitchName } from "./chromium-launch-arguments.js";
 import { resolveRuntimeProfileDirectory, type RuntimeProfileDirectoryBinding } from "./profile-directory.js";
 import { chromiumDisplayConfiguration } from "../browser-carriers/chromium-runtime-config.js";
@@ -40,6 +42,7 @@ export interface RuntimeLaunchRequest {
   readonly profileDirectoryBindings?: readonly RuntimeProfileDirectoryBinding[];
   readonly downloadDirectory?: string;
   readonly runtimeConfigPath?: string;
+  readonly proxyCredentials?: ChromiumProxyCredentials;
   readonly launchArgs?: readonly string[];
   readonly startupUrl?: string;
   readonly cdpPort?: number;
@@ -177,6 +180,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
   const processes = new Map<RuntimeSessionId, ChildProcess>();
   const knownSessions = new Map<RuntimeSessionId, RuntimeSession>();
   const managedConfigurations = new Map<RuntimeSessionId, string>();
+  const managedProxyAuthentication = new Map<RuntimeSessionId, string>();
   const controlConnections = new Map<RuntimeSessionId, Promise<ChromiumConnection>>();
 
   async function releaseControlConnection(sessionId: string): Promise<void> {
@@ -210,6 +214,11 @@ export function createChromiumProcessRuntimeAdapter(input: {
   }
 
   async function cleanupConfiguration(sessionId: string) {
+    const authenticationPath = managedProxyAuthentication.get(sessionId);
+    if (authenticationPath) {
+      await rm(authenticationPath, { force: true });
+      managedProxyAuthentication.delete(sessionId);
+    }
     const path = managedConfigurations.get(sessionId);
     if (!path) return;
     await rm(path, { force: true });
@@ -259,12 +268,15 @@ export function createChromiumProcessRuntimeAdapter(input: {
           await access(runtimeConfigPath);
         }
 
+        const proxyAuthenticationPath = await writeChromiumProxyAuthentication(request.plan, request.proxyCredentials, join(userDataDir, "maskpilot-auth"));
+        if (proxyAuthenticationPath) managedProxyAuthentication.set(request.sessionId, proxyAuthenticationPath);
         const args = buildChromiumLaunchArgs({
           plan: request.plan,
           profileId: request.plan.profileId,
           userDataDir,
           cdpPort,
           runtimeConfigPath,
+          proxyAuthenticationPath,
           startupUrl: request.startupUrl ?? input.defaultStartupUrl ?? "about:blank",
           extraArgs: launchArgs.filter((arg) => !arg.startsWith("--remote-debugging-port="))
         });
@@ -299,6 +311,9 @@ export function createChromiumProcessRuntimeAdapter(input: {
         child.once("exit", () => {
           processes.delete(request.sessionId);
           void releaseControlConnection(request.sessionId);
+          void cleanupConfiguration(request.sessionId).catch(() => {
+            // Retain the path for a subsequent status/Stop cleanup attempt.
+          });
         });
 
         return session;
@@ -552,6 +567,7 @@ export function buildChromiumLaunchArgs(input: {
   readonly userDataDir: string;
   readonly cdpPort: number;
   readonly runtimeConfigPath?: string;
+  readonly proxyAuthenticationPath?: string;
   readonly startupUrl: string;
   readonly extraArgs?: readonly string[];
 }): readonly string[] {
@@ -563,8 +579,11 @@ export function buildChromiumLaunchArgs(input: {
   const display = input.plan ? chromiumDisplayConfiguration(input.plan, "display.viewport") : undefined;
   for (const argument of input.extraArgs ?? []) {
     const name = chromiumSwitchName(argument);
-    if (name === "user-data-dir" || name === "maskpilot-profile-id" || name === "maskpilot-runtime-config") {
+    if (name === "user-data-dir" || name === "maskpilot-profile-id" || name === "maskpilot-runtime-config" || name === "maskpilot-proxy-auth-config") {
       throw new RuntimeLaunchBindingError(name);
+    }
+    if (input.proxyAuthenticationPath && name && ["proxy-server", "proxy-pac-url", "proxy-auto-detect", "no-proxy-server", "proxy-bypass-list"].includes(name)) {
+      throw new RuntimeAdapterError("An authenticated Profile proxy route cannot be replaced by extra launch arguments.", ["proxy routing is assigned by Browser Bridge"]);
     }
     if (display && name === "force-device-scale-factor") {
       throw new RuntimeAdapterError("Profile device scale cannot be replaced by an extra launch argument.", ["display scale is owned by Fingerprint Core"]);
@@ -575,6 +594,7 @@ export function buildChromiumLaunchArgs(input: {
     `--remote-debugging-port=${input.cdpPort}`,
     `--maskpilot-profile-id=${input.profileId}`,
     ...(input.runtimeConfigPath ? [`--maskpilot-runtime-config=${input.runtimeConfigPath}`] : []),
+    ...(input.proxyAuthenticationPath ? [`--maskpilot-proxy-auth-config=${input.proxyAuthenticationPath}`] : []),
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-background-networking",
@@ -603,7 +623,7 @@ function proxyEndpointFromRequirement(value: unknown): string | undefined {
 
   try {
     const parsed = new URL(trimmed);
-    if (!["http:", "https:", "socks5:"].includes(parsed.protocol) || !parsed.hostname || !parsed.port) return undefined;
+    if (!["http:", "https:", "socks5:"].includes(parsed.protocol) || !parsed.hostname || (parsed.protocol === "socks5:" && !parsed.port)) return undefined;
     parsed.username = "";
     parsed.password = "";
     parsed.pathname = "";
@@ -859,7 +879,7 @@ export class RuntimeAdapterError extends Error {
 export class RuntimeLaunchBindingError extends RuntimeAdapterError {
   readonly code = "MP_RUNTIME_OWNED_ARGUMENT";
 
-  constructor(name: "user-data-dir" | "maskpilot-profile-id" | "maskpilot-runtime-config") {
+  constructor(name: "user-data-dir" | "maskpilot-profile-id" | "maskpilot-runtime-config" | "maskpilot-proxy-auth-config") {
     super(`Runtime-owned Profile binding --${name} cannot be replaced. Remove this extra launch argument.`, [`${name} is assigned by Runtime Adapter`]);
   }
 }

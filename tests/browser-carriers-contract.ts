@@ -73,7 +73,7 @@ createRuntimeScriptPayload(plan.requirements[0]) satisfies RuntimeScriptPayload;
 const patchRecord: ChromiumPatchCarrierRecord = {
   id: "patch-ua-native-122",
   capability: "User agent and browser version",
-  fingerprintOwner: "Fingerprint Core",
+  inputOwner: "Fingerprint Core",
   bridgeGroup: "Identity Bridge",
   runtimeAdapterImpact: "Runtime Adapter must launch a Chromium build containing this version-scoped patchset.",
   diagnosticsEvidence: ["JS UA", "request user agent header", "Client Hints"],
