@@ -392,6 +392,69 @@
         }
       ],
       "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-122-webgpu-policy-native",
+      "capability": "Native Profile WebGPU adapter allocation policy",
+      "fingerprintOwner": "Fingerprint Core",
+      "bridgeGroup": "Graphics Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter delivers the Bridge-derived disabled policy; the shared native GPU requestAdapter path resolves null before Dawn adapter allocation while preserving the native API and other graphics paths.",
+      "diagnosticsEvidence": [
+        "controlled usable software Vulkan adapter and buffer roundtrip",
+        "disabled normal fallback and preference requests",
+        "headless page iframe popup and applicable worker observations",
+        "native Promise and IDL validation",
+        "independent Profile isolation and persistent relaunch"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0014-maskpilot-native-webgpu-policy.patch"
+      ],
+      "reopenCondition": "Reopen when Chromium GPU requestAdapter, worker exposure, Dawn initialization or renderer configuration propagation changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "local-unit",
+          "command": "gn check configured-build //third_party/blink/renderer/modules/webgpu:webgpu",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "local-unit",
+          "command": "gn check configured-build //components/maskpilot:maskpilot",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run native Profile WebGPU policy with usable controlled Vulkan backend",
+          "required": true,
+          "status": "passed"
+        }
+      ],
+      "unverifiedFacts": []
     }
   ]
 }

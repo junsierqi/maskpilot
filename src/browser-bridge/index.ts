@@ -545,7 +545,7 @@ function noiseCarrier(policy: "off" | "stable"): CarrierRequirementKind {
 }
 
 function webGpuCarrier(policy: "disabled" | "report-only"): CarrierRequirementKind {
-  return policy === "disabled" ? "hook" : "diagnostic-only";
+  return policy === "disabled" ? "patch" : "diagnostic-only";
 }
 
 function clientRectsCarrier(policy: "native" | "stable-noise" | "diagnostic-only"): CarrierRequirementKind {

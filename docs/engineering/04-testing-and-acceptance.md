@@ -477,6 +477,8 @@ Diagnostic-only observation must be labeled as diagnostic-only.
 
 Canvas enforcement acceptance must compare independently decoded lossless export pixels with configured behavior and browser readback across the affected encoding routes. A stable encoded hash proves byte stability only; it does not prove noise was applied to the correct pixels or channels. Different legitimate codec outputs must not be declared inconsistent from byte hashes alone. Validate source-pixel preservation, repeated operations and native error behavior, and keep lossy-codec comparisons distinct from lossless PNG pixel checks.
 
+WebGPU policy acceptance requires a usable adapter/device positive control under the same backend as the disabled case, including an actual GPU buffer or compute roundtrip. Null adapters in both policies and summary feature-status labels cannot establish enforcement. Validate native API/Promise and IDL behavior, normal/fallback/preference requests, exposed document/worker contexts, Profile isolation and relaunch persistence. Controlled software-backend flags stay in isolated fixtures, not product defaults. WebGL and Canvas require independent regression evidence.
+
 ## UI Acceptance Standard
 
 Desktop UI work must show:

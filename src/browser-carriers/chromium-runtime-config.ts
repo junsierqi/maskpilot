@@ -51,6 +51,7 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
     fingerprint: {
       userAgent: value("identity.userAgent"),
       ...(value("network.webRtc") === "block" ? { network: { webRtc: "block" } } : {}),
+      ...(value("graphics.webgpu") === "disabled" ? { webgpu: { policy: "disabled" } } : {}),
       ...(display ? { display } : {}),
       ...(Object.keys(clientHints).length ? { clientHints } : {}),
       locale: {

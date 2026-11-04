@@ -148,7 +148,7 @@ Current desktop mapping:
 | `graphics.webgl` | `fingerprint.schema.graphics` | Graphics Bridge | hook |
 | `graphics.canvasNoise` | `fingerprint.schema.graphics.canvasNoise` | Graphics Bridge | hook when stable, diagnostic-only when off |
 | `graphics.audioNoise` | `fingerprint.schema.graphics.audioNoise` | Graphics Bridge | hook when stable, diagnostic-only when off |
-| `graphics.webgpu` | `fingerprint.schema.graphics.webgpu` | Graphics Bridge | hook when disabled, diagnostic-only when report-only |
+| `graphics.webgpu` | `fingerprint.schema.graphics.webgpu` | Graphics Bridge | native patch when disabled, diagnostic-only when report-only |
 | `fontText.expectedFamilies` | `fingerprint.schema.fontText.expectedFamilies` | Font/Text Bridge | patch |
 | `fontText.clientRects` | `fingerprint.schema.fontText.clientRects` | Font/Text Bridge | hook, config-only, or diagnostic-only by policy |
 | `media.plugins` | `fingerprint.schema.media.plugins` | Capability Bridge | hook when hidden, diagnostic-only when real |
@@ -185,6 +185,10 @@ Native Profile Diagnose snapshots and Browser Control reuse the same internal re
 The existing `network.webRtc=block` requirement selects a Chromium-source patch carrier. Native serialization derives `fingerprint.network.webRtc=block` only from that Bridge requirement. The component forwards it to every renderer and rejects standard and prefixed PeerConnection construction with native NotSupportedError before backend allocation or ICE traffic. This blocks new connections without replacing browser constructors or page properties. Default behavior remains native; relay-only retains its separate proxy/evidence requirement and is not implemented by this block carrier. Missing, non-string and unsupported optional native values leave native behavior unchanged. The Core schema rejects invalid product policy values before launch. Running Profiles retain their original launch configuration until relaunch.
 
 Controlled endpoint and constructor probes belong to explicit acceptance runs. The read-only live Diagnose collector must not create PeerConnections or network traffic to infer blocking. A prepared patch result is not a network acceptance result; WebRTC egress, relay behavior, DNS, TLS and QUIC retain their own evidence gates.
+
+The existing `graphics.webgpu=disabled` requirement uses a native patch that resolves the original GPU.requestAdapter Promise to null before requesting a Dawn adapter. The native navigator.gpu object, preferred canvas format and IDL argument validation remain exposed; disabled means adapters and derived devices are unavailable, not a replacement JavaScript API. The optional native webgpu policy is serialized only from the Bridge requirement and forwarded to renderers. Report-only and absent/unsupported optional native values preserve the native backend. The shared GPU entry covers exposed dedicated-worker requests as well as document contexts, without disabling WebGL, Canvas or the global GPU process.
+
+WebGPU policy and current backend availability are independent: a null result can come from either, and summary GPU feature status can differ from actual adapter availability. Controlled software backends provide explicit observation fixtures without changing product defaults. Detailed policy acceptance is owned by 04-testing-and-acceptance.md. Routine read-only Profile Diagnose does not allocate adapters/devices as a side effect.
 
 ### Patch Carriers
 

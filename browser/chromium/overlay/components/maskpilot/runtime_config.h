@@ -105,6 +105,7 @@ struct RuntimeConfig {
   HardwareConfig hardware;
   DisplayConfig display;
   bool web_rtc_blocked = false;
+  bool web_gpu_disabled = false;
   CanvasNoiseConfig canvas_noise;
   std::vector<std::string> font_expected_families;
   std::vector<WebGlParameterOverride> webgl_parameter_overrides;
@@ -113,6 +114,7 @@ struct RuntimeConfig {
 const RuntimeConfig& GetRuntimeConfig();
 bool IsEnabled();
 bool IsWebRtcBlocked();
+bool IsWebGpuDisabled();
 absl::optional<std::string> GetUserAgentOverride();
 absl::optional<UserAgentClientHintsConfig> GetUserAgentClientHintsOverride();
 absl::optional<std::string> GetLocaleLanguageOverride();

@@ -406,7 +406,7 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     runtimeImpact: "Runtime Adapter must install graphics hooks early and preserve native patch evidence when available.",
     diagnosticsExpectations: ["WebGL vendor", "WebGL renderer", "WebGL parameters", "WebGPU exposure", "canvas hash", "audio hash"],
     acceptanceState: "unverified",
-    reopenCondition: "Requires product-runtime WebGPU and OfflineAudioContext evidence in addition to the current WebGL, canvas readback, canvas encoding, and canvas float observations."
+    reopenCondition: "Requires product-runtime OfflineAudioContext evidence in addition to current native WebGL, Canvas and bounded headless WebGPU adapter-policy observations. The controlled software backend establishes policy behavior, not general GPU identity coherence."
   }),
   surfaceClosure({
     id: "font-text.metrics",

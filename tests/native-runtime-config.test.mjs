@@ -3,6 +3,29 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+test("WebGPU disabled uses a native policy without changing report-only or missing requirements", () => {
+  execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import {createFingerprint} from "./src/fingerprint-core/index.ts";
+    import {createExecutionPlan} from "./src/browser-bridge/index.ts";
+    import {createDefaultCarrierExecutorRegistry} from "./src/browser-carriers/index.ts";
+    import {buildChromiumRuntimeConfiguration} from "./src/browser-carriers/chromium-runtime-config.ts";
+    for(const [webgpu,kind] of [["disabled","patch"],["report-only","diagnostic-only"]]) {
+      const fingerprint=createFingerprint({id:"gpu",name:"GPU",schema:{graphics:{webgpu}}});
+      const plan=createExecutionPlan({profileId:"profile",fingerprint,runtimeSettings:{id:"settings",target:"chromium",headless:true}});
+      const requirement=plan.requirements.find(item=>item.id==="graphics.webgpu");
+      assert.equal(requirement.kind,kind);
+      assert.deepEqual(buildChromiumRuntimeConfiguration(plan).fingerprint.webgpu,webgpu==="disabled"?{policy:"disabled"}:undefined);
+      assert.equal(buildChromiumRuntimeConfiguration({...plan,requirements:plan.requirements.filter(item=>item.id!=="graphics.webgpu")}).fingerprint.webgpu,undefined);
+      if(webgpu==="disabled") {
+        assert.equal((await createDefaultCarrierExecutorRegistry().get("patch").execute(requirement,{profileId:"profile",planId:plan.id,target:"chromium"})).status,"prepared");
+        assert.throws(()=>createExecutionPlan({profileId:"profile",fingerprint,runtimeSettings:{id:"settings",target:"chromium",headless:true,allowedCarriers:["args","config-only","diagnostic-only","hook","inject","cdp","proxy"]}}),error=>error.issues.some(issue=>issue.path==="requirements.graphics.webgpu.kind"));
+      }
+    }
+    assert.throws(()=>createFingerprint({id:"invalid",name:"Invalid",schema:{graphics:{webgpu:"invalid-policy"}}}));
+  `], { encoding: "utf8", windowsHide: true, timeout: 20000 });
+});
+
 test("WebRTC block has a native requirement and only that policy enables native blocking", () => {
   execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
     import assert from "node:assert/strict";

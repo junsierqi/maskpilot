@@ -67,6 +67,12 @@ void LoadNetwork(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
   config->web_rtc_blocked = policy && *policy == "block";
 }
 
+void LoadWebGpu(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+  const base::Value::Dict* webgpu = fingerprint.FindDict("webgpu");
+  const std::string* policy = webgpu ? webgpu->FindString("policy") : nullptr;
+  config->web_gpu_disabled = policy && *policy == "disabled";
+}
+
 void LoadDisplay(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
   const base::Value::Dict* display = fingerprint.FindDict("display");
   if (!display) {
@@ -307,6 +313,7 @@ void LoadRendererConfigSwitch(const base::CommandLine* command_line,
   LoadHardware(*fingerprint, config);
   LoadDisplay(*fingerprint, config);
   LoadNetwork(*fingerprint, config);
+  LoadWebGpu(*fingerprint, config);
 }
 
 RuntimeConfig LoadRuntimeConfig() {
@@ -361,6 +368,7 @@ RuntimeConfig LoadRuntimeConfig() {
   LoadHardware(*fingerprint, &config);
   LoadDisplay(*fingerprint, &config);
   LoadNetwork(*fingerprint, &config);
+  LoadWebGpu(*fingerprint, &config);
   LoadCanvas(*fingerprint, &config);
   LoadFonts(*fingerprint, &config);
   LoadWebGl(*fingerprint, &config);
@@ -382,6 +390,10 @@ bool IsEnabled() {
 
 bool IsWebRtcBlocked() {
   return GetRuntimeConfig().web_rtc_blocked;
+}
+
+bool IsWebGpuDisabled() {
+  return GetRuntimeConfig().web_gpu_disabled;
 }
 
 absl::optional<std::string> GetUserAgentOverride() {
@@ -499,11 +511,17 @@ std::string GetRendererConfigSwitchValue() {
       config.locale_language.empty() && config.locale_languages.empty() &&
       config.locale_timezone.empty() && !config.hardware.present &&
       !config.client_hints.present && !config.display.present &&
-      config.font_expected_families.empty() && !config.web_rtc_blocked) {
+      config.font_expected_families.empty() && !config.web_rtc_blocked &&
+      !config.web_gpu_disabled) {
     return std::string();
   }
 
   base::Value::Dict fingerprint;
+  if (config.web_gpu_disabled) {
+    base::Value::Dict webgpu;
+    webgpu.Set("policy", "disabled");
+    fingerprint.Set("webgpu", std::move(webgpu));
+  }
   if (config.web_rtc_blocked) {
     base::Value::Dict network;
     network.Set("webRtc", "block");

@@ -13,3 +13,5 @@ business logic in Chromium-owned files. This keeps upgrade work focused on
 relocating call sites when upstream files move.
 
 The optional exact `fingerprint.network.webRtc=block` setting is forwarded to renderers and exposed by `IsWebRtcBlocked()`. Native PeerConnection construction enforces it before allocating a backend. Missing or unsupported optional values preserve native behavior.
+
+The optional exact `fingerprint.webgpu.policy=disabled` setting is forwarded to renderers and exposed by `IsWebGpuDisabled()`. The native adapter request resolves null before Dawn allocation, preserving native API/Promise behavior and other graphics capabilities.
