@@ -7,12 +7,21 @@ import { join } from "node:path";
 import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage } from "./helpers/chromium-cdp.mjs";
+import { workletContextSnapshot, workletSnapshotIssues } from "../scripts/chromium/worklet-observation.mjs";
 
 test("Local API Profile execution observes native values and preserves live diagnostic history", async () => {
   const root = await mkdtemp(join(tmpdir(), "maskpilot-native-product-"));
   const requests = [];
   const echo = createServer((request, response) => {
     requests.push(request.headers);
+    if (request.url === "/audio-worklet.js") {
+      response.writeHead(200, { "content-type": "text/javascript" });
+      response.end(`class Probe extends AudioWorkletProcessor {
+        constructor() { super(); this.port.postMessage((${workletContextSnapshot.toString()})()); }
+        process() { return false; }
+      } registerProcessor("maskpilot-product-observation", Probe);`);
+      return;
+    }
     response.writeHead(200, { "content-type": "text/html", "accept-ch": "Sec-CH-UA-Platform-Version, Sec-CH-UA-Arch, Sec-CH-UA-Bitness" });
     response.end("<!doctype html><title>MaskPilot runtime diagnostics</title>");
   });
@@ -66,6 +75,25 @@ test("Local API Profile execution observes native values and preserves live diag
     assert.equal(observed.clientHints.mobile, false);
     assert.ok(observed.clientHints.brands.some((brand) => brand.brand === "MaskPilotAudit"));
     assert.ok(requests.some((headers) => headers["user-agent"] === ua && headers["sec-ch-ua"]?.includes("MaskPilotAudit")));
+    const worklet = await cdp.evaluate(`(async () => {
+      const context = new OfflineAudioContext(1, 128, 48000);
+      await context.audioWorklet.addModule(${JSON.stringify(`${url}audio-worklet.js`)});
+      const node = new AudioWorkletNode(context, "maskpilot-product-observation");
+      try {
+        node.connect(context.destination);
+        const snapshot = new Promise((resolve, reject) => {
+          const timeout = setTimeout(() => reject(new Error("Product Worklet observation timed out.")), 3000);
+          node.port.onmessage = event => { clearTimeout(timeout); resolve(event.data); };
+          node.onprocessorerror = () => { clearTimeout(timeout); reject(new Error("Product Worklet processor error.")); };
+        });
+        const [result] = await Promise.all([snapshot, context.startRendering()]);
+        return result;
+      } finally { node.disconnect(); node.port.close(); }
+    })()`);
+    assert.equal(worklet.capabilities.navigatorAvailable, false, JSON.stringify(worklet));
+    assert.match(worklet.notApplicable.navigator, /does not define navigator/);
+    assert.equal(worklet.values.sampleRate, 48000);
+    assert.deepEqual(workletSnapshotIssues(worklet, { timezone: "Europe/Paris", winterOffset: -60, summerOffset: -120 }), [], JSON.stringify(worklet));
     for (const id of ["occupied-port-profile", "oversized-native-profile"]) {
       const created = await api.request("/v1/profiles", { method: "POST", body: { profile: {
         id, name: id, fingerprintId: `${id}-fingerprint`, browserStorageId: `${id}-storage`, proxyId: `${id}-proxy`, runtimeSettingsId: `${id}-settings`
@@ -157,7 +185,7 @@ test("Local API Profile execution observes native values and preserves live diag
     } finally {
       await writeFile(reportsPath, storedReports, "utf8");
     }
-    console.log(JSON.stringify({ status: "ok", path: "Local API -> Profile Core -> Browser Bridge -> Browser Carriers -> Runtime Adapter -> MaskPilot Chromium", observed,
+    console.log(JSON.stringify({ status: "ok", path: "Local API -> Profile Core -> Browser Bridge -> Browser Carriers -> Runtime Adapter -> MaskPilot Chromium", observed, worklet,
       diagnostics: { reportId: live.body.report.reportId, observedValues: liveRows.filter((row) => row.actual !== undefined).length,
         mismatch: { actual: mismatchRow.actual, expected: mismatchRow.expected, status: mismatchRow.status },
         restoredReports: afterRestart.length, stoppedReason: stoppedReport.body.report.rows.find((row) => row.kind === "observed").message,

@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { workletContextSnapshot, workletSnapshotIssues } from "./worklet-observation.mjs";
 
 const chromePath = process.argv[2];
 if (!chromePath) {
@@ -317,7 +318,10 @@ try {
         assertContext("sharedWorker", contexts.sharedWorker);
       }
       if (workerNativeContexts.worklet && !workerNativeContexts.worklet.error) {
-        assertContext("audioWorklet", workerNativeContexts.worklet);
+        assert.deepEqual(workletSnapshotIssues(workerNativeContexts.worklet, {
+          userAgent: fingerprint.userAgent, language: fingerprint.locale.language, languages: fingerprint.locale.languages,
+          hardware: fingerprint.hardware, timezone: fingerprint.locale.timezone, winterOffset: 300, summerOffset: 240
+        }), [], JSON.stringify(workerNativeContexts.worklet));
       }
     }
     assert.ok(headers["user-agent"]?.includes("MaskPilotVerify/1.0"), "HTTP User-Agent should use runtime config.");
@@ -526,35 +530,6 @@ async function workerContextSnapshot() {
     summerOffset: new Date("2024-07-15T12:00:00Z").getTimezoneOffset(),
     userAgentData: navigator.userAgentData ? navigator.userAgentData.toJSON() : undefined,
     highEntropy: navigator.userAgentData ? await navigator.userAgentData.getHighEntropyValues(highEntropyHints) : undefined,
-    hardware: {
-      cpuCores: navigator.hardwareConcurrency,
-      memoryGb: navigator.deviceMemory
-    }
-  };
-}
-
-function workletContextSnapshot() {
-  const capabilities = {
-    globalScope: globalThis.constructor?.name,
-    navigatorAvailable: typeof navigator !== "undefined",
-    intlAvailable: typeof Intl !== "undefined",
-    dateAvailable: typeof Date !== "undefined"
-  };
-  if (typeof navigator === "undefined") {
-    return {
-      error: "AudioWorklet navigator unavailable.",
-      capabilities
-    };
-  }
-
-  return {
-    capabilities,
-    userAgent: navigator.userAgent,
-    language: navigator.language,
-    languages: Array.from(navigator.languages || []),
-    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-    winterOffset: new Date("2024-01-15T12:00:00Z").getTimezoneOffset(),
-    summerOffset: new Date("2024-07-15T12:00:00Z").getTimezoneOffset(),
     hardware: {
       cpuCores: navigator.hardwareConcurrency,
       memoryGb: navigator.deviceMemory

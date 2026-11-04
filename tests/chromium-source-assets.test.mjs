@@ -137,5 +137,8 @@ test("chromium runtime verifier covers worker propagation contexts", () => {
   }
 
   assert.match(runtimeVerifier, /sharedWorker/);
-  assert.match(runtimeVerifier, /AudioWorklet navigator unavailable/);
+  assert.match(runtimeVerifier, /workletSnapshotIssues/);
+  const workletProbe = readText("scripts", "chromium", "worklet-observation.mjs");
+  assert.match(workletProbe, /notApplicable\.navigator/);
+  assert.doesNotMatch(runtimeVerifier, /AudioWorklet navigator unavailable/);
 });
