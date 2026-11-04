@@ -438,7 +438,12 @@ function assertStructuredDoneCloseout(task) {
       "module-specific requirements"
     ];
     const matrixContent = matrixLine.replace(new RegExp(`^\\s*-\\s*${escapeRegExp(acceptanceId)}:\\s*`), "");
-    let requiresRealProductPathValidation = /\b(real product path|launch(?:es|ing)?|start(?:s|ing)?|stop|runtime status|service path|local api|formal workflow|entrypoint|entry point|same user observable entry point|same user observable|end to end|profile start|running browser|browser process|persistence|diagnostics|api routing|browser bridge|browser carriers|packaged chromium|desktop ui|formal desktop ui|user window close|window close|user workflow|product workflow|click path)\b/i.test(normalizedEvidenceText(acceptanceLine));
+    const acceptanceText = normalizedEvidenceText(acceptanceLine);
+    const documentOwnership = /^Governance$/i.test(primaryModule) &&
+      /\b(docs?|documentation|documented|backlog|ledger)\b/i.test(acceptanceText) &&
+      /\b(stored|documented|defined|listed|located)\b/i.test(acceptanceText);
+    let requiresRealProductPathValidation = /\b(real product path|launch(?:es|ing)?|start(?:s|ing)?|stop|runtime status|service path|local api|formal workflow|entrypoint|entry point|same user observable entry point|same user observable|end to end|profile start|running browser|browser process|persistence|diagnostics|api routing|packaged chromium|desktop ui|formal desktop ui|user window close|window close|user workflow|product workflow|click path)\b/i.test(acceptanceText) ||
+      (!documentOwnership && /\b(browser bridge|browser carriers)\b/i.test(acceptanceText));
     assert.ok(matrixFieldsAreDelimited(matrixContent, matrixFields), `${task.id} ${acceptanceId} validation matrix must use semicolon-delimited fields in template order`);
     const parsedMatrixFields = matrixFieldValues(matrixContent, matrixFields);
     for (const field of matrixFields) {
@@ -461,7 +466,9 @@ function assertStructuredDoneCloseout(task) {
     }
 
     for (const line of validationLines) {
-      assert.doesNotMatch(line, /\b(Failed|Blocked|Unverified)\b/i, `${task.id} ${acceptanceId} must not have contradictory failed, blocked, or unverified validation evidence`);
+      const contradiction = `${task.id} ${acceptanceId} must not have contradictory failed, blocked, or unverified validation evidence`;
+      assert.doesNotMatch(line, new RegExp(`^\\s*-\\s*${escapeRegExp(acceptanceId)}:\\s*(Failed|Blocked|Unverified)\\b`, "i"), contradiction);
+      assert.doesNotMatch(line, /\b(?:acceptance|validation|evidence|criterion|requirement)\s+(?:(?:is|was|remains?)\s+)?(?:failed|blocked|unverified)\b|\b(?:failed|blocked|unverified)\s+(?:acceptance|validation|evidence)\b/i, contradiction);
     }
 
     assert.match(validationLine, new RegExp(`^\\s*-\\s*${escapeRegExp(acceptanceId)}:\\s*Passed\\.`), `${task.id} must map ${acceptanceId} to passed validation evidence on its own line`);
@@ -717,6 +724,40 @@ Related Commits:
 `);
 
   assert.doesNotThrow(() => assertStructuredDoneCloseout(validTask), "valid structured fixture should pass");
+  const expectedNegativeOutcome = taskFixture(validTask.body.replace(
+    "Source-only fixture validation mapped to acceptance evidence.",
+    "Fixture-only governance validation records the expected runtime status failed and the Unverified Items metadata field."
+  ));
+  assert.doesNotThrow(() => assertStructuredDoneCloseout(expectedNegativeOutcome), "observed negative outcomes and metadata names are not acceptance dispositions");
+  for (const contradiction of ["Acceptance remains unverified.", "Validation failed.", "Evidence is blocked."]) {
+    const unsupportedAcceptance = taskFixture(validTask.body.replace(
+      "Source-only fixture validation mapped to acceptance evidence.", `Source-only validation records the example. ${contradiction}`
+    ));
+    assert.throws(() => assertStructuredDoneCloseout(unsupportedAcceptance), /contradictory failed, blocked, or unverified validation evidence/u);
+  }
+
+  const documentOwnershipTask = taskFixture(validTask.body.replace(
+    "Fixture acceptance is mapped to evidence.",
+    "Browser Bridge and Browser Carriers design is documented in its engineering owner rather than stored in the backlog."
+  ));
+  assert.doesNotThrow(() => assertStructuredDoneCloseout(documentOwnershipTask), "document ownership references are source-only governance acceptance");
+  const documentTaskWithRuntimeEffects = taskFixture(documentOwnershipTask.body.replace(
+    "real product-path effects: not applicable for governance fixture",
+    "real product-path effects: native configuration is observed through the running browser"
+  ));
+  assert.throws(() => assertStructuredDoneCloseout(documentTaskWithRuntimeEffects), /real product-path acceptance must use real product-path validation evidence/u,
+    "declared runtime effects still require actual product evidence");
+  for (const behavior of [
+    "Browser Bridge launches the configured browser through the real product path.",
+    "Desktop UI click path starts the bound Profile.",
+    "Local API preserves newly written resources after restart."
+  ]) {
+    const runtimeTask = taskFixture(documentOwnershipTask.body.replace(
+      "Browser Bridge and Browser Carriers design is documented in its engineering owner rather than stored in the backlog.", behavior
+    ));
+    assert.throws(() => assertStructuredDoneCloseout(runtimeTask), /real product-path acceptance must use real product-path validation evidence/u,
+      "a Governance label and a no-effect matrix cannot replace runtime evidence");
+  }
 
   const concreteFixtureValidation = taskFixture(validTask.body.replace(
     "- Validator: source-only validation type mapped MP-900/A1 with node --test tests/backlog-closeout.test.mjs output reviewed.",
@@ -2161,7 +2202,7 @@ test("MP-075 records the governance refinement as a tracked task", () => {
   const task = tasks.find((candidate) => candidate.id === "MP-075");
 
   assert.ok(task, "MP-075 must exist for this governance refinement");
-  assert.equal(sectionBody(task.body, "Status"), "In Progress", "MP-075 should stay In Progress until final closeout or maintainer-approved commit decision");
+  if (sectionBody(task.body, "Status") === "Done") assertStructuredDoneCloseout(task);
   assert.match(sectionBody(task.body, "Acceptance"), /MP-075\/A1:.*commit.*Done/is, "MP-075 must accept commit and Done separation");
   assert.match(sectionBody(task.body, "Acceptance"), /MP-075\/A2:.*structured acceptance/is, "MP-075 must accept structured acceptance records");
   assert.match(sectionBody(task.body, "Acceptance"), /MP-075\/A3:.*scope-change/is, "MP-075 must accept scope-change handling");

@@ -35,6 +35,10 @@ Every validation record must name the validation type:
 
 Only real product-path validation can prove real product-path behavior.
 
+Governance assertions about where design is documented, defined, listed or stored use source-only document and record validation. Merely naming Browser Bridge or Browser Carriers in that ownership assertion does not establish a runtime behavior target. Actual execution or user-workflow assertions and any stated product-path effects still require real product-path evidence, including when the task's primary module is Governance.
+
+Acceptance disposition and observed outcome are distinct. A Passed record may describe a correctly rejected request, the expected runtime status `failed`, or the `Unverified Items` metadata field. These observations do not turn the acceptance itself into Failed or Unverified. Failed, blocked or unverified acceptance/validation/evidence cannot be relabeled Passed, and negative outcomes require assertions showing that the observed result matches the acceptance criterion.
+
 Real product-path validation must also be path-equivalent to the affected user workflow. A helper harness, forced process kill, direct API call, or lower-level shortcut can support debugging, but it cannot be claimed as acceptance for a formal Desktop UI user workflow unless that lower-level path is the task target.
 
 ## Governance Policy Anchors
