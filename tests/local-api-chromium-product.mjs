@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { createServer as createNetServer } from "node:net";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { startLocalApi } from "./helpers/local-api-process.mjs";
+import { connectChromiumPage } from "./helpers/chromium-cdp.mjs";
+
+test("Local API Profile launch delivers plan-derived native Client Hints to product Chromium", async () => {
+  const root = await mkdtemp(join(tmpdir(), "maskpilot-native-product-"));
+  const requests = [];
+  const echo = createServer((request, response) => {
+    requests.push(request.headers);
+    response.writeHead(200, { "content-type": "text/html", "accept-ch": "Sec-CH-UA-Platform-Version, Sec-CH-UA-Arch, Sec-CH-UA-Bitness" });
+    response.end("<!doctype html><title>MaskPilot runtime diagnostics</title>");
+  });
+  let api;
+  let cdp;
+  let launched = false;
+  const extraRunningProfiles = [];
+  try {
+    await new Promise((complete) => echo.listen(0, "127.0.0.1", complete));
+    const probe = createNetServer();
+    await new Promise((complete) => probe.listen(0, "127.0.0.1", complete));
+    const cdpPort = probe.address().port;
+    await new Promise((complete) => probe.close(complete));
+    api = await startLocalApi(root);
+    const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 MaskPilotAudit/1.0";
+    const fingerprint = await api.request("/v1/fingerprints/fingerprint-1", {
+      method: "PATCH", body: { fingerprint: { schema: { browser: {
+        majorVersion: 122, userAgent: ua, clientHintsPlatform: "Windows", clientHintsPlatformVersion: "10.0.0",
+        clientHintsArchitecture: "x86", clientHintsBitness: "64", clientHintsMobile: false,
+        clientHintsBrands: [{ brand: "MaskPilotAudit", version: "122" }, { brand: "Chromium", version: "122" }]
+      }, locale: { locale: "fr-FR", languages: ["fr-FR", "fr"], timezone: "Europe/Paris" } } } }
+    });
+    assert.equal(fingerprint.status, 200, JSON.stringify(fingerprint.body));
+    const settings = await api.request("/v1/runtime-settings/runtime-settings-1", {
+      method: "PATCH", body: { runtimeSettings: { mode: "headless", launchArgs: { extraArgs: [`--remote-debugging-port=${cdpPort}`] } } }
+    });
+    assert.equal(settings.status, 200, JSON.stringify(settings.body));
+    const launch = await api.request("/v1/profiles/profile-1/launch", { method: "POST", body: {} });
+    assert.equal(launch.status, 202, JSON.stringify(launch.body));
+    assert.equal(launch.body.profile.status, "running");
+    launched = true;
+    cdp = await connectChromiumPage(cdpPort);
+    const url = `http://127.0.0.1:${echo.address().port}/`;
+    await cdp.send("Page.navigate", { url });
+    const deadline = Date.now() + 10000;
+    while (Date.now() < deadline && !await cdp.evaluate(`location.href === ${JSON.stringify(url)} && document.readyState === "complete"`)) {
+      await new Promise((complete) => setTimeout(complete, 50));
+    }
+    const observed = await cdp.evaluate(`(async () => ({
+      userAgent: navigator.userAgent,
+      language: navigator.language,
+      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      clientHints: await navigator.userAgentData.getHighEntropyValues(["platformVersion", "architecture", "bitness"])
+    }))()`);
+    assert.equal(observed.userAgent, ua);
+    assert.equal(observed.language, "fr-FR");
+    assert.equal(observed.timezone, "Europe/Paris");
+    assert.equal(observed.clientHints.platformVersion, "10.0.0");
+    assert.equal(observed.clientHints.architecture, "x86");
+    assert.equal(observed.clientHints.bitness, "64");
+    assert.equal(observed.clientHints.mobile, false);
+    assert.ok(observed.clientHints.brands.some((brand) => brand.brand === "MaskPilotAudit"));
+    assert.ok(requests.some((headers) => headers["user-agent"] === ua && headers["sec-ch-ua"]?.includes("MaskPilotAudit")));
+    for (const id of ["occupied-port-profile", "oversized-native-profile"]) {
+      const created = await api.request("/v1/profiles", { method: "POST", body: { profile: {
+        id, name: id, fingerprintId: `${id}-fingerprint`, browserStorageId: `${id}-storage`, proxyId: `${id}-proxy`, runtimeSettingsId: `${id}-settings`
+      } } });
+      assert.equal(created.status, 201);
+      await api.request(`/v1/runtime-settings/${id}-settings`, { method: "PATCH", body: { runtimeSettings: {
+        mode: "headless", launchArgs: { extraArgs: id === "occupied-port-profile" ? [`--remote-debugging-port=${cdpPort}`] : [] }
+      } } });
+      if (id === "oversized-native-profile") {
+        const oversized = await api.request(`/v1/fingerprints/${id}-fingerprint`, { method: "PATCH", body: { fingerprint: { schema: { browser: { userAgent: "x".repeat(1024 * 1024) } } } } });
+        assert.equal(oversized.status, 200);
+      }
+      const rejected = await api.request(`/v1/profiles/${id}/launch`, { method: "POST", body: {} });
+      if (rejected.body.profile?.status === "running") extraRunningProfiles.push(id);
+      assert.equal(rejected.status, 503, `${id} must not become a running Profile`);
+      assert.equal(rejected.body.profile.status, "failed");
+      assert.equal((await api.request("/v1/profiles/profile-1/runtime-status")).body.status, "running");
+    }
+    const configs = await readdir(join(root, "runtime-configs"));
+    assert.equal(configs.length, 1);
+    const configuration = JSON.parse(await readFile(join(root, "runtime-configs", configs[0]), "utf8"));
+    assert.equal(configuration.fingerprint.clientHints.platformVersion, observed.clientHints.platformVersion);
+    const diagnostics = await api.request("/v1/profiles/profile-1/diagnostics");
+    assert.equal(diagnostics.status, 200);
+    assert.ok(diagnostics.body.reports.every((report) => report.status !== "passed" && report.sections.observed === 0));
+    assert.ok(diagnostics.body.reports.some((report) => report.rows.some((row) => row.status === "pending" && row.message?.includes("configuration is prepared"))));
+    console.log(JSON.stringify({ status: "ok", path: "Local API -> Profile Core -> Browser Bridge -> Browser Carriers -> Runtime Adapter -> MaskPilot Chromium", observed }));
+    cdp.close();
+    cdp = undefined;
+    const stopped = await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} });
+    assert.equal(stopped.body.profile.status, "stopped");
+    assert.equal(stopped.body.status, "stopped");
+    launched = false;
+    assert.deepEqual(await readdir(join(root, "runtime-configs")), [], "Stopped sessions must release generated native files");
+    const invalid = await api.request("/v1/runtime-settings/runtime-settings-1", {
+      method: "PATCH", body: { runtimeSettings: { paths: { productExecutablePath: join(root, "missing-product-browser.exe") } } }
+    });
+    assert.equal(invalid.status, 200);
+    const failed = await api.request("/v1/profiles/profile-1/launch", { method: "POST", body: {} });
+    assert.equal(failed.status, 503);
+    assert.equal(failed.body.error.code, "MP_AUTOMATION_UNAVAILABLE");
+    assert.equal(failed.body.profile.status, "failed");
+    assert.equal(failed.body.status, "failed", "API must not claim running for a failed Profile launch");
+    const failedStatus = await api.request("/v1/profiles/profile-1/runtime-status");
+    assert.equal(failedStatus.body.status, "failed");
+    assert.deepEqual(await readdir(join(root, "runtime-configs")), []);
+  } finally {
+    cdp?.close();
+    for (const id of extraRunningProfiles) await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
+    if (launched) await api?.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }).catch(() => {});
+    await api?.stop();
+    await new Promise((complete) => echo.close(complete));
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  }
+});

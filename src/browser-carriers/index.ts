@@ -2,7 +2,7 @@ import type { CarrierRequirement, CarrierRequirementKind } from "../browser-brid
 
 export const browserCarriersModule = "Browser Carriers";
 
-export type CarrierExecutionStatus = "applied" | "skipped" | "failed" | "unsupported" | "diagnostic-only";
+export type CarrierExecutionStatus = "prepared" | "applied" | "skipped" | "failed" | "unsupported" | "diagnostic-only";
 export type RuntimeScriptContext =
   | "page"
   | "iframe"
@@ -138,12 +138,12 @@ export function createCarrierExecutorRegistry(executors: readonly CarrierExecuto
 
 export function createDefaultCarrierExecutorRegistry(): CarrierExecutorRegistry {
   return createCarrierExecutorRegistry([
-    createBaselineCarrierExecutor("patch", "unsupported", "Patch carrier requires a version-scoped Chromium patchset artifact."),
+    createNativeConfigurationCarrierExecutor(),
     createRuntimeScriptCarrierExecutor("hook"),
     createRuntimeScriptCarrierExecutor("inject"),
     createBaselineCarrierExecutor("cdp", "unsupported", "CDP carrier requires Runtime Adapter CDP command integration."),
-    createBaselineCarrierExecutor("args", "skipped", "Args requirements are applied by Runtime Adapter during Chromium launch."),
-    createBaselineCarrierExecutor("proxy", "applied", "Proxy requirement is applied by Runtime Adapter during Chromium launch; endpoint evidence remains required."),
+    createBaselineCarrierExecutor("args", "prepared", "Args requirements are prepared for Runtime Adapter during Chromium launch."),
+    createBaselineCarrierExecutor("proxy", "prepared", "Proxy configuration is prepared for Runtime Adapter; endpoint evidence remains required."),
     createBaselineCarrierExecutor("config-only", "skipped", "Config-only requirement does not require a browser carrier action."),
     createBaselineCarrierExecutor("diagnostic-only", "diagnostic-only", "Diagnostic-only requirement collects evidence without spoofing or enforcement.")
   ]);
@@ -167,6 +167,20 @@ export function createBaselineCarrierExecutor(
       return createCarrierResult(requirement, status, {
         actualValue: baselineCarrierActualValue(kind, context, disposition),
         error: status === "failed" || status === "unsupported" ? disposition : undefined
+      });
+    }
+  };
+}
+
+export function createNativeConfigurationCarrierExecutor(): CarrierExecutor {
+  const nativeRequirements = new Set(["identity.clientHintsMetadata", "identity.clientHintsPlatform", "locale.primary", "locale.timezone", "fontText.expectedFamilies"]);
+  const fallback = createBaselineCarrierExecutor("patch", "unsupported", "Patch carrier requires a version-scoped Chromium patchset artifact.");
+  return {
+    kind: "patch",
+    async execute(requirement, context) {
+      if (requirement.kind !== "patch" || !nativeRequirements.has(requirement.id)) return fallback.execute(requirement, context);
+      return createCarrierResult(requirement, "prepared", {
+        actualValue: { implementation: "chromium-source", configuration: "native-runtime-config", requirementId: requirement.id }
       });
     }
   };
@@ -240,7 +254,7 @@ export function createRuntimeScriptCarrierExecutor(kind: "hook" | "inject"): Car
         });
       }
 
-      return createCarrierResult(requirement, surface.coverageStatus === "unsupported" ? "unsupported" : "applied", {
+      return createCarrierResult(requirement, surface.coverageStatus === "unsupported" ? "unsupported" : "prepared", {
         actualValue: {
           carrier: kind,
           manifestId: manifest.id,

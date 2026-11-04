@@ -1,4 +1,4 @@
-import type { FingerprintSchema } from "../fingerprint-core/index.js";
+import { resolveClientHints, type FingerprintSchema } from "../fingerprint-core/index.js";
 
 export const browserBridgeModule = "Browser Bridge";
 
@@ -73,6 +73,8 @@ export interface RuntimeSettingsBridgeInput {
   readonly id: string;
   readonly target: BrowserBridgeTarget;
   readonly headless: boolean;
+  readonly browserUiLocale?: string;
+  readonly certificateErrorPolicy?: "default" | "ignore";
   readonly allowedCarriers?: readonly CarrierRequirementKind[];
 }
 
@@ -120,6 +122,11 @@ export class BrowserBridgeValidationError extends Error {
 
 export function createExecutionPlan(input: BrowserBridgeInput): ExecutionPlan {
   const requirements = [
+    requirement("runtime.launch", "Config Bridge", "Runtime Settings", "runtimeSettings", "args", {
+      expectedValue: { headless: input.runtimeSettings.headless, browserUiLocale: input.runtimeSettings.browserUiLocale, certificateErrorPolicy: input.runtimeSettings.certificateErrorPolicy ?? "default" },
+      observable: "browser launch mode and runtime policy",
+      evidenceSource: "Runtime Adapter launch arguments"
+    }),
     ...identityRequirements(input.fingerprint.schema),
     ...localeTimeRequirements(input.fingerprint.schema),
     ...configRequirements(input.fingerprint.schema),
@@ -237,6 +244,11 @@ export function validateExecutionPlan(
 
 function identityRequirements(schema: FingerprintSchema): readonly CarrierRequirement[] {
   return [
+    requirement("identity.clientHintsMetadata", "Identity Bridge", "Fingerprint Core", "fingerprint.schema.browser", "patch", {
+      expectedValue: resolveClientHints(schema),
+      observable: "navigator.userAgentData low and high entropy values",
+      evidenceSource: "browser Client Hints probe and request headers"
+    }),
     requirement("identity.userAgent", "Identity Bridge", "Fingerprint Core", "fingerprint.schema.browser.userAgent", "hook", {
       expectedValue: schema.browser.userAgent,
       observable: "navigator.userAgent",
@@ -247,7 +259,7 @@ function identityRequirements(schema: FingerprintSchema): readonly CarrierRequir
       "Identity Bridge",
       "Fingerprint Core",
       "fingerprint.schema.browser.clientHintsPlatform",
-      "cdp",
+      "patch",
       {
         expectedValue: schema.browser.clientHintsPlatform,
         observable: "navigator.userAgentData.platform",
@@ -264,12 +276,17 @@ function identityRequirements(schema: FingerprintSchema): readonly CarrierRequir
 
 function localeTimeRequirements(schema: FingerprintSchema): readonly CarrierRequirement[] {
   return [
+    requirement("locale.primary", "Locale/Time Bridge", "Fingerprint Core", "fingerprint.schema.locale.locale", "patch", {
+      expectedValue: schema.locale.locale,
+      observable: "navigator.language",
+      evidenceSource: "browser script probe"
+    }),
     requirement("locale.languages", "Locale/Time Bridge", "Fingerprint Core", "fingerprint.schema.locale.languages", "hook", {
       expectedValue: schema.locale.languages,
       observable: "navigator.languages",
       evidenceSource: "browser script probe"
     }),
-    requirement("locale.timezone", "Locale/Time Bridge", "Fingerprint Core", "fingerprint.schema.locale.timezone", "cdp", {
+    requirement("locale.timezone", "Locale/Time Bridge", "Fingerprint Core", "fingerprint.schema.locale.timezone", "patch", {
       expectedValue: schema.locale.timezone,
       observable: "Intl.DateTimeFormat().resolvedOptions().timeZone",
       evidenceSource: "browser script probe"

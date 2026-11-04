@@ -597,7 +597,7 @@ function toCarrierEvidenceRecord(result: CarrierExecutionResult): CarrierEvidenc
     actualValue: result.diagnostic.actualValue,
     observable: result.diagnostic.observable,
     evidenceSource: result.diagnostic.evidenceSource,
-    message: result.error
+    message: result.error ?? (result.status === "prepared" ? "Carrier configuration is prepared; browser application and observations are not verified." : undefined)
   };
 }
 
@@ -697,6 +697,7 @@ function deepEqual(left: unknown, right: unknown): boolean {
 }
 
 function carrierStatusToDiagnosticStatus(status: CarrierExecutionResult["status"]): DiagnosticEvidenceStatus {
+  if (status === "prepared") return "pending";
   if (status === "failed") return "failed";
   if (status === "applied") return "partial";
   if (status === "skipped") return "partial";

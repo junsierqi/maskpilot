@@ -53,8 +53,8 @@ test("local api exposes persisted browser storage and runtime settings write pat
 
   assert.equal(localApiSource.includes("Profile Cookies\", status: \"ready\""), false, "Browser Storage projection must not be a static ready row");
   assert.equal(localApiSource.includes("Packaged MaskPilot Chromium\", status: productExecutablePath"), false, "Runtime Settings projection must not be a static ready row");
-  assert.equal(localApiSource.includes("routeProjection((request.method ?? \"GET\").toUpperCase(), url.pathname)"), true, "Projection handling must include the HTTP method");
-  assert.match(localApiSource, /if \(method !== "GET"\)[\s\S]+return undefined;/, "Projection handling must not intercept write methods");
+  assert.equal(localApiSource.includes("routeProjection("), false, "HTTP entry must not bypass authenticated routing for projections");
+  assert.equal(localApiSource.includes("service.handle(localRequest)"), true, "All product requests must use the shared authenticated service");
 });
 
 test("local automation service routes browser storage snapshots and runtime settings updates", () => {

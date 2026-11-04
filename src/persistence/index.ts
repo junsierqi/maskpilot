@@ -1,8 +1,11 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 
 export const persistenceModule = "Persistence Infrastructure";
 export const PERSISTENCE_SCHEMA_VERSION = 1 as const;
+
+const fileStoreWriteQueues = new Map<string, Promise<void>>();
 
 export type PersistenceDataset =
   | "profiles"
@@ -276,7 +279,7 @@ export function createFileStorePersistenceRepository<TData extends Record<string
   rootDirectory: string,
   rules: readonly SensitiveFieldRule[] = buildSensitiveFieldRules()
 ): PersistenceRepository<TData> {
-  const filePath = join(rootDirectory, `${dataset}.json`);
+  const filePath = resolve(rootDirectory, `${dataset}.json`);
 
   return {
     dataset,
@@ -285,9 +288,11 @@ export function createFileStorePersistenceRepository<TData extends Record<string
         throw new Error(`Repository ${dataset} cannot store ${record.dataset}.`);
       }
 
-      const records = await readFileStoreRecords<TData>(filePath);
-      records.set(record.id, record);
-      await writeFileStoreRecords(filePath, records);
+      await withFileStoreWriteLock(filePath, async () => {
+        const records = await readFileStoreRecords<TData>(filePath);
+        records.set(record.id, record);
+        await writeFileStoreRecords(filePath, records);
+      });
     },
     async get(id) {
       return (await readFileStoreRecords<TData>(filePath)).get(id);
@@ -297,9 +302,11 @@ export function createFileStorePersistenceRepository<TData extends Record<string
       return record ? redactPersistenceRecord(record, rules) : undefined;
     },
     async delete(id) {
-      const records = await readFileStoreRecords<TData>(filePath);
-      records.delete(id);
-      await writeFileStoreRecords(filePath, records);
+      await withFileStoreWriteLock(filePath, async () => {
+        const records = await readFileStoreRecords<TData>(filePath);
+        records.delete(id);
+        await writeFileStoreRecords(filePath, records);
+      });
     },
     async list(query = {}) {
       return queryRecords(Array.from((await readFileStoreRecords<TData>(filePath)).values()), query);
@@ -318,7 +325,8 @@ export async function clearFileStorePersistenceRepository(
   dataset: PersistenceDataset,
   rootDirectory: string
 ): Promise<void> {
-  await rm(join(rootDirectory, `${dataset}.json`), { force: true });
+  const filePath = resolve(rootDirectory, `${dataset}.json`);
+  await withFileStoreWriteLock(filePath, () => rm(filePath, { force: true }));
 }
 
 export function createPersistenceRepositories(
@@ -408,12 +416,65 @@ async function writeFileStoreRecords<TData extends Record<string, unknown>>(
   filePath: string,
   records: ReadonlyMap<string, PersistenceRecord<TData>>
 ): Promise<void> {
+  const temporaryPath = `${filePath}.${randomUUID()}.tmp`;
+  try {
+    const file = await open(temporaryPath, "wx", 0o600);
+    try {
+      await file.writeFile(`${JSON.stringify(Array.from(records.values()).map(serializePersistenceRecord), null, 2)}\n`, "utf8");
+      await file.sync();
+    } finally {
+      await file.close();
+    }
+    await retryFileStoreOperation(
+      () => rename(temporaryPath, filePath),
+      ["EPERM", "EBUSY"],
+      `Timed out replacing the persistence file: ${filePath}`
+    );
+  } finally {
+    await rm(temporaryPath, { force: true, maxRetries: 5, retryDelay: 10 });
+  }
+}
+
+async function withFileStoreWriteLock<T>(filePath: string, operation: () => Promise<T>): Promise<T> {
+  const previous = fileStoreWriteQueues.get(filePath) ?? Promise.resolve();
+  const result = previous.then(() => acquireFileStoreWriteLock(filePath, operation));
+  const settled = result.then(() => undefined, () => undefined);
+  fileStoreWriteQueues.set(filePath, settled);
+  try {
+    return await result;
+  } finally {
+    if (fileStoreWriteQueues.get(filePath) === settled) fileStoreWriteQueues.delete(filePath);
+  }
+}
+
+async function acquireFileStoreWriteLock<T>(filePath: string, operation: () => Promise<T>): Promise<T> {
+  const lockPath = `${filePath}.lock`;
   await mkdir(dirname(filePath), { recursive: true });
-  await writeFile(
-    filePath,
-    `${JSON.stringify(Array.from(records.values()).map(serializePersistenceRecord), null, 2)}\n`,
-    "utf8"
+  const lock = await retryFileStoreOperation(
+    () => open(lockPath, "wx", 0o600),
+    ["EEXIST", "EPERM", "EBUSY"],
+    `Timed out waiting for the persistence write lock: ${lockPath}`
   );
+
+  try {
+    return await operation();
+  } finally {
+    await lock.close();
+    await rm(lockPath, { maxRetries: 5, retryDelay: 10 });
+  }
+}
+
+async function retryFileStoreOperation<T>(operation: () => Promise<T>, retryCodes: readonly string[], message: string): Promise<T> {
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (!(error instanceof Error && "code" in error && retryCodes.includes(String(error.code)))) throw error;
+      if (Date.now() >= deadline) throw new Error(message, { cause: error });
+      await new Promise((complete) => setTimeout(complete, 10));
+    }
+  }
 }
 
 interface SerializedPersistenceRecord<TData extends Record<string, unknown> = Record<string, unknown>> {

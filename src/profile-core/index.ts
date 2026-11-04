@@ -312,7 +312,13 @@ export function createProfileApplicationService(options: ProfileApplicationServi
       const starting = markProfileStarting(profile, requestedAt);
       await options.profiles.update(starting);
       await record(starting, "launch", requestedAt, "Profile launch requested.");
-      const result = await options.runtime?.launch(intent);
+      let result: Awaited<ReturnType<ProfileRuntimePort["launch"]>>;
+      try {
+        if (!options.runtime) throw new Error("Runtime port is not configured.");
+        result = await options.runtime.launch(intent);
+      } catch {
+        result = { status: "failed", message: "Profile runtime launch was unavailable or failed.", errorCode: "MP_PROFILE_RUNTIME_LAUNCH_FAILED" };
+      }
 
       if (result?.status === "failed") {
         const failed = markProfileFailed(starting, requestedAt);
@@ -332,7 +338,13 @@ export function createProfileApplicationService(options: ProfileApplicationServi
       const stopping = markProfileStopping(profile, requestedAt);
       await options.profiles.update(stopping);
       await record(stopping, "stop", requestedAt, "Profile stop requested.");
-      const result = await options.runtime?.stop(intent);
+      let result: Awaited<ReturnType<ProfileRuntimePort["stop"]>>;
+      try {
+        if (!options.runtime) throw new Error("Runtime port is not configured.");
+        result = await options.runtime.stop(intent);
+      } catch {
+        result = { status: "failed", message: "Profile runtime stop was unavailable or failed.", errorCode: "MP_PROFILE_RUNTIME_STOP_FAILED" };
+      }
 
       if (result?.status === "failed") {
         const failed = markProfileFailed(stopping, requestedAt);

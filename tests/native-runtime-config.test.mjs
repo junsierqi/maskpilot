@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+test("native configuration preserves validated Client Hints and derives all fields from the Bridge plan", () => {
+  const output = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import { createFingerprint, resolveClientHints } from "./src/fingerprint-core/index.ts";
+    import { createExecutionPlan } from "./src/browser-bridge/index.ts";
+    import { buildChromiumRuntimeConfiguration, serializeChromiumRuntimeConfiguration, MAX_CHROMIUM_RUNTIME_CONFIGURATION_BYTES } from "./src/browser-carriers/chromium-runtime-config.ts";
+    import { buildChromiumLaunchArgs } from "./src/runtime-adapter/index.ts";
+    const original = createFingerprint({ id: "fixture-fingerprint", name: "Fixture" });
+    assert.equal(resolveClientHints(original.schema).mobile, false);
+    assert.equal(resolveClientHints(original.schema).bitness, "64");
+    const browser = { clientHintsPlatformVersion: "10.0.0", clientHintsArchitecture: "x86", clientHintsBitness: "64", clientHintsBrands: [{ brand: "MaskPilotFixture", version: "122" }] };
+    const fingerprint = createFingerprint({ id: "fixture-fingerprint", name: "Fixture", schema: { browser, locale: { locale: "fr-FR", languages: ["fr-FR", "fr"], timezone: "Europe/Paris" }, graphics: { canvasNoiseSeed: "canvas-123456" } } });
+    const plan = createExecutionPlan({ profileId: "fixture-profile", fingerprint, runtimeSettings: { id: "runtime", target: "chromium", headless: true, browserUiLocale: "fr-FR", certificateErrorPolicy: "ignore" } });
+    const native = buildChromiumRuntimeConfiguration(plan);
+    assert.equal(native.schemaVersion, 1);
+    assert.equal(native.fingerprint.clientHints.platformVersion, "10.0.0");
+    assert.equal(native.fingerprint.clientHints.bitness, "64");
+    assert.equal(native.fingerprint.clientHints.brands[0].brand, "MaskPilotFixture");
+    assert.equal(native.fingerprint.locale.language, "fr-FR");
+    assert.ok(Number.isSafeInteger(native.fingerprint.canvas.noiseSeed));
+    assert.equal(native.fingerprint.canvas.noiseSeed, buildChromiumRuntimeConfiguration(plan).fingerprint.canvas.noiseSeed);
+    const args = buildChromiumLaunchArgs({ plan, profileId: plan.profileId, userDataDir: "fixture/profile", cdpPort: 12345, startupUrl: "about:blank" });
+    assert.ok(args.includes("--headless=new"));
+    assert.ok(args.includes("--lang=fr-FR"));
+    assert.ok(args.includes("--ignore-certificate-errors"));
+    for (const invalid of [{clientHintsPlatformVersion:"invalid"},{clientHintsArchitecture:"invalid"},{clientHintsBitness:"128"},{clientHintsMobile:"true"},{clientHintsBrands:[{}]}]) {
+      assert.throws(() => createFingerprint({ id: "invalid", name: "Invalid", schema: { browser: invalid } }));
+    }
+    const empty = createFingerprint({ id: "empty", name: "Empty", schema: { browser: { clientHintsBitness: "", clientHintsBrands: [] } } });
+    assert.equal(resolveClientHints(empty.schema).bitness, "");
+    assert.ok(resolveClientHints(empty.schema).brands.length > 0);
+    const withUserAgent = (userAgent) => ({ ...plan, requirements: plan.requirements.map((requirement) => requirement.id === "identity.userAgent" ? { ...requirement, expectedValue: userAgent } : requirement) });
+    const envelopeBytes = Buffer.byteLength(serializeChromiumRuntimeConfiguration(withUserAgent("")), "utf8");
+    const exact = "x".repeat(MAX_CHROMIUM_RUNTIME_CONFIGURATION_BYTES - envelopeBytes);
+    assert.equal(Buffer.byteLength(serializeChromiumRuntimeConfiguration(withUserAgent(exact)), "utf8"), MAX_CHROMIUM_RUNTIME_CONFIGURATION_BYTES);
+    assert.throws(() => serializeChromiumRuntimeConfiguration(withUserAgent(exact + "x")), /exceeds/);
+    assert.throws(() => serializeChromiumRuntimeConfiguration(withUserAgent("é".repeat(MAX_CHROMIUM_RUNTIME_CONFIGURATION_BYTES / 2))), /exceeds/);
+    console.log("schema defaults, validation, native metadata, stable seed, and plan launch arguments passed");
+  `], { encoding: "utf8", timeout: 20000 });
+  assert.match(output, /plan launch arguments passed/);
+});
+
+test("native translation and local file delivery stay in their owning modules", () => {
+  const carrier = readFileSync("src/browser-carriers/chromium-runtime-config.ts", "utf8");
+  const adapter = readFileSync("src/runtime-adapter/chromium-runtime-config.ts", "utf8");
+  const sidecar = readFileSync("scripts/local-api/start-local-api.ts", "utf8");
+  const composition = readFileSync("src/automation-api/composition.ts", "utf8");
+  for (const source of [carrier, adapter]) {
+    assert.equal(source.includes("fingerprint-core"), false);
+    assert.equal(source.includes("profile-core"), false);
+  }
+  assert.equal(carrier.includes("node:fs"), false);
+  assert.equal(adapter.includes("serializeChromiumRuntimeConfiguration"), true);
+  assert.equal(sidecar.includes("toChromiumRuntimeFingerprint"), false);
+  assert.equal(composition.includes("writeRuntimeConfig"), false);
+});

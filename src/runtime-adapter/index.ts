@@ -1,7 +1,8 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { access, mkdir } from "node:fs/promises";
+import { access, mkdir, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { createServer } from "node:net";
+import { writeChromiumRuntimeConfiguration } from "./chromium-runtime-config.js";
 import type { ExecutionPlan } from "../browser-bridge/index.js";
 import {
   executeCarrierRequirements,
@@ -151,58 +152,95 @@ export function createChromiumProcessRuntimeAdapter(input: {
   readonly sessions?: RuntimeSessionRepository;
   readonly defaultExecutablePath?: string;
   readonly defaultUserDataRoot?: string;
+  readonly defaultRuntimeConfigRoot?: string;
   readonly defaultStartupUrl?: string;
   readonly extraLaunchArgs?: readonly string[];
 }): RuntimeAdapter {
   const processes = new Map<RuntimeSessionId, ChildProcess>();
   const knownSessions = new Map<RuntimeSessionId, RuntimeSession>();
+  const managedConfigurations = new Map<RuntimeSessionId, string>();
+
+  async function cleanupConfiguration(sessionId: string) {
+    const path = managedConfigurations.get(sessionId);
+    if (!path) return;
+    await rm(path, { force: true });
+    managedConfigurations.delete(sessionId);
+  }
 
   return {
     kind: "chromium",
     async launch(request) {
-      const executablePath = resolveRequiredPath(request.executablePath ?? input.defaultExecutablePath, "executablePath");
-      const userDataDir = resolve(request.userDataDir ?? join(input.defaultUserDataRoot ?? "runtime/profiles", request.plan.profileId));
-      const cdpPort = request.cdpPort ?? await getAvailablePort();
-      const runtimeConfigPath = request.runtimeConfigPath ? resolve(request.runtimeConfigPath) : undefined;
+      let child: ChildProcess | undefined;
+      try {
+        const executablePath = resolveRequiredPath(request.executablePath ?? input.defaultExecutablePath, "executablePath");
+        const userDataDir = resolve(request.userDataDir ?? join(input.defaultUserDataRoot ?? "runtime/profiles", request.plan.profileId));
+        const launchArgs = [...(input.extraLaunchArgs ?? []), ...(request.launchArgs ?? [])];
+        const requestedPort = [...launchArgs].reverse().find((arg) => arg.startsWith("--remote-debugging-port="))?.split("=")[1];
+        if (requestedPort !== undefined && (!/^\d+$/u.test(requestedPort) || Number(requestedPort) > 65535)) {
+          throw new RuntimeAdapterError("Remote debugging port is invalid.", ["port must be an integer between 0 and 65535"]);
+        }
+        const port = request.cdpPort ?? Number(requestedPort ?? 0);
+        if (!Number.isInteger(port) || port < 0 || port > 65535) {
+          throw new RuntimeAdapterError("Remote debugging port is invalid.", ["port must be an integer between 0 and 65535"]);
+        }
+        const cdpPort = await getAvailablePort(port);
+        await access(executablePath);
+        await mkdir(userDataDir, { recursive: true });
+        const runtimeConfigPath = request.runtimeConfigPath
+          ? resolve(request.runtimeConfigPath)
+          : await writeChromiumRuntimeConfiguration(request.plan, input.defaultRuntimeConfigRoot ?? join(userDataDir, "maskpilot-config"));
+        if (!request.runtimeConfigPath) managedConfigurations.set(request.sessionId, runtimeConfigPath);
+        if (runtimeConfigPath) {
+          await mkdir(dirname(runtimeConfigPath), { recursive: true });
+          await access(runtimeConfigPath);
+        }
 
-      await access(executablePath);
-      await mkdir(userDataDir, { recursive: true });
-      if (runtimeConfigPath) {
-        await mkdir(dirname(runtimeConfigPath), { recursive: true });
-        await access(runtimeConfigPath);
+        const args = buildChromiumLaunchArgs({
+          plan: request.plan,
+          profileId: request.plan.profileId,
+          userDataDir,
+          cdpPort,
+          runtimeConfigPath,
+          startupUrl: request.startupUrl ?? input.defaultStartupUrl ?? "about:blank",
+          extraArgs: launchArgs.filter((arg) => !arg.startsWith("--remote-debugging-port="))
+        });
+        child = spawn(executablePath, args, {
+          detached: false,
+          stdio: ["ignore", "ignore", "pipe"],
+          windowsHide: false
+        });
+        const launchedProcess = child;
+        await new Promise<void>((complete, reject) => {
+          launchedProcess.once("spawn", complete);
+          launchedProcess.once("error", reject);
+        });
+        await waitForChromiumReady(launchedProcess, cdpPort);
+
+        const session = createRuntimeSession({
+          request: {
+            ...request,
+            cdpPort,
+            runtimeConfigPath
+          },
+          processId: child.pid,
+          cdpEndpoint: `http://127.0.0.1:${cdpPort}`
+        });
+
+        knownSessions.set(request.sessionId, session);
+        processes.set(request.sessionId, child);
+        child.once("exit", () => {
+          processes.delete(request.sessionId);
+        });
+
+        return session;
+      } catch (error) {
+        try {
+          if (child) await terminateChromiumProcess(child);
+        } finally {
+          await cleanupConfiguration(request.sessionId);
+        }
+        throw error;
       }
-
-      const args = buildChromiumLaunchArgs({
-        plan: request.plan,
-        profileId: request.plan.profileId,
-        userDataDir,
-        cdpPort,
-        runtimeConfigPath,
-        startupUrl: request.startupUrl ?? input.defaultStartupUrl ?? "about:blank",
-        extraArgs: [...(input.extraLaunchArgs ?? []), ...(request.launchArgs ?? [])]
-      });
-      const child = spawn(executablePath, args, {
-        detached: false,
-        stdio: "ignore",
-        windowsHide: false
-      });
-
-      const session = createRuntimeSession({
-        request: {
-          ...request,
-          cdpPort
-        },
-        processId: child.pid,
-        cdpEndpoint: `http://127.0.0.1:${cdpPort}`
-      });
-
-      knownSessions.set(request.sessionId, session);
-      processes.set(request.sessionId, child);
-      child.once("exit", () => {
-        processes.delete(request.sessionId);
-      });
-
-      return session;
     },
     async shutdown(sessionId, requestedAt) {
       const session = await input.sessions?.read(sessionId) ?? knownSessions.get(sessionId);
@@ -210,10 +248,9 @@ export function createChromiumProcessRuntimeAdapter(input: {
         throw new RuntimeAdapterError("Runtime session was not found.", [`session not found: ${sessionId}`]);
       }
       const child = processes.get(sessionId);
-      if (child && !child.killed) {
-        child.kill();
-      }
+      if (child) await terminateChromiumProcess(child);
       processes.delete(sessionId);
+      await cleanupConfiguration(sessionId);
       const stopped = stopRuntimeSession(session, requestedAt);
       knownSessions.set(sessionId, stopped);
       return stopped;
@@ -233,6 +270,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
       }
 
       const stopped = stopRuntimeSession(session);
+      await cleanupConfiguration(sessionId);
       knownSessions.set(sessionId, stopped);
       return stopped;
     },
@@ -240,6 +278,45 @@ export function createChromiumProcessRuntimeAdapter(input: {
       return attachRuntimeCdp(session, requestedAt);
     }
   };
+}
+
+async function waitForChromiumReady(child: ChildProcess, port: number): Promise<void> {
+  const deadline = Date.now() + 10000;
+  let output = "";
+  let ownedEndpoint: string | undefined;
+  const capture = (chunk: Buffer) => {
+    output = `${output}${String(chunk)}`.slice(-8192);
+    ownedEndpoint = output.match(/DevTools listening on (ws:\/\/[^\s]+\/devtools\/browser\/[^\s]+)/u)?.[1] ?? ownedEndpoint;
+  };
+  child.stderr?.on("data", capture);
+  try {
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        throw new RuntimeAdapterError("Chromium exited before runtime readiness.", ["product process exited before its debugging listener became ready"]);
+      }
+      if (ownedEndpoint && new URL(ownedEndpoint).port === String(port)) {
+        try {
+          const response = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(500) });
+          if (response.ok && (await response.json() as { webSocketDebuggerUrl?: unknown }).webSocketDebuggerUrl === ownedEndpoint) return;
+        } catch {
+          // The product listener can still be starting after emitting its endpoint.
+        }
+      }
+      await new Promise((complete) => setTimeout(complete, 50));
+    }
+  } finally {
+    child.stderr?.off("data", capture);
+  }
+  throw new RuntimeAdapterError("Chromium runtime readiness timed out.", ["debugging listener did not become ready within 10 seconds"]);
+}
+
+async function terminateChromiumProcess(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
+  await new Promise<void>((complete, reject) => {
+    const timeout = setTimeout(() => reject(new RuntimeAdapterError("Chromium shutdown timed out.", ["product process did not exit within 5 seconds"])), 5000);
+    child.once("exit", () => { clearTimeout(timeout); complete(); });
+    child.kill();
+  });
 }
 
 export function createRuntimeExecutionBridge(input: {
@@ -257,12 +334,19 @@ export function createRuntimeExecutionBridge(input: {
       assertRuntimeSessionMatchesRequest(launched, request);
       await input.sessions.save(launched);
 
-      const result = await applyExecutionPlanWithCarriers({
-        session: launched,
-        plan: request.plan,
-        registry: input.carrierRegistry
-      });
+      let result: RuntimeLaunchResult;
+      try {
+        result = await applyExecutionPlanWithCarriers({
+          session: launched,
+          plan: request.plan,
+          registry: input.carrierRegistry
+        });
+      } catch {
+        const failed = failRuntimeSession(launched, { reason: "failed-start", message: "Browser Carrier execution failed.", code: "MP_RUNTIME_CARRIER_FAILED" });
+        result = { session: failed, carrierResults: [], events: [runtimeEvent(failed, "launch-failed", "error", "Browser Carrier execution failed.")] };
+      }
       await input.sessions.save(result.session);
+      if (result.session.status !== "running") await input.adapter.shutdown(result.session.id, request.requestedAt);
 
       for (const event of result.events) {
         await input.events?.record(event);
@@ -356,6 +440,11 @@ export function buildChromiumLaunchArgs(input: {
   readonly startupUrl: string;
   readonly extraArgs?: readonly string[];
 }): readonly string[] {
+  const launchPolicy = input.plan?.requirements.find((requirement) => requirement.id === "runtime.launch")?.expectedValue as {
+    readonly headless?: boolean;
+    readonly browserUiLocale?: string;
+    readonly certificateErrorPolicy?: string;
+  } | undefined;
   return [
     `--user-data-dir=${input.userDataDir}`,
     `--remote-debugging-port=${input.cdpPort}`,
@@ -364,6 +453,9 @@ export function buildChromiumLaunchArgs(input: {
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-background-networking",
+    ...(launchPolicy?.headless ? ["--headless=new"] : []),
+    ...(launchPolicy?.browserUiLocale ? [`--lang=${launchPolicy.browserUiLocale}`] : []),
+    ...(launchPolicy?.certificateErrorPolicy === "ignore" ? ["--ignore-certificate-errors"] : []),
     ...proxyLaunchArgs(input.plan),
     ...(input.extraArgs ?? []),
     input.startupUrl
@@ -423,6 +515,7 @@ export async function applyExecutionPlanWithCarriers(input: {
     carrierResults,
     events: [
       runtimeEvent(session, "carrier-results", failed.length > 0 ? "error" : "info", "Browser Carriers returned execution results.", {
+        prepared: carrierResults.filter((result) => result.status === "prepared").length,
         applied: carrierResults.filter((result) => result.status === "applied").length,
         failed: failed.length,
         skipped: carrierResults.filter((result) => result.status === "skipped").length,
@@ -617,11 +710,11 @@ function resolveRequiredPath(value: string | undefined, field: string): string {
   return resolve(value);
 }
 
-async function getAvailablePort(): Promise<number> {
+async function getAvailablePort(requestedPort = 0): Promise<number> {
   return new Promise((resolvePort, rejectPort) => {
     const server = createServer();
     server.on("error", rejectPort);
-    server.listen(0, "127.0.0.1", () => {
+    server.listen(requestedPort, "127.0.0.1", () => {
       const address = server.address();
       const port = typeof address === "object" && address ? address.port : undefined;
       server.close((error) => {

@@ -332,6 +332,7 @@ export interface AutomationRuntimeSettingsPort {
 }
 
 export interface AutomationDiagnosticsPort {
+  readonly list?: () => Promise<unknown>;
   readonly read: (profileId: string) => Promise<unknown>;
   readonly run: (profileId: string, input: unknown) => Promise<unknown>;
 }
@@ -342,6 +343,8 @@ export interface AutomationRuntimePort {
 }
 
 export interface AutomationOperationalEvidencePort {
+  readonly listAllLaunchLogs?: () => Promise<unknown>;
+  readonly listAllAuditEvents?: () => Promise<unknown>;
   readonly listLaunchLogs: (profileId: string) => Promise<unknown>;
   readonly listAuditEvents: (profileId: string) => Promise<unknown>;
 }
@@ -1123,6 +1126,46 @@ type LocalRoute = {
 };
 
 function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRoute | undefined {
+  if (request.method === "GET" && request.path === `${AUTOMATION_API_NAMESPACE}/fingerprint-templates`) {
+    return {
+      operationId: "fingerprint.templates",
+      requiredScopes: ["management:read", "fingerprint:read"],
+      handle: async (options, _request, responseHeaders) => ok(200, responseHeaders, {
+        items: await requirePort(options.fingerprintPort, "Fingerprint Core").list()
+      })
+    };
+  }
+
+  if (request.method === "GET" && request.path === `${AUTOMATION_API_NAMESPACE}/diagnostics`) {
+    return {
+      operationId: "diagnostics.list",
+      requiredScopes: ["management:read", "diagnostics:read"],
+      handle: async (options, _request, responseHeaders) => ok(200, responseHeaders, {
+        items: await requirePort(requirePort(options.diagnosticsPort, "Diagnostics Center").list, "Diagnostics Center")()
+      })
+    };
+  }
+
+  if (request.method === "GET" && request.path === `${AUTOMATION_API_NAMESPACE}/launch-logs`) {
+    return {
+      operationId: "launchLog.listAll",
+      requiredScopes: ["management:read"],
+      handle: async (options, _request, responseHeaders) => ok(200, responseHeaders, {
+        items: await requirePort(requirePort(options.operationalEvidencePort, "Persistence Infrastructure").listAllLaunchLogs, "Persistence Infrastructure")()
+      })
+    };
+  }
+
+  if (request.method === "GET" && request.path === `${AUTOMATION_API_NAMESPACE}/audit-events`) {
+    return {
+      operationId: "auditEvent.listAll",
+      requiredScopes: ["management:read"],
+      handle: async (options, _request, responseHeaders) => ok(200, responseHeaders, {
+        items: await requirePort(requirePort(options.operationalEvidencePort, "Persistence Infrastructure").listAllAuditEvents, "Persistence Infrastructure")()
+      })
+    };
+  }
+
   if (request.method === "GET" && request.path === `${AUTOMATION_API_NAMESPACE}/capabilities`) {
     return {
       operationId: "capabilities.read",
@@ -1170,13 +1213,10 @@ function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRout
     return {
       operationId: "profile.launch",
       requiredScopes: ["management:write", "launch:run"],
-      handle: async (options, _request, responseHeaders) => ok(202, responseHeaders, {
-        profileId: profileLaunch.profileId,
-        profile: options.profilePort.launchProfile
-          ? await options.profilePort.launchProfile(profileLaunch.profileId)
-          : undefined,
-        status: options.profilePort.launchProfile ? "running" : "accepted"
-      })
+      handle: async (options, _request, responseHeaders) => {
+        const profile = await options.profilePort.launchProfile?.(profileLaunch.profileId);
+        return profileOperationResponse("launch", profileLaunch.profileId, profile, responseHeaders);
+      }
     };
   }
 
@@ -1185,13 +1225,10 @@ function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRout
     return {
       operationId: "profile.stop",
       requiredScopes: ["management:write", "launch:run"],
-      handle: async (options, _request, responseHeaders) => ok(202, responseHeaders, {
-        profileId: profileStop.profileId,
-        profile: options.profilePort.stopProfile
-          ? await options.profilePort.stopProfile(profileStop.profileId)
-          : undefined,
-        status: options.profilePort.stopProfile ? "stopped" : "accepted"
-      })
+      handle: async (options, _request, responseHeaders) => {
+        const profile = await options.profilePort.stopProfile?.(profileStop.profileId);
+        return profileOperationResponse("stop", profileStop.profileId, profile, responseHeaders);
+      }
     };
   }
 
@@ -1289,9 +1326,10 @@ function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRout
     return {
       operationId: "browserStorage.list",
       requiredScopes: ["management:read"],
-      handle: async (options, _request, responseHeaders) => ok(200, responseHeaders, {
-        browserStorage: await requirePort(requirePort(options.browserStoragePort, "Browser Storage").list, "Browser Storage")()
-      })
+      handle: async (options, _request, responseHeaders) => {
+        const items = await requirePort(requirePort(options.browserStoragePort, "Browser Storage").list, "Browser Storage")();
+        return ok(200, responseHeaders, { browserStorage: items, items });
+      }
     };
   }
 
@@ -1357,9 +1395,10 @@ function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRout
     return {
       operationId: "runtimeSettings.list",
       requiredScopes: ["management:read"],
-      handle: async (options, _request, responseHeaders) => ok(200, responseHeaders, {
-        runtimeSettings: await requirePort(options.runtimeSettingsPort, "Runtime Settings").list()
-      })
+      handle: async (options, _request, responseHeaders) => {
+        const items = await requirePort(options.runtimeSettingsPort, "Runtime Settings").list();
+        return ok(200, responseHeaders, { runtimeSettings: items, items });
+      }
     };
   }
 
@@ -1428,6 +1467,18 @@ function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRout
   }
 
   return undefined;
+}
+
+function profileResultStatus(profile: unknown): string {
+  if (profile && typeof profile === "object" && "status" in profile && typeof profile.status === "string") return profile.status;
+  return "accepted";
+}
+
+function profileOperationResponse(action: "launch" | "stop", profileId: string, profile: unknown, headers: Readonly<Record<string, string>>): LocalAutomationResponse {
+  const status = profileResultStatus(profile);
+  if (status !== "failed") return ok(202, headers, { profileId, profile, status });
+  const failure = localError("MP_AUTOMATION_UNAVAILABLE", `Profile runtime ${action} failed.`, 503, headers["x-maskpilot-request-id"], headers);
+  return { ...failure, body: { ...failure.body as Record<string, unknown>, profileId, profile, status } };
 }
 
 function ok(status: number, headers: Readonly<Record<string, string>>, body: unknown): LocalAutomationResponse {

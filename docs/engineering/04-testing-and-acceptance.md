@@ -130,6 +130,10 @@ Public engineering records must describe current MaskPilot goals, module respons
 
 ## Reusable Acceptance Standard
 
+Role-evidence placeholder checks must preserve approved validation-type labels such as `fixture-only` when the record names concrete acceptance evidence. An approved type label is not itself placeholder or fabricated-role evidence, and it does not turn that validation into real product-path acceptance.
+
+For tasks with multiple acceptance items, module-specific checklist coverage is assessed across the applicable validation-matrix rows. A parser must not reject complete coverage merely because rows are separated by newlines, or require the same complete checklist to be copied into every row.
+
 For reuse in another project, preserve the acceptance principles and replace the product-specific evidence targets.
 
 Reusable principles:
@@ -317,6 +321,8 @@ Profile workspace acceptance must verify:
 
 Source checks, DOM presence, and visual presence are not enough for interactive Desktop UI acceptance. When a task changes an interactive control, validation must include a renderer interaction smoke, browser automation, or equivalent click-level interaction evidence.
 
+Lifecycle assertions must inspect the specific object's state marker, localized state label, and valid action controls. CSS text-transform casing or unrelated text in a whole-row innerText value must not determine whether a runtime state transition succeeded. Failure diagnostics should retain the observed state marker and action availability so a stale assertion can be distinguished from a product regression.
+
 When a task changes a Desktop UI form or wizard, acceptance must include realistic field-level interaction evidence. The validation must cover user-typed input, value persistence across step changes or rerenders, invalid submission feedback, and focus or navigation to the invalid field or step. Directly setting an input value in a script is supporting evidence only unless the test also proves the observable user interaction and validation behavior.
 
 Desktop UI user input acceptance must use browser or user input primitives such as keyboard events, browser automation typing, or the closest available OS/browser text input path. Direct DOM value assignment, synthetic input events, direct save calls, and direct state mutation are supporting evidence only. If the screen has polling, auto-refresh, async loads, or rerender paths, acceptance must prove user input remains editable, focused where appropriate, and persisted while those mechanisms are active.
@@ -350,6 +356,8 @@ Validate:
 - Backup and restore.
 - Secret handling.
 - Data integrity.
+
+File-store acceptance must exercise concurrent mutations through multiple repository instances and processes, reads during replacement, repeated writes, corrupt existing files, and unavailable write locks. Validation must show that acknowledged independent writes survive reload, readers observe complete files, failed mutations preserve existing data, and lock failures do not remove another writer's lock. A serial write/read smoke does not establish concurrent persistence correctness. When the Local API uses the adapter, include concurrent requests and a sidecar restart through the actual HTTP service.
 
 ## Minimum Closeout Standard
 

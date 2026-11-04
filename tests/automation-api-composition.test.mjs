@@ -77,6 +77,7 @@ test("application composition persists profiles and bound resources across resta
       import assert from "node:assert/strict";
       import { createMaskPilotApplication } from "./src/automation-api/composition.ts";
       import { createCookieSnapshot } from "./src/browser-storage/index.ts";
+      import { createRuntimeSession } from "./src/runtime-adapter/index.ts";
 
       const persistenceRoot = ${JSON.stringify(persistenceRoot)};
       const first = createMaskPilotApplication({
@@ -118,6 +119,13 @@ test("application composition persists profiles and bound resources across resta
 
       const second = createMaskPilotApplication({
         persistenceRoot,
+        runtimeAdapter: {
+          kind: "chromium",
+          async launch(request) { return createRuntimeSession({ request, processId: 1234 }); },
+          async shutdown() { throw new Error("Fixture shutdown is outside this persistence test."); },
+          async status() { return undefined; },
+          async attachCdp(session, requestedAt) { return { sessionId: session.id, cdpEndpoint: "", attachedAt: requestedAt, status: "failed" }; }
+        },
         now: () => new Date("2026-06-23T10:01:00.000Z")
       });
       const profiles = await second.listProfiles();

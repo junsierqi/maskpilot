@@ -35,6 +35,26 @@ export interface BrowserVersionProfile {
   readonly majorVersion: number;
   readonly userAgent: string;
   readonly clientHintsPlatform: string;
+  readonly clientHintsPlatformVersion?: string;
+  readonly clientHintsArchitecture?: "" | "x86" | "arm";
+  readonly clientHintsBitness?: "" | "32" | "64";
+  readonly clientHintsMobile?: boolean;
+  readonly clientHintsBrands?: readonly { readonly brand: string; readonly version: string }[];
+}
+
+export function resolveClientHints(schema: FingerprintSchema) {
+  const browser = schema.browser;
+  return {
+    brands: browser.clientHintsBrands?.length ? browser.clientHintsBrands : [
+      { brand: "Chromium", version: String(browser.majorVersion) },
+      { brand: "Not A(Brand", version: "99" }
+    ],
+    platform: browser.clientHintsPlatform,
+    platformVersion: browser.clientHintsPlatformVersion ?? "",
+    architecture: browser.clientHintsArchitecture ?? (/Win|Intel|x86/iu.test(schema.hardware.platform) ? "x86" : ""),
+    bitness: browser.clientHintsBitness ?? (/Win64|WOW64|x86_64|x64|Macintosh/iu.test(browser.userAgent) ? "64" : ""),
+    mobile: browser.clientHintsMobile ?? false
+  };
 }
 
 export interface LocaleProfile {
@@ -835,6 +855,7 @@ export function validateFingerprint(fingerprint: Fingerprint): readonly Fingerpr
   requirePositiveInteger(issues, "schema.browser.majorVersion", fingerprint.schema.browser.majorVersion);
   requireText(issues, "schema.browser.userAgent", fingerprint.schema.browser.userAgent);
   requireText(issues, "schema.browser.clientHintsPlatform", fingerprint.schema.browser.clientHintsPlatform);
+  validateClientHints(issues, fingerprint.schema.browser);
   requireText(issues, "schema.locale.locale", fingerprint.schema.locale.locale);
   requireStringList(issues, "schema.locale.languages", fingerprint.schema.locale.languages);
   requireText(issues, "schema.locale.timezone", fingerprint.schema.locale.timezone);
@@ -873,6 +894,20 @@ export function validateFingerprint(fingerprint: Fingerprint): readonly Fingerpr
   }
 
   return issues;
+}
+
+function validateClientHints(issues: FingerprintValidationIssue[], browser: BrowserVersionProfile): void {
+  if (browser.clientHintsPlatformVersion !== undefined && (typeof browser.clientHintsPlatformVersion !== "string" || !/^(?:\d+(?:\.\d+){0,2})?$/u.test(browser.clientHintsPlatformVersion))) {
+    issues.push({ path: "schema.browser.clientHintsPlatformVersion", message: "must be an empty string or a numeric platform version" });
+  }
+  if (browser.clientHintsArchitecture !== undefined) requireOneOf(issues, "schema.browser.clientHintsArchitecture", browser.clientHintsArchitecture, ["", "x86", "arm"]);
+  if (browser.clientHintsBitness !== undefined) requireOneOf(issues, "schema.browser.clientHintsBitness", browser.clientHintsBitness, ["", "32", "64"]);
+  if (browser.clientHintsMobile !== undefined && typeof browser.clientHintsMobile !== "boolean") {
+    issues.push({ path: "schema.browser.clientHintsMobile", message: "must be a boolean" });
+  }
+  if (browser.clientHintsBrands !== undefined && (!Array.isArray(browser.clientHintsBrands) || browser.clientHintsBrands.some((item) => !item || typeof item.brand !== "string" || !item.brand.trim() || typeof item.version !== "string" || !item.version.trim()))) {
+    issues.push({ path: "schema.browser.clientHintsBrands", message: "must be an array of nonempty brand and version strings" });
+  }
 }
 
 function mergeFingerprintSchema(

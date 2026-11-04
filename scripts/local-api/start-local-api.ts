@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { Socket } from "node:net";
 import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { platform } from "node:os";
 import {
@@ -12,11 +12,10 @@ import {
   type LocalAutomationRequest
 } from "../../src/automation-api/index.js";
 import { createMaskPilotApplication } from "../../src/automation-api/composition.js";
+import { toAuditEventProjection, toLaunchLogProjection, toRuntimeSettingsProjection } from "../../src/automation-api/projections.js";
 import { createCookieSnapshot, type BrowserCookie } from "../../src/browser-storage/index.js";
 import { createChromiumProcessRuntimeAdapter } from "../../src/runtime-adapter/index.js";
-import type { Fingerprint } from "../../src/fingerprint-core/index.js";
 import type { ProxyCheckerPort } from "../../src/proxy-core/index.js";
-import type { RuntimeSettings } from "../../src/runtime-settings/index.js";
 
 const allScopes: readonly AutomationApiScope[] = [
   "discovery:read",
@@ -48,15 +47,15 @@ const app = createMaskPilotApplication({
   proxyChecker: createTcpProxyChecker(),
   runtimeAdapter: createChromiumProcessRuntimeAdapter({
     defaultExecutablePath: productExecutablePath,
-    defaultUserDataRoot: userDataRoot
+    defaultUserDataRoot: userDataRoot,
+    defaultRuntimeConfigRoot: runtimeConfigRoot
   }),
   runtimePaths: {
     productExecutablePath,
     userDataRoot,
     downloadRoot,
     runtimeConfigRoot
-  },
-  writeRuntimeConfig: writeMaskPilotRuntimeConfig
+  }
 });
 
 if (!await app.profiles.read("profile-1")) {
@@ -151,10 +150,11 @@ const service = createLocalAutomationService({
     }
   },
   runtimeSettingsPort: {
-    list: () => app.runtimeSettings.list(),
+    list: async () => (await app.runtimeSettings.list()).map(toRuntimeSettingsProjection),
     update: (runtimeSettingsId, input) => app.runtimeSettings.update(runtimeSettingsId, input)
   },
   diagnosticsPort: {
+    list: async () => (await Promise.all((await app.listProfiles()).map((profile) => app.diagnosticsForProfile(profile.id)))).flat(),
     read: (profileId) => app.diagnosticsForProfile(profileId),
     run: (profileId) => app.runDiagnosticsForProfile(profileId)
   },
@@ -167,8 +167,10 @@ const service = createLocalAutomationService({
     control: async (profileId, input) => ({ profileId, status: "unavailable", input })
   },
   operationalEvidencePort: {
-    listLaunchLogs: async (profileId) => app.operations.profile.filter((operation) => operation.profileId === profileId),
-    listAuditEvents: async (profileId) => app.operations.profile.filter((operation) => operation.profileId === profileId)
+    listAllLaunchLogs: async () => app.operations.profile.filter((operation) => operation.kind !== "create").map(toLaunchLogProjection),
+    listAllAuditEvents: async () => app.operations.profile.map(toAuditEventProjection),
+    listLaunchLogs: async (profileId) => app.operations.profile.filter((operation) => operation.profileId === profileId && operation.kind !== "create").map(toLaunchLogProjection),
+    listAuditEvents: async (profileId) => app.operations.profile.filter((operation) => operation.profileId === profileId).map(toAuditEventProjection)
   },
   tokenScopes: {
     [token]: allScopes
@@ -198,23 +200,6 @@ async function listBrowserStorageProjection() {
   }));
 }
 
-function toRuntimeSettingsProjection(settings: RuntimeSettings): Record<string, unknown> {
-  return {
-    id: settings.id,
-    name: settings.paths.productExecutablePath ? "Packaged MaskPilot Chromium" : "MaskPilot Chromium",
-    profileId: settings.profileId,
-    status: settings.paths.productExecutablePath ? "ready" : "unverified",
-    mode: settings.mode,
-    browserUiLocale: settings.browserUiLocale,
-    certificateErrorPolicy: settings.certificateErrorPolicy,
-    paths: settings.paths,
-    launchArgs: settings.launchArgs,
-    extensionPolicy: settings.extensionPolicy,
-    allowedCarriers: settings.allowedCarriers,
-    updatedAt: settings.updatedAt.toISOString()
-  };
-}
-
 const server = createServer(async (request, response) => {
   try {
     if (request.method === "OPTIONS") {
@@ -229,12 +214,6 @@ const server = createServer(async (request, response) => {
 
     const url = new URL(request.url, "http://127.0.0.1");
     const body = await readBody(request);
-    const projection = await routeProjection((request.method ?? "GET").toUpperCase(), url.pathname);
-    if (projection) {
-      writeJson(response, 200, projection);
-      return;
-    }
-
     const localRequest: LocalAutomationRequest = {
       method: (request.method ?? "GET") as LocalAutomationRequest["method"],
       path: url.pathname,
@@ -262,59 +241,6 @@ server.listen(port, "127.0.0.1", () => {
     productExecutablePath
   })}`);
 });
-
-async function routeProjection(method: string, pathname: string): Promise<unknown | undefined> {
-  if (method !== "GET") {
-    return undefined;
-  }
-
-  if (pathname === `${AUTOMATION_API_NAMESPACE}/fingerprint-templates`) {
-    return { items: await app.fingerprints.list() };
-  }
-
-  if (pathname === `${AUTOMATION_API_NAMESPACE}/browser-storage`) {
-    return { items: await listBrowserStorageProjection() };
-  }
-
-  if (pathname === `${AUTOMATION_API_NAMESPACE}/diagnostics`) {
-    return { items: await app.diagnosticsForProfile("profile-1") };
-  }
-
-  if (pathname === `${AUTOMATION_API_NAMESPACE}/runtime-settings`) {
-    return { items: (await app.runtimeSettings.list()).map(toRuntimeSettingsProjection) };
-  }
-
-  if (pathname === `${AUTOMATION_API_NAMESPACE}/launch-logs`) {
-    return {
-      items: app.operations.profile.map((operation) => ({
-        id: `launch-${operation.id}`,
-        profileId: operation.profileId,
-        name: operation.name ?? `Profile ${operation.profileId}`,
-        operation: operation.action ?? operation.name ?? "runtime-operation",
-        status: operation.status,
-        detail: operation.message ?? "Runtime operation evidence from Profile Core and Runtime Adapter.",
-        updatedAt: operation.updatedAt
-      }))
-    };
-  }
-
-  if (pathname === `${AUTOMATION_API_NAMESPACE}/audit-events`) {
-    return {
-      items: app.operations.profile.map((operation) => ({
-        id: `audit-${operation.id}`,
-        profileId: operation.profileId,
-        actor: "Desktop UI / Local API",
-        action: operation.action ?? operation.name ?? "profile-operation",
-        scope: `profile:${operation.profileId}`,
-        status: operation.status,
-        detail: operation.message ?? "Controlled profile action recorded by the Local API projection.",
-        updatedAt: operation.updatedAt
-      }))
-    };
-  }
-
-  return undefined;
-}
 
 function sanitizeFingerprintUpdate(input: unknown): { readonly name?: string; readonly schema?: unknown } {
   const record = bodyRecord(input && typeof input === "object" && "fingerprint" in input
@@ -588,60 +514,6 @@ function writeJson(response: ServerResponse, status: number, body: unknown, head
     ...headers
   });
   response.end(status === 204 ? undefined : JSON.stringify(body));
-}
-
-async function writeMaskPilotRuntimeConfig(input: {
-  readonly profileId: string;
-  readonly fingerprint: Fingerprint;
-  readonly runtimeSettings: RuntimeSettings;
-}): Promise<string> {
-  await mkdir(runtimeConfigRoot, { recursive: true });
-  const path = join(runtimeConfigRoot, `${input.profileId}.json`);
-  await writeFile(path, JSON.stringify({
-    profileId: input.profileId,
-    fingerprint: toChromiumRuntimeFingerprint(input.fingerprint)
-  }, null, 2));
-  return path;
-}
-
-function toChromiumRuntimeFingerprint(fingerprint: Fingerprint): Record<string, unknown> {
-  const schema = fingerprint.schema;
-  return {
-    userAgent: schema.browser.userAgent,
-    clientHints: {
-      brands: [
-        { brand: "Chromium", version: String(schema.browser.majorVersion) },
-        { brand: "Not A(Brand", version: "99" }
-      ],
-      platform: schema.browser.clientHintsPlatform,
-      platformVersion: "",
-      architecture: schema.hardware.platform.includes("Win") ? "x86" : "",
-      bitness: schema.hardware.platform.includes("64") ? "64" : "",
-      mobile: false
-    },
-    locale: {
-      language: schema.locale.locale,
-      languages: schema.locale.languages,
-      timezone: schema.locale.timezone
-    },
-    hardware: {
-      cpuCores: schema.hardware.concurrency,
-      memoryGb: schema.hardware.deviceMemory
-    },
-    canvas: schema.graphics.canvasNoise === "stable" ? {
-      noiseSeed: Number(schema.graphics.canvasNoiseSeed ?? 1),
-      noiseAmplitude: 1
-    } : undefined,
-    fonts: {
-      expectedFamilies: schema.fontText.expectedFamilies
-    },
-    webgl: {
-      expectedParameters: {
-        VENDOR: schema.graphics.webglVendor,
-        RENDERER: schema.graphics.webglRenderer
-      }
-    }
-  };
 }
 
 async function resolveProductExecutablePath(): Promise<string | undefined> {

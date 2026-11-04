@@ -24,6 +24,8 @@ Fingerprint Core starts with schema version `1`.
 The minimum product schema groups are:
 
 - `browser`: browser family, major version, user agent, and Client Hints platform expectation.
+
+Schema version `1` also accepts optional `browser.clientHintsPlatformVersion`, `browser.clientHintsArchitecture`, `browser.clientHintsBitness`, `browser.clientHintsMobile`, and `browser.clientHintsBrands`. Fingerprint Core validates these values and owns their compatible defaults through `resolveClientHints`: unspecified platform version stays empty, architecture and bitness use the desktop hardware/UA expectations, mobile defaults to false, and an absent or empty brand list uses the configured Chromium major version. Explicit empty architecture/bitness values remain explicit. Invalid versions, unsupported architecture/bitness values, nonboolean mobile values, and malformed brand records are rejected. Older records require no storage rewrite; Browser Bridge resolves their optional values when creating a plan. These fields do not claim mobile-device emulation.
 - `locale`: locale, language list, and timezone.
 - `display`: screen width, screen height, and device scale factor.
 - `hardware`: hardware concurrency, device memory, and platform string.
@@ -44,7 +46,7 @@ New fields must follow the record format below and define schema key, type, defa
 | User agent and browser version | Fingerprint Core | navigator / headers | Identity Bridge | Patch, hook, CDP headers, args where required | JS UA, UA-CH, request headers, version coherence | Reopen when Chromium version changes UA-CH behavior |
 | Client Hints | Fingerprint Core | navigator / headers | Identity Bridge | Patch, hook, CDP headers | `navigator.userAgentData`, low/high entropy hints, request headers | Reopen when new hints ship or permission behavior changes |
 | Accept-Language and navigator languages | Fingerprint Core | locale/time | Locale/Time Bridge | Patch, hook, CDP headers, args when available | JS languages, request header, Intl locale consistency | Reopen when browser locale paths diverge |
-| Timezone | Fingerprint Core | locale/time | Locale/Time Bridge | CDP emulation, hook fallback | Intl timezone, Date offset, diagnostics timestamp sample | Reopen when CDP timezone override is unavailable |
+| Timezone | Fingerprint Core | locale/time | Locale/Time Bridge | Native Chromium patch through plan-derived runtime configuration | Intl timezone, Date offset, diagnostics timestamp sample | Reopen when native timezone or cross-context observations diverge |
 | Geolocation | Fingerprint Core / Runtime Settings | location | Locale/Time Bridge | CDP geolocation, permission control | Coordinates, permission state, error behavior | Reopen when permission UX changes |
 | Screen, viewport, DPR | Fingerprint Core / Runtime Settings | screen/display | Config Bridge | Args, CDP emulation, hook | `screen`, viewport, DPR, outer/inner size coherence | Reopen when window manager or headless behavior changes |
 | Hardware concurrency and device memory | Fingerprint Core | hardware | Capability Bridge | Hook, patch where stable | JS values and coherence with profile template | Reopen when native value leaks through workers |
@@ -138,6 +140,8 @@ New capability records must include:
 
 ## Diagnostics Evidence Baseline
 
+The full Client Hints metadata is mapped into `identity.clientHintsMetadata`, and primary locale into `locale.primary`. Browser Carriers translates these and the other supported requirements into native Chromium JSON from the ExecutionPlan only. Runtime Adapter owns writing that JSON before launching MaskPilot Chromium. Runtime headers and `navigator.userAgentData.getHighEntropyValues` must be observed through the Profile launch path to accept changed metadata; a configuration file or a prepared carrier payload alone is insufficient. Stable canvas seed strings are deterministically mapped by the native carrier to a bounded integer seed, so catalog-generated strings do not become JSON null.
+
 Diagnostics Center proves fingerprint behavior by comparing planned configuration, carrier evidence, observed browser evidence, and operational evidence as separate sections.
 
 Current browser observation probe categories:
@@ -160,6 +164,7 @@ Acceptance rules:
 
 - Planned configuration alone is pending.
 - Carrier evidence alone is partial, unverified, or failed, never final browser acceptance.
+- Prepared carrier configuration remains pending: native JSON, hook/inject manifests, proxy configuration, and launch-argument intent are not browser application acknowledgements. Runtime process readiness is tracked independently from fingerprint acceptance. Runtime Adapter owns generated configuration cleanup, and Profile Core records failed lifecycle state when runtime execution fails or is unavailable.
 - Observed evidence can pass, fail, become unverified, or remain partial per requirement.
 - Diagnostic-only and config-only requirements still need observed evidence or an explicit unverified reason before they are explainable.
 - Operational evidence can degrade acceptance but does not replace browser observations.

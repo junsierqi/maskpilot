@@ -34,6 +34,8 @@ Localized user documentation must live under `docs/user/<locale>`.
 
 ## Hard Rules
 
+Default TypeScript validation must include production entry points and scripts that start or compose the product, in addition to source modules and test contracts. A passing check limited to library code must not be described as production-entry type safety. HTTP transport scripts should compose module services and typed API projections rather than maintain a second routing, authorization, fingerprint-mapping, or record-interpretation implementation.
+
 - Treat `AGENTS.md`, `CONTRIBUTING.md`, and engineering docs `00` through `04` as mandatory policy, not optional reference material.
 - Do not treat `roadmap-and-backlog.md` as behavior policy. It is a task ledger only.
 - No UI business logic.

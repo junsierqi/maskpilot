@@ -52,6 +52,7 @@ const electron = spawn(electronPath, [`--remote-debugging-port=${debugPort}`, "a
 let stdout = "";
 let stderr = "";
 const failures = [];
+let windowCloseUiState;
 
 electron.stdout.on("data", (chunk) => {
   stdout += String(chunk);
@@ -73,7 +74,7 @@ try {
   const initialUi = await readProfileUiState(debugPort);
   expect(initialUi.start === true, "formal Desktop UI must render Start before launch");
   expect(initialUi.stop === false, "formal Desktop UI must not render Stop before launch");
-  expect(initialUi.row.includes("Ready"), "formal Desktop UI must render the ready profile state before launch");
+  expect(initialUi.status === "ready" && initialUi.statusText === "Ready", "formal Desktop UI must render the ready profile state before launch");
 
   await evaluate(debugPort, `document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.edit"]').click(); true`);
   await waitFor(() => evaluateBoolean(
@@ -150,7 +151,7 @@ try {
   expect(runningStatus.status === "running", "runtime-status must be running after formal Desktop UI Start click");
   expect(runningUi.start === false, "formal Desktop UI must hide Start after launch");
   expect(runningUi.stop === true, "formal Desktop UI must render Stop after launch");
-  expect(runningUi.row.includes("Running"), "formal Desktop UI must render the running profile state after launch");
+  expect(runningUi.status === "running" && runningUi.statusText === "Running", "formal Desktop UI must render the running profile state after launch");
 
   let launchCommandLine = "";
   await waitFor(() => {
@@ -171,7 +172,8 @@ try {
 
   await waitFor(async () => {
     const ui = await readProfileUiState(debugPort);
-    return ui.start === true && ui.stop === false && ui.row.includes("Stopped");
+    windowCloseUiState = ui;
+    return ui.start === true && ui.stop === false && ui.status === "stopped" && ui.statusText === "Stopped";
   }, "formal Desktop UI Start action after user-window close", 6000);
 
   const closedStatus = await readRuntimeStatus(connection);
@@ -337,6 +339,22 @@ try {
   const deletedProxyStillVisible = await evaluateBoolean(debugPort, `Boolean(document.querySelector('[data-row-id="${createdProxy?.id}"]'))`);
   expect(deletedProxyStillVisible === false, "formal Proxies view must remove a proxy after row Delete");
 
+  const unavailableRuntime = await fetch(`${connection.url}/v1/runtime-settings/runtime-settings-1`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", "X-MaskPilot-Token": connection.token },
+    body: JSON.stringify({ runtimeSettings: { paths: { productExecutablePath: join(appData, "missing-product-browser.exe") } } })
+  });
+  expect(unavailableRuntime.ok, "failure-path setup must save an unavailable product executable through Runtime Settings");
+  await evaluate(debugPort, `document.querySelector('[data-view-target="profiles"]').click(); true`);
+  await waitFor(() => evaluateBoolean(debugPort,
+    `Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]:not([disabled])'))`
+  ), "Start action before unavailable-runtime validation", 10000);
+  await evaluate(debugPort, `document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]').click(); true`);
+  await waitFor(async () => (await readProfile(connection))?.status === "failed", "failed Profile after unavailable runtime launch", 10000);
+  await waitFor(() => evaluateBoolean(debugPort,
+    `Boolean(document.querySelector('[data-action-feedback="profile"][data-status="failed"]'))`
+  ), "formal UI error feedback after unavailable runtime launch", 10000);
+
   if (failures.length > 0) {
     fail("Desktop UI formal real profile actions smoke failed.", {
       failures,
@@ -395,7 +413,11 @@ async function readProfileUiState(debugPort) {
   return evaluateJson(debugPort, `({
     start: Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]')),
     stop: Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.stop"]')),
-    row: document.querySelector('[data-row-id="${profileId}"]')?.innerText || ""
+    status: document.querySelector('[data-profile-card][data-row-id="${profileId}"] .profile-state [data-status]')?.getAttribute("data-status"),
+    statusText: document.querySelector('[data-profile-card][data-row-id="${profileId}"] .profile-state [data-status]')?.textContent.trim(),
+    row: document.querySelector('[data-row-id="${profileId}"]')?.innerText || "",
+    activeControl: { tag: document.activeElement?.tagName, name: document.activeElement?.getAttribute("name") },
+    editorOpen: Boolean(document.querySelector('.drawer.open, [data-editor-kind].open'))
   })`);
 }
 
@@ -668,10 +690,12 @@ function findProfileMainProcessCommandLine(targetProfileId) {
 }
 
 function findProfileMainProcess(targetProfileId) {
+  const profileDirectory = resolve(appData, "profiles", targetProfileId).replaceAll("'", "''");
   const command = [
     "$p = Get-CimInstance Win32_Process | Where-Object {",
     "$_.Name -eq 'chrome.exe'",
     `-and $_.CommandLine -like '*--maskpilot-profile-id=${targetProfileId}*'`,
+    `-and $_.CommandLine.Contains('${profileDirectory}')`,
     "-and $_.CommandLine -notlike '*--type=*'",
     "} | Select-Object -First 1;",
     "if ($p) { [Console]::Out.WriteLine(($p.ProcessId.ToString() + \"`t\" + $p.CommandLine)) }"
@@ -818,6 +842,7 @@ function fail(message, data = {}) {
     "Diagnostics:",
     JSON.stringify({
       ...data,
+      windowCloseUiState,
       readyFile: readJsonFileIfPresent(readyFile),
       phaseFile: readJsonFileIfPresent(phaseFile),
       stdout: stdout.trim(),

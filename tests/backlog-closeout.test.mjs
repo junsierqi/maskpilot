@@ -286,7 +286,7 @@ function assertConcreteRoleEvidence(roleLine, role, message) {
   const evidence = roleLine.replace(new RegExp(`^\\s*-\\s*${role}:\\s*`, "i"), "");
   const normalizedEvidence = normalizedEvidenceText(evidence);
   assert.deepEqual(hollowBackticks(evidence), [], message);
-  assert.doesNotMatch(normalizedEvidence, /\bfixture\b/i, message);
+  assert.doesNotMatch(normalizedEvidence.replace(/\bfixture only\b/gi, ""), /\bfixture\b/i, message);
   assertNoPolicyOwnerClaim(evidence, message);
   assert.doesNotMatch(normalizedEvidence, /^(goal|scope|acceptance|planned|planned work|classification|changed file|changed files|implemented|review|reviewed validation|reconciled|reconciled evidence|reconciled planner evidence|source only mp \d{3} a\d+|goal scope acceptance classification planned validation( record complete| details exist| details recorded| for the task| with reviewed output)?|planned goal scope acceptance classification product path|planned goal scope acceptance classification planned validation for the task|implemented changed file test fixture rule( record complete| scope change| details exist| details recorded| for the task| with reviewed output)?|changed file test fixture rule( record complete| details exist| details recorded)?|source only validation type( mapped)? mp \d{3} a\d+( record complete| records complete| details exist| details recorded| for the task| with reviewed output)?|review boundary scope risk coverage validation( record complete| acceptance| details exist| details recorded| for the task| with reviewed output)?|reviewed boundary scope risk coverage validation( record complete| details exist| details recorded)?|reconciled planner implementer validator reviewer (evidence( record complete| details exist| details recorded| for the task| with reviewed output)?|done gate evidence))$/i, message);
   assert.doesNotMatch(normalizedEvidence, /^(goal scope acceptance classification planned validation|implemented changed file test fixture rule|source only validation type mapped mp \d{3} a\d+|review boundary scope risk coverage validation|reviewed boundary scope risk coverage validation|reconciled planner implementer validator reviewer evidence) mp \d{3} i\d+$/i, message);
@@ -539,7 +539,7 @@ function assertStructuredDoneCloseout(task) {
           "real product-path effects",
           "module-specific requirements"
         ]).get("module-specific requirements") ?? "")
-        .join("\n");
+        .join(" ");
       assert.match(moduleRequirementValues, new RegExp(`\\b${escapeRegExp(moduleName)}\\b`, "i"), `${task.id} ${moduleName} tasks must name ${moduleName} module-specific requirements`);
       assert.match(moduleRequirementValues, checklist, `${task.id} ${moduleName} tasks must include concrete ${moduleName} checklist requirements`);
       assert.doesNotMatch(relatedArchitectureDocs, /^-\s*none\s*$/im, `${task.id} ${moduleName} tasks must include related governance or architecture docs`);
@@ -717,6 +717,22 @@ Related Commits:
 `);
 
   assert.doesNotThrow(() => assertStructuredDoneCloseout(validTask), "valid structured fixture should pass");
+
+  const concreteFixtureValidation = taskFixture(validTask.body.replace(
+    "- Validator: source-only validation type mapped MP-900/A1 with node --test tests/backlog-closeout.test.mjs output reviewed.",
+    "- Validator: fixture-only validation for MP-900/A1 executed node --test tests/backlog-closeout.test.mjs with malformed acceptance records rejected and the valid structured record accepted."
+  ));
+  assert.doesNotThrow(() => assertStructuredDoneCloseout(concreteFixtureValidation), "approved fixture-only labels must preserve concrete role evidence");
+
+  const firstMatrixRow = validTask.body.match(/^- MP-900\/A1: expected path: .+$/m)[0];
+  const persistenceMatrixRow = firstMatrixRow.replace("Governance structured closeout checks.", "Persistence Infrastructure read/write migration corruption handling concurrent writes rollback data integrity.");
+  const multiplePersistenceRows = taskFixture(validTask.body
+    .replace("Primary Module: Governance", "Primary Module: Persistence Infrastructure")
+    .replace("- Governance\n", "- Persistence Infrastructure\n")
+    .replace("- MP-900/A1: Fixture acceptance is mapped to evidence.", "- MP-900/A1: Fixture acceptance is mapped to evidence.\n- MP-900/A2: Additional parsing acceptance is mapped to evidence.")
+    .replace(firstMatrixRow, `${persistenceMatrixRow}\n${persistenceMatrixRow.replace("MP-900/A1:", "MP-900/A2:")}`)
+    .replace("- MP-900/A1: Passed. Source-only fixture validation mapped to acceptance evidence.", "- MP-900/A1: Passed. Source-only fixture validation mapped to acceptance evidence.\n- MP-900/A2: Passed. Source-only fixture validation mapped to acceptance evidence."));
+  assert.doesNotThrow(() => assertStructuredDoneCloseout(multiplePersistenceRows), "module checklists must aggregate across multiple acceptance rows");
 
   const freeFormValidation = taskFixture(validTask.body.replace("- MP-900/A1: Passed. Source-only fixture validation mapped to acceptance evidence.", "- tested and done"));
   assert.throws(() => assertStructuredDoneCloseout(freeFormValidation), /validation evidence must not include unmapped bullets|must map MP-900\/A1 exactly once to validation evidence|must map MP-900\/A1 to passed validation evidence|free-form note/u);

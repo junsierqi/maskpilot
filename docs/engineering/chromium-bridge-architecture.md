@@ -83,7 +83,7 @@ The minimum Browser Carriers interface contains:
 - Carrier diagnostics payload with observable, evidence source, expected value, and optional actual value.
 - Carrier executor registry keyed by carrier category.
 
-Browser Carriers may return `applied`, `skipped`, `failed`, `unsupported`, or `diagnostic-only`.
+Browser Carriers may return `prepared`, `applied`, `skipped`, `failed`, `unsupported`, or `diagnostic-only`. A payload, manifest, launch-argument intent, proxy configuration, or native JSON preparation returns `prepared`; it must not claim `applied` without execution acknowledgement. Diagnostics maps preparation to pending and still requires browser observations for acceptance. Process running state is independent of fingerprint acceptance.
 
 Browser Carriers must not accept raw Fingerprint Core, Profile Core, Browser Storage, Proxy Core, or Runtime Settings data directly. They must consume Browser Bridge requirements only.
 
@@ -125,11 +125,14 @@ Current desktop mapping:
 
 | Requirement | Source Path | Bridge Group | Carrier Selection Rule |
 | --- | --- | --- | --- |
+| `runtime.launch` | `runtimeSettings` | Config Bridge | args for headless/headful mode, browser UI locale, and certificate policy |
+| `identity.clientHintsMetadata` | `fingerprint.schema.browser` | Identity Bridge | patch using complete metadata resolved by Fingerprint Core |
+| `locale.primary` | `fingerprint.schema.locale.locale` | Locale/Time Bridge | patch for the primary navigator language |
 | `identity.userAgent` | `fingerprint.schema.browser.userAgent` | Identity Bridge | hook |
-| `identity.clientHintsPlatform` | `fingerprint.schema.browser.clientHintsPlatform` | Identity Bridge | CDP |
+| `identity.clientHintsPlatform` | `fingerprint.schema.browser.clientHintsPlatform` | Identity Bridge | patch through native runtime configuration |
 | `identity.platform` | `fingerprint.schema.hardware.platform` | Identity Bridge | hook |
 | `locale.languages` | `fingerprint.schema.locale.languages` | Locale/Time Bridge | hook |
-| `locale.timezone` | `fingerprint.schema.locale.timezone` | Locale/Time Bridge | CDP |
+| `locale.timezone` | `fingerprint.schema.locale.timezone` | Locale/Time Bridge | patch through native runtime configuration |
 | `display.viewport` | `fingerprint.schema.display` | Config Bridge | args |
 | `hardware.concurrency` | `fingerprint.schema.hardware.concurrency` | Capability Bridge | hook |
 | `hardware.deviceMemory` | `fingerprint.schema.hardware.deviceMemory` | Capability Bridge | hook |
@@ -151,6 +154,14 @@ Current desktop mapping:
 | `context.propagation` | `fingerprint.schema` | Context Propagation Bridge | inject |
 
 ## Carrier Inventory
+
+### Native Runtime Configuration Delivery
+
+`src/browser-carriers/chromium-runtime-config.ts` translates Browser Bridge requirements into the versioned native runtime configuration. It consumes ExecutionPlan values only and does not import Fingerprint Core or Profile Core data. `src/runtime-adapter/chromium-runtime-config.ts` owns local file creation; the real Chromium adapter writes the prepared configuration before spawning the product executable. The Local API transport and application composition do not maintain an alternate Fingerprint-to-native mapping or write callback. Existing explicit runtime configuration paths remain a lower-level adapter input, not a public Automation API shortcut. New native fields must first receive schema ownership, Bridge mapping, and diagnostics expectations.
+
+`runtime.launch` carries launch-mode, browser-UI-locale, and certificate policy into Runtime Adapter arguments. Runtime argument generation remains separate from native fingerprint JSON generation, while both consume the same Bridge plan. A prepared configuration establishes delivery intent, not browser observation or complete fingerprint acceptance.
+
+Native configuration serialization enforces the Chromium reader's 1 MiB UTF-8 byte limit before creating a file. Runtime Adapter rejects invalid or occupied debugging ports and verifies the exact browser endpoint announced by its own child process against the listener response. Another browser's existing listener must not establish readiness for a new Profile.
 
 ### Patch Carriers
 

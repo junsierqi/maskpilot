@@ -1,5 +1,5 @@
 import { createExecutionPlan } from "../browser-bridge/index.js";
-import { createCarrierExecutorRegistry, createRuntimeScriptCarrierExecutor } from "../browser-carriers/index.js";
+import { createDefaultCarrierExecutorRegistry } from "../browser-carriers/index.js";
 import {
   createBrowserStorageReference,
   createBrowserStorageService,
@@ -51,8 +51,6 @@ import {
 import {
   createInMemoryRuntimeSessionRepository,
   createRuntimeExecutionBridge,
-  createRuntimeSession,
-  stopRuntimeSession,
   type RuntimeAdapter,
   type RuntimeExecutionBridge
 } from "../runtime-adapter/index.js";
@@ -113,11 +111,6 @@ export function createMaskPilotApplication(input: {
   readonly runtimeAdapter?: RuntimeAdapter;
   readonly runtimePaths?: Partial<RuntimePathPolicy> & { readonly runtimeConfigRoot?: string };
   readonly runtimeLaunchArgs?: readonly string[];
-  readonly writeRuntimeConfig?: (input: {
-    readonly profileId: string;
-    readonly fingerprint: Fingerprint;
-    readonly runtimeSettings: RuntimeSettings;
-  }) => Promise<string | undefined>;
   readonly proxyChecker?: ProxyCheckerPort;
   readonly persistenceRoot?: string;
 } = {}): MaskPilotApplication {
@@ -146,30 +139,21 @@ export function createMaskPilotApplication(input: {
   });
   const runtimeSessions = createInMemoryRuntimeSessionRepository();
   const runtime = createRuntimeExecutionBridge({
-    adapter: input.runtimeAdapter ?? createComposedRuntimeAdapter(runtimeSessions),
-    carrierRegistry: createCarrierExecutorRegistry([
-      createRuntimeScriptCarrierExecutor("hook"),
-      createRuntimeScriptCarrierExecutor("inject")
-    ]),
+    adapter: input.runtimeAdapter ?? createUnconfiguredRuntimeAdapter(),
+    carrierRegistry: createDefaultCarrierExecutorRegistry(),
     sessions: runtimeSessions
   });
   const profileOperations: ProfileOperationRecord[] = [];
   const proxyOperations: ProxyOperationRecord[] = [];
   const profileRuntimePort: ProfileRuntimePort = {
     async launch(intent) {
-      const { fingerprint, runtimeSettings, runtimeSettingsBridgeInput, plan } = await createPlanForProfile(intent.profileId, intent.requestedAt);
-      const runtimeConfigPath = await input.writeRuntimeConfig?.({
-        profileId: intent.profileId,
-        fingerprint,
-        runtimeSettings
-      });
+      const { runtimeSettings, runtimeSettingsBridgeInput, plan } = await createPlanForProfile(intent.profileId, intent.requestedAt);
       const launch = await runtime.launch({
         sessionId: `${intent.profileId}:runtime:${intent.requestedAt.toISOString()}`,
         plan,
         adapterKind: "chromium",
         executablePath: runtimeSettings.paths.productExecutablePath ?? runtimeSettings.paths.executablePath,
         userDataDir: `${runtimeSettings.paths.userDataRoot}/${intent.profileId}`,
-        runtimeConfigPath,
         launchArgs: [...runtimeSettingsBridgeInput.filteredArgs, ...(input.runtimeLaunchArgs ?? [])],
         requestedAt: intent.requestedAt
       });
@@ -532,23 +516,14 @@ function createPersistentRuntimeSettingsRepository(repository: PersistenceReposi
   };
 }
 
-function createComposedRuntimeAdapter(sessions: ReturnType<typeof createInMemoryRuntimeSessionRepository>): RuntimeAdapter {
+function createUnconfiguredRuntimeAdapter(): RuntimeAdapter {
   return {
     kind: "chromium",
-    async launch(request) {
-      return createRuntimeSession({
-        request,
-        processId: 1,
-        cdpEndpoint: "ws://127.0.0.1:9222/devtools/browser/maskpilot"
-      });
+    async launch() {
+      throw new Error("Runtime Adapter is not configured.");
     },
-    async shutdown(sessionId, requestedAt) {
-      const session = await sessions.read(sessionId);
-      if (!session) {
-        throw new Error(`Runtime session not found: ${sessionId}`);
-      }
-
-      return stopRuntimeSession(session, requestedAt);
+    async shutdown() {
+      throw new Error("Runtime Adapter is not configured.");
     },
     async status() {
       return undefined;
@@ -556,9 +531,9 @@ function createComposedRuntimeAdapter(sessions: ReturnType<typeof createInMemory
     async attachCdp(session, requestedAt) {
       return {
         sessionId: session.id,
-        cdpEndpoint: session.cdpEndpoint ?? "",
+        cdpEndpoint: "",
         attachedAt: requestedAt,
-        status: session.cdpEndpoint ? "attached" : "failed"
+        status: "failed"
       };
     }
   };
