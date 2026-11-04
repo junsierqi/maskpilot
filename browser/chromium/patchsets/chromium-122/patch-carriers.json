@@ -455,6 +455,63 @@
         }
       ],
       "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-122-hardware-numbers-native",
+      "capability": "Native fractional device memory and unsigned concurrency",
+      "fingerprintOwner": "Fingerprint Core",
+      "bridgeGroup": "Capability Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter delivers Bridge-projected native numeric values; native hardware parsing preserves positive float32 memory and unsigned concurrency without clamping invalid values into invented hardware.",
+      "diagnosticsEvidence": [
+        "fractional and decimal memory",
+        "unsigned concurrency boundaries",
+        "strict isolated-reader diagnostics",
+        "page frame and worker propagation",
+        "persisted relaunch and invalid native numeric input"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0015-maskpilot-native-hardware-numbers.patch"
+      ],
+      "reopenCondition": "Reopen when native hardware types, numeric parsing, renderer propagation or browser-observable precision changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "local-unit",
+          "command": "gn check configured-build //components/maskpilot:maskpilot",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run native Profile hardware and DPR numeric observations",
+          "required": true,
+          "status": "passed"
+        }
+      ],
+      "unverifiedFacts": []
     }
   ]
 }

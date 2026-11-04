@@ -1,5 +1,6 @@
 import { resolveClientHints, type FingerprintSchema } from "../fingerprint-core/index.js";
 import { parseProfileBrowserAction, type ProfileBrowserAction, type ProfileBrowserActionIntent } from "../profile-core/index.js";
+import { isPositiveChromiumUint32, positiveChromiumFloat32 } from "./chromium-numbers.js";
 export type { ProfileBrowserAction, ProfileBrowserActionResult } from "../profile-core/index.js";
 
 export const browserBridgeModule = "Browser Bridge";
@@ -348,22 +349,19 @@ function localeTimeRequirements(schema: FingerprintSchema): readonly CarrierRequ
 }
 
 function configRequirements(schema: FingerprintSchema): readonly CarrierRequirement[] {
+  if (!isPositiveChromiumUint32(schema.hardware.concurrency)) {
+    throw new BrowserBridgeValidationError("Hardware concurrency exceeds native numeric limits.", [
+      { path: "fingerprint.schema.hardware.concurrency", message: "must be a positive unsigned 32-bit integer" }
+    ]);
+  }
   return [
     requirement("display.screen", "Config Bridge", "Fingerprint Core", "fingerprint.schema.display", "patch", {
-      expectedValue: {
-        width: schema.display.width,
-        height: schema.display.height,
-        deviceScaleFactor: schema.display.deviceScaleFactor
-      },
+      expectedValue: chromiumDisplayExpectation(schema.display),
       observable: "native logical screen dimensions and device media queries",
       evidenceSource: "browser script and CSS media probes"
     }),
     requirement("display.viewport", "Config Bridge", "Fingerprint Core", "fingerprint.schema.display", "args", {
-      expectedValue: {
-        width: schema.display.width,
-        height: schema.display.height,
-        deviceScaleFactor: schema.display.deviceScaleFactor
-      },
+      expectedValue: chromiumDisplayExpectation(schema.display),
       observable: "initial native window bounds and content viewport",
       evidenceSource: "browser script probe"
     }),
@@ -373,11 +371,29 @@ function configRequirements(schema: FingerprintSchema): readonly CarrierRequirem
       evidenceSource: "browser script probe"
     }),
     requirement("hardware.deviceMemory", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.hardware.deviceMemory", "hook", {
-      expectedValue: schema.hardware.deviceMemory,
+      expectedValue: chromiumFloat32Expectation(schema.hardware.deviceMemory, "fingerprint.schema.hardware.deviceMemory"),
       observable: "navigator.deviceMemory",
       evidenceSource: "browser script probe"
     })
   ];
+}
+
+function chromiumDisplayExpectation(display: FingerprintSchema["display"]): FingerprintSchema["display"] {
+  return {
+    width: display.width,
+    height: display.height,
+    deviceScaleFactor: chromiumFloat32Expectation(display.deviceScaleFactor, "fingerprint.schema.display.deviceScaleFactor")
+  };
+}
+
+function chromiumFloat32Expectation(value: number, path: string): number {
+  const projected = positiveChromiumFloat32(value);
+  if (projected === undefined) {
+    throw new BrowserBridgeValidationError("Fingerprint value exceeds native numeric limits.", [
+      { path, message: "must have a positive finite native float32 representation" }
+    ]);
+  }
+  return projected;
 }
 
 function graphicsRequirements(schema: FingerprintSchema): readonly CarrierRequirement[] {
@@ -502,7 +518,7 @@ function contextPropagationRequirements(schema: FingerprintSchema): readonly Car
       expectedValue: {
         identity: schema.browser.userAgent,
         locale: schema.locale.languages,
-        display: schema.display,
+        display: chromiumDisplayExpectation(schema.display),
         graphics: {
           webglVendor: schema.graphics.webglVendor,
           webglRenderer: schema.graphics.webglRenderer

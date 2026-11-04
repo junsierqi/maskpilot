@@ -76,8 +76,8 @@ struct HardwareConfig {
   ~HardwareConfig();
 
   bool present = false;
-  int cpu_cores = 0;
-  int memory_gb = 0;
+  uint32_t cpu_cores = 0;
+  float memory_gb = 0;
 };
 
 struct DisplayConfig {

@@ -184,19 +184,20 @@ void LoadHardware(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
     return;
   }
 
-  absl::optional<int> cpu_cores = hardware->FindInt("cpuCores");
-  absl::optional<int> memory_gb = hardware->FindInt("memoryGb");
-  if (!cpu_cores.has_value() && !memory_gb.has_value()) {
-    return;
+  const auto cpu_cores = hardware->FindDouble("cpuCores");
+  const auto memory_gb = hardware->FindDouble("memoryGb");
+  if (cpu_cores && std::isfinite(*cpu_cores) && *cpu_cores > 0 &&
+      *cpu_cores <= std::numeric_limits<uint32_t>::max() &&
+      std::floor(*cpu_cores) == *cpu_cores) {
+    config->hardware.cpu_cores = static_cast<uint32_t>(*cpu_cores);
   }
-
-  config->hardware.present = true;
-  if (cpu_cores.has_value()) {
-    config->hardware.cpu_cores = std::max(1, cpu_cores.value());
+  if (memory_gb && std::isfinite(*memory_gb) && *memory_gb > 0 &&
+      std::isfinite(static_cast<float>(*memory_gb)) &&
+      static_cast<float>(*memory_gb) > 0) {
+    config->hardware.memory_gb = static_cast<float>(*memory_gb);
   }
-  if (memory_gb.has_value()) {
-    config->hardware.memory_gb = std::max(1, memory_gb.value());
-  }
+  config->hardware.present = config->hardware.cpu_cores > 0 ||
+                             config->hardware.memory_gb > 0;
 }
 
 void LoadWebGl(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
@@ -557,10 +558,10 @@ std::string GetRendererConfigSwitchValue() {
   if (config.hardware.present) {
     base::Value::Dict hardware;
     if (config.hardware.cpu_cores > 0) {
-      hardware.Set("cpuCores", config.hardware.cpu_cores);
+      hardware.Set("cpuCores", static_cast<double>(config.hardware.cpu_cores));
     }
     if (config.hardware.memory_gb > 0) {
-      hardware.Set("memoryGb", config.hardware.memory_gb);
+      hardware.Set("memoryGb", static_cast<double>(config.hardware.memory_gb));
     }
     fingerprint.Set("hardware", std::move(hardware));
   }

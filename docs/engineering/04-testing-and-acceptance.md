@@ -479,6 +479,8 @@ Canvas enforcement acceptance must compare independently decoded lossless export
 
 WebGPU policy acceptance requires a usable adapter/device positive control under the same backend as the disabled case, including an actual GPU buffer or compute roundtrip. Null adapters in both policies and summary feature-status labels cannot establish enforcement. Validate native API/Promise and IDL behavior, normal/fallback/preference requests, exposed document/worker contexts, Profile isolation and relaunch persistence. Controlled software-backend flags stay in isolated fixtures, not product defaults. WebGL and Canvas require independent regression evidence.
 
+Native numeric acceptance must cover supported fractional values, native precision, ordinary values and range boundaries including overflow/underflow. Verify that Core persistence is unchanged, Bridge expected values use the actual target representation, and strict diagnostics still reject genuinely different running values. An integer-only sample cannot establish a floating-point hardware contract; widening global comparison tolerance cannot replace correct mapping.
+
 ## UI Acceptance Standard
 
 Desktop UI work must show:

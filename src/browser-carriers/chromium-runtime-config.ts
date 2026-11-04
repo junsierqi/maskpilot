@@ -1,4 +1,5 @@
 import type { ExecutionPlan } from "../browser-bridge/index.js";
+import { isPositiveChromiumUint32, positiveChromiumFloat32 } from "../browser-bridge/chromium-numbers.js";
 
 export const MAX_CHROMIUM_RUNTIME_CONFIGURATION_BYTES = 1024 * 1024;
 
@@ -20,8 +21,7 @@ export function chromiumDisplayConfiguration(plan: ExecutionPlan, requirementId:
   const value = objectValue(requirement.expectedValue);
   const dimension = (item: unknown): item is number => Number.isInteger(item) && (item as number) > 0 && (item as number) <= 2147483647;
   const scale = value.deviceScaleFactor;
-  if (!dimension(value.width) || !dimension(value.height) || typeof scale !== "number" || !Number.isFinite(scale) ||
-      !(Math.fround(scale) > 0) || !Number.isFinite(Math.fround(scale)) ||
+  if (!dimension(value.width) || !dimension(value.height) || positiveChromiumFloat32(scale) !== scale || typeof scale !== "number" ||
       value.width * scale > 2147483647 || value.height * scale > 2147483647) {
     throw new Error("Display configuration exceeds native numeric limits.");
   }
@@ -44,6 +44,11 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
   const languages = value("locale.languages");
   const seed = canvas.seed === undefined ? 1 : nativeNoiseSeed(String(canvas.seed));
   const display = chromiumDisplayConfiguration(plan);
+  const concurrency = value("hardware.concurrency"), memory = value("hardware.deviceMemory");
+  if ((concurrency !== undefined && !isPositiveChromiumUint32(concurrency)) ||
+      (memory !== undefined && (typeof memory !== "number" || positiveChromiumFloat32(memory) !== memory))) {
+    throw new Error("Hardware configuration exceeds native numeric limits.");
+  }
 
   return {
     schemaVersion: 1,
@@ -60,8 +65,8 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
         timezone: value("locale.timezone")
       },
       hardware: {
-        cpuCores: value("hardware.concurrency"),
-        memoryGb: value("hardware.deviceMemory")
+        cpuCores: concurrency,
+        memoryGb: memory
       },
       ...(canvas.policy === "stable" ? { canvas: { noiseSeed: seed, noiseAmplitude: 1 } } : {}),
       fonts: { expectedFamilies: value("fontText.expectedFamilies") },

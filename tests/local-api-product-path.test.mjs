@@ -180,7 +180,7 @@ test("real API restarts retain edited seeds bound resource contents and snapshot
     api = await startLocalApi(root);
     assert.equal((await api.request("/v1/profiles", { method: "POST", body: { profile } })).status, 201);
     assert.equal((await api.request("/v1/profiles/profile-1", { method: "PATCH", body: { profile: { name: "Edited seed retained" } } })).status, 200);
-    assert.equal((await api.request("/v1/fingerprints/roundtrip-fp", { method: "PATCH", body: { fingerprint: { name: "Edited fingerprint", schema: { hardware: { cpuCores: 6 } } } } })).status, 200);
+    assert.equal((await api.request("/v1/fingerprints/roundtrip-fp", { method: "PATCH", body: { fingerprint: { name: "Edited fingerprint", schema: { hardware: { concurrency: 6 } } } } })).status, 200);
     assert.equal((await api.request("/v1/proxies/roundtrip-proxy", { method: "PATCH", body: { proxy: { name: "Edited direct proxy" } } })).status, 200);
     assert.equal((await api.request("/v1/runtime-settings/roundtrip-settings", { method: "PATCH", body: { runtimeSettings: { mode: "headless", browserUiLocale: "fr-FR", launchArgs: { extraArgs: ["--disable-features=Translate"] } } } })).status, 200);
     const snapshot = { id: "roundtrip-snapshot", name: "Initial", cookies: [{ name: "session", value: "synthetic-value", domain: "example.test", path: "/", httpOnly: true }] };
@@ -192,7 +192,7 @@ test("real API restarts retain edited seeds bound resource contents and snapshot
     assert.equal(updated.body.snapshot.createdAt, first.body.snapshot.createdAt);
     const before = await resources();
     assert.equal(before.seed.name, "Edited seed retained");
-    assert.equal(before.fingerprint.schema.hardware.cpuCores, 6);
+    assert.equal(before.fingerprint.schema.hardware.concurrency, 6);
     assert.equal(before.proxy.name, "Edited direct proxy");
     assert.equal(before.settings.browserUiLocale, "fr-FR");
     assert.equal(before.storage.snapshots[0].name, "Edited snapshot");

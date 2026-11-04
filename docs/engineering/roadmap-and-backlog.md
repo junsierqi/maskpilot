@@ -83,6 +83,98 @@ Related Commits:
 
 ## Current Tasks
 
+### MP-086 Restore actionable Profile launch recovery
+
+Status: Ready
+
+Primary Module: Profile Core
+
+Affected Modules:
+
+- Profile Core
+- Automation API
+- Runtime Adapter
+- Desktop UI
+- Diagnostics Center
+- Persistence Infrastructure
+
+Source:
+
+- Actual public API failure/corrected-configuration retry in runtime/profile-recovery-probe.log during MP-078/I19 validation.
+
+Goal:
+
+Provide a safe retry path for a failed or crashed Profile through the existing Profile Core launch responsibility chain, with the latest bound configuration and consistent caller-visible valid actions. Keep real runtime ownership checks and formal Desktop acceptance distinct from lower-level API evidence.
+
+Task Classification: file changes yes; semantic impact yes; track required yes; reason: corrected configuration cannot currently recover a failed Profile through the exposed management path.
+
+Acceptance:
+
+- MP-086/A1: After a real launch failure, correcting the configuration/dependency allows the existing launch action to revalidate current resources and recover through Profile Core, Browser Bridge and the owned runtime; invalid configuration remains an explicit failure.
+- MP-086/A2: Recovery cannot launch over an active runtime or bypass non-launchable lifecycle/resource boundaries; prior failure, audit, storage and unrelated Profile state remain intact.
+- MP-086/A3: Valid next actions are owned by Profile Core and consistently projected to API/Desktop consumers instead of duplicating lifecycle policy in the renderer.
+- MP-086/A4: Actual API recovery/state/persistence/error coverage and formal Desktop interaction evidence are recorded independently, with unavailable native control/rendering dependencies preventing a completed UI handoff.
+
+Validation Matrix:
+
+- MP-086/A1: expected path: actual failed launch -> corrected resources/dependency -> retry -> running -> stop; negative and invalid inputs: retry with still-invalid configuration remains explicit failed launch; boundary cases: failed and crashed metadata, latest resources and process restart; unavailable dependencies: configured owned Chromium exists locally; state transitions: failure recovery remains Profile Core-owned; rollback or cancellation: no active process or config leak after rejected launch; error reporting: static structured status/error and launch log; observability: actual API/native state and controlled runtime evidence; real product-path effects: existing launch management action, no direct adapter shortcut; module-specific requirements: Profile Core lifecycle/resource binding, Automation API permission/error/route coverage and Runtime Adapter process ownership.
+- MP-086/A2: expected path: inactive recoverable state may revalidate, active runtime stays protected; negative and invalid inputs: draft/archived/starting/running and malformed resources cannot bypass state checks; boundary cases: stale metadata versus actual runtime and concurrent requests; unavailable dependencies: absent runtime status is recorded rather than fabricated as active/inactive proof; state transitions: guarded retry and preserved previous evidence; rollback or cancellation: no duplicate child, destructive reset or Cookie rewrite; error reporting: visible unavailable/validation reason; observability: process/session counts, independent Profiles, existing failure records and persistent resources; real product-path effects: actual API re-entry with supporting failure/ownership fixtures separately labeled; module-specific requirements: Profile Core valid next actions, Runtime Adapter ownership and Diagnostics Center audit/launch evidence.
+- MP-086/A3: expected path: one Core lifecycle action contract feeds API projections and rendered controls; negative and invalid inputs: unknown states/actions are not granted by UI guesses; boundary cases: transitional and unavailable runtime states; unavailable dependencies: source/model tests are supporting evidence only while native UI control host is unavailable; state transitions: action availability follows authoritative state; rollback or cancellation: no UI-only successful retry; error reporting: localized control/operation feedback; observability: Core/DTO/model tests and current renderer diff; real product-path effects: Desktop uses projected allowed actions and the existing API path; module-specific requirements: Profile Core policy ownership, Automation API schema projections and Desktop UI component/control consistency.
+- MP-086/A4: expected path: real API failure/correction/retry matrices and equivalent formal Desktop inputs/clicks; negative and invalid inputs: malformed/unauthorized and failed retry outcomes; boundary cases: restart, state transitions and missing interactive rendering; unavailable dependencies: native Desktop pipe/browser host and visible headful session are currently unavailable; state transitions: recorded recovery and incomplete UI acceptance; rollback or cancellation: preserve user data and stop owned test browsers; error reporting: explicit failed or unverified criteria instead of a full success claim; observability: independently typed validation artifacts and acceptance mapping; real product-path effects: API evidence cannot close formal Desktop interaction; module-specific requirements: Desktop UI formal entry-point validation and realistic input, Persistence Infrastructure read/write data integrity and retained Diagnostics Center evidence.
+
+Discoveries:
+
+- MP-086/D1: Actual isolated Local API probe: invalid native numeric configuration returns HTTP 503 and failed Profile; after correcting canonical concurrency/deviceMemory, the same launch action returns HTTP 400 MP_AUTOMATION_VALIDATION_FAILED, Profile is not ready to launch, and state stays failed. Source Core launch intent and renderer canStart both allow only ready/stopped. A low-level markProfileReady helper exists but no corresponding exposed management recovery flow was found. This is a missing management path; the numeric implementation must not bypass state checks to hide it.
+
+Iterations:
+
+- MP-086/I1: Planner by current agent: latest user intent authorizes fixing real independently decidable defects with clear ownership and real acceptance. Classification and A1-A4 above are recorded before this task's product edits. Read current Core lifecycle/service, API launch handler, composition and renderer gating; actual D1 proves the blocked corrected retry. Scope is separate from MP-078 numeric mapping because Profile Core owns this behavior. Finish the numeric delivery first, then inspect existing lifecycle/readiness/runtime contracts and implement a guarded retry plus authoritative action projection through existing modules. Native API dependency is available, while formal Desktop control/rendering remains missing. Required types: actual API/owned-runtime recovery and persistence plus functional/source ownership/state checks; formal native Desktop clicks remain independently required for A4. No new top-level module or engineering document. Sequential current-agent role gates required; this task cannot be Done from API or DOM evidence alone.
+
+Role Gates:
+
+- Planner: Current agent I1 records source failure, scope, classification, A1-A4 matrices, boundaries and real versus unavailable formal paths.
+- Implementer: Pending.
+- Validator: Pending.
+- Reviewer: Pending.
+- Closer: Pending.
+
+Risks:
+
+- MP-086/R1: Permitting retry without checking actual runtime ownership could duplicate a process after stale failed/crashed metadata.
+
+Residual Risks:
+
+- Current visible native Desktop session and control host remain unavailable, so formal interaction acceptance cannot yet be established.
+
+Validation:
+
+- MP-086/A1: Failed before implementation, actual public corrected-configuration retry remains HTTP 400 in D1.
+- MP-086/A2: Pending guarded implementation and evidence.
+- MP-086/A3: Pending authoritative action projection.
+- MP-086/A4: Unverified formal Desktop control/rendering dependency; API recovery validation also awaits implementation.
+
+Unverified Items:
+
+- Implementation and actual recovery matrices are pending.
+- Formal Desktop pipe/browser host and visible native window rendering are currently unavailable.
+
+Follow-up Tasks:
+
+- none outside A1-A4.
+
+Related Architecture Docs:
+
+- docs/engineering/01-architecture-overview.md
+- docs/engineering/02-module-boundaries.md
+- docs/engineering/03-development-rules.md
+- docs/engineering/04-testing-and-acceptance.md
+
+Related Commits:
+
+- `fix(bridge): preserve native hardware numeric precision MP-078 (Progress)` (type: ledger-only; Progress planning of reproduced retry failure, no recovery implementation or completion).
+
+- pending (type: implementation)
+
 ### MP-085 Preserve independently created resources with generated IDs
 
 Status: Done
@@ -6826,13 +6918,23 @@ Iterations:
 
 - MP-076/I9: Closer by current agent: Reconciled current Planner I5, Implementer I6, Validator I7 and Reviewer I8 with the passing repository/API evidence. A1-A5 are mapped within source/API scope; A6 remains unverified on the unavailable native Desktop host. Keep In Progress. Commit intent ledger-only Progress in the shared snapshot implementation commit; no Desktop or whole-task completion is represented.
 
+- MP-076/I10: Planner evidence refinement by current agent: continue this existing In Progress task, linked to MP-078/I19. File changes yes, semantic impact yes, track required yes because a test input and acceptance evidence meaning change. Review found the API metadata roundtrip case edits schema.hardware.cpuCores, an internal/UI name rather than the canonical Core concurrency field. The API roundtrip proves persisted arbitrary JSON contents, not the claimed change to the actual CPU configuration; it never proved native CPU behavior or formal Desktop reopening. Actual canonical API/native probe independently confirms concurrency 6 works. Gap classification: test input/evidence precision, with no new unknown-field rejection policy inferred. Governance update needed: no, current rules already require valid realistic inputs and scope-equivalent claims. Resume condition: replace this test with canonical concurrency input/assertion, rerun actual independent-process metadata persistence and retain A6's missing native Desktop dependency. No MP-076 product persistence code or schema behavior will change. Sequential Implementer/Validator/Reviewer/Closer Progress evidence remains required.
+
+- MP-076/I11: Implementer by current agent: the existing actual API restart test now updates and asserts schema.hardware.concurrency=6, replacing the internal cpuCores key. This changes test validity and evidence only; no MP-076 persistence implementation, schema policy or UI code changed. Current typecheck and focused functional checks pass; actual metadata API restart validation and review remain required, with A6 still unverified on the missing formal Desktop host.
+
+- MP-076/I12: Validator by current agent: full npm/typecheck regression passes 257 cases in runtime/mp-078-i19-repository.log, including five actual metadata API cases. The resource roundtrip case now writes canonical schema.hardware.concurrency=6 and verifies the actual field and all bound resource contents across two independent process restarts, retaining edited-seed and snapshot CRUD checks. The independent real native numeric case also observes concurrency 6, but that is MP-078/I19 behavior evidence, not a claim that this metadata test launches Chromium. Current A2-A4 API persistence evidence remains valid with corrected realistic input; source audit A1/A5 remains and A6 is still unverified because native Desktop control/rendering is unavailable. No formal UI completion or unknown-field schema policy is inferred.
+
+- MP-076/I13: Reviewer by current agent: inspected the two-line input/assertion correction and actual restart test execution. It now changes the Core concurrency field and retains the exact independent-process resource comparisons. No persistence implementation, unknown-field schema rule, UI path or historical claim is silently expanded. Native numeric observations are separate MP-078 evidence; A6 still lacks the formal Desktop entry point.
+
+- MP-076/I14: Closer by current agent: reconciled I10 Planner, I11 Implementer, I12 Validator and I13 Reviewer. Commit intent is validation Progress; canonical-input metadata API persistence coverage passes, but A6 remains unverified because native Desktop control/rendering is unavailable. Parent remains In Progress and this commit is not completed delivery.
+
 Role Gates:
 
-- Planner: Current agent I5 refreshes A1-A6, classification, original Desktop path and API supporting validation.
-- Implementer: Current agent I6 reconciles historical/current persistence evidence; original implementation remains in I2.
-- Validator: Current agent I7 and current Validation map actual API restart results to A2-A4 and source evidence to A1/A5; A6 is explicitly unverified.
-- Reviewer: Current agent I8 reviews scope, resource contents, process independence, boundaries and missing formal UI coverage.
-- Closer: Current agent I9 reconciles the evidence for Progress only; missing formal Desktop acceptance prevents Done.
+- Planner: Current agent I10 refreshes the canonical-input scope; I5 refreshes A1-A6, classification, original Desktop path and API supporting validation.
+- Implementer: Current agent I11 corrects canonical concurrency test input; I6 reconciles historical/current persistence evidence; original implementation remains in I2.
+- Validator: Current agent I7 and current I12 map actual API restart results to A2-A4 and source evidence to A1/A5; I12 corrects the CPU field input and retains A6 as unverified.
+- Reviewer: Current agent I13 reviews the canonical-input correction; I8 reviews scope, resource contents, process independence, boundaries and missing formal UI coverage.
+- Closer: Current agent I14 refreshes validation Progress and missing A6; I9 reconciles the evidence for Progress only; missing formal Desktop acceptance prevents Done.
 
 Risks:
 
@@ -6870,6 +6972,8 @@ Related Architecture Docs:
 - `docs/engineering/roadmap-and-backlog.md`
 
 Related Commits:
+
+- `fix(bridge): preserve native hardware numeric precision MP-078 (Progress)` (type: validation; Progress, canonical input coverage only, formal Desktop A6 remains unverified).
 
 - `fix(local-api): persist state and desktop UI flows MP-076 MP-077` (type: implementation)
 - `fix(storage): guard snapshot ownership MP-077 (Progress)` (type: ledger-only; Progress, parent remains In Progress for formal Desktop acceptance).
@@ -7103,13 +7207,28 @@ Iterations:
 
 - MP-078/I18: Closer Progress audit by current agent: reconciled current Planner, Implementer, actual Validator and Reviewer records for local A1-A3. The existing disabled adapter-policy gap is corrected with real usable-backend controls, native API/context/options/state evidence and required source/GN/build/package integrity; 256 repository cases and 58 focused owner/carrier checks pass. All 18 native cases ran with 17 pass/one retained U7 headful failure and no skips. Local A3 explicitly records that wider incomplete evidence rather than converting it into a pass. Commit intent implementation Progress for the bounded policy, native patch and synchronized Core/scheme/validation records; parent remains In Progress for U7/I17-A3/A9, audio and remaining surface/context/network evidence. No completed parent handoff, general GPU identity, physical GPU, other-platform or formal Desktop acceptance is represented. Source, package and original native index are reconciled; unrelated .idea-to-code remains untouched.
 
+- MP-078/I19: Planner by current agent: continue existing A1/A2/A3/A4 native data correctness after WebGPU Progress commit 38e690e. Latest user goal remains autonomous evidence-based fixes and real acceptance with unchanged module boundaries; workspace checked, only unrelated .idea-to-code untracked. File changes yes, semantic impact yes, track required yes for reproduced numeric mapping/diagnostic failures. Scope classification: continue the parent with a new local numeric execution item and link MP-076's test-evidence correction, before returning to existing audio work. Audio off/stable currently render the same nonzero PCM hash with matching getChannelData/copyFromChannel; its implementation remains unfinished. The first hardware side observation used UI/native names cpuCores/memoryGb rather than Core concurrency/deviceMemory and is not product failure evidence. Correct canonical public API probe then proves CPU 6 applies while configured deviceMemory 0.5 is observed as 8, with failed native Diagnose (runtime/mp-078-hardware-canonical-probe.log). A second canonical probe proves deviceScaleFactor 1.1 is observed as native float32 1.100000023841858 while the plan expects 1.1, causing a false mismatch (runtime/mp-078-native-precision-probe.log). Read Core schemas, UI-to-schema mapping, Bridge requirements, native serializer/hardware parser/struct, strict diagnostic comparison and current tests/docs. Plan: retain original Core data; Browser Bridge projects known float32 browser observables to native precision and validates numeric range, without weakening general diagnostic equality. Native hardware stores fractional positive finite float memory, accepts proper unsigned concurrency values, and ignores malformed optional native inputs instead of clamping them into invented positive values. Native serialization validates the artifact boundary before writes. Add patch 0015 with matching overlay and source checks; correct MP-076 metadata test to canonical concurrency. Validate real API fractional/decimal/default/boundary hardware and DPR with native isolated Diagnose, worker/page/frame propagation, state/isolation/restart, rejected numeric limits before side effects and separately labeled native parser inputs. Required GN/build/package/ordered queue/index and current source/native regression remain explicit. U7 stays incomplete; no full Desktop, hardware diversity or broader fingerprint claim. Sequential current-agent role gates required.
+- MP-078/I19/A1: Canonical valid fractional memory and decimal DPR survive the approved launch chain with expected values projected to the browser's numeric representation; Core persisted values remain unchanged and strict native Diagnose reports the actual projected match. Matrix: 0.25/0.5 and decimal memory, 1.1 DPR and existing integral values; unsigned concurrency boundaries; negative/non-finite/overflow/underflow inputs rejected before launch writes or ignored only at the explicitly tested optional native parser boundary; no global tolerance relaxation or fabricated getters.
+- MP-078/I19/A2: Actual API/Profile/native observations and applicable page/frame/worker contexts retain isolation, immutable running configuration and correct relaunch/persistence. Matrix: ordinary values and largest native concurrency representation; schema invalid inputs and unavailable launch cases; stopped/running/failed transitions, config cleanup and static error reporting; canonical field names and exact persisted data; lower-entry parser evidence stays separately labeled; no formal Desktop equivalence.
+- MP-078/I19/A3: Native source/overlay/queue/declared dependencies and Core/Bridge design evidence remain consistent; source/typecheck and available native regressions are recorded truthfully. Matrix: actual scoped GN checks, compilation/package hash identity, 15-patch clean/reverse and original-index integrity, new product tests plus previous graphics/locale/storage/control observations; U7 remains a concrete incomplete visible-session dependency and cannot be skipped or called passed.
+
+- MP-078/I19: Implementer by current agent: added shared native numeric contracts inside Browser Bridge, projected device memory and all screen/viewport/context scale expectations to float32 without changing Core resources, and retained strict diagnostics. Native serialization rejects unsafe/noncanonical artifacts before writes. Native helper hardware now supports uint32 concurrency and fractional float memory, validates finite/range inputs and ignores invalid optional values rather than inventing one. Added patch 0015 with matching overlay/metadata/queue records, a functional projection/ownership/boundary case, actual API numeric/context/diagnostic/state/isolation/error matrix and separately labeled secure-origin native parser cases. Typecheck and seven focused source/functional checks pass; native component GN check passes and configured compilation succeeds in 36 steps. Corrected MP-076 metadata input to canonical concurrency, with no persistence implementation or unknown-field policy change. Updated existing design/scheme/acceptance owners. Real native tests, package/queue/index checks and review remain required.
+
+- MP-078/I19: Validator return and Planner test refinement by current agent: full repository/typecheck passes 257 cases and 15-patch clean/reverse checks pass. Actual native parser passes all 14 cases, including float32 extrema and unsigned concurrency. The real API case passes fractional/decimal/unsigned/context/strict-Diagnose paths but its repeated-negative loop fails after the first expected failed launch: current Profile Core and Desktop gating intentionally allow launch only from ready/stopped, so the next failed-state attempt returns 400 before runtime. This test assumed a recovery path that is not currently exposed. Do not alter lifecycle policy inside a numeric patch merely to satisfy the assertion. Isolate each numeric invalid case in its own real API-created Profile, preserve the failed status and unchanged configuration evidence, and keep stopped/relaunch persistence on the valid Profile. Audit the missing public recovery workflow separately under Profile Core before deciding its own implementation; no I19 recovery claim is made. U7 remains unchanged.
+
+- MP-078/I19: Validator by current agent: local A1/A2 pass actual API/native page/frame/popup/dedicated-worker fractional memory 0.25/0.5/0.1, decimal DPR 1.1/1.3, uint32 maximum concurrency, original Core precision, strict isolated-reader Diagnose and deliberately retained running-change mismatches. Stop/relaunch, independent Profile isolation, failed limit launches with unchanged config files and API restart persistence pass in runtime/mp-078-i19-product-api-final.log and current runtime/mp-078-i19-product-all.log. Fourteen separately labeled Runtime Adapter secure-origin parser cases pass, including missing/invalid values, fractional/decimal memory, uint32 maximum and positive float32 extrema; these do not claim formal API equivalence. The old package fails the same test at observed memory 8 versus requested 0.5. Current full repository/typecheck passes all 257 cases, including the corrected canonical MP-076 resource test (runtime/mp-078-i19-repository.log). GN helper target check passes; configured native compilation succeeds in 36 steps and canonical executable/DLL match build hashes. All 15 queue patches pass strict clean/reverse checks; all 32 source file bytes match the queued blobs with the real original index unchanged (runtime/mp-078-i19-source-integrity.json and runtime/mp-078-i19-package-hashes.json). Native Canvas/Float/WebGL/Fonts/Worker flags exit zero with status ok (runtime/mp-078-i19-native-verifier.log). Full native result is 20 cases, 19 pass/one U7 headful/cross failure/zero skips, not a full pass. A3 records available evidence and this unchanged limitation truthfully. The earlier repeated-negative test assumption is corrected with independent API-created failed Profiles; actual missing recovery after configuration correction is separately reproduced and tracked as MP-086, with no lifecycle bypass added here. Numeric behavior is accepted within local scope, while U7/I17-A3/A9 and broader fingerprint evidence remain incomplete.
+
+- MP-078/I19: Reviewer by current agent: reviewed the complete Bridge, carrier, native source/patch, parser/API tests and validation artifacts independently from the implementation summary. Core retains original resource precision; a shared Bridge contract projects only known float32 observables across screen, viewport, context and memory. Strict Diagnostics equality is unchanged and the real running-configuration mismatch test still fails correctly. Native unsigned concurrency and fractional memory match the Blink return types, invalid optional native inputs preserve baseline values, and malformed plan artifacts are rejected before writes. Queue/overlay/source bytes and packaged binary hashes agree; the real native index is unchanged. Rejected launches use independent Profiles rather than bypassing lifecycle checks; corrected retry remains a separately reproduced MP-086 task. API restart input is canonical concurrency, not an arbitrary internal JSON key. No global proxy/defaults, user data, schema policy, formal UI claims or unrelated files changed. Current native regression is 19/20 with the existing U7 failure, not a complete pass. No additional blocker found for an explicitly bounded implementation Progress commit.
+
+- MP-078/I19: Closer by current agent: reconciled the recorded Planner, Implementer, independent Validator artifacts and Reviewer findings for local A1-A3. A1/A2 numeric behavior is validated by actual API/native observations and separately labeled parser inputs; A3 source/build/package/integrity checks pass, but its full-regression/visible-session portion remains incomplete due U7. Commit intent is implementation Progress, not closeout or task Done. Parent remains In Progress for U7 and broader fingerprint/network acceptance; no completed delivery is claimed. MP-086 is only planned here, and MP-076 retains incomplete formal UI acceptance. Final focused ledger/source/numeric checks pass 56 cases without skips.
+
 Role Gates:
 
-- Planner: Current agent recorded goal, scope, acceptance, classification, product path, planned item order, and validation types for MP-078/A1 through MP-078/A5 before item implementation. MP-078/I11 additionally records reproduced A6/A7 defects; I12-I15 record bounded tooling/evidence plans. I16 records A9 planning; I17 records native WebRTC block and baseline/dependency checks; I18 records the existing ignored WebGPU disabled policy, available positive software backend, local acceptance and unchanged headful limitation.
-- Implementer: MP-078/I2 records validation-only progress for MP-078/A1; MP-078/I3 records Fingerprint Core, matrix, and test changes for MP-078/A2; MP-078/I5 records validation-only progress for MP-078/A3; MP-078/I6 records runtime verifier, test, Fingerprint Core, and matrix changes for MP-078/A4; MP-078/I8 records no product-code change for MP-078/A5 because required external endpoints are not configured. MP-078/I10 corrects scope applicability and adds independent exposed Worklet observations for MP-078/A2 and MP-078/A4 without changing runtime spoofing or Bridge contracts. I15 implements native collector isolation; I16 implements the policy-checked native screen/window mapping; I17 implements native WebRTC block, direct target dependencies, GN checks and the elapsed-time probe bound. I18 implements native adapter denial, Bridge/native config propagation and dependency declarations, with matching Core/matrix evidence and positive-control acceptance rules.
-- Validator: MP-078/I2 and MP-078/V1 record validation type real product-path for MP-078/A1 using the configured MaskPilot Chromium executable and observed browser evidence; MP-078/I4 and MP-078/V2 record source-only and full repository validation for MP-078/A2; MP-078/I5 and MP-078/V3 record patch verification, build, package, and real product-path runtime validation for MP-078/A3; MP-078/I7 and MP-078/V4 record source-only, typecheck, and real product-path runtime validation for MP-078/A4; MP-078/I8 and MP-078/V5 record source-only and environment inspection for MP-078/A5, with endpoint-backed network identity left unverified. I15 and I16 record current real product-path and supporting evidence; I16 retains its historical A9 evidence. Current I17 Validator maps local A1/A2 to actual constructor/endpoint/native-parser results, 255 repository checks, two native GN checks, final build/flags, matching package hashes and 13-patch/30-file integrity. Local I17 A3 and A9 visible headful revalidation remain unverified after the same baseline/candidate window-bounds failure. Current I18 Validator records 256 repository cases, native GPU positive/negative matrices, eight parser inputs, two GN checks, 14-patch/32-file integrity and native flags; full native result is 17/18, with the existing U7 failure retained.
-- Reviewer: Current agent's sequential I10-I16 review records cover context applicability, native graphics/decoded pixels, Core/matrix consistency, tooling failures, native diagnostic isolation and current screen metadata/scale/argument boundaries. I16's first review reopened a reproduced native spelling gap and accepted it only after actual rejection/cleanup validation. Exposed Worklet fields and applicable worker graphics pass; context display/capabilities and broader graphics/network requirements remain unverified. No schema migration, Bridge bypass or formal UI acceptance is introduced. Current I17 Reviewer also returns and resolves the real GN private-dependency failure, reviews the baseline/candidate headful limitation and recommends Progress only while local I17 A3 is incomplete. Current I18 review covers native nullable adapter enforcement, direct dependencies, positive device controls, source/index/package identity, unchanged API/graphics contracts and explicit U7 limitation.
-- Closer: Current agent accepted bounded I10-I16 only after reconciling each item's five gates; I16/A9 closes its local native screen criteria, not the parent task. Parent remains In Progress because broader surface/context and endpoint-backed network evidence remain incomplete. I12 resolves the unsupported patch-queue drift inference; progress commits do not establish parent Done. Current I17 Closer records implementation Progress only: local A1/A2 are accepted, A3/current A9 visible-session validation remains incomplete, and the parent remains In Progress. Current I18 Closer accepts its bounded policy/evidence criteria for implementation Progress while retaining the 17/18 native result and all unrelated incomplete acceptance.
+- Planner: Current agent recorded goal, scope, acceptance, classification, product path, planned item order, and validation types for MP-078/A1 through MP-078/A5 before item implementation. MP-078/I11 additionally records reproduced A6/A7 defects; I12-I15 record bounded tooling/evidence plans. I16 records A9 planning; I17 records native WebRTC block and baseline/dependency checks; I18 records the existing ignored WebGPU disabled policy, available positive software backend, local acceptance and unchanged headful limitation. I19 records reproduced canonical fractional-memory and DPR precision failures with acceptance-linked numeric matrices before edits.
+- Implementer: MP-078/I2 records validation-only progress for MP-078/A1; MP-078/I3 records Fingerprint Core, matrix, and test changes for MP-078/A2; MP-078/I5 records validation-only progress for MP-078/A3; MP-078/I6 records runtime verifier, test, Fingerprint Core, and matrix changes for MP-078/A4; MP-078/I8 records no product-code change for MP-078/A5 because required external endpoints are not configured. MP-078/I10 corrects scope applicability and adds independent exposed Worklet observations for MP-078/A2 and MP-078/A4 without changing runtime spoofing or Bridge contracts. I15 implements native collector isolation; I16 implements the policy-checked native screen/window mapping; I17 implements native WebRTC block, direct target dependencies, GN checks and the elapsed-time probe bound. I18 implements native adapter denial, Bridge/native config propagation and dependency declarations, with matching Core/matrix evidence and positive-control acceptance rules. I19 implements shared Bridge numeric projection, unsigned/fractional native hardware and patch 0015 without mutating Core resources.
+- Validator: MP-078/I2 and MP-078/V1 record validation type real product-path for MP-078/A1 using the configured MaskPilot Chromium executable and observed browser evidence; MP-078/I4 and MP-078/V2 record source-only and full repository validation for MP-078/A2; MP-078/I5 and MP-078/V3 record patch verification, build, package, and real product-path runtime validation for MP-078/A3; MP-078/I7 and MP-078/V4 record source-only, typecheck, and real product-path runtime validation for MP-078/A4; MP-078/I8 and MP-078/V5 record source-only and environment inspection for MP-078/A5, with endpoint-backed network identity left unverified. I15 and I16 record current real product-path and supporting evidence; I16 retains its historical A9 evidence. Current I17 Validator maps local A1/A2 to actual constructor/endpoint/native-parser results, 255 repository checks, two native GN checks, final build/flags, matching package hashes and 13-patch/30-file integrity. Local I17 A3 and A9 visible headful revalidation remain unverified after the same baseline/candidate window-bounds failure. Current I18 Validator records 256 repository cases, native GPU positive/negative matrices, eight parser inputs, two GN checks, 14-patch/32-file integrity and native flags; full native result is 17/18, with the existing U7 failure retained. I19 records 257 repository tests, canonical API numeric/persistence matrices, 14 native parser inputs, 15-patch/32-file integrity and matching package hashes; 19/20 native regression retains U7.
+- Reviewer: Current agent's sequential I10-I16 review records cover context applicability, native graphics/decoded pixels, Core/matrix consistency, tooling failures, native diagnostic isolation and current screen metadata/scale/argument boundaries. I16's first review reopened a reproduced native spelling gap and accepted it only after actual rejection/cleanup validation. Exposed Worklet fields and applicable worker graphics pass; context display/capabilities and broader graphics/network requirements remain unverified. No schema migration, Bridge bypass or formal UI acceptance is introduced. Current I17 Reviewer also returns and resolves the real GN private-dependency failure, reviews the baseline/candidate headful limitation and recommends Progress only while local I17 A3 is incomplete. Current I18 review covers native nullable adapter enforcement, direct dependencies, positive device controls, source/index/package identity, unchanged API/graphics contracts and explicit U7 limitation. I19 reviews numeric contracts, unchanged strict diagnostics, native ranges, actual test evidence, lifecycle scope separation and missing visible-session coverage.
+- Closer: Current agent accepted bounded I10-I16 only after reconciling each item's five gates; I16/A9 closes its local native screen criteria, not the parent task. Parent remains In Progress because broader surface/context and endpoint-backed network evidence remain incomplete. I12 resolves the unsupported patch-queue drift inference; progress commits do not establish parent Done. Current I17 Closer records implementation Progress only: local A1/A2 are accepted, A3/current A9 visible-session validation remains incomplete, and the parent remains In Progress. Current I18 Closer accepts its bounded policy/evidence criteria for implementation Progress while retaining the 17/18 native result and all unrelated incomplete acceptance. I19 permits implementation Progress only; its A3 full-regression portion and parent acceptance remain incomplete.
 
 Risks:
 
@@ -7147,6 +7266,8 @@ Validation:
 
 - MP-078/V14: Local I18/A1-A3 have current actual API/native GPU policy, parser, source/build/GN/queue/package and truthful regression-record evidence. The full native run passes 17/18 and retains U7 headful/cross failure with no skipped case; this does not complete I17/A3, current A9 or the parent. Native policy controls are observed against an actual software device/buffer positive control, not inferred from null adapters or feature-status labels. Detailed artifacts and limits are in the I18 Validator record.
 
+- MP-078/V15: Local I19/A1-A3 have actual API/native fractional/precision/unsigned/context/diagnostic/state evidence and 14 parser inputs, 257 repository cases, GN/build/hash and 15-patch/32-file integrity. Full native result remains 19/20 due to U7; the unchanged failed headful check is retained, not skipped. MP-076 canonical test correction is verified independently and the newly reproduced missing Profile recovery is tracked as MP-086. Parent and incomplete headful/broader fingerprint criteria remain open.
+
 Unverified Items:
 
 - MP-078/U1: Items MP-078/A3 and MP-078/A5 may require long-running Chromium build steps or endpoint/proxy dependencies; they will be recorded with concrete unavailable artifacts if the local environment cannot run them.
@@ -7172,6 +7293,8 @@ Related Architecture Docs:
 - `docs/engineering/roadmap-and-backlog.md`
 
 Related Commits:
+
+- `fix(bridge): preserve native hardware numeric precision MP-078 (Progress)` (type: implementation; Progress, local I19/A3 and parent remain In Progress for U7 and broader fingerprint acceptance).
 
 - `test(fingerprint): record product runtime diagnostics MP-078` (type: validation)
 - `feat(fingerprint): reconcile surface evidence states MP-078` (type: implementation)

@@ -200,6 +200,8 @@ The existing WebRTC block policy is implemented at native PeerConnection creatio
 
 The WebGPU disabled policy preserves native API exposure and resolves adapter requests to null before Dawn allocation; report-only preserves actual adapter availability. An unavailable backend can also return null regardless of policy, so adapter/device observations distinguish availability from enforcement under the testing owner standard. Optional native policy data comes from the Bridge requirement and propagates into renderers and applicable workers. This is adapter availability control, not GPU vendor/renderer spoofing or complete graphics acceptance. WebGL/Canvas must retain independent native behavior; physical GPU identity and broader graphics evidence remain separate requirements.
 
+Native numeric mapping keeps Core schema values intact. Bridge expectations for device memory and Chromium screen/viewport/context device scale use the target float32 representation; concurrency is a positive unsigned 32-bit value. Native configuration validates target bounds and forwards fractional memory without integer coercion. Strict diagnostics retain mismatch detection when the running launch differs from current configuration. Numeric evidence includes ordinary/fractional inputs, range boundaries and caller-visible failed launches, not a blanket hardware acceptance claim.
+
 ## Completion Meaning
 
 A capability is not complete just because a carrier exists. Completion requires:

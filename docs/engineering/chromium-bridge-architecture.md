@@ -190,6 +190,8 @@ The existing `graphics.webgpu=disabled` requirement uses a native patch that res
 
 WebGPU policy and current backend availability are independent: a null result can come from either, and summary GPU feature status can differ from actual adapter availability. Controlled software backends provide explicit observation fixtures without changing product defaults. Detailed policy acceptance is owned by 04-testing-and-acceptance.md. Routine read-only Profile Diagnose does not allocate adapters/devices as a side effect.
 
+Core numeric data remains unchanged in persistence. Browser Bridge projects device memory and Chromium screen/launch/context device scale expectations to their positive finite float32 representation, so strict diagnostics compare the value the browser can actually expose. Hardware concurrency uses an unsigned 32-bit representation. Out-of-range target values fail planning or artifact validation before native configuration writes; general observation equality is not relaxed. Native hardware parsing accepts positive fractional memory and unsigned concurrency, ignores malformed optional values rather than clamping them into invented hardware, and forwards typed values to renderer contexts.
+
 ### Patch Carriers
 
 Patch carriers are allowed when runtime hooks cannot reliably cover early, native, worker, or encoding paths.
