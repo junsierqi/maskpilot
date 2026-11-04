@@ -3,6 +3,29 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+test("empty speech voices selects a native carrier without inventing custom voice data", () => {
+  execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import {createFingerprint} from "./src/fingerprint-core/index.ts";
+    import {createExecutionPlan} from "./src/browser-bridge/index.ts";
+    import {createDefaultCarrierExecutorRegistry} from "./src/browser-carriers/index.ts";
+    import {buildChromiumRuntimeConfiguration} from "./src/browser-carriers/chromium-runtime-config.ts";
+    for(const [speechVoices,kind] of [["real","diagnostic-only"],["empty","patch"],["custom","hook"]]) {
+      const fingerprint=createFingerprint({id:"speech",name:"Speech",schema:{media:{speechVoices}}});
+      const plan=createExecutionPlan({profileId:"profile",fingerprint,runtimeSettings:{id:"settings",target:"chromium",headless:true}});
+      const requirement=plan.requirements.find(item=>item.id==="media.speechVoices");
+      assert.equal(requirement.kind,kind);assert.equal(fingerprint.schema.media.speechVoices,speechVoices);
+      assert.deepEqual(buildChromiumRuntimeConfiguration(plan).fingerprint.media,speechVoices==="empty"?{speechVoices:"empty"}:undefined);
+      assert.equal(buildChromiumRuntimeConfiguration({...plan,requirements:plan.requirements.filter(item=>item.id!=="media.speechVoices")}).fingerprint.media,undefined);
+      if(speechVoices==="empty") {
+        assert.equal((await createDefaultCarrierExecutorRegistry().get("patch").execute(requirement,{profileId:"profile",planId:plan.id,target:"chromium"})).status,"prepared");
+        assert.throws(()=>createExecutionPlan({profileId:"profile",fingerprint,runtimeSettings:{id:"settings",target:"chromium",headless:true,allowedCarriers:["args","config-only","diagnostic-only","hook","inject","cdp","proxy"]}}),error=>error.issues.some(issue=>issue.path==="requirements.media.speechVoices.kind"));
+      }
+    }
+    assert.throws(()=>createFingerprint({id:"invalid",name:"Invalid",schema:{media:{speechVoices:"invalid"}}}));
+  `], { encoding: "utf8", windowsHide: true, timeout: 20000 });
+});
+
 test("WebGPU disabled uses a native policy without changing report-only or missing requirements", () => {
   execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
     import assert from "node:assert/strict";

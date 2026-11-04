@@ -241,6 +241,7 @@ Validate:
 - Bridge contract.
 - Execution plan generation.
 - Fingerprint mapping.
+- Affected policy-specific carrier selections in mapping tables and narrative must agree with actual generated ExecutionPlans. An executable consistency check must cover changed policy branches; updating a narrative alone cannot close a stale mapping table.
 - Consistency rules.
 - Failure handling.
 

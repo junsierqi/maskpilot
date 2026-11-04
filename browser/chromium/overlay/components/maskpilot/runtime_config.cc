@@ -67,6 +67,12 @@ void LoadNetwork(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
   config->web_rtc_blocked = policy && *policy == "block";
 }
 
+void LoadMedia(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+  const auto* media = fingerprint.FindDict("media");
+  const auto* speech = media ? media->FindString("speechVoices") : nullptr;
+  config->empty_speech_voices = speech && *speech == "empty";
+}
+
 void LoadWebGpu(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
   const base::Value::Dict* webgpu = fingerprint.FindDict("webgpu");
   const std::string* policy = webgpu ? webgpu->FindString("policy") : nullptr;
@@ -325,6 +331,7 @@ void LoadRendererConfigSwitch(const base::CommandLine* command_line,
   LoadNetwork(*fingerprint, config);
   LoadWebGpu(*fingerprint, config);
   LoadAudio(*fingerprint, config);
+  LoadMedia(*fingerprint, config);
 }
 
 RuntimeConfig LoadRuntimeConfig() {
@@ -381,6 +388,7 @@ RuntimeConfig LoadRuntimeConfig() {
   LoadNetwork(*fingerprint, &config);
   LoadWebGpu(*fingerprint, &config);
   LoadAudio(*fingerprint, &config);
+  LoadMedia(*fingerprint, &config);
   LoadCanvas(*fingerprint, &config);
   LoadFonts(*fingerprint, &config);
   LoadWebGl(*fingerprint, &config);
@@ -406,6 +414,10 @@ bool IsWebRtcBlocked() {
 
 bool IsWebGpuDisabled() {
   return GetRuntimeConfig().web_gpu_disabled;
+}
+
+bool ShouldHideSpeechVoices() {
+  return GetRuntimeConfig().empty_speech_voices;
 }
 
 bool HasAudioNoise() {
@@ -545,11 +557,17 @@ std::string GetRendererConfigSwitchValue() {
       config.locale_timezone.empty() && !config.hardware.present &&
       !config.client_hints.present && !config.display.present &&
       config.font_expected_families.empty() && !config.web_rtc_blocked &&
-      !config.web_gpu_disabled && !config.audio_noise_seed) {
+      !config.web_gpu_disabled && !config.audio_noise_seed &&
+      !config.empty_speech_voices) {
     return std::string();
   }
 
   base::Value::Dict fingerprint;
+  if (config.empty_speech_voices) {
+    base::Value::Dict media;
+    media.Set("speechVoices", "empty");
+    fingerprint.Set("media", std::move(media));
+  }
   if (config.audio_noise_seed) {
     base::Value::Dict audio;
     audio.Set("policy", "stable");

@@ -619,6 +619,56 @@
         }
       ],
       "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-122-native-speech-voices",
+      "capability": "Existing empty speech voice enumeration policy at the native catalog boundary",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Capability Bridge",
+      "sourceImplementationLevel": "chromium-source",
+      "runtimeAdapterImpact": "Map the existing exact empty policy into native media configuration and renderer forwarding; retain native initialization, getter, events and speech playback implementation.",
+      "diagnosticsEvidence": [
+        "Positive installed native catalog versus empty after real catalog updates",
+        "Native page/frame/popup object, sequence, brand and event compatibility",
+        "Independent Profiles, immutable running configuration, default restoration and persisted relaunch",
+        "Absent and malformed optional native policy behavior, including media-only forwarding"
+      ],
+      "patchFiles": [
+        "0018-maskpilot-native-speech-voices.patch"
+      ],
+      "reopenCondition": "Reopen when SpeechSynthesis native catalog updates, bindings/events, speech backend initialization, Window exposure or renderer policy propagation changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "node --test tests/local-api-speech-product.mjs",
+          "required": true,
+          "status": "passed"
+        }
+      ],
+      "unverifiedFacts": []
     }
   ]
 }

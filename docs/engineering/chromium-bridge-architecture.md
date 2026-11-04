@@ -122,7 +122,7 @@ Bridge groups describe boundary planning. Carrier categories describe implementa
 | Graphics Bridge | WebGL, WebGPU, canvas, GPU-related behavior | Patch, hook, args, diagnostic-only | Fingerprint Core |
 | Font/Text Bridge | fonts, text metrics, layout metrics | Patch, hook, profile font set | Fingerprint Core, Browser Storage where needed |
 | Network Identity Bridge | proxy, WebRTC, DNS/TLS/QUIC evidence | Patch, proxy, args, prefs, hook, diagnostic-only | Proxy Core, Runtime Settings |
-| Capability Bridge | permissions, media, plugins, high-signal APIs | Hook, CDP, args, policy | Fingerprint Core, Runtime Settings |
+| Capability Bridge | permissions, media, plugins, high-signal APIs | Patch, hook, CDP, args, policy | Fingerprint Core, Runtime Settings |
 | Context Propagation Bridge | workers, service workers, iframes, isolated worlds | Patch, inject, hook | Fingerprint Core, Runtime Adapter |
 
 ## Current Bridge Surface Mapping
@@ -147,14 +147,14 @@ Current desktop mapping:
 | `hardware.deviceMemory` | `fingerprint.schema.hardware.deviceMemory` | Capability Bridge | hook |
 | `graphics.webgl` | `fingerprint.schema.graphics` | Graphics Bridge | hook |
 | `graphics.canvasNoise` | `fingerprint.schema.graphics.canvasNoise` | Graphics Bridge | hook when stable, diagnostic-only when off |
-| `graphics.audioNoise` | `fingerprint.schema.graphics.audioNoise` | Graphics Bridge | hook when stable, diagnostic-only when off |
+| `graphics.audioNoise` | `fingerprint.schema.graphics.audioNoise` | Graphics Bridge | native patch when stable, diagnostic-only when off |
 | `graphics.webgpu` | `fingerprint.schema.graphics.webgpu` | Graphics Bridge | native patch when disabled, diagnostic-only when report-only |
 | `fontText.expectedFamilies` | `fingerprint.schema.fontText.expectedFamilies` | Font/Text Bridge | patch |
 | `fontText.clientRects` | `fingerprint.schema.fontText.clientRects` | Font/Text Bridge | hook, config-only, or diagnostic-only by policy |
 | `media.plugins` | `fingerprint.schema.media.plugins` | Capability Bridge | hook when hidden, diagnostic-only when real |
 | `media.pdfViewer` | `fingerprint.schema.media.pdfViewer` | Capability Bridge | hook when hidden, diagnostic-only when real |
 | `media.mediaDevices` | `fingerprint.schema.media.mediaDevices` | Capability Bridge | hook when empty or metadata, diagnostic-only when real |
-| `media.speechVoices` | `fingerprint.schema.media.speechVoices` | Capability Bridge | hook when empty or custom, diagnostic-only when real |
+| `media.speechVoices` | `fingerprint.schema.media.speechVoices` | Capability Bridge | native patch when empty, hook with evidence required when custom, diagnostic-only when real |
 | `media.highSignalApis` | `fingerprint.schema.media.highSignalApis` | Capability Bridge | hook when hidden, diagnostic-only otherwise |
 | `capabilities.permissions` | `fingerprint.schema.capabilities.permissions` | Capability Bridge | CDP when non-empty, config-only when empty |
 | `network.webRtc` | `fingerprint.schema.network.webRtc` | Network Identity Bridge | args when block, proxy when relay-only, diagnostic-only when default |
@@ -193,6 +193,10 @@ WebGPU policy and current backend availability are independent: a null result ca
 The existing optional `graphics.audioNoise=stable` requirement uses a native patch. Bridge records the persisted Fingerprint resource ID as its stable seed input; Browser Carriers maps all UTF-16 code units with an audio-specific prefix to a native nonnegative 31-bit seed. Sharing a Fingerprint shares that input, independently of the bound Profile ID or Canvas policy. Off remains the default and serializes no native audio override; malformed optional native policy/seed values preserve the unmodified path. No new Core seed field or per-context random state is introduced.
 
 The native audio helper changes finite nonzero generated samples by one float32 step in a deterministic direction; zero and nonfinite values are unchanged, and finite overflow is refused. OfflineAudioContext applies the transform once before the completion event and Promise expose their shared mutable AudioBuffer. AudioBuffer get/copy/write implementations remain native, including offsets, unchanged copy tails and exceptions. RealtimeAnalyser transforms copied time/FFT input samples without writing its live input buffer or rendering graph; original float/byte scaling, clamping, FFT caching and smoothing remain in place. Off skips the processing loops. Positive generated-signal and compatibility tests, not a prepared patch marker, must establish acceptance; this policy alone establishes neither real hardware coherence nor detection resistance. Document contexts expose these constructors; absent worker constructors are inapplicable rather than fabricated. Live read-only Diagnose does not render audio graphs; these explicit controlled acceptance probes remain separate from its observation contract.
+
+The existing `media.speechVoices=empty` policy maps to a native patch and `fingerprint.media.speechVoices=empty` runtime configuration. On native catalog updates, SpeechSynthesis leaves its exposed voice vector empty while retaining backend initialization, the native getVoices sequence binding and voiceschanged dispatch. Real mode serializes no override; absent, malformed or non-empty optional native policy values retain the native default. This bounded mapping defines no custom voice data and manufactures no voices. Getter/object bindings, utterance handling, playback and queue/cancel/pause/resume implementations remain native.
+
+Speech enumeration acceptance requires an actual nonempty installed-voice control and a native catalog callback before treating empty output as policy evidence. Native page/frame/popup object, array, event and lifecycle observations remain separate from physical voice identity or speech playback claims. The configured IDLs expose speech synthesis to Window, so worker globals remain absent. Routine live Diagnose does not initialize speech catalogs; explicit controlled capability probes do not expand its read-only collection contract.
 
 Core numeric data remains unchanged in persistence. Browser Bridge projects device memory and Chromium screen/launch/context device scale expectations to their positive finite float32 representation, so strict diagnostics compare the value the browser can actually expose. Hardware concurrency uses an unsigned 32-bit representation. Out-of-range target values fail planning or artifact validation before native configuration writes; general observation equality is not relaxed. Native hardware parsing accepts positive fractional memory and unsigned concurrency, ignores malformed optional values rather than clamping them into invented hardware, and forwards typed values to renderer contexts.
 

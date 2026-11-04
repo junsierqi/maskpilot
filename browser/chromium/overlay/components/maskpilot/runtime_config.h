@@ -106,6 +106,7 @@ struct RuntimeConfig {
   DisplayConfig display;
   bool web_rtc_blocked = false;
   bool web_gpu_disabled = false;
+  bool empty_speech_voices = false;
   absl::optional<uint32_t> audio_noise_seed;
   CanvasNoiseConfig canvas_noise;
   std::vector<std::string> font_expected_families;
@@ -116,6 +117,7 @@ const RuntimeConfig& GetRuntimeConfig();
 bool IsEnabled();
 bool IsWebRtcBlocked();
 bool IsWebGpuDisabled();
+bool ShouldHideSpeechVoices();
 bool HasAudioNoise();
 float PerturbAudioSample(float value, uint32_t sample_index);
 absl::optional<std::string> GetUserAgentOverride();

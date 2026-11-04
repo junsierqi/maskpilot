@@ -582,6 +582,7 @@ function mediaDevicesCarrier(policy: "real" | "empty" | "metadata"): CarrierRequ
 }
 
 function speechVoicesCarrier(policy: "real" | "empty" | "custom"): CarrierRequirementKind {
+  if (policy === "empty") return "patch";
   return policy === "real" ? "diagnostic-only" : "hook";
 }
 

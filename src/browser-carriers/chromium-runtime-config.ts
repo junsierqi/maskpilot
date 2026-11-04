@@ -57,6 +57,7 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
     profileId: plan.profileId,
     fingerprint: {
       userAgent: value("identity.userAgent"),
+      ...(value("media.speechVoices") === "empty" ? { media: { speechVoices: "empty" } } : {}),
       ...(value("network.webRtc") === "block" ? { network: { webRtc: "block" } } : {}),
       ...(value("graphics.webgpu") === "disabled" ? { webgpu: { policy: "disabled" } } : {}),
       ...(display ? { display } : {}),

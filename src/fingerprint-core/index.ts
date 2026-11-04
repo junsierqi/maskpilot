@@ -426,11 +426,11 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     observableCategory: "media / capability",
     schemaPath: "schema.media",
     bridgeGroup: "Capability Bridge",
-    carrierStrategy: ["hook", "cdp", "diagnostic-only"],
+    carrierStrategy: ["patch", "hook", "cdp", "diagnostic-only"],
     runtimeImpact: "Runtime Adapter must apply permission and document-start capability controls before page scripts run.",
     diagnosticsExpectations: ["plugins", "mimeTypes", "pdfViewerEnabled", "mediaDevices", "speech voices", "permissions", "high-signal API presence"],
     acceptanceState: "unverified",
-    reopenCondition: "Requires product-runtime plugins, MIME types, PDF viewer, media devices, speech voices, permissions, and high-signal API observations."
+    reopenCondition: "Bounded native real/empty speech catalog, event and object observations are recorded. Plugins, MIME/PDF, media devices, custom speech, permissions, high-signal APIs and broader capability coherence remain unverified."
   }),
   surfaceClosure({
     id: "network.identity",
