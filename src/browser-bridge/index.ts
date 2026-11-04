@@ -184,7 +184,7 @@ export function createExecutionPlan(input: BrowserBridgeInput): ExecutionPlan {
     ...identityRequirements(input.fingerprint.schema),
     ...localeTimeRequirements(input.fingerprint.schema),
     ...configRequirements(input.fingerprint.schema),
-    ...graphicsRequirements(input.fingerprint.schema),
+    ...graphicsRequirements(input.fingerprint.schema, input.fingerprint.id),
     ...fontTextRequirements(input.fingerprint.schema),
     ...capabilityRequirements(input.fingerprint.schema),
     ...networkRequirements(input.fingerprint.schema, input.proxy),
@@ -396,7 +396,7 @@ function chromiumFloat32Expectation(value: number, path: string): number {
   return projected;
 }
 
-function graphicsRequirements(schema: FingerprintSchema): readonly CarrierRequirement[] {
+function graphicsRequirements(schema: FingerprintSchema, fingerprintId: string): readonly CarrierRequirement[] {
   return [
     requirement("graphics.webgl", "Graphics Bridge", "Fingerprint Core", "fingerprint.schema.graphics", "hook", {
       expectedValue: {
@@ -414,8 +414,8 @@ function graphicsRequirements(schema: FingerprintSchema): readonly CarrierRequir
       observable: "canvas readback and encoding hash",
       evidenceSource: "browser canvas probe"
     }),
-    requirement("graphics.audioNoise", "Graphics Bridge", "Fingerprint Core", "fingerprint.schema.graphics.audioNoise", noiseCarrier(schema.graphics.audioNoise), {
-      expectedValue: schema.graphics.audioNoise,
+    requirement("graphics.audioNoise", "Graphics Bridge", "Fingerprint Core", "fingerprint.schema.graphics.audioNoise", schema.graphics.audioNoise === "stable" ? "patch" : "diagnostic-only", {
+      expectedValue: { policy: schema.graphics.audioNoise, seed: fingerprintId },
       observable: "OfflineAudioContext hash",
       evidenceSource: "browser audio probe"
     }),

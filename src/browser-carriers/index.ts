@@ -181,7 +181,8 @@ export function createNativeConfigurationCarrierExecutor(): CarrierExecutor {
     "fontText.expectedFamilies",
     "display.screen",
     "network.webRtc",
-    "graphics.webgpu"
+    "graphics.webgpu",
+    "graphics.audioNoise"
   ]);
   const fallback = createBaselineCarrierExecutor("patch", "unsupported", "Patch carrier requires a version-scoped Chromium patchset artifact.");
   return {
@@ -210,7 +211,7 @@ export function buildFingerprintRuntimeScriptManifest(): RuntimeScriptManifest {
       runtimeSurface("Capability Bridge", "navigator.deviceMemory", ["page", "iframe", "worker", "shared-worker"], "evidence-required", ["hardware.deviceMemory"]),
       runtimeSurface("Graphics Bridge", "WebGL vendor and renderer", ["page", "iframe", "worker"], "evidence-required", ["graphics.webgl"]),
       runtimeSurface("Graphics Bridge", "canvas readback and encoding hash", ["page", "iframe", "worker"], "evidence-required", ["graphics.canvasNoise"]),
-      runtimeSurface("Graphics Bridge", "OfflineAudioContext hash", ["page", "iframe", "worker"], "evidence-required", ["graphics.audioNoise"]),
+      runtimeSurface("Graphics Bridge", "OfflineAudioContext hash", ["page", "iframe"], "evidence-required", ["graphics.audioNoise"]),
       runtimeSurface("Graphics Bridge", "WebGPU API presence and adapter availability", ["page", "iframe", "worker"], "unsupported", ["graphics.webgpu"]),
       runtimeSurface("Font/Text Bridge", "Element DOMRect and Range DOMRect", ["page", "iframe"], "evidence-required", ["fontText.clientRects"]),
       runtimeSurface("Capability Bridge", "navigator.plugins", ["page", "iframe"], "supported", ["media.plugins"]),

@@ -1,0 +1,203 @@
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -71,6 +71,15 @@
+   const base::Value::Dict* webgpu = fingerprint.FindDict("webgpu");
+   const std::string* policy = webgpu ? webgpu->FindString("policy") : nullptr;
+   config->web_gpu_disabled = policy && *policy == "disabled";
++}
++
++void LoadAudio(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
++  const auto* audio = fingerprint.FindDict("audio");
++  const auto* policy = audio ? audio->FindString("policy") : nullptr;
++  const auto seed = audio ? audio->FindInt("noiseSeed") : absl::nullopt;
++  if (policy && *policy == "stable" && seed && *seed >= 0) {
++    config->audio_noise_seed = static_cast<uint32_t>(*seed);
++  }
+ }
+ 
+ void LoadDisplay(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+@@ -315,6 +324,7 @@
+   LoadDisplay(*fingerprint, config);
+   LoadNetwork(*fingerprint, config);
+   LoadWebGpu(*fingerprint, config);
++  LoadAudio(*fingerprint, config);
+ }
+ 
+ RuntimeConfig LoadRuntimeConfig() {
+@@ -370,6 +380,7 @@
+   LoadDisplay(*fingerprint, &config);
+   LoadNetwork(*fingerprint, &config);
+   LoadWebGpu(*fingerprint, &config);
++  LoadAudio(*fingerprint, &config);
+   LoadCanvas(*fingerprint, &config);
+   LoadFonts(*fingerprint, &config);
+   LoadWebGl(*fingerprint, &config);
+@@ -395,6 +406,27 @@
+ 
+ bool IsWebGpuDisabled() {
+   return GetRuntimeConfig().web_gpu_disabled;
++}
++
++bool HasAudioNoise() {
++  return GetRuntimeConfig().audio_noise_seed.has_value();
++}
++
++float PerturbAudioSample(float value, uint32_t sample_index) {
++  const auto seed = GetRuntimeConfig().audio_noise_seed;
++  if (!seed || value == 0 || !std::isfinite(value)) {
++    return value;
++  }
++  uint32_t hash = *seed ^ (sample_index + 0x9e3779b9u);
++  hash ^= hash >> 16;
++  hash *= 0x7feb352du;
++  hash ^= hash >> 15;
++  hash *= 0x846ca68bu;
++  hash ^= hash >> 16;
++  const float direction = (hash & 1) ? std::numeric_limits<float>::infinity()
++                                     : -std::numeric_limits<float>::infinity();
++  const float perturbed = std::nextafter(value, direction);
++  return std::isfinite(perturbed) ? perturbed : value;
+ }
+ 
+ absl::optional<std::string> GetUserAgentOverride() {
+@@ -513,11 +545,17 @@
+       config.locale_timezone.empty() && !config.hardware.present &&
+       !config.client_hints.present && !config.display.present &&
+       config.font_expected_families.empty() && !config.web_rtc_blocked &&
+-      !config.web_gpu_disabled) {
++      !config.web_gpu_disabled && !config.audio_noise_seed) {
+     return std::string();
+   }
+ 
+   base::Value::Dict fingerprint;
++  if (config.audio_noise_seed) {
++    base::Value::Dict audio;
++    audio.Set("policy", "stable");
++    audio.Set("noiseSeed", static_cast<int>(*config.audio_noise_seed));
++    fingerprint.Set("audio", std::move(audio));
++  }
+   if (config.web_gpu_disabled) {
+     base::Value::Dict webgpu;
+     webgpu.Set("policy", "disabled");
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -106,6 +106,7 @@
+   DisplayConfig display;
+   bool web_rtc_blocked = false;
+   bool web_gpu_disabled = false;
++  absl::optional<uint32_t> audio_noise_seed;
+   CanvasNoiseConfig canvas_noise;
+   std::vector<std::string> font_expected_families;
+   std::vector<WebGlParameterOverride> webgl_parameter_overrides;
+@@ -115,6 +116,8 @@
+ bool IsEnabled();
+ bool IsWebRtcBlocked();
+ bool IsWebGpuDisabled();
++bool HasAudioNoise();
++float PerturbAudioSample(float value, uint32_t sample_index);
+ absl::optional<std::string> GetUserAgentOverride();
+ absl::optional<UserAgentClientHintsConfig> GetUserAgentClientHintsOverride();
+ absl::optional<std::string> GetLocaleLanguageOverride();
+diff --git a/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc b/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
+--- a/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
++++ b/third_party/blink/renderer/modules/webaudio/offline_audio_context.cc
+@@ -27,6 +27,7 @@
+ 
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/histogram_macros.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "third_party/blink/public/platform/platform.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_promise_resolver.h"
+ #include "third_party/blink/renderer/bindings/modules/v8/v8_offline_audio_context_options.h"
+@@ -369,6 +370,18 @@
+       return;
+     }
+ 
++    // Transform generated samples once before either completion API exposes the
++    // mutable buffer. Subsequent buffer reads and writes retain native behavior.
++    if (maskpilot::HasAudioNoise()) {
++      for (unsigned channel = 0; channel < rendered_buffer->numberOfChannels();
++           ++channel) {
++        auto data = rendered_buffer->getChannelData(channel);
++        for (uint32_t i = 0; i < data->length(); ++i) {
++          data->Data()[i] = maskpilot::PerturbAudioSample(data->Data()[i], i);
++        }
++      }
++    }
++
+     // Call the offline rendering completion event listener and resolve the
+     // promise too.
+     DispatchEvent(*OfflineAudioCompletionEvent::Create(rendered_buffer));
+diff --git a/third_party/blink/renderer/modules/webaudio/realtime_analyser.cc b/third_party/blink/renderer/modules/webaudio/realtime_analyser.cc
+--- a/third_party/blink/renderer/modules/webaudio/realtime_analyser.cc
++++ b/third_party/blink/renderer/modules/webaudio/realtime_analyser.cc
+@@ -31,6 +31,7 @@
+ #include <bit>
+ #include <complex>
+ 
++#include "components/maskpilot/runtime_config.h"
+ #include "third_party/blink/renderer/platform/audio/audio_bus.h"
+ #include "third_party/blink/renderer/platform/audio/audio_utilities.h"
+ #include "third_party/blink/renderer/platform/audio/vector_math.h"
+@@ -137,6 +138,7 @@
+   DCHECK(IsMainThread());
+   DCHECK(destination_array);
+ 
++  const bool apply_noise = maskpilot::HasAudioNoise();
+   unsigned fft_size = FftSize();
+   size_t len =
+       std::min(static_cast<size_t>(fft_size), destination_array->length());
+@@ -154,6 +156,9 @@
+       float value =
+           input_buffer[(i + write_index - fft_size + kInputBufferSize) %
+                        kInputBufferSize];
++      if (apply_noise) {
++        value = maskpilot::PerturbAudioSample(value, i);
++      }
+ 
+       destination[i] = value;
+     }
+@@ -164,6 +169,7 @@
+   DCHECK(IsMainThread());
+   DCHECK(destination_array);
+ 
++  const bool apply_noise = maskpilot::HasAudioNoise();
+   unsigned fft_size = FftSize();
+   size_t len =
+       std::min(static_cast<size_t>(fft_size), destination_array->length());
+@@ -181,6 +187,9 @@
+       float value =
+           input_buffer[(i + write_index - fft_size + kInputBufferSize) %
+                        kInputBufferSize];
++      if (apply_noise) {
++        value = maskpilot::PerturbAudioSample(value, i);
++      }
+ 
+       // Scale from nominal -1 -> +1 to unsigned byte.
+       double scaled_value = 128 * (value + 1);
+@@ -241,6 +250,12 @@
+   } else {
+     memcpy(temp_p, input_buffer + write_index - fft_size,
+            sizeof(*temp_p) * fft_size);
++  }
++
++  if (maskpilot::HasAudioNoise()) {
++    for (uint32_t i = 0; i < fft_size; ++i) {
++      temp_p[i] = maskpilot::PerturbAudioSample(temp_p[i], i);
++    }
+   }
+ 
+   // Window the input samples.
+diff --git a/third_party/blink/renderer/modules/webaudio/BUILD.gn b/third_party/blink/renderer/modules/webaudio/BUILD.gn
+--- a/third_party/blink/renderer/modules/webaudio/BUILD.gn
++++ b/third_party/blink/renderer/modules/webaudio/BUILD.gn
+@@ -205,6 +205,7 @@
+     sources += [ "cpu/arm/oscillator_kernel_neon.cc" ]
+   }
+   deps = [
++    "//components/maskpilot:maskpilot",
+     "//services/metrics/public/cpp:ukm_builders",
+     "//third_party/blink/renderer/modules/mediastream",
+     "//third_party/blink/renderer/modules/peerconnection",

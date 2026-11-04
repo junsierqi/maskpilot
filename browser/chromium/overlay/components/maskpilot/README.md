@@ -17,3 +17,5 @@ The optional exact `fingerprint.network.webRtc=block` setting is forwarded to re
 The optional exact `fingerprint.webgpu.policy=disabled` setting is forwarded to renderers and exposed by `IsWebGpuDisabled()`. The native adapter request resolves null before Dawn allocation, preserving native API/Promise behavior and other graphics capabilities.
 
 Hardware configuration uses positive unsigned 32-bit concurrency and finite positive float32 memory values, including fractional gigabytes. Malformed optional native values retain native behavior instead of being clamped to one.
+
+`HasAudioNoise` and `PerturbAudioSample` expose the optional native stable generated-audio policy to OfflineAudioContext completion and analyser read copies. Off bypasses processing, silence and nonfinite samples are preserved, and no AudioBuffer JavaScript getter or live audio input buffer is replaced. Policy and seed are forwarded to renderers even when audio is the only configured capability.

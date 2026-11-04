@@ -73,6 +73,15 @@ void LoadWebGpu(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
   config->web_gpu_disabled = policy && *policy == "disabled";
 }
 
+void LoadAudio(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+  const auto* audio = fingerprint.FindDict("audio");
+  const auto* policy = audio ? audio->FindString("policy") : nullptr;
+  const auto seed = audio ? audio->FindInt("noiseSeed") : absl::nullopt;
+  if (policy && *policy == "stable" && seed && *seed >= 0) {
+    config->audio_noise_seed = static_cast<uint32_t>(*seed);
+  }
+}
+
 void LoadDisplay(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
   const base::Value::Dict* display = fingerprint.FindDict("display");
   if (!display) {
@@ -315,6 +324,7 @@ void LoadRendererConfigSwitch(const base::CommandLine* command_line,
   LoadDisplay(*fingerprint, config);
   LoadNetwork(*fingerprint, config);
   LoadWebGpu(*fingerprint, config);
+  LoadAudio(*fingerprint, config);
 }
 
 RuntimeConfig LoadRuntimeConfig() {
@@ -370,6 +380,7 @@ RuntimeConfig LoadRuntimeConfig() {
   LoadDisplay(*fingerprint, &config);
   LoadNetwork(*fingerprint, &config);
   LoadWebGpu(*fingerprint, &config);
+  LoadAudio(*fingerprint, &config);
   LoadCanvas(*fingerprint, &config);
   LoadFonts(*fingerprint, &config);
   LoadWebGl(*fingerprint, &config);
@@ -395,6 +406,27 @@ bool IsWebRtcBlocked() {
 
 bool IsWebGpuDisabled() {
   return GetRuntimeConfig().web_gpu_disabled;
+}
+
+bool HasAudioNoise() {
+  return GetRuntimeConfig().audio_noise_seed.has_value();
+}
+
+float PerturbAudioSample(float value, uint32_t sample_index) {
+  const auto seed = GetRuntimeConfig().audio_noise_seed;
+  if (!seed || value == 0 || !std::isfinite(value)) {
+    return value;
+  }
+  uint32_t hash = *seed ^ (sample_index + 0x9e3779b9u);
+  hash ^= hash >> 16;
+  hash *= 0x7feb352du;
+  hash ^= hash >> 15;
+  hash *= 0x846ca68bu;
+  hash ^= hash >> 16;
+  const float direction = (hash & 1) ? std::numeric_limits<float>::infinity()
+                                     : -std::numeric_limits<float>::infinity();
+  const float perturbed = std::nextafter(value, direction);
+  return std::isfinite(perturbed) ? perturbed : value;
 }
 
 absl::optional<std::string> GetUserAgentOverride() {
@@ -513,11 +545,17 @@ std::string GetRendererConfigSwitchValue() {
       config.locale_timezone.empty() && !config.hardware.present &&
       !config.client_hints.present && !config.display.present &&
       config.font_expected_families.empty() && !config.web_rtc_blocked &&
-      !config.web_gpu_disabled) {
+      !config.web_gpu_disabled && !config.audio_noise_seed) {
     return std::string();
   }
 
   base::Value::Dict fingerprint;
+  if (config.audio_noise_seed) {
+    base::Value::Dict audio;
+    audio.Set("policy", "stable");
+    audio.Set("noiseSeed", static_cast<int>(*config.audio_noise_seed));
+    fingerprint.Set("audio", std::move(audio));
+  }
   if (config.web_gpu_disabled) {
     base::Value::Dict webgpu;
     webgpu.Set("policy", "disabled");

@@ -512,6 +512,63 @@
         }
       ],
       "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-122-audio-policy-native",
+      "capability": "Native stable generated audio and analyser sample policy",
+      "fingerprintOwner": "Fingerprint Core",
+      "bridgeGroup": "Graphics Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter delivers the Bridge-derived audio policy and stable Fingerprint seed through native configuration; no JavaScript audio accessor replacement or realtime graph write is introduced.",
+      "diagnosticsEvidence": [
+        "positive OfflineAudioContext signal",
+        "stable repeated generated-buffer reads",
+        "native mutable buffer and copy semantics",
+        "float and byte analyser coherence",
+        "independent resources and persisted relaunch"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0016-maskpilot-native-audio-policy.patch"
+      ],
+      "reopenCondition": "Reopen when native rendered-buffer completion, analyser sample processing, float/byte conversion or audio policy propagation changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "local-unit",
+          "command": "gn check configured-build //third_party/blink/renderer/modules/webaudio:webaudio",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run actual native Profile generated audio and analyser policy observations",
+          "required": true,
+          "status": "passed"
+        }
+      ],
+      "unverifiedFacts": []
     }
   ]
 }
