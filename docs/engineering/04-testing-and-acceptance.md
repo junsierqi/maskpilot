@@ -203,6 +203,8 @@ Validate:
 
 ### Proxy Core
 
+Network evidence must identify the destination, expected success or failure, actual navigation response, and browser error state. A deliberately unavailable proxy proves only the negative path. A local echo page proves local browser traffic only. Neither establishes normal public-network access. When normal public-network access is claimed and an approved reachable proxy or direct route is available, validate that route through the product browser and keep its positive evidence separate from intentional failure cases. A seeded product Profile must not depend on an intentionally unavailable test proxy. Shell or proxy-check connectivity is supporting evidence and does not replace browser navigation.
+
 Validate:
 
 - Proxy schema.
@@ -295,6 +297,8 @@ Planned configuration is not proof by itself. It may keep a report pending when 
 
 ### Desktop UI
 
+Desktop validation automation must bound connection and command waits, release pending work when a connection closes, and report the current workflow step on failure. A stalled run with no final result is not acceptance evidence.
+
 Validate:
 
 - Rendering.
@@ -336,6 +340,8 @@ When Desktop UI work restores, matches, or uses a reference UI, acceptance must 
 If an interactive Desktop UI control triggers real product behavior, acceptance must also validate the real product path when locally available. For Profile Start and Stop, this means exercising Desktop UI or Local API against Profile Core and Runtime Adapter instead of relying only on mocked renderer requests.
 
 If the task affects the running desktop product, acceptance must exercise the formal Desktop UI entry point, such as `desktop:electron` or the packaged desktop entry point. A hidden temporary Electron harness may support debugging, but it cannot replace the formal entry point for visible workflow acceptance.
+
+Formal pointer and keyboard acceptance requires a visible rendering Desktop window. The real-actions smoke checks animation-frame availability before input, rejects covered pointer targets, and has a ten-minute default deadline configurable through `MASKPILOT_DESKTOP_REAL_ACTIONS_TIMEOUT_MS`. Missing interactive rendering or an unavailable native window-control host must remain a concrete unverified dependency; DOM activation and background process liveness do not replace user interaction.
 
 For browser lifecycle workflows, user-window close must be validated with the closest real user action available. Forced process termination is not equivalent to a user closing the browser window and cannot be used as the acceptance proof for runtime status reconciliation.
 

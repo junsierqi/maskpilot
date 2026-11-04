@@ -6,7 +6,7 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "npm run typecheck && node --test",
-    "test:product-runtime": "node --test tests/local-api-chromium-product.mjs",
+    "test:product-runtime": "node --test tests/local-api-chromium-product.mjs tests/local-api-live-cookies.mjs tests/local-api-network-product.mjs",
     "local-api:start": "npm run typecheck && node --import tsx scripts/local-api/start-local-api.ts",
     "desktop:install-electron": "node node_modules/electron/install.js",
     "desktop:verify-electron": "node scripts/desktop/verify-electron.mjs",

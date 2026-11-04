@@ -56,9 +56,9 @@ window.MaskPilotDesktopModel = {
     { id: "proxy.delete", labelKey: "ui.actions.proxy.delete", icon: "trash", endpoint: "/v1/proxies/{proxyId}", method: "DELETE", status: "active", requiresSelection: true },
     { id: "proxy.check", labelKey: "ui.actions.proxy.check", icon: "shield", endpoint: "/v1/proxies/{proxyId}/check", method: "POST", status: "active", requiresSelection: true },
     { id: "proxy.batchCheck", labelKey: "ui.actions.proxy.batchCheck", icon: "shield", endpoint: "/v1/proxies/{proxyId}/check", method: "POST", status: "active", requiresSelection: true, batch: true },
-    { id: "browserStorage.importCookies", labelKey: "ui.actions.browserStorage.importCookies", icon: "upload", endpoint: "/v1/browser-storage/{browserStorageId}/import-cookies", method: "POST", status: "planned", requiresSelection: true },
-    { id: "browserStorage.exportCookies", labelKey: "ui.actions.browserStorage.exportCookies", icon: "download", endpoint: "/v1/browser-storage/{browserStorageId}/export-cookies", method: "POST", status: "planned", requiresSelection: true },
-    { id: "browserStorage.clear", labelKey: "ui.actions.browserStorage.clear", icon: "trash", endpoint: "/v1/browser-storage/{browserStorageId}/clear", method: "POST", status: "planned", requiresSelection: true },
+    { id: "browserStorage.importCookies", labelKey: "ui.actions.browserStorage.importCookies", icon: "upload", endpoint: "/v1/browser-storage/{browserStorageId}/import-cookies", method: "POST", status: "active", requiresSelection: true },
+    { id: "browserStorage.exportCookies", labelKey: "ui.actions.browserStorage.exportCookies", icon: "download", endpoint: "/v1/browser-storage/{browserStorageId}/export-cookies", method: "POST", status: "active", requiresSelection: true },
+    { id: "browserStorage.clear", labelKey: "ui.actions.browserStorage.clear", icon: "trash", endpoint: "/v1/browser-storage/{browserStorageId}/clear", method: "POST", status: "active", requiresSelection: true },
     { id: "settings.update", labelKey: "ui.actions.settings.update", icon: "save", endpoint: "/v1/runtime-settings/{runtimeSettingsId}", method: "PATCH", status: "active", requiresSelection: true },
     { id: "diagnostics.export", labelKey: "ui.actions.diagnostics.export", icon: "download", endpoint: "", method: "GET", status: "active", behavior: "ui-only", requiresSelection: false },
     { id: "diagnostics.compare", labelKey: "ui.actions.diagnostics.compare", icon: "compare", endpoint: "", method: "GET", status: "active", behavior: "ui-only", requiresSelection: true }

@@ -1,11 +1,17 @@
+import { randomUUID } from "node:crypto";
 import { createExecutionPlan } from "../browser-bridge/index.js";
+import { AutomationRouteUnavailableError } from "./index.js";
 import { createDefaultCarrierExecutorRegistry, type CarrierExecutionResult } from "../browser-carriers/index.js";
 import {
   createBrowserStorageReference,
   createBrowserStorageService,
+  parseLiveCookies,
+  parseCookieClearAreas,
+  type BrowserStorageActionResult,
   type BrowserStorageRepository,
   type BrowserStorageReference,
   type BrowserStorageService,
+  type BrowserCookie,
   type CookieSnapshot
 } from "../browser-storage/index.js";
 import {
@@ -31,6 +37,7 @@ import {
 } from "../persistence/index.js";
 import {
   createProfileApplicationService,
+  createProfile,
   type Profile,
   type ProfileApplicationService,
   type ProfileLaunchIntent,
@@ -85,6 +92,9 @@ export interface MaskPilotApplication {
   readonly seedProfileResources: (input: SeedProfileResourcesInput) => Promise<SeedProfileResourcesResult>;
   readonly runDiagnosticsForProfile: (profileId: string) => Promise<DiagnosticApiProjection>;
   readonly diagnosticsForProfile: (profileId: string) => Promise<readonly DiagnosticApiProjection[]>;
+  readonly importCookiesForStorage: (browserStorageId: string, cookies: unknown) => Promise<BrowserStorageActionResult>;
+  readonly exportCookiesForStorage: (browserStorageId: string) => Promise<CookieSnapshot>;
+  readonly clearCookiesForStorage: (browserStorageId: string, areas: unknown) => Promise<BrowserStorageActionResult>;
   readonly operations: {
     readonly profile: readonly ProfileOperationRecord[];
     readonly proxy: readonly ProxyOperationRecord[];
@@ -98,6 +108,7 @@ export interface SeedProfileResourcesInput {
   readonly browserStorageId: string;
   readonly proxyId: string;
   readonly runtimeSettingsId: string;
+  readonly defaultProxyType?: "direct" | "http";
   readonly now?: Date;
 }
 
@@ -124,7 +135,19 @@ export function createMaskPilotApplication(input: {
   const fingerprintsRepository = createPersistentFingerprintRepository(persistenceRepositories.fingerprints);
   const runtimeSettingsRepository = createPersistentRuntimeSettingsRepository(persistenceRepositories.runtimeSettings);
   const browserStorage = createBrowserStorageService({
-    repository: createPersistentBrowserStorageRepository(persistenceRepositories.browserStorage)
+    repository: createPersistentBrowserStorageRepository(persistenceRepositories.browserStorage),
+    runtime: {
+      async importCookies(profileId, cookies) {
+        await runCookieOperation(profileId, "import", cookies);
+      },
+      async exportCookies(profileId) {
+        return (await runCookieOperation(profileId, "export")).cookies;
+      },
+      async clear(plan) {
+        await runCookieOperation(plan.profileId, "clear");
+        return { planId: plan.id, profileId: plan.profileId, operation: plan.operation, areas: plan.areas, status: "completed" };
+      }
+    }
   });
   const proxyRepository = createPersistentProxyRepository(persistenceRepositories.proxies);
   const proxies = createProxyManagementService({
@@ -168,6 +191,32 @@ export function createMaskPilotApplication(input: {
   });
   const profileOperations: ProfileOperationRecord[] = [];
   const proxyOperations: ProxyOperationRecord[] = [];
+  async function activeSessionId(profileId: string): Promise<string> {
+    const profile = await profiles.read(profileId);
+    if (!profile) throw new Error("Profile was not found.");
+    const sessions = await runtime.listByProfile(profileId);
+    for (const session of [...sessions].reverse()) {
+      if (session.status !== "running") continue;
+      const live = await runtime.status(session.id);
+      if (live?.status === "running") return live.id;
+    }
+    throw new AutomationRouteUnavailableError("Live operations require a running MaskPilot Profile.");
+  }
+  async function runCookieOperation(profileId: string, operation: "import" | "export" | "clear", cookies?: readonly BrowserCookie[]) {
+    const sessionId = await activeSessionId(profileId);
+    try {
+      return await runtime.cookies({ sessionId, profileId, operation, cookies });
+    } catch {
+      throw new AutomationRouteUnavailableError("Live Cookie operation could not complete in the running Profile.");
+    }
+  }
+  async function requireBoundStorage(browserStorageId: string): Promise<BrowserStorageReference> {
+    const reference = await browserStorage.readReference(browserStorageId);
+    if (!reference) throw new Error("Browser Storage was not found.");
+    const profile = await profiles.read(reference.profileId);
+    if (!profile || profile.references.browserStorageId !== reference.id) throw new Error("Browser Storage is not bound to the owning Profile.");
+    return reference;
+  }
   const profileRuntimePort: ProfileRuntimePort = {
     async launch(intent) {
       const { runtimeSettings, runtimeSettingsBridgeInput, plan } = await createPlanForProfile(intent.profileId, intent.requestedAt);
@@ -238,25 +287,35 @@ export function createMaskPilotApplication(input: {
   });
   async function seedProfileResources(seed: SeedProfileResourcesInput): Promise<SeedProfileResourcesResult> {
     const createdAt = seed.now ?? now();
-    const fingerprint = createFingerprint({
+    createProfile({ id: seed.profileId, name: seed.profileName, status: "ready", now: createdAt, references: {
+      fingerprintId: seed.fingerprintId, browserStorageId: seed.browserStorageId, proxyId: seed.proxyId, runtimeSettingsId: seed.runtimeSettingsId
+    } });
+    const [existingProfile, existingStorage, existingSettings, existingFingerprint, existingProxy] = await Promise.all([
+      profiles.read(seed.profileId), browserStorage.readReference(seed.browserStorageId), runtimeSettingsRepository.read(seed.runtimeSettingsId),
+      fingerprintsRepository.read(seed.fingerprintId), proxyRepository.read(seed.proxyId)
+    ]);
+    if (existingProfile) throw new Error("Profile already exists.");
+    if (existingStorage && existingStorage.profileId !== seed.profileId) throw new Error("Browser Storage belongs to a different Profile.");
+    if (existingSettings?.profileId && existingSettings.profileId !== seed.profileId) throw new Error("Runtime Settings belongs to a different Profile.");
+    const fingerprint = existingFingerprint ?? createFingerprint({
       id: seed.fingerprintId,
       name: `${seed.profileName} fingerprint`,
       status: "ready",
       now: createdAt
     });
-    await fingerprintsRepository.create(fingerprint);
-    const browserStorageReference = createBrowserStorageReference({
+    if (!existingFingerprint) await fingerprintsRepository.create(fingerprint);
+    const browserStorageReference = existingStorage ?? createBrowserStorageReference({
       id: seed.browserStorageId,
       profileId: seed.profileId,
       now: createdAt
     });
-    await browserStorage.saveReference(browserStorageReference);
-    await proxies.create({
+    if (!existingStorage) await browserStorage.saveReference(browserStorageReference);
+    if (!existingProxy) await proxies.create({
       id: seed.proxyId,
       name: `${seed.profileName} proxy`,
-      type: "http",
-      host: "127.0.0.1",
-      port: 18080,
+      type: seed.defaultProxyType ?? "direct",
+      host: seed.defaultProxyType === "http" ? "127.0.0.1" : "",
+      port: seed.defaultProxyType === "http" ? 18080 : 0,
       now: createdAt
     });
     await proxies.bindProfile({
@@ -264,7 +323,7 @@ export function createMaskPilotApplication(input: {
       proxyId: seed.proxyId,
       now: createdAt
     });
-    const runtimeSettings = createRuntimeSettings({
+    const runtimeSettings = existingSettings ?? createRuntimeSettings({
       id: seed.runtimeSettingsId,
       profileId: seed.profileId,
       paths: {
@@ -277,15 +336,7 @@ export function createMaskPilotApplication(input: {
       },
       now: createdAt
     });
-    await runtimeSettingsRepository.save(runtimeSettings);
-    await persistenceRepositories.proxies.put({
-      dataset: "proxies",
-      id: seed.proxyId,
-      version: 1,
-      data: { profileId: seed.profileId },
-      createdAt,
-      updatedAt: createdAt
-    });
+    if (!existingSettings) await runtimeSettingsRepository.save(runtimeSettings);
     const profile = await profiles.create({
       id: seed.profileId,
       name: seed.profileName,
@@ -310,6 +361,12 @@ export function createMaskPilotApplication(input: {
   return {
     profiles,
     browserStorage,
+    importCookiesForStorage: async (browserStorageId, cookies) => browserStorage.importCookies({ reference: await requireBoundStorage(browserStorageId), cookies: parseLiveCookies(cookies) }),
+    exportCookiesForStorage: async (browserStorageId) => {
+      const reference = await requireBoundStorage(browserStorageId);
+      return browserStorage.exportCookies({ reference, snapshotId: `${reference.profileId}-export-${randomUUID()}`, snapshotName: "Exported browser cookies" });
+    },
+    clearCookiesForStorage: async (browserStorageId, areas) => browserStorage.clear({ reference: await requireBoundStorage(browserStorageId), areas: parseCookieClearAreas(areas) }),
     proxies,
     fingerprints: {
       list: () => listFingerprints(fingerprintsRepository),
@@ -378,7 +435,7 @@ export function createMaskPilotApplication(input: {
 function createPersistentProfileRepository(repository: PersistenceRepository<Record<string, unknown>>): ProfileRepository & { readonly list: () => Promise<readonly Profile[]> } {
   return {
     async create(profile) {
-      await repository.put(persistenceRecord("profiles", profile.id, serializeProfile(profile), profile.createdAt, profile.updatedAt));
+      await repository.put(persistenceRecord("profiles", profile.id, serializeProfile(profile), profile.createdAt, profile.updatedAt), { ifAbsent: true });
     },
     async read(id) {
       const record = await repository.get(id);
@@ -400,7 +457,7 @@ function createPersistentProfileRepository(repository: PersistenceRepository<Rec
 function createPersistentFingerprintRepository(repository: PersistenceRepository<Record<string, unknown>>): FingerprintRepository & { readonly list: () => Promise<readonly Fingerprint[]> } {
   return {
     async create(fingerprint) {
-      await repository.put(persistenceRecord("fingerprints", fingerprint.id, serializeFingerprint(fingerprint), fingerprint.createdAt, fingerprint.updatedAt));
+      await repository.put(persistenceRecord("fingerprints", fingerprint.id, serializeFingerprint(fingerprint), fingerprint.createdAt, fingerprint.updatedAt), { ifAbsent: true });
     },
     async read(id) {
       const record = await repository.get(id);
@@ -422,10 +479,12 @@ function createPersistentFingerprintRepository(repository: PersistenceRepository
 function createPersistentBrowserStorageRepository(repository: PersistenceRepository<Record<string, unknown>>): BrowserStorageRepository {
   return {
     async saveReference(reference) {
+      const existing = await repository.get(browserStorageReferenceKey(reference.id));
+      if (existing && existing.data.profileId !== reference.profileId) throw new Error("Browser Storage belongs to a different Profile.");
       await repository.put(persistenceRecord("browserStorage", browserStorageReferenceKey(reference.id), {
         kind: "reference",
         ...serializeBrowserStorageReference(reference)
-      }, reference.createdAt, reference.updatedAt));
+      }, reference.createdAt, reference.updatedAt), { ifAbsent: !existing });
     },
     async readReference(id) {
       const record = await repository.get(browserStorageReferenceKey(id));
@@ -520,10 +579,12 @@ function createPersistentProxyRepository(repository: PersistenceRepository<Recor
 function createPersistentRuntimeSettingsRepository(repository: PersistenceRepository<Record<string, unknown>>): RuntimeSettingsRepository {
   return {
     async save(settings) {
+      const existing = await repository.get(runtimeSettingsKey(settings.id));
+      if (existing && existing.data.profileId !== settings.profileId) throw new Error("Runtime Settings belongs to a different Profile.");
       await repository.put(persistenceRecord("runtimeSettings", runtimeSettingsKey(settings.id), {
         kind: "settings",
         ...serializeRuntimeSettings(settings)
-      }, settings.createdAt, settings.updatedAt));
+      }, settings.createdAt, settings.updatedAt), { ifAbsent: !existing });
     },
     async read(id) {
       const record = await repository.get(runtimeSettingsKey(id));

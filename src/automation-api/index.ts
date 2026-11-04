@@ -1608,7 +1608,7 @@ function requirePort<T>(port: T | undefined, owner: AutomationModuleRoute): T {
   return port;
 }
 
-class AutomationRouteUnavailableError extends Error {
+export class AutomationRouteUnavailableError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "AutomationRouteUnavailableError";

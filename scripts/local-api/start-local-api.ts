@@ -139,15 +139,9 @@ const service = createLocalAutomationService({
       await app.browserStorage.deleteSnapshot(snapshotId);
       return { browserStorageId, snapshotId, status: "deleted" };
     },
-    importCookies: async () => {
-      throw new Error("Browser Storage live cookie import requires a configured runtime port.");
-    },
-    exportCookies: async () => {
-      throw new Error("Browser Storage live cookie export requires a configured runtime port.");
-    },
-    clear: async () => {
-      throw new Error("Browser Storage live clear requires a configured runtime port.");
-    }
+    importCookies: (browserStorageId, input) => app.importCookiesForStorage(browserStorageId, bodyRecord(input).cookies),
+    exportCookies: (browserStorageId) => app.exportCookiesForStorage(browserStorageId),
+    clear: (browserStorageId, input) => app.clearCookiesForStorage(browserStorageId, bodyRecord(input).areas)
   },
   runtimeSettingsPort: {
     list: async () => (await app.runtimeSettings.list()).map(toRuntimeSettingsProjection),
@@ -276,8 +270,8 @@ function normalizeProxyInput(input: unknown, fallbackId: string) {
     id: record.id === undefined ? fallbackId : String(record.id),
     name: record.name === undefined ? undefined : String(record.name),
     type: normalizeProxyType(record.type),
-    host: record.host === undefined ? "127.0.0.1" : String(record.host),
-    port: normalizeProxyPort(record.port)
+    host: record.type === "direct" ? "" : record.host === undefined ? "127.0.0.1" : String(record.host),
+    port: record.type === "direct" ? 0 : normalizeProxyPort(record.port)
   };
 }
 
@@ -288,14 +282,14 @@ function normalizeProxyUpdate(input: unknown) {
   return {
     name: record.name === undefined ? undefined : String(record.name),
     type: record.type === undefined ? undefined : normalizeProxyType(record.type),
-    host: record.host === undefined ? undefined : String(record.host),
-    port: record.port === undefined ? undefined : normalizeProxyPort(record.port)
+    host: record.type === "direct" ? "" : record.host === undefined ? undefined : String(record.host),
+    port: record.type === "direct" ? 0 : record.port === undefined ? undefined : normalizeProxyPort(record.port)
   };
 }
 
-function normalizeProxyType(value: unknown): "http" | "https" | "socks5" {
+function normalizeProxyType(value: unknown): "direct" | "http" | "https" | "socks5" {
   const type = String(value ?? "http");
-  if (type === "http" || type === "https" || type === "socks5") return type;
+  if (type === "direct" || type === "http" || type === "https" || type === "socks5") return type;
   return "http";
 }
 

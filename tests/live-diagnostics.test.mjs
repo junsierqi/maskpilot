@@ -95,7 +95,7 @@ test("runtime snapshot rejects foreign endpoints, malformed responses and unavai
     const port = server.address().port;
     const session = { id: "session", profileId: "profile", planId: "plan", status: "running", cdpPort: port, cdpEndpoint: "http://127.0.0.1:" + port };
     try {
-      for (const [value, reason] of [["foreign", /owned loopback/], ["no-page", /No readable/], ["oversized", /exceeds/], ["invalid-list", /inventory is invalid/], ["invalid-response", /invalid observation/], ["timeout", /timed out/]]) {
+      for (const [value, reason] of [["foreign", /owned loopback/], ["no-page", /No readable/], ["oversized", /exceeds/], ["invalid-list", /inventory is invalid/], ["invalid-response", /invalid protocol response/], ["timeout", /timed out/]]) {
         mode = value;
         await assert.rejects(collectChromiumBrowserSnapshot(session), reason);
       }

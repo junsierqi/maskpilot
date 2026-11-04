@@ -225,7 +225,7 @@ test("desktop ui enables only actions with bounded product paths", () => {
   const settingsUpdate = model.actions.find((entry) => entry.id === "settings.update");
   const storageActions = ["browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"].map((actionId) => model.actions.find((entry) => entry.id === actionId));
   for (const action of storageActions) {
-    assert.equal(action?.status, "planned", `${action?.id} must stay planned until a running Browser Storage runtime path is wired`);
+    assert.equal(action?.status, "active", `${action?.id} must use the running Profile storage path`);
   }
   assert.equal(settingsUpdate?.status, "active", "settings.update must be active because runtime settings write support exists");
   assert.equal(settingsUpdate?.endpoint, "/v1/runtime-settings/{runtimeSettingsId}", "settings.update must target a concrete Runtime Settings record");

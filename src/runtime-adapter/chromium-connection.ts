@@ -1,0 +1,137 @@
+import type { RuntimeSession } from "./index.js";
+
+export interface ChromiumPage {
+  readonly id: string;
+  readonly type: string;
+  readonly url: string;
+  readonly title?: string;
+  readonly webSocketDebuggerUrl?: string;
+}
+
+export interface ChromiumConnection {
+  readonly send: <T = Record<string, unknown>>(method: string, params?: Record<string, unknown>) => Promise<T>;
+  readonly evaluate: <T = unknown>(expression: string) => Promise<T>;
+}
+
+function runtimeOrigin(session: RuntimeSession): URL {
+  if (session.status !== "running" || !session.cdpPort || !session.cdpEndpoint) {
+    throw new Error("A running product browser session with a debugging listener is required.");
+  }
+  const origin = new URL(session.cdpEndpoint);
+  if (origin.protocol !== "http:" || origin.hostname !== "127.0.0.1" || origin.port !== String(session.cdpPort) || origin.username || origin.password) {
+    throw new Error("The runtime endpoint does not match the owned loopback listener.");
+  }
+  return origin;
+}
+
+async function readInventory(session: RuntimeSession, path: string): Promise<unknown> {
+  const origin = runtimeOrigin(session);
+  const response = await fetch(`${origin.origin}${path}`, { signal: AbortSignal.timeout(2000), redirect: "error" });
+  if (!response.ok || !response.body) throw new Error("The product browser page inventory is unavailable.");
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      size += chunk.value.byteLength;
+      if (size > 65536) throw new Error("The product browser page inventory exceeds the observation limit.");
+      chunks.push(chunk.value);
+    }
+  } finally {
+    await reader.cancel();
+  }
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  } catch {
+    throw new Error("The product browser page inventory is invalid.");
+  }
+}
+
+export async function listChromiumPages(session: RuntimeSession): Promise<readonly ChromiumPage[]> {
+  const targets = await readInventory(session, "/json/list");
+  if (!Array.isArray(targets)) throw new Error("The product browser page inventory is invalid.");
+  return targets.filter((target) => target?.type === "page" && typeof target.url === "string");
+}
+
+export async function withChromiumConnection<T>(
+  session: RuntimeSession,
+  target: "browser" | "page" | ChromiumPage,
+  run: (connection: ChromiumConnection) => Promise<T>,
+  maxResponseBytes = 65536
+): Promise<T> {
+  const origin = runtimeOrigin(session);
+  let endpointValue: unknown;
+  if (target === "browser") {
+    const version = await readInventory(session, "/json/version");
+    endpointValue = (version as { webSocketDebuggerUrl?: unknown })?.webSocketDebuggerUrl;
+  } else {
+    const page = target === "page"
+      ? (await listChromiumPages(session)).find((item) => /^(?:https?:|about:blank)/u.test(item.url)) : target;
+    if (!page) throw new Error("No readable product browser page is available.");
+    endpointValue = page.webSocketDebuggerUrl;
+  }
+  if (typeof endpointValue !== "string") throw new Error("The product browser debugging endpoint is unavailable.");
+  const endpoint = new URL(endpointValue);
+  if (endpoint.protocol !== "ws:" || endpoint.hostname !== origin.hostname || endpoint.port !== origin.port || endpoint.username || endpoint.password ||
+      !endpoint.pathname.startsWith(target === "browser" ? "/devtools/browser/" : "/devtools/page/")) {
+    throw new Error("The debugging endpoint does not match the owned loopback listener.");
+  }
+  const socket = new WebSocket(endpoint);
+  let nextId = 0;
+  const pending = new Map<number, { complete: (value: unknown) => void; reject: (error: Error) => void; timeout: ReturnType<typeof setTimeout> }>();
+  const rejectPending = (message: string) => {
+    for (const request of pending.values()) {
+      clearTimeout(request.timeout);
+      request.reject(new Error(message));
+    }
+    pending.clear();
+  };
+  socket.addEventListener("message", (event) => {
+    try {
+      const text = String(event.data);
+      if (Buffer.byteLength(text, "utf8") > maxResponseBytes) throw new Error();
+      const message = JSON.parse(text);
+      const request = pending.get(message.id);
+      if (!request) return;
+      clearTimeout(request.timeout);
+      pending.delete(message.id);
+      if (message.error) request.reject(new Error("Product browser rejected the runtime command."));
+      else request.complete(message.result);
+    } catch {
+      rejectPending("Product browser returned an invalid protocol response.");
+      socket.close();
+    }
+  });
+  socket.addEventListener("close", () => rejectPending("Product browser closed the runtime connection."));
+  socket.addEventListener("error", () => rejectPending("Product browser runtime connection failed."));
+  try {
+    await new Promise<void>((complete, reject) => {
+      const timeout = setTimeout(() => reject(new Error("Product browser connection timed out.")), 4000);
+      socket.addEventListener("open", () => { clearTimeout(timeout); complete(); }, { once: true });
+      socket.addEventListener("error", () => { clearTimeout(timeout); reject(new Error("Product browser runtime connection failed.")); }, { once: true });
+      socket.addEventListener("close", () => { clearTimeout(timeout); reject(new Error("Product browser closed the runtime connection.")); }, { once: true });
+    });
+    const send: ChromiumConnection["send"] = (method, params = {}) => new Promise((complete, reject) => {
+      const id = ++nextId;
+      const timeout = setTimeout(() => { pending.delete(id); reject(new Error("Product browser runtime command timed out.")); }, 4000);
+      pending.set(id, { complete: complete as (value: unknown) => void, reject, timeout });
+      try { socket.send(JSON.stringify({ id, method, params })); }
+      catch { rejectPending("Product browser runtime connection is unavailable."); }
+    });
+    return await run({
+      send,
+      async evaluate<TValue>(expression: string) {
+        const result = await send<{ result?: { value?: TValue }; exceptionDetails?: unknown }>("Runtime.evaluate", {
+          expression, awaitPromise: true, returnByValue: true, timeout: 2000
+        });
+        if (result.exceptionDetails || !result.result) throw new Error("Product browser evaluation failed.");
+        return result.result.value as TValue;
+      }
+    });
+  } finally {
+    rejectPending("Product browser runtime connection was released.");
+    socket.close();
+  }
+}

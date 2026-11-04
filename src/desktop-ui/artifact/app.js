@@ -131,6 +131,8 @@
     cookieSnapshotsByProfile: {},
     cookieDirty: false,
     cookieBufferDirty: false,
+    cookieBufferText: "",
+    cookieRuntimePending: false,
     cookieSearch: "",
     diagnosticsFilter: "",
     diagnosticsCompareRows: [],
@@ -726,7 +728,7 @@
         snapshots: apiSnapshots.length ? apiSnapshots : [{
           id: snapshotId,
           name: activeStorage?.name || profile?.browserStorageName || "Profile Cookies",
-          cookies: cloneCookieRows(state.cookieRows.length ? state.cookieRows : defaultCookieRows())
+          cookies: activeStorage ? [] : defaultCookieRows()
         }]
       };
     }
@@ -746,9 +748,7 @@
   function activeCookieStore() {
     const profiles = getViewState("profiles").rows;
     const selectedProfile = profiles.find((row) => row.id === state.activeCookieProfileId) ?? profiles[0];
-    const storageRows = getViewState("browserStorage").rows;
-    const activeStorage = storageRows.find((row) => row.id === selectedProfile?.browserStorageId) ?? storageRows[0];
-    return ensureCookieStore(selectedProfile, activeStorage);
+    return ensureCookieStore(selectedProfile, activeCookieStorage());
   }
 
   function activeCookieSnapshot(store = activeCookieStore()) {
@@ -826,22 +826,22 @@
     const profiles = getViewState("profiles").rows;
     const selectedProfile = profiles.find((row) => row.id === state.activeCookieProfileId) ?? profiles[0];
     const storageRows = getViewState("browserStorage").rows;
-    return storageRows.find((row) => row.id === selectedProfile?.browserStorageId) ?? storageRows[0];
+    return storageRows.find((row) => row.id === selectedProfile?.browserStorageId && (!row.profileId || row.profileId === selectedProfile?.id));
   }
 
   function cookieToApi(cookie) {
     const flags = String(cookie.flags || "").toLowerCase();
-    const domainOrUrl = String(cookie.domain || "");
+    const domainOrUrl = String(cookie.url || cookie.domain || "");
     return {
       name: cookie.name,
       value: cookie.value,
       domain: domainOrUrl.startsWith("http") ? undefined : domainOrUrl,
       url: domainOrUrl.startsWith("http") ? domainOrUrl : undefined,
       path: cookie.path || "/",
-      expires: cookie.expires && cookie.expires !== "session" ? Number(cookie.expires) : undefined,
-      httpOnly: flags.includes("httponly"),
-      secure: flags.includes("secure"),
-      sameSite: flags.includes("samesite=none") ? "None" : flags.includes("samesite=strict") ? "Strict" : flags.includes("samesite=lax") ? "Lax" : undefined
+      expires: cookie.expires !== "" && cookie.expires !== "session" ? cookie.expires : undefined,
+      httpOnly: cookie.httpOnly ?? flags.includes("httponly"),
+      secure: cookie.secure ?? flags.includes("secure"),
+      sameSite: cookie.sameSite ?? (flags.includes("samesite=none") ? "None" : flags.includes("samesite=strict") ? "Strict" : flags.includes("samesite=lax") ? "Lax" : undefined)
     };
   }
 
@@ -855,15 +855,15 @@
   function renderStorageView(view, rows) {
     const profiles = getViewState("profiles").rows;
     const selectedProfile = profiles.find((row) => row.id === state.activeCookieProfileId) ?? profiles.find((row) => row.id === state.selectedId) ?? profiles[0];
-    const activeStorage = rows.find((row) => row.id === selectedProfile?.browserStorageId) ?? rows[0];
     state.activeCookieProfileId = selectedProfile?.id || state.activeCookieProfileId;
+    const activeStorage = activeCookieStorage();
     const cookieStore = ensureCookieStore(selectedProfile, activeStorage);
     const activeSnapshot = activeCookieSnapshot(cookieStore);
     if (!state.cookieDirty) {
       state.cookieRows = cloneCookieRows(activeSnapshot.cookies);
     }
     const visibleCookieRows = filterCookieRows(state.cookieRows);
-    const storageUnavailable = escapeHtml(t("ui.actions.browserStorage.runtimeUnavailable"));
+    const storageUnavailable = escapeHtml(t(activeStorage ? "ui.actions.browserStorage.runtimeUnavailable" : "ui.cookie.bindingUnavailable"));
     return `
       <section class="panel">
         <div class="cookie-manager-header">
@@ -887,7 +887,7 @@
               <h4>${escapeHtml(t("ui.cookie.contextTitle"))}</h4>
               <p>${escapeHtml(t("ui.cookie.contextHelp"))}</p>
             </div>
-            <label>${escapeHtml(t("ui.cookie.profile"))}<select id="cookie-profile-select" data-cookie-profile-select>
+            <label>${escapeHtml(t("ui.cookie.profile"))}<select id="cookie-profile-select" data-cookie-profile-select ${state.cookieRuntimePending ? "disabled" : ""}>
               ${profiles.map((profile) => `<option value="${escapeHtml(profile.id)}" ${profile.id === selectedProfile?.id ? "selected" : ""}>${escapeHtml(profile.name)}</option>`).join("")}
             </select></label>
             <div id="cookie-profile-summary" class="cookie-summary">
@@ -943,9 +943,9 @@
             <div class="table-footer">
               <button id="revert-cookie-edits" class="button secondary" type="button" data-cookie-action="revert">${escapeHtml(t("ui.cookie.revert"))}</button>
             </div>
-            <details class="cookie-json">
+            <details class="cookie-json" ${state.cookieBufferDirty ? "open" : ""}>
               <summary class="cell-title">${escapeHtml(t("ui.cookie.rawBuffer"))}</summary>
-              <textarea id="cookie-buffer" rows="10" spellcheck="false" data-cookie-buffer>${escapeHtml(JSON.stringify(state.cookieRows, null, 2))}</textarea>
+              <textarea id="cookie-buffer" rows="10" spellcheck="false" data-cookie-buffer>${escapeHtml(state.cookieBufferDirty ? state.cookieBufferText : JSON.stringify(state.cookieRows, null, 2))}</textarea>
             </details>
           </section>
           <details class="cookie-runtime cookie-group" data-cookie-runtime>
@@ -985,8 +985,9 @@
         <input name="value" value="${escapeHtml(cookie.value || "")}" placeholder="value">
         <input name="domain" value="${escapeHtml(cookie.domain || "")}" placeholder="domain or URL">
         <input name="path" value="${escapeHtml(cookie.path || "/")}" placeholder="/">
-        <input name="expires" value="${escapeHtml(cookie.expires || "")}" placeholder="session">
+        <input name="expires" value="${escapeHtml(cookie.expires ?? "")}" placeholder="session">
         <select name="flags">
+          ${cookie.flags && !["HttpOnly", "Secure", "Secure; SameSite=None"].includes(cookie.flags) ? `<option value="${escapeHtml(cookie.flags)}" selected>${escapeHtml(cookie.flags)}</option>` : ""}
           <option value="" ${!cookie.flags ? "selected" : ""}>Default</option>
           <option value="HttpOnly" ${cookie.flags === "HttpOnly" ? "selected" : ""}>HttpOnly</option>
           <option value="Secure" ${cookie.flags === "Secure" ? "selected" : ""}>Secure</option>
@@ -1000,7 +1001,7 @@
   function renderStorageRuntimeButton(actionId, activeStorage, className) {
     const action = model.actions.find((entry) => entry.id === actionId);
     if (!action) return "";
-    const disabled = isActionDisabled(action);
+    const disabled = action.status !== "active" || !activeStorage?.id || state.cookieRuntimePending;
     return `
       <button class="${className}" type="button" data-action="${action.id}" data-action-status="${escapeHtml(action.status)}" data-storage-id="${escapeHtml(activeStorage?.id || "")}" ${disabled ? "disabled" : ""} title="${escapeHtml(t("ui.actions.browserStorage.runtimeUnavailable"))}" aria-describedby="storage-runtime-note">
         <span class="button-icon">${icon(action.icon)}</span>
@@ -1626,8 +1627,8 @@
       return [
         input("name", "ui.editor.field.name", fields.name),
         input("type", "ui.editor.field.proxyType", fields.type || "http"),
-        input("host", "ui.editor.field.proxyHost", fields.host || "127.0.0.1"),
-        input("port", "ui.editor.field.proxyPort", fields.port || "18080", "number")
+        input("host", "ui.editor.field.proxyHost", fields.host ?? "127.0.0.1"),
+        input("port", "ui.editor.field.proxyPort", fields.port ?? "18080", "number")
       ].join("");
     }
 
@@ -1925,7 +1926,8 @@
       render();
     });
 
-    document.querySelector("[data-cookie-buffer]")?.addEventListener("input", () => {
+    document.querySelector("[data-cookie-buffer]")?.addEventListener("input", (event) => {
+      state.cookieBufferText = event.target.value;
       state.cookieBufferDirty = true;
       state.cookieDirty = true;
     });
@@ -2228,6 +2230,10 @@
   }
 
   async function runAction(actionId, options = {}) {
+    if (actionId.startsWith("browserStorage.") && options.storageId) {
+      await runStorageRuntimeAction(actionId, options.storageId);
+      return;
+    }
     const action = model.actions.find((entry) => entry.id === actionId);
     const activeView = getActiveView();
     const rows = getViewState(activeView.id).rows;
@@ -2348,6 +2354,49 @@
     setTimeout(() => URL.revokeObjectURL(href), 0);
   }
 
+  async function runStorageRuntimeAction(actionId, storageId) {
+    const action = model.actions.find((entry) => entry.id === actionId);
+    if (!action || action.status !== "active" || storageId !== activeCookieStorage()?.id || state.cookieRuntimePending) return;
+    syncCookieRowsFromDom();
+    const store = activeCookieStore();
+    const snapshot = activeCookieSnapshot(store);
+    const profileId = state.activeCookieProfileId;
+    state.cookieRuntimePending = true;
+    setActionFeedback("browserStorage", snapshot.id, "pending", "ui.state.loading");
+    state.actionState = { status: "loading", messageKey: "ui.state.loading" };
+    render();
+    try {
+      let body = storageActionBody(actionId, {});
+      if (actionId === "browserStorage.importCookies") {
+        const buffer = document.getElementById("cookie-buffer")?.value;
+        const rows = state.cookieBufferDirty ? JSON.parse(buffer || "") : state.cookieRows;
+        if (!Array.isArray(rows)) throw new Error("Cookie input must be an array.");
+        body = { cookies: rows.map(cookieToApi) };
+      }
+      const response = await requestJson(resolveEndpoint(action.endpoint, { id: storageId }), { method: "POST", body: JSON.stringify(body) });
+      if (profileId !== state.activeCookieProfileId) return;
+      if (actionId === "browserStorage.exportCookies") {
+        const exported = snapshotFromApi(response.result);
+        if (!exported) throw new Error("Cookie export did not return a snapshot.");
+        store.snapshots.push(exported);
+        store.activeSnapshotId = exported.id;
+        state.activeCookieSnapshotId = exported.id;
+        state.cookieRows = cloneCookieRows(exported.cookies);
+        state.cookieDirty = false;
+        state.cookieBufferDirty = false;
+      }
+      setActionFeedback("browserStorage", activeCookieSnapshot(store).id, "ready", "ui.cookie.liveCompleted");
+      state.actionState = { status: "ready", messageKey: "ui.cookie.liveCompleted" };
+    } catch (error) {
+      const reason = error instanceof SyntaxError ? t("ui.cookie.invalidJson") : error instanceof Error ? error.message : "";
+      setActionFeedback("browserStorage", snapshot.id, "failed", `${t("ui.cookie.liveFailed")} ${reason}`, { text: true });
+      state.actionState = { status: "failed", messageText: `${t("ui.cookie.liveFailed")} ${reason}` };
+    } finally {
+      state.cookieRuntimePending = false;
+      render();
+    }
+  }
+
   function storageActionBody(actionId, options) {
     if (!actionId.startsWith("browserStorage.")) return undefined;
     syncCookieRowsFromDom();
@@ -2425,7 +2474,10 @@
       }
     });
 
-    if (!response.ok) throw new Error(`Automation API request failed: ${response.status}`);
+    if (!response.ok) {
+      const failure = await response.json().catch(() => undefined);
+      throw new Error(failure?.error?.message || `Automation API request failed: ${response.status}`);
+    }
     return response.status === 204 ? {} : response.json();
   }
 
@@ -2542,8 +2594,8 @@
         fingerprintId: getViewState("fingerprints").rows[0]?.id || "fingerprint-1",
         fingerprintName: getViewState("fingerprints").rows[0]?.name || "Windows Chrome 126",
         proxyId: "",
-        browserStorageId: "browser-storage-1",
-        runtimeSettingsId: "runtime-settings-1"
+        browserStorageId: "",
+        runtimeSettingsId: ""
       };
     }
     if (kind === "proxy") {
@@ -2783,14 +2835,15 @@
   function editorBody(kind, formData) {
     if (kind === "profile") {
       const profileId = String(formData.get("profileId") || "").trim() || `profile-${Date.now()}`;
+      const existingProfile = getViewState("profiles").rows.find((row) => row.id === state.drawer.rowId);
       return {
         profile: {
           id: profileId,
           name: formData.get("name"),
           fingerprintId: formData.get("fingerprintId"),
-          proxyId: formData.get("proxyId") || "proxy-1",
-          browserStorageId: formData.get("browserStorageId") || "browser-storage-1",
-          runtimeSettingsId: formData.get("runtimeSettingsId") || "runtime-settings-1"
+          proxyId: formData.get("proxyId") || existingProfile?.proxyId || `${profileId}-proxy`,
+          browserStorageId: formData.get("browserStorageId") || existingProfile?.browserStorageId || `${profileId}-browser-storage`,
+          runtimeSettingsId: formData.get("runtimeSettingsId") || existingProfile?.runtimeSettingsId || `${profileId}-runtime-settings`
         }
       };
     }

@@ -47,6 +47,8 @@ Does not own:
 
 Profile Core owns the binding between these modules and the profile lifecycle.
 
+Profile creation may reuse selected Fingerprint and Proxy records without resetting their values. Browser Storage and Profile-owned Runtime Settings retain their owning Profile and cannot be reassigned by creating another Profile. Unowned Runtime Settings may be reused as defaults without assigning or resetting their owner. New owned records use conditional insertion so a concurrent creation cannot replace an existing owner. Editing a Profile name preserves resource IDs that the editor did not change.
+
 ## Fingerprint Core
 
 Owns fingerprint data and rules.
@@ -87,6 +89,8 @@ Responsibilities:
 
 Browser Storage is part of a profile, but it is not Fingerprint Core.
 
+Live Cookie import, export and clear resolve the owning Profile's active Runtime Adapter session. Browser Storage validates the complete batch and supported areas before execution. Clearing live cookies does not delete archived Cookie snapshots or the Browser Storage reference; archive deletion is a separate operation. Unavailable runtimes and unsupported storage areas must leave those records intact. Collection projections redact Cookie values. Authenticated per-resource snapshot reads retain values for the editable snapshot workflow, and an explicit live export returns values to its authorized caller.
+
 Expected source path:
 
 - `src/browser-storage/`
@@ -113,6 +117,8 @@ Responsibilities:
 - Network exit metadata.
 
 Proxy Core must coordinate with Fingerprint Core and Diagnostics Center for consistency checks.
+
+The existing no-proxy choice is represented by a direct configuration with no endpoint or credentials and maps to Browser Bridge mode none. It has no proxy endpoint to check and must not produce a successful proxy check. Seeded Profiles use direct configuration unless a proxy is explicitly selected or configured.
 
 Does not own:
 

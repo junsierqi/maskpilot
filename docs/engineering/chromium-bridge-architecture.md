@@ -163,6 +163,8 @@ Current desktop mapping:
 
 Native configuration serialization enforces the Chromium reader's 1 MiB UTF-8 byte limit before creating a file. Runtime Adapter rejects invalid or occupied debugging ports and verifies the exact browser endpoint announced by its own child process against the listener response. Another browser's existing listener must not establish readiness for a new Profile.
 
+Runtime Adapter shares a bounded internal Chromium connection between observation and live Cookie operations. Connections validate the owned loopback listener and command responses, retain finite timeouts and size limits, and close after use. Live Cookie commands operate only on the active Profile process; Browser Storage retains input validation, archive and isolation semantics. Normal Stop requests browser-owned shutdown so persistent browser data can flush before process exit; a bounded force-stop fallback remains for an unresponsive process.
+
 ### Patch Carriers
 
 Patch carriers are allowed when runtime hooks cannot reliably cover early, native, worker, or encoding paths.
@@ -367,10 +369,10 @@ The default Browser Carriers registry is an execution baseline, not a planning l
 It must register every planned carrier category so Runtime Adapter and Diagnostics Center receive explicit carrier outcomes:
 
 - Hook and inject requirements use the runtime script carrier baseline.
-- Patch requirements are unsupported until a version-scoped Chromium patchset artifact is available.
+- Patch requirements supported by native configuration report prepared; other patch requirements remain unsupported until their version-scoped implementation exists.
 - CDP requirements are unsupported until Runtime Adapter provides the bounded CDP integration path.
-- Args requirements are skipped by the carrier registry because Runtime Adapter applies launch args during Chromium launch.
-- Proxy requirements are applied by Runtime Adapter during Chromium launch from the Browser Bridge `network.proxy` requirement; endpoint reachability and observed exit-IP evidence remain Diagnostics Center evidence and are not proven by carrier status alone.
+- Args requirements report prepared because Runtime Adapter prepares launch arguments from the plan; that is not browser-observable application evidence.
+- Proxy requirements report prepared from the Browser Bridge `network.proxy` requirement. Direct configuration maps to the existing none mode without a proxy-server argument. Endpoint reachability and observed exit-IP evidence remain Diagnostics Center evidence and are not proven by preparation status alone.
 - Config-only requirements are skipped because no direct browser carrier action is required.
 - Diagnostic-only requirements return diagnostic-only results and must not claim spoofing or enforcement.
 

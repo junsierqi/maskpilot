@@ -46,7 +46,7 @@ export interface PersistenceQueryResult<TData extends Record<string, unknown> = 
 
 export interface PersistenceRepository<TData extends Record<string, unknown> = Record<string, unknown>> {
   readonly dataset: PersistenceDataset;
-  readonly put: (record: PersistenceRecord<TData>) => Promise<void>;
+  readonly put: (record: PersistenceRecord<TData>, options?: { readonly ifAbsent?: boolean }) => Promise<void>;
   readonly get: (id: string) => Promise<PersistenceRecord<TData> | undefined>;
   readonly getRedacted: (id: string) => Promise<PersistenceRecord<Record<string, unknown>> | undefined>;
   readonly delete: (id: string) => Promise<void>;
@@ -237,11 +237,12 @@ export function createInMemoryPersistenceRepository<TData extends Record<string,
 
   return {
     dataset,
-    async put(record) {
+    async put(record, options = {}) {
       if (record.dataset !== dataset) {
         throw new Error(`Repository ${dataset} cannot store ${record.dataset}.`);
       }
 
+      if (options.ifAbsent && records.has(record.id)) throw new Error(`Record already exists in ${dataset}.`);
       records.set(record.id, record);
     },
     async get(id) {
@@ -283,13 +284,14 @@ export function createFileStorePersistenceRepository<TData extends Record<string
 
   return {
     dataset,
-    async put(record) {
+    async put(record, options = {}) {
       if (record.dataset !== dataset) {
         throw new Error(`Repository ${dataset} cannot store ${record.dataset}.`);
       }
 
       await withFileStoreWriteLock(filePath, async () => {
         const records = await readFileStoreRecords<TData>(filePath);
+        if (options.ifAbsent && records.has(record.id)) throw new Error(`Record already exists in ${dataset}.`);
         records.set(record.id, record);
         await writeFileStoreRecords(filePath, records);
       });

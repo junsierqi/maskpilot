@@ -36,7 +36,7 @@ proxy satisfies ProxyConfig;
 toPublicProxyConfig(proxy).hasPassword satisfies boolean;
 toProxyBridgeInput(proxy) satisfies ProxyBridgeInput;
 toProxyBridgeInput(proxy).id satisfies string;
-toProxyBridgeInput(proxy).mode satisfies "http" | "socks5";
+toProxyBridgeInput(proxy).mode satisfies "none" | "http" | "socks5";
 toProxyBridgeInput(proxy).endpoint satisfies string;
 
 const binding = bindProxyToProfile({ profileId: "profile-1", proxyId: proxy.id, now });

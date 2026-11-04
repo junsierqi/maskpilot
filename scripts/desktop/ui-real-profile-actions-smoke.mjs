@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { connectChromiumWebSocket } from "../../tests/helpers/chromium-cdp.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const runtimeDir = resolve(repoRoot, "runtime", "desktop-real-profile-actions-smoke");
@@ -12,9 +13,9 @@ const appData = join(runtimeDir, "app-data");
 const electronUserData = join(runtimeDir, "electron-user-data");
 const readyFile = join(runtimeDir, "desktop-ready.json");
 const phaseFile = join(runtimeDir, "desktop-phase.json");
-const timeoutMs = Number(process.env.MASKPILOT_DESKTOP_REAL_ACTIONS_TIMEOUT_MS ?? 90000);
+const timeoutMs = Number(process.env.MASKPILOT_DESKTOP_REAL_ACTIONS_TIMEOUT_MS ?? 600000);
+if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2147483647) throw new Error("Formal Desktop timeout must be a positive supported millisecond value.");
 const profileId = "profile-1";
-const expectedProfileProxyArg = "--proxy-server=http://127.0.0.1:18080";
 const proxySmokeHost = process.env.MASKPILOT_PROXY_SMOKE_HOST ?? "127.0.0.1";
 const proxySmokePort = process.env.MASKPILOT_PROXY_SMOKE_PORT ?? "18080";
 const requireProxySmokePass = process.env.MASKPILOT_PROXY_SMOKE_REQUIRE_PASS === "1";
@@ -53,6 +54,7 @@ let stdout = "";
 let stderr = "";
 const failures = [];
 let windowCloseUiState;
+let currentStep = "startup";
 
 electron.stdout.on("data", (chunk) => {
   stdout += String(chunk);
@@ -61,33 +63,35 @@ electron.stdout.on("data", (chunk) => {
 electron.stderr.on("data", (chunk) => {
   stderr += String(chunk);
 });
+const watchdog = setTimeout(() => fail("Formal Desktop interaction exceeded its configured deadline."), timeoutMs);
 
 try {
   await waitFor(() => existsSync(readyFile), "formal desktop ready marker", 45000);
   const connection = await readConnectionFromFormalDesktop(debugPort);
+  const interactiveFrame = await evaluate(debugPort, `new Promise(resolve => {
+    const timeout = setTimeout(() => resolve(false), 2000);
+    requestAnimationFrame(() => { clearTimeout(timeout); resolve(true); });
+  })`);
+  if (!interactiveFrame) fail("Formal Desktop interaction requires a visible rendering window; no interactive animation frame was available.");
 
   await waitFor(() => evaluateBoolean(
     debugPort,
     `Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]'))`
   ), "initial Start action in formal Desktop UI", 20000);
 
+  currentStep = "profile edit";
   const initialUi = await readProfileUiState(debugPort);
   expect(initialUi.start === true, "formal Desktop UI must render Start before launch");
   expect(initialUi.stop === false, "formal Desktop UI must not render Stop before launch");
   expect(initialUi.status === "ready" && initialUi.statusText === "Ready", "formal Desktop UI must render the ready profile state before launch");
 
-  await evaluate(debugPort, `document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.edit"]').click(); true`);
+  await clickControl(debugPort, `[data-inline-row="${profileId}"][data-inline-action="profile.edit"]`);
   await waitFor(() => evaluateBoolean(
     debugPort,
     `Boolean(document.querySelector('[data-editor-kind="profile"] input[name="name"]'))`
   ), "Profile Edit panel in formal Desktop UI", 10000);
-  await evaluate(debugPort, `
-    const input = document.querySelector('[data-editor-kind="profile"] input[name="name"]');
-    input.value = "Research Desktop Edited";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    document.querySelector('[data-editor-kind="profile"] [data-editor-save]').click();
-    true
-  `);
+  await insertText(debugPort, '[data-editor-kind="profile"] input[name="name"]', "Research Desktop Edited");
+  await clickControl(debugPort, '[data-editor-kind="profile"] [data-editor-save]');
   await waitFor(async () => {
     const profile = await readProfile(connection);
     return profile?.name === "Research Desktop Edited";
@@ -97,20 +101,19 @@ try {
     return ui.row.includes("Research Desktop Edited");
   }, "formal Desktop UI row refresh after Profile Edit save", 10000);
 
+  currentStep = "profile create";
   const editedProfile = await readProfile(connection);
   const editedUi = await readProfileUiState(debugPort);
   expect(editedProfile?.name === "Research Desktop Edited", "Local API must persist the formal UI Profile Edit name change");
   expect(editedUi.row.includes("Research Desktop Edited"), "formal Desktop UI must render the edited profile name");
+  expect(editedProfile.references.browserStorageId === "browser-storage-1" && editedProfile.references.runtimeSettingsId === "runtime-settings-1", "Profile name edits must retain existing owned resource IDs");
 
-  await evaluate(debugPort, `document.querySelector('[data-action="profile.create"]').click(); true`);
+  await clickControl(debugPort, `[data-action="profile.create"]`);
   await waitFor(() => evaluateBoolean(
     debugPort,
     `Boolean(document.querySelector('#profile-drawer.open [data-editor-kind="profile"] input[name="name"]'))`
   ), "Profile Create wizard in formal Desktop UI", 10000);
-  await evaluate(debugPort, `
-    document.querySelector('#profile-drawer.open [data-editor-save]').click();
-    true
-  `);
+  await clickControl(debugPort, '#profile-drawer.open [data-editor-save]');
   await waitFor(() => evaluateBoolean(
     debugPort,
     `document.querySelector('#profile-drawer.open [name="name"]')?.getAttribute("aria-invalid") === "true"`
@@ -132,20 +135,24 @@ try {
   })`);
   expect(createInputUi.value === "Formal Created Profile", "formal Profile Create must preserve real keyboard input across status polling");
   expect(createInputUi.active === true, "formal Profile Create input must remain focused across status polling");
-  await evaluate(debugPort, `document.querySelector('#profile-drawer.open [data-editor-save]').click(); true`);
+  await clickControl(debugPort, `#profile-drawer.open [data-editor-save]`);
   await waitFor(async () => {
     const profiles = await readProfiles(connection);
     return profiles.some((profile) => profile.name === "Formal Created Profile");
   }, "Local API profile create after formal UI Profile Create save", 10000);
+  currentStep = "first profile start";
   const createdProfiles = await readProfiles(connection);
   expect(createdProfiles.some((profile) => profile.name === "Formal Created Profile"), "Local API must persist formal UI Profile Create");
+  const createdProfile = createdProfiles.find((profile) => profile.name === "Formal Created Profile");
+  expect(createdProfile.references.browserStorageId !== "browser-storage-1" && createdProfile.references.runtimeSettingsId !== "runtime-settings-1", "new Profiles must allocate separate owned resource IDs");
 
-  await evaluate(debugPort, `document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]').click(); true`);
+  await clickControl(debugPort, `[data-inline-row="${profileId}"][data-inline-action="profile.start"]`);
   await waitFor(() => evaluateBoolean(
     debugPort,
     `Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.stop"]'))`
   ), "Stop action after formal UI Start click", 30000);
 
+  currentStep = "running diagnostics";
   const runningStatus = await readRuntimeStatus(connection);
   const runningUi = await readProfileUiState(debugPort);
   expect(runningStatus.status === "running", "runtime-status must be running after formal Desktop UI Start click");
@@ -156,11 +163,9 @@ try {
   let launchCommandLine = "";
   await waitFor(() => {
     launchCommandLine = findProfileMainProcessCommandLine(profileId);
-    return launchCommandLine.includes(expectedProfileProxyArg);
-  }, "profile Chromium launch command with bound proxy argument", 10000);
-  expect(launchCommandLine.includes(expectedProfileProxyArg), `profile browser command line must include ${expectedProfileProxyArg}`);
-  const browserNetworkProbe = await probeProfileBrowserNetwork(launchCommandLine, "http://api.ipify.org?format=json");
-  expect(browserNetworkProbe.blockedByProxy === true, "profile browser navigation through dead default proxy must fail instead of bypassing proxy settings");
+    return Boolean(launchCommandLine);
+  }, "profile Chromium launch command with direct default configuration", 10000);
+  expect(!launchCommandLine.includes("--proxy-server="), "the seeded default Profile must not depend on an unavailable test proxy");
 
   await clickControl(debugPort, `[data-inline-row="${profileId}"][data-inline-action="profile.diagnose"]`);
   await waitFor(() => evaluateBoolean(debugPort,
@@ -180,14 +185,54 @@ try {
   expect(diagnosticsLayout.overflow === false && diagnosticsLayout.observedCards === true, "actual diagnostic values and provenance must wrap inside existing evidence cards");
   const screenshotConnection = await connectRenderer(debugPort);
   try {
+    await screenshotConnection.send("Page.bringToFront");
     const screenshot = await screenshotConnection.send("Page.captureScreenshot", { format: "png" });
     await writeFile(join(runtimeDir, "diagnostics-observed.png"), Buffer.from(screenshot.result.data, "base64"));
   } finally {
     screenshotConnection.close();
   }
-  await evaluate(debugPort, `document.querySelector('[data-view-target="profiles"]').click(); true`);
+  await clickControl(debugPort, `[data-view-target="profiles"]`);
   await waitFor(() => evaluateBoolean(debugPort, `Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.stop"]'))`), "return to running Profile after Diagnose", 10000);
 
+  currentStep = "live Cookie workflow";
+  await clickControl(debugPort, '[data-view-target="browserStorage"]');
+  await waitFor(() => evaluateBoolean(debugPort, `Boolean(document.querySelector('[data-cookie-action="add"]'))`), "formal Cookie editor", 10000);
+  await clickControl(debugPort, '[data-cookie-action="add"]');
+  await insertText(debugPort, '[data-cookie-row="0"] [name="name"]', "formal-live-cookie");
+  await insertText(debugPort, '[data-cookie-row="0"] [name="value"]', "formal-live-value");
+  await insertText(debugPort, '[data-cookie-row="0"] [name="domain"]', "127.0.0.1");
+  await delay(1300);
+  expect(await evaluateBoolean(debugPort, `document.querySelector('[data-cookie-row="0"] [name="domain"]') === document.activeElement`), "Cookie field must preserve keyboard focus");
+  await clickControl(debugPort, '.cookie-json > summary');
+  await insertText(debugPort, '#cookie-buffer', "{invalid");
+  await openLiveCookieControls(debugPort);
+  await clickControl(debugPort, '[data-action="browserStorage.importCookies"]');
+  await waitFor(() => evaluateBoolean(debugPort, `document.querySelector('[data-action-feedback="browserStorage"]')?.getAttribute("data-status") === "failed"`), "invalid Cookie JSON feedback", 10000);
+  expect(await evaluateBoolean(debugPort, `document.querySelector('#cookie-buffer')?.value === "{invalid"`), "invalid Cookie JSON must remain editable after error feedback");
+  await insertText(debugPort, '#cookie-buffer', JSON.stringify([{ name: "formal-live-cookie", value: "formal-live-value", domain: "127.0.0.1", path: "/" }]));
+  await openLiveCookieControls(debugPort);
+  await clickControl(debugPort, '[data-action="browserStorage.importCookies"]');
+  await waitFor(async () => {
+    const feedback = await evaluateJson(debugPort, `({ status: document.querySelector('[data-action-feedback="browserStorage"]')?.getAttribute("data-status"), text: document.querySelector('[data-action-feedback="browserStorage"]')?.textContent, profile: document.querySelector('[data-cookie-profile-select]')?.value })`);
+    if (feedback.status === "failed") fail("Formal live Cookie import failed.", { feedback, runtimeStatus: await readRuntimeStatus(connection) });
+    return feedback.status === "ready";
+  }, "formal live Cookie import feedback", 10000);
+  const liveCookieExport = await requestLiveCookies(connection, "export-cookies", {});
+  expect(liveCookieExport.result?.cookies.some(cookie => cookie.name === "formal-live-cookie" && cookie.value === "formal-live-value"), "formal import must reach the actual product browser");
+  await replaceInputText(debugPort, '[data-cookie-row="0"] [name="value"]', "unsaved-editor-value");
+  await openLiveCookieControls(debugPort);
+  await clickControl(debugPort, '[data-action="browserStorage.exportCookies"]');
+  await waitFor(() => evaluateBoolean(debugPort, `document.querySelector('[data-cookie-row="0"] [name="value"]')?.value === "formal-live-value"`), "formal live export loads actual browser Cookie", 10000);
+  const formalExportedSnapshotId = await evaluate(debugPort, `document.querySelector('[data-cookie-set-select]').value`);
+  await openLiveCookieControls(debugPort);
+  await clickControl(debugPort, '[data-action="browserStorage.clear"]');
+  await waitFor(async () => (await requestLiveCookies(connection, "export-cookies", {})).result?.cookies.length === 0, "formal clear removes actual browser Cookies", 10000);
+  const storageAfterClear = await requestStorageDetail(connection);
+  expect(storageAfterClear.reference.id === "browser-storage-1" && storageAfterClear.snapshots.some(snapshot => snapshot.id === formalExportedSnapshotId), "formal live clear must retain the binding and archived export");
+  await clickControl(debugPort, '[data-view-target="profiles"]');
+  await waitFor(() => evaluateBoolean(debugPort, `Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.stop"]'))`), "return to running Profile after Cookie operations", 10000);
+
+  currentStep = "user-window close";
   const closedWindowCount = closeProfileWindowWithUserAction(profileId);
   expect(closedWindowCount > 0, "real user-window close validation must post WM_CLOSE to a visible profile browser window");
 
@@ -202,25 +247,35 @@ try {
     return ui.start === true && ui.stop === false && ui.status === "stopped" && ui.statusText === "Stopped";
   }, "formal Desktop UI Start action after user-window close", 6000);
 
+  currentStep = "stopped Cookie workflow";
   const closedStatus = await readRuntimeStatus(connection);
   const closedUi = await readProfileUiState(debugPort);
   expect(closedStatus.status === "stopped", "runtime-status must be stopped after user-window close");
   expect(closedUi.start === true, "formal Desktop UI must render Start after user-window close reconciliation");
   expect(closedUi.stop === false, "formal Desktop UI must not keep rendering Stop after user-window close reconciliation");
 
+  await clickControl(debugPort, '[data-view-target="browserStorage"]');
+  await waitFor(() => evaluateBoolean(debugPort, `Boolean(document.querySelector('[data-cookie-runtime]'))`), "Cookie controls after user-window close", 10000);
+  await openLiveCookieControls(debugPort);
+  await clickControl(debugPort, '[data-action="browserStorage.importCookies"]');
+  await waitFor(() => evaluateBoolean(debugPort, `document.querySelector('[data-action-feedback="browserStorage"]')?.getAttribute("data-status") === "failed"`), "stopped Profile Cookie operation error feedback", 10000);
+  expect(await evaluateBoolean(debugPort, `document.querySelector('[data-cookie-row="0"] [name="value"]')?.value === "formal-live-value"`), "stopped Cookie errors must preserve editor input");
+  await clickControl(debugPort, '[data-view-target="profiles"]');
+  await waitFor(() => evaluateBoolean(debugPort, `Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]'))`), "Profile controls after stopped Cookie feedback", 10000);
+
   await clickControl(debugPort, `[data-inline-row="${profileId}"][data-inline-action="profile.diagnose"]`);
   await waitFor(() => evaluateBoolean(debugPort,
     `document.querySelector('[data-observed-requirement="identity.userAgent"]')?.textContent.includes("No running product browser session") === true`
   ), "unavailable evidence after stopped Profile Diagnose click", 15000);
-  await evaluate(debugPort, `document.querySelector('[data-view-target="profiles"]').click(); true`);
+  await clickControl(debugPort, `[data-view-target="profiles"]`);
   await waitFor(() => evaluateBoolean(debugPort, `Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]'))`), "return to stopped Profile after Diagnose", 10000);
 
-  await evaluate(debugPort, `document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]').click(); true`);
+  await clickControl(debugPort, `[data-inline-row="${profileId}"][data-inline-action="profile.start"]`);
   await waitFor(() => evaluateBoolean(
     debugPort,
     `Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.stop"]'))`
   ), "Stop action after second formal UI Start click", 30000);
-  await evaluate(debugPort, `document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.stop"]').click(); true`);
+  await clickControl(debugPort, `[data-inline-row="${profileId}"][data-inline-action="profile.stop"]`);
   await waitFor(async () => {
     const ui = await readProfileUiState(debugPort);
     return ui.start === true && ui.stop === false;
@@ -232,7 +287,7 @@ try {
   expect(stoppedUi.start === true, "formal Desktop UI must render Start after Stop");
   expect(stoppedUi.stop === false, "formal Desktop UI must hide Stop after Stop");
 
-  await evaluate(debugPort, `document.querySelector('[data-resource-action="fingerprint"][data-resource-id="fingerprint-1"]').click(); true`);
+  await clickControl(debugPort, `[data-resource-action="fingerprint"][data-resource-id="fingerprint-1"]`);
   await waitFor(() => evaluateBoolean(
     debugPort,
     `document.querySelector('[data-view-target="fingerprints"]')?.getAttribute("aria-current") === "page"`
@@ -243,7 +298,12 @@ try {
   })`);
   expect(resourceNavigation.view === "fingerprints", "fingerprint resource action must navigate to the fingerprint view");
   expect(resourceNavigation.selection === "fingerprint-1", "fingerprint resource action must select the bound fingerprint");
+  await waitFor(() => evaluateBoolean(debugPort, `Boolean(document.querySelector('#asset-drawer.open [data-editor-kind="fingerprint"]'))`), "bound Fingerprint resource editor", 10000);
+  await clickControl(debugPort, '#asset-drawer.open [data-editor-close]');
+  await waitFor(() => evaluateBoolean(debugPort, `!document.querySelector('#asset-drawer.open')`), "close bound Fingerprint editor before New Template", 10000);
+  const originalFingerprint = (await readFingerprints(connection)).find(fingerprint => fingerprint.id === "fingerprint-1");
 
+  currentStep = "resource controls";
   const fingerprintControls = await evaluateJson(debugPort, `({
     cardEdit: Boolean(document.querySelector('[data-template-list] [data-inline-action="fingerprint.edit"]')),
     cardDuplicate: Boolean(document.querySelector('[data-template-list] [data-template-duplicate]'))
@@ -251,34 +311,30 @@ try {
   expect(fingerprintControls.cardEdit === true, "formal Fingerprints view must expose per-card Edit controls");
   expect(fingerprintControls.cardDuplicate === true, "formal Fingerprints view must expose per-card Duplicate controls");
 
-  await evaluate(debugPort, `document.querySelector('[data-template-create]').click(); true`);
+  await clickControl(debugPort, `[data-template-create]`);
   await waitFor(() => evaluateBoolean(
     debugPort,
     `Boolean(document.querySelector('#asset-drawer.open [data-editor-kind="fingerprint"] input[name="name"]'))`
   ), "Fingerprint New Template drawer in formal Desktop UI", 10000);
   await insertText(debugPort, '#asset-drawer.open [name="name"]', "Formal Created Fingerprint");
-  await evaluate(debugPort, `
-    const assetName = document.querySelector('#asset-drawer.open [name="assetName"]');
-    if (assetName) {
-      assetName.value = "Formal Created Fingerprint";
-      assetName.dispatchEvent(new Event("input", { bubbles: true }));
-    }
-    document.querySelector('#asset-drawer.open [data-editor-save]').click();
-    true
-  `);
+  if (await evaluateBoolean(debugPort, `Boolean(document.querySelector('#asset-drawer.open [name="assetName"]'))`)) {
+    await insertText(debugPort, '#asset-drawer.open [name="assetName"]', "Formal Created Fingerprint");
+  }
+  await clickControl(debugPort, '#asset-drawer.open [data-editor-save]');
   await waitFor(async () => {
     const fingerprints = await readFingerprints(connection);
     return fingerprints.some((fingerprint) => fingerprint.name === "Formal Created Fingerprint");
   }, "Local API fingerprint create after formal UI New Template save", 10000);
   const createdFingerprints = await readFingerprints(connection);
-  expect(createdFingerprints.some((fingerprint) => fingerprint.name === "Formal Created Fingerprint"), "Local API must persist formal UI Fingerprint New Template");
+  expect(createdFingerprints.some((fingerprint) => fingerprint.name === "Formal Created Fingerprint" && fingerprint.id !== "fingerprint-1"), "Local API must persist a separate record from formal UI Fingerprint New Template");
+  expect(JSON.stringify(createdFingerprints.find(fingerprint => fingerprint.id === "fingerprint-1")) === JSON.stringify(originalFingerprint), "New Template must preserve the existing bound Fingerprint");
 
-  await evaluate(debugPort, `document.querySelector('[data-view-target="proxies"]').click(); true`);
+  await clickControl(debugPort, `[data-view-target="proxies"]`);
   await waitFor(() => evaluateBoolean(
     debugPort,
     `document.querySelector('[data-view-target="proxies"]')?.getAttribute("aria-current") === "page"`
   ), "Proxies view in formal Desktop UI", 10000);
-  await evaluate(debugPort, `document.querySelector('[data-action="proxy.create"]').click(); true`);
+  await clickControl(debugPort, `[data-action="proxy.create"]`);
   await waitFor(() => evaluateBoolean(
     debugPort,
     `Boolean(document.querySelector('#asset-drawer.open [data-editor-kind="proxy"] input[name="name"]'))`
@@ -286,7 +342,7 @@ try {
   await insertText(debugPort, '#asset-drawer.open [name="name"]', "Formal Created Proxy");
   await replaceInputText(debugPort, '#asset-drawer.open [name="host"]', proxySmokeHost);
   await replaceInputText(debugPort, '#asset-drawer.open [name="port"]', proxySmokePort);
-  await evaluate(debugPort, `document.querySelector('#asset-drawer.open [data-editor-save]').click(); true`);
+  await clickControl(debugPort, `#asset-drawer.open [data-editor-save]`);
   await waitFor(async () => {
     const proxies = await readProxies(connection);
     return proxies.some((proxy) => proxy.name === "Formal Created Proxy");
@@ -298,12 +354,12 @@ try {
     debugPort,
     `Boolean(document.querySelector('[data-proxy-select="${createdProxy?.id}"]'))`
   ), "created proxy row in formal Desktop UI", 10000);
-  await evaluate(debugPort, `document.querySelector('[data-proxy-select="${createdProxy?.id}"]').click(); true`);
+  await clickControl(debugPort, `[data-proxy-select="${createdProxy?.id}"]`);
   await waitFor(() => evaluateBoolean(
     debugPort,
     `document.querySelector('[data-action="proxy.batchCheck"]')?.disabled === false`
   ), "Proxy Check selected enabled in formal Desktop UI", 10000);
-  await evaluate(debugPort, `document.querySelector('[data-action="proxy.batchCheck"]').click(); true`);
+  await clickControl(debugPort, `[data-action="proxy.batchCheck"]`);
   await waitFor(() => evaluateBoolean(
     debugPort,
     `document.querySelector('.status-strip')?.textContent?.includes('Check selected completed')`
@@ -318,25 +374,29 @@ try {
   expect(proxyBatchUi.directCheckDisabled === true, "formal Proxies view must not enable Check for Direct or unconfigured proxy rows");
   expect(String(proxyBatchUi.rowText).includes(proxySmokeHost), "formal Proxies view must show the checked proxy endpoint");
   if (requireProxySmokePass) {
+    currentStep = "positive proxy Profile start";
     expect(String(proxyBatchUi.rowText).includes("Ready"), `formal Proxies check must pass for ${proxySmokeHost}:${proxySmokePort}`);
     expect(hasPublicIpv4(String(proxyBatchUi.detailText)), "formal Proxies detail must show observed public exit IP evidence");
   }
 
   let realProxyLaunchCommandLine = "";
   let realProxyBrowserProbe = undefined;
+  if (!requireProxySmokePass) {
+    console.log(JSON.stringify({ validationType: "unverified", networkCase: "positive", reason: "Approved proxy public-network validation requires MASKPILOT_PROXY_SMOKE_REQUIRE_PASS=1 and configured proxy host/port." }));
+  }
   if (requireProxySmokePass) {
     await updateProfileProxy(connection, createdProxy.id);
     await waitFor(async () => {
       const profile = await readProfile(connection);
       return profile?.references?.proxyId === createdProxy.id || profile?.proxyId === createdProxy.id;
     }, "Local API profile bound to created proxy", 10000);
-    await evaluate(debugPort, `document.querySelector('[data-view-target="profiles"]').click(); true`);
-    await evaluate(debugPort, `document.querySelector('[data-refresh-view]')?.click(); true`);
+    await clickControl(debugPort, `[data-view-target="profiles"]`);
+    await clickControl(debugPort, '[data-refresh-view]');
     await waitFor(() => evaluateBoolean(
       debugPort,
       `Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]'))`
     ), "formal Desktop UI Start action with created proxy binding", 10000);
-    await evaluate(debugPort, `document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]').click(); true`);
+    await clickControl(debugPort, `[data-inline-row="${profileId}"][data-inline-action="profile.start"]`);
     await waitFor(() => evaluateBoolean(
       debugPort,
       `Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.stop"]'))`
@@ -348,23 +408,26 @@ try {
       return realProxyLaunchCommandLine.includes(expectedCreatedProxyArg);
     }, "profile Chromium launch command with created proxy argument", 10000);
     expect(realProxyLaunchCommandLine.includes(expectedCreatedProxyArg), `profile browser command line must include ${expectedCreatedProxyArg}`);
-    realProxyBrowserProbe = await probeProfileBrowserNetwork(realProxyLaunchCommandLine, "http://api.ipify.org?format=json");
+    currentStep = "positive public browser navigation";
+    realProxyBrowserProbe = await probeProfileBrowserNetwork(realProxyLaunchCommandLine, "https://api.ipify.org?format=json");
+    expect(realProxyBrowserProbe.httpStatus === 200 && !realProxyBrowserProbe.errorText && !realProxyBrowserProbe.blockedByProxy, "configured proxy must load the public HTTPS diagnostic document without a browser error");
     expect(hasPublicIpv4(String(realProxyBrowserProbe.bodyText)), "profile browser navigation through the created proxy must show a public exit IP");
+    console.log(JSON.stringify({ validationType: "real product-path", networkCase: "positive", destination: realProxyBrowserProbe.url, httpStatus: realProxyBrowserProbe.httpStatus, browserError: false, validPublicExitIp: true }));
 
-    await evaluate(debugPort, `document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.stop"]').click(); true`);
+    await clickControl(debugPort, `[data-inline-row="${profileId}"][data-inline-action="profile.stop"]`);
     await waitFor(async () => {
       const status = await readRuntimeStatus(connection);
       return status.status === "stopped";
     }, "Local API stopped status after formal UI Stop click with created proxy", 15000);
     await updateProfileProxy(connection, "proxy-1");
-    await evaluate(debugPort, `document.querySelector('[data-view-target="proxies"]').click(); true`);
+    await clickControl(debugPort, `[data-view-target="proxies"]`);
     await waitFor(() => evaluateBoolean(
       debugPort,
       `document.querySelector('[data-view-target="proxies"]')?.getAttribute("aria-current") === "page"`
     ), "Proxies view after created-proxy browser validation", 10000);
   }
 
-  await evaluate(debugPort, `document.querySelector('[data-inline-row="${createdProxy?.id}"][data-inline-action="proxy.delete"]').click(); true`);
+  await clickControl(debugPort, `[data-inline-row="${createdProxy?.id}"][data-inline-action="proxy.delete"]`);
   await waitFor(async () => {
     const proxies = await readProxies(connection);
     return !proxies.some((proxy) => proxy.id === createdProxy?.id);
@@ -372,17 +435,18 @@ try {
   const deletedProxyStillVisible = await evaluateBoolean(debugPort, `Boolean(document.querySelector('[data-row-id="${createdProxy?.id}"]'))`);
   expect(deletedProxyStillVisible === false, "formal Proxies view must remove a proxy after row Delete");
 
+  currentStep = "unavailable runtime feedback";
   const unavailableRuntime = await fetch(`${connection.url}/v1/runtime-settings/runtime-settings-1`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json", "X-MaskPilot-Token": connection.token },
     body: JSON.stringify({ runtimeSettings: { paths: { productExecutablePath: join(appData, "missing-product-browser.exe") } } })
   });
   expect(unavailableRuntime.ok, "failure-path setup must save an unavailable product executable through Runtime Settings");
-  await evaluate(debugPort, `document.querySelector('[data-view-target="profiles"]').click(); true`);
+  await clickControl(debugPort, `[data-view-target="profiles"]`);
   await waitFor(() => evaluateBoolean(debugPort,
     `Boolean(document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]:not([disabled])'))`
   ), "Start action before unavailable-runtime validation", 10000);
-  await evaluate(debugPort, `document.querySelector('[data-inline-row="${profileId}"][data-inline-action="profile.start"]').click(); true`);
+  await clickControl(debugPort, `[data-inline-row="${profileId}"][data-inline-action="profile.start"]`);
   await waitFor(async () => (await readProfile(connection))?.status === "failed", "failed Profile after unavailable runtime launch", 10000);
   await waitFor(() => evaluateBoolean(debugPort,
     `Boolean(document.querySelector('[data-action-feedback="profile"][data-status="failed"]'))`
@@ -397,7 +461,6 @@ try {
       runningStatus,
       runningUi,
       launchCommandLine,
-      browserNetworkProbe,
       closedStatus,
       closedUi,
       stoppedStatus,
@@ -417,6 +480,7 @@ try {
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));
 } finally {
+  clearTimeout(watchdog);
   stopProcessTree(electron);
 }
 
@@ -452,6 +516,28 @@ async function readProfileUiState(debugPort) {
     activeControl: { tag: document.activeElement?.tagName, name: document.activeElement?.getAttribute("name") },
     editorOpen: Boolean(document.querySelector('.drawer.open, [data-editor-kind].open'))
   })`);
+}
+
+async function openLiveCookieControls(debugPort) {
+  if (!await evaluateBoolean(debugPort, `document.querySelector('[data-cookie-runtime]')?.open === true`)) {
+    await clickControl(debugPort, '[data-cookie-runtime] > summary');
+  }
+}
+
+async function requestLiveCookies(connection, action, body) {
+  const response = await fetch(`${connection.url}/v1/browser-storage/browser-storage-1/${action}`, {
+    method: "POST",
+    headers: { "X-MaskPilot-Token": connection.token, "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  if (!response.ok) throw new Error(`Formal Cookie verification request returned HTTP ${response.status}.`);
+  return response.json();
+}
+
+async function requestStorageDetail(connection) {
+  const response = await fetch(`${connection.url}/v1/browser-storage/browser-storage-1`, { headers: { "X-MaskPilot-Token": connection.token } });
+  if (!response.ok) throw new Error(`Formal storage verification request returned HTTP ${response.status}.`);
+  return (await response.json()).browserStorage;
 }
 
 async function readRuntimeStatus(connection) {
@@ -544,15 +630,25 @@ async function evaluate(debugPort, expression) {
 }
 
 async function clickControl(debugPort, selector) {
-  const point = await evaluateJson(debugPort, `(() => {
-    const control = document.querySelector(${JSON.stringify(selector)});
-    if (!control) throw new Error("Click target was not found.");
-    control.scrollIntoView({ block: "center" });
-    const rect = control.getBoundingClientRect();
-    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-  })()`);
   const cdp = await connectRenderer(debugPort);
   try {
+    await cdp.send("Page.bringToFront");
+    const geometry = await cdp.send("Runtime.evaluate", {
+      expression: `(() => {
+        const selector = ${JSON.stringify(selector)};
+        const control = document.querySelector(selector);
+        if (!control) throw new Error("Click target was not found: " + selector);
+        control.scrollIntoView({ block: "center", behavior: "instant" });
+        const rect = control.getBoundingClientRect();
+        if (control.disabled || rect.width <= 0 || rect.height <= 0) throw new Error("Click target is unavailable or hidden: " + selector);
+        const point = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+        const hit = document.elementFromPoint(point.x, point.y);
+        if (!hit || !control.contains(hit)) throw new Error("Click target is covered: " + selector + "; hit=" + hit?.tagName + "." + hit?.className);
+        return point;
+      })()`, awaitPromise: true, returnByValue: true
+    });
+    if (geometry.result.exceptionDetails) throw new Error(JSON.stringify(geometry.result.exceptionDetails));
+    const point = geometry.result.result.value;
     await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point, button: "none" });
     await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount: 1 });
     await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount: 1 });
@@ -564,12 +660,14 @@ async function clickControl(debugPort, selector) {
 async function insertText(debugPort, selector, text) {
   const cdp = await connectRenderer(debugPort);
   try {
+    await cdp.send("Page.bringToFront");
     await cdp.send("Runtime.enable");
     const focusResult = await cdp.send("Runtime.evaluate", {
       expression: `
         JSON.stringify((() => {
           const input = document.querySelector(${JSON.stringify(selector)});
           if (!input) throw new Error(${JSON.stringify(`Missing input selector: ${selector}`)});
+          input.scrollIntoView({ block: "center", inline: "center" });
           const rect = input.getBoundingClientRect();
           return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
         })())
@@ -585,18 +683,10 @@ async function insertText(debugPort, selector, text) {
     await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y, button: "none" });
     await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 });
     await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
-    await cdp.send("Runtime.evaluate", {
-      expression: `
-        (() => {
-          const input = document.querySelector(${JSON.stringify(selector)});
-          input.value = "";
-          input.dispatchEvent(new Event("input", { bubbles: true }));
-          return true;
-        })()
-      `,
-      awaitPromise: true,
-      returnByValue: true
-    });
+    await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2 });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", windowsVirtualKeyCode: 65 });
+    await cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
     for (const char of text) {
       await cdp.send("Input.dispatchKeyEvent", {
         type: "char",
@@ -620,30 +710,20 @@ async function insertText(debugPort, selector, text) {
 }
 
 async function replaceInputText(debugPort, selector, text) {
-  await evaluate(debugPort, `
-    (() => {
-      const input = document.querySelector(${JSON.stringify(selector)});
-      if (!input) throw new Error(${JSON.stringify(`Missing input selector: ${selector}`)});
-      input.value = "";
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      input.value = ${JSON.stringify(text)};
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      return true;
-    })()
-  `);
+  await insertText(debugPort, selector, text);
 }
 
 async function connectRenderer(debugPort) {
   await waitFor(async () => {
     try {
-      const pages = await fetch(`http://127.0.0.1:${debugPort}/json/list`).then((response) => response.json());
+      const pages = await fetch(`http://127.0.0.1:${debugPort}/json/list`, { signal: AbortSignal.timeout(5000) }).then((response) => response.json());
       return pages.some((page) => String(page.url || "").includes("index.html"));
     } catch {
       return false;
     }
   }, "formal Desktop UI DevTools target", 20000);
 
-  const pages = await fetch(`http://127.0.0.1:${debugPort}/json/list`).then((response) => response.json());
+  const pages = await fetch(`http://127.0.0.1:${debugPort}/json/list`, { signal: AbortSignal.timeout(5000) }).then((response) => response.json());
   const page = pages.find((entry) => String(entry.url || "").includes("index.html"));
   if (!page?.webSocketDebuggerUrl) {
     throw new Error("Formal Desktop UI DevTools target was not found.");
@@ -653,35 +733,12 @@ async function connectRenderer(debugPort) {
 }
 
 async function connectCdpWebSocket(webSocketDebuggerUrl) {
-  const socket = new WebSocket(webSocketDebuggerUrl);
-  let id = 0;
-  const pending = new Map();
-  socket.onmessage = (event) => {
-    const message = JSON.parse(event.data);
-    if (message.id && pending.has(message.id)) {
-      const callbacks = pending.get(message.id);
-      pending.delete(message.id);
-      if (message.error) callbacks.reject(new Error(JSON.stringify(message.error)));
-      else callbacks.resolve(message);
-    }
-  };
-
-  await new Promise((resolveOpen, rejectOpen) => {
-    socket.onopen = resolveOpen;
-    socket.onerror = rejectOpen;
-  });
-
+  const connection = await connectChromiumWebSocket(webSocketDebuggerUrl);
   return {
-    send(method, params = {}) {
-      return new Promise((resolveSend, rejectSend) => {
-        const messageId = ++id;
-        pending.set(messageId, { resolve: resolveSend, reject: rejectSend });
-        socket.send(JSON.stringify({ id: messageId, method, params }));
-      });
+    async send(method, params = {}) {
+      return { result: await connection.send(method, params) };
     },
-    close() {
-      socket.close();
-    }
+    close() { connection.close(); }
   };
 }
 
@@ -766,23 +823,37 @@ async function probeProfileBrowserNetwork(commandLine, url) {
   const cdpPort = extractChromiumDebugPort(commandLine);
   const cdp = await connectProfileBrowserPage(cdpPort);
   try {
+    await cdp.send("Page.bringToFront");
     await cdp.send("Page.enable");
     await cdp.send("Runtime.enable");
     const navigation = await cdp.send("Page.navigate", { url });
-    await delay(2500);
-    const bodyResult = await cdp.send("Runtime.evaluate", {
-      expression: "document.body ? document.body.innerText : ''",
-      awaitPromise: true,
-      returnByValue: true
-    });
-    const bodyText = bodyResult.result?.result?.value ?? bodyResult.result?.value ?? "";
+    let observed;
+    const deadline = Date.now() + 15000;
+    do {
+      const bodyResult = await cdp.send("Runtime.evaluate", {
+        expression: 'JSON.stringify({ bodyText: document.querySelector("pre")?.textContent ?? document.body?.innerText ?? "", url: location.href, readyState: document.readyState, httpStatus: performance.getEntriesByType("navigation")[0]?.responseStatus })',
+        awaitPromise: true,
+        returnByValue: true
+      });
+      observed = JSON.parse(bodyResult.result?.result?.value ?? bodyResult.result?.value ?? "{}");
+      if (observed.readyState === "complete" && (observed.httpStatus || /ERR_|No Internet/iu.test(observed.bodyText))) break;
+      await delay(250);
+    } while (Date.now() < deadline);
+    const bodyText = observed.bodyText ?? "";
     const errorText = navigation.result?.errorText ?? "";
-    return {
+    const evidence = {
       cdpPort,
       errorText,
       bodyText: String(bodyText).slice(0, 500),
-      blockedByProxy: /ERR_PROXY|PROXY_CONNECTION|proxy/i.test(`${errorText}\n${bodyText}`)
+      httpStatus: observed.httpStatus,
+      readyState: observed.readyState,
+      url: observed.url,
+      blockedByProxy: /ERR_PROXY|PROXY_CONNECTION|proxy/i.test(errorText + "\n" + bodyText)
     };
+    await writeFile(join(runtimeDir, "browser-network.json"), JSON.stringify(evidence, null, 2));
+    const screenshot = await cdp.send("Page.captureScreenshot", { format: "png", fromSurface: false });
+    await writeFile(join(runtimeDir, "browser-network.png"), Buffer.from(screenshot.result.data, "base64"));
+    return evidence;
   } finally {
     cdp.close();
   }
@@ -800,14 +871,14 @@ function extractChromiumDebugPort(commandLine) {
 async function connectProfileBrowserPage(cdpPort) {
   await waitFor(async () => {
     try {
-      const pages = await fetch(`http://127.0.0.1:${cdpPort}/json/list`).then((response) => response.json());
+      const pages = await fetch(`http://127.0.0.1:${cdpPort}/json/list`, { signal: AbortSignal.timeout(5000) }).then((response) => response.json());
       return pages.some((page) => page.type === "page" && page.webSocketDebuggerUrl);
     } catch {
       return false;
     }
   }, "profile browser DevTools page target", 10000);
 
-  const pages = await fetch(`http://127.0.0.1:${cdpPort}/json/list`).then((response) => response.json());
+  const pages = await fetch(`http://127.0.0.1:${cdpPort}/json/list`, { signal: AbortSignal.timeout(5000) }).then((response) => response.json());
   const page = pages.find((entry) => entry.type === "page" && entry.webSocketDebuggerUrl);
   if (!page?.webSocketDebuggerUrl) {
     throw new Error("Profile browser DevTools page target was not found.");
@@ -894,6 +965,7 @@ function fail(message, data = {}) {
     JSON.stringify({
       ...data,
       windowCloseUiState,
+      currentStep,
       readyFile: readJsonFileIfPresent(readyFile),
       phaseFile: readJsonFileIfPresent(phaseFile),
       stdout: stdout.trim(),

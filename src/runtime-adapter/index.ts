@@ -4,6 +4,8 @@ import { dirname, join, resolve } from "node:path";
 import { createServer } from "node:net";
 import { writeChromiumRuntimeConfiguration } from "./chromium-runtime-config.js";
 import { collectChromiumBrowserSnapshot, type RuntimeBrowserSnapshot } from "./browser-snapshot.js";
+import { executeChromiumCookieOperation, type RuntimeCookieRequest, type RuntimeCookieResult } from "./browser-cookies.js";
+import { withChromiumConnection } from "./chromium-connection.js";
 import type { ExecutionPlan } from "../browser-bridge/index.js";
 import {
   executeCarrierRequirements,
@@ -124,6 +126,7 @@ export interface RuntimeAdapter {
   readonly status: (sessionId: RuntimeSessionId) => Promise<RuntimeSession | undefined>;
   readonly attachCdp: (session: RuntimeSession, requestedAt: Date) => Promise<RuntimeCdpAttachment>;
   readonly observe?: (session: RuntimeSession) => Promise<RuntimeBrowserSnapshot>;
+  readonly cookies?: (session: RuntimeSession, request: RuntimeCookieRequest) => Promise<RuntimeCookieResult>;
 }
 
 export interface RuntimeExecutionBridge {
@@ -133,6 +136,7 @@ export interface RuntimeExecutionBridge {
   readonly control: (request: RuntimeControlRequest) => Promise<RuntimeControlResult>;
   readonly listByProfile: (profileId: string) => Promise<readonly RuntimeSession[]>;
   readonly observe: (sessionId: RuntimeSessionId) => Promise<RuntimeBrowserSnapshot>;
+  readonly cookies: (request: RuntimeCookieRequest) => Promise<RuntimeCookieResult>;
 }
 
 export function createInMemoryRuntimeSessionRepository(): RuntimeSessionRepository {
@@ -173,6 +177,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
   return {
     kind: "chromium",
     observe: collectChromiumBrowserSnapshot,
+    cookies: executeChromiumCookieOperation,
     async launch(request) {
       let child: ChildProcess | undefined;
       try {
@@ -252,7 +257,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
         throw new RuntimeAdapterError("Runtime session was not found.", [`session not found: ${sessionId}`]);
       }
       const child = processes.get(sessionId);
-      if (child) await terminateChromiumProcess(child);
+      if (child) await closeChromiumProcess(child, session);
       processes.delete(sessionId);
       await cleanupConfiguration(sessionId);
       const stopped = stopRuntimeSession(session, requestedAt);
@@ -323,6 +328,22 @@ async function terminateChromiumProcess(child: ChildProcess): Promise<void> {
   });
 }
 
+async function closeChromiumProcess(child: ChildProcess, session: RuntimeSession): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  try {
+    await withChromiumConnection(session, "browser", (connection) => connection.send("Browser.close"));
+  } catch {
+    // Browser.close can close its own connection before acknowledging the command.
+  }
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  const exited = await new Promise<boolean>((complete) => {
+    const onExit = () => { clearTimeout(timeout); complete(true); };
+    const timeout = setTimeout(() => { child.off("exit", onExit); complete(false); }, 3000);
+    child.once("exit", onExit);
+  });
+  if (!exited) await terminateChromiumProcess(child);
+}
+
 export function createRuntimeExecutionBridge(input: {
   readonly adapter: RuntimeAdapter;
   readonly carrierRegistry: CarrierExecutorRegistry;
@@ -331,6 +352,13 @@ export function createRuntimeExecutionBridge(input: {
   readonly events?: RuntimeEventSink;
 }): RuntimeExecutionBridge {
   return {
+    async cookies(request) {
+      const session = await input.adapter.status(request.sessionId);
+      if (!session || session.status !== "running") throw new RuntimeAdapterError("Cookie operations require a running MaskPilot Profile.", ["runtime is unavailable"]);
+      if (session.profileId !== request.profileId) throw new RuntimeAdapterError("Cookie operation belongs to a different Profile.", ["profileId must match the owned session"]);
+      if (!input.adapter.cookies) throw new RuntimeAdapterError("Runtime Adapter does not provide live Cookie operations.", ["cookie runtime port is unavailable"]);
+      return input.adapter.cookies(session, request);
+    },
     async observe(sessionId) {
       const session = await input.adapter.status(sessionId);
       if (!session || session.status !== "running") throw new Error("No running product browser session is available.");

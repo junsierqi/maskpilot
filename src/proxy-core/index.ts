@@ -3,7 +3,7 @@ export const PROXY_CORE_SCHEMA_VERSION = 1 as const;
 
 export type ProxyId = string;
 export type ProxyProfileId = string;
-export type ProxyType = "http" | "https" | "socks5";
+export type ProxyType = "direct" | "http" | "https" | "socks5";
 export type ProxyCheckKind = "tcp-connectivity" | "exit-ip" | "route-evidence" | "external-facts";
 export type ProxyCheckStatus = "passed" | "failed" | "unverified";
 export type ProxyRouteTransport =
@@ -97,7 +97,7 @@ export interface ProxyCheckResult {
 
 export interface ProxyBridgeInput {
   readonly id: ProxyId;
-  readonly mode: "http" | "socks5";
+  readonly mode: "none" | "http" | "socks5";
   readonly endpoint: string;
   readonly username?: string;
   readonly hasPassword: boolean;
@@ -283,6 +283,7 @@ export function bindProxyToProfile(input: {
 }
 
 export function toProxyBridgeInput(proxy: ProxyConfig): ProxyBridgeInput {
+  if (proxy.type === "direct") return { id: proxy.id, mode: "none", endpoint: "", hasPassword: false };
   return {
     id: proxy.id,
     mode: proxy.type === "https" ? "http" : proxy.type,
@@ -408,7 +409,7 @@ export function createProxyManagementService(input: {
         timeoutMs: request.timeoutMs,
         requestedAt: request.requestedAt ?? new Date()
       };
-      const result = input.checker
+      const result = input.checker && proxy.type !== "direct"
         ? await input.checker.check(proxy, checkRequest)
         : createProxyCheckResult(proxy, checkRequest);
 
@@ -420,6 +421,10 @@ export function createProxyManagementService(input: {
 }
 
 export function createProxyCheckResult(proxy: ProxyConfig, request: ProxyCheckRequest): ProxyCheckResult {
+  if (proxy.type === "direct") return {
+    proxyId: proxy.id, kind: request.kind, status: "unverified", checkedAt: request.requestedAt,
+    message: "Direct configuration has no proxy endpoint to check. Browser network-exit evidence is separate."
+  };
   if (request.kind === "external-facts") {
     return buildUnavailableExternalFacts(proxy.id, request.requestedAt);
   }
@@ -509,8 +514,9 @@ function assertValidProxy(proxy: ProxyConfig): void {
   const issues = [
     proxy.id.trim() ? undefined : "id is required",
     allowedType(proxy.type),
-    proxy.host.trim() ? undefined : "host is required",
-    Number.isInteger(proxy.port) && proxy.port > 0 && proxy.port <= 65535 ? undefined : "port must be between 1 and 65535"
+    proxy.type === "direct" ? (proxy.host === "" && proxy.port === 0 && !proxy.credentials ? undefined : "direct configuration requires an empty endpoint and no credentials") :
+      proxy.host.trim() ? undefined : "host is required",
+    proxy.type === "direct" || (Number.isInteger(proxy.port) && proxy.port > 0 && proxy.port <= 65535) ? undefined : "port must be between 1 and 65535"
   ].filter((issue): issue is string => issue !== undefined);
 
   if (issues.length > 0) {
@@ -519,8 +525,8 @@ function assertValidProxy(proxy: ProxyConfig): void {
 }
 
 function allowedType(type: ProxyType): string | undefined {
-  const allowed: readonly ProxyType[] = ["http", "https", "socks5"];
-  return allowed.includes(type) ? undefined : "type must be http, https, or socks5";
+  const allowed: readonly ProxyType[] = ["direct", "http", "https", "socks5"];
+  return allowed.includes(type) ? undefined : "type must be direct, http, https, or socks5";
 }
 
 function normalizeProxyType(protocol: string): ProxyType {

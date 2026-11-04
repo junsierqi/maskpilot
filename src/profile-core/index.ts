@@ -243,6 +243,7 @@ export function createProfileOperationRecord(input: {
 
 export async function createProfileRecord(repository: ProfileRepository, input: CreateProfileInput): Promise<Profile> {
   const profile = createProfile(input);
+  if (await repository.read(profile.id)) throw new ProfileValidationError("Profile already exists.", ["profile id must be unique"]);
   await repository.create(profile);
   return profile;
 }

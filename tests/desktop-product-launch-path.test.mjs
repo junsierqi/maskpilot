@@ -58,7 +58,8 @@ test("desktop real profile actions smoke uses the product path", () => {
     "runtime-status",
     "const profileId = \"profile-1\"",
     "--maskpilot-profile-id=",
-    "--proxy-server=http://127.0.0.1:18080",
+    "direct default configuration",
+    "httpStatus === 200",
     "probeProfileBrowserNetwork",
     "blockedByProxy",
     "ERR_PROXY",
@@ -78,6 +79,11 @@ test("desktop real profile actions smoke uses the product path", () => {
 
   assert.equal(desktopRealActionsSmokeSource.includes("Stop-Process"), false, "real actions smoke must not validate user close by forced process termination");
   assert.equal(desktopRealActionsSmokeSource.includes("Mock"), false);
+  assert.doesNotMatch(desktopRealActionsSmokeSource, /\.click\s*\(/u, "formal interaction acceptance must not dispatch DOM clicks behind overlays");
+  assert.doesNotMatch(desktopRealActionsSmokeSource, /\.value\s*=(?!=)/u, "formal field acceptance must not assign DOM values");
+  assert.match(desktopRealActionsSmokeSource, /Input\.dispatchMouseEvent/u);
+  assert.match(desktopRealActionsSmokeSource, /Input\.dispatchKeyEvent/u);
+  assert.match(desktopRealActionsSmokeSource, /elementFromPoint/u, "formal pointer actions must reject covered targets");
   assert.match(testingAcceptanceSource, /forced process termination is not equivalent to a user closing the browser window/i);
 });
 

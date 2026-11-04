@@ -87,9 +87,9 @@ expect(result.allButtonAudit.proxyBatchCheckDisabledBeforeSelection === true, "p
 expect(result.allButtonAudit.proxyBatchCheckDisabledAfterSelection === false, "proxy Check selected must enable after selecting a checkable proxy");
 expect(result.allButtonAudit.proxyDirectCheckDisabled === true, "direct proxy rows must not enable Check");
 expect(result.allButtonAudit.proxyDeleteVisible === true, "proxy rows must expose row-bound Delete");
-expect(result.allButtonAudit.storageImportDisabled === true, "storage Import must stay disabled until the running Browser Storage runtime path exists");
-expect(result.allButtonAudit.storageExportDisabled === true, "storage Export must stay disabled until the running Browser Storage runtime path exists");
-expect(result.allButtonAudit.storageClearDisabled === true, "storage Clear must stay disabled until the running Browser Storage runtime path exists");
+expect(result.allButtonAudit.storageImportDisabled === false, "storage Import must use the selected Profile runtime route");
+expect(result.allButtonAudit.storageExportDisabled === false, "storage Export must use the selected Profile runtime route");
+expect(result.allButtonAudit.storageClearDisabled === false, "storage Clear must use the selected Profile runtime route");
 expect(result.allButtonAudit.settingsSaveDisabled === false, "settings Save must be enabled because runtime settings edit support exists");
 expect(result.allButtonAudit.diagnosticsExportDisabled === false, "diagnostics Export must be enabled as a UI-only projection export");
 expect(result.allButtonAudit.diagnosticsCompareDisabledBeforeSelection === true, "diagnostics Compare must stay disabled until two reports are selected");
@@ -145,9 +145,9 @@ expectRequest("POST", "http://maskpilot.test/v1/profiles");
 expectRequest("POST", "http://maskpilot.test/v1/proxies");
 expectRequest("POST", "http://maskpilot.test/v1/proxies/proxy-1/check");
 expectRequest("DELETE", "http://maskpilot.test/v1/proxies/proxy-created");
-expectNoRequest("POST", "http://maskpilot.test/v1/browser-storage/browser-storage-1/import-cookies");
-expectNoRequest("POST", "http://maskpilot.test/v1/browser-storage/browser-storage-1/export-cookies");
-expectNoRequest("POST", "http://maskpilot.test/v1/browser-storage/browser-storage-1/clear");
+expectRequest("POST", "http://maskpilot.test/v1/browser-storage/browser-storage-1/import-cookies");
+expectRequest("POST", "http://maskpilot.test/v1/browser-storage/browser-storage-1/export-cookies");
+expectRequest("POST", "http://maskpilot.test/v1/browser-storage/browser-storage-1/clear");
 expectRequest("PATCH", "http://maskpilot.test/v1/runtime-settings/runtime-settings-1");
 
 if (failures.length > 0) {
@@ -221,6 +221,12 @@ function renderHarnessHtml() {
         window.fetch = async function fetch(url, options) {
         const method = options?.method || "GET";
         window.__maskPilotRequests.push({ url: String(url), method, body: options?.body ? String(options.body) : "" });
+        if (method === "POST" && String(url).endsWith("/export-cookies")) {
+          return { ok: true, status: 200, json: async () => ({ result: { id: "fixture-live-export", name: "Browser Export", cookies: [] } }) };
+        }
+        if (method === "POST" && (String(url).endsWith("/import-cookies") || String(url).endsWith("/clear"))) {
+          return { ok: true, status: 202, json: async () => ({ result: { status: "completed" } }) };
+        }
         if (method === "GET" && String(url).endsWith("/v1/profiles")) {
           return {
             ok: true,
@@ -770,7 +776,7 @@ async function bootstrap() {
         await click('[data-action="browserStorage.exportCookies"]');
         await click('[data-action="browserStorage.clear"]');
         await delay(300);
-        const statusStripSpecific = Boolean(query('.status-strip')?.textContent?.includes('Local snapshot saved'));
+        const statusStripSpecific = Boolean(query('.status-strip')?.textContent?.includes('Live cookie operation completed'));
         const topbarUtilityScoped = !Boolean(query('.topbar [data-locale-select]')) && !Boolean(query('.topbar [data-action="ui.refresh"]')) && Boolean(query('.topbar-context'));
         await click('[data-refresh-view]');
         await delay(150);

@@ -12,10 +12,16 @@ export async function connectChromiumPage(port) {
     if (!endpoint) await new Promise((complete) => setTimeout(complete, 100));
   }
   if (!endpoint) throw new Error("Product Chromium did not expose its launched page within 15 seconds.");
+  return connectChromiumWebSocket(endpoint);
+}
+
+export async function connectChromiumWebSocket(endpoint) {
   const socket = new WebSocket(endpoint);
   await new Promise((complete, reject) => {
-    socket.addEventListener("open", complete, { once: true });
-    socket.addEventListener("error", () => reject(new Error("Product Chromium CDP connection failed.")), { once: true });
+    const timeout = setTimeout(() => { socket.close(); reject(new Error("Chromium CDP connection timed out.")); }, 5000);
+    socket.addEventListener("open", () => { clearTimeout(timeout); complete(); }, { once: true });
+    socket.addEventListener("error", () => { clearTimeout(timeout); reject(new Error("Product Chromium CDP connection failed.")); }, { once: true });
+    socket.addEventListener("close", () => { clearTimeout(timeout); reject(new Error("Chromium CDP closed before opening.")); }, { once: true });
   });
   let nextId = 0;
   const pending = new Map();
