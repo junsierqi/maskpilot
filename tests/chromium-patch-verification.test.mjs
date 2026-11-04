@@ -90,6 +90,15 @@ test("patch verification simulates ordered worktree queues without changing user
     const invalid = verify("-Worktree");
     assert.notEqual(invalid.status, 0);
     await unchanged(before);
+    await writeFile(join(source, "whitespace.txt"), "trailing source whitespace   \n");
+    git("add", "-N", "whitespace.txt");
+    await writeFile(join(patches, "whitespace.patch"), git("diff", "--", "whitespace.txt"));
+    await writeFile(join(patches, "series"), "whitespace.patch\n");
+    before = await snapshot();
+    const whitespace = verify();
+    assert.notEqual(whitespace.status, 0);
+    assert.match(whitespace.stdout + whitespace.stderr, /trailing whitespace|adds whitespace errors/iu);
+    await unchanged(before);
   } finally {
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }

@@ -80,6 +80,13 @@ struct HardwareConfig {
   int memory_gb = 0;
 };
 
+struct DisplayConfig {
+  bool present = false;
+  int width = 0;
+  int height = 0;
+  double device_scale_factor = 1;
+};
+
 struct RuntimeConfig {
   RuntimeConfig();
   RuntimeConfig(const RuntimeConfig& other);
@@ -96,6 +103,7 @@ struct RuntimeConfig {
   std::vector<std::string> locale_languages;
   std::string locale_timezone;
   HardwareConfig hardware;
+  DisplayConfig display;
   CanvasNoiseConfig canvas_noise;
   std::vector<std::string> font_expected_families;
   std::vector<WebGlParameterOverride> webgl_parameter_overrides;

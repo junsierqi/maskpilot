@@ -92,7 +92,7 @@ try {
     }
 
     $applyPatches = @($patches)
-    $applyArgs = @("--cached")
+    $applyArgs = @("--cached", "--whitespace=error-all")
     $label = "clean-index apply"
     if ($Worktree) {
       $label = "worktree snapshot apply"
@@ -120,12 +120,12 @@ try {
       [array]::Reverse($reversePatches)
       foreach ($patch in $reversePatches) {
         Write-Host "Checking clean-index reverse $patch"
-        git apply --cached --reverse --check $patch
+        git apply --cached --reverse --check --whitespace=error-all $patch
         if ($LASTEXITCODE -ne 0) {
           throw "git apply --cached --reverse --check failed for $patch"
         }
 
-        git apply --cached --reverse $patch
+        git apply --cached --reverse --whitespace=error-all $patch
         if ($LASTEXITCODE -ne 0) {
           throw "git apply --cached --reverse failed for $patch"
         }

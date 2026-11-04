@@ -349,13 +349,22 @@ function localeTimeRequirements(schema: FingerprintSchema): readonly CarrierRequ
 
 function configRequirements(schema: FingerprintSchema): readonly CarrierRequirement[] {
   return [
+    requirement("display.screen", "Config Bridge", "Fingerprint Core", "fingerprint.schema.display", "patch", {
+      expectedValue: {
+        width: schema.display.width,
+        height: schema.display.height,
+        deviceScaleFactor: schema.display.deviceScaleFactor
+      },
+      observable: "native logical screen dimensions and device media queries",
+      evidenceSource: "browser script and CSS media probes"
+    }),
     requirement("display.viewport", "Config Bridge", "Fingerprint Core", "fingerprint.schema.display", "args", {
       expectedValue: {
         width: schema.display.width,
         height: schema.display.height,
         deviceScaleFactor: schema.display.deviceScaleFactor
       },
-      observable: "screen and viewport dimensions",
+      observable: "initial native window bounds and content viewport",
       evidenceSource: "browser script probe"
     }),
     requirement("hardware.concurrency", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.hardware.concurrency", "hook", {

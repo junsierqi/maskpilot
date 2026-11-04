@@ -28,6 +28,7 @@ const snapshotExpression = `(async () => {
   read("timezone", () => Intl.DateTimeFormat().resolvedOptions().timeZone);
   read("concurrency", () => navigator.hardwareConcurrency);
   read("deviceMemory", () => navigator.deviceMemory);
+  read("screen", () => ({ width: screen.width, height: screen.height, deviceScaleFactor: devicePixelRatio }));
   read("clientHintsPlatform", () => navigator.userAgentData?.platform);
   let hintsTimeout;
   try {

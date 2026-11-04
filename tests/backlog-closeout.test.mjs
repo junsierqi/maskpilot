@@ -2686,3 +2686,12 @@ test("governance policy anchors preserve key rule semantics in every behavior do
     assert.match(acceptanceSource, pattern, `04-testing-and-acceptance.md must own acceptance semantic pattern ${pattern}`);
   }
 });
+
+test("loopback development and acceptance rules distinguish proxy errors from product evidence", () => {
+  const development = readProjectFile("docs", "engineering", "03-development-rules.md");
+  const acceptance = readProjectFile("docs", "engineering", "04-testing-and-acceptance.md");
+  assert.match(development, /Authenticated loopback probes must use a confirmed direct client/u);
+  assert.match(development, /Keep Local API tokens off proxy routes/u);
+  assert.match(acceptance, /A proxy-generated failure establishes a tooling\/routing failure only/u);
+  assert.match(acceptance, /Missing response metadata alone does not establish proxy origin/u);
+});

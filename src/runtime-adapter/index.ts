@@ -3,6 +3,7 @@ import { access, mkdir, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { createServer } from "node:net";
 import { writeChromiumRuntimeConfiguration } from "./chromium-runtime-config.js";
+import { chromiumDisplayConfiguration } from "../browser-carriers/chromium-runtime-config.js";
 import { collectChromiumBrowserSnapshot, type RuntimeBrowserSnapshot } from "./browser-snapshot.js";
 import { executeChromiumCookieOperation, type RuntimeCookieRequest, type RuntimeCookieResult } from "./browser-cookies.js";
 import { openChromiumConnection, withChromiumConnection, type ChromiumConnection } from "./chromium-connection.js";
@@ -543,6 +544,13 @@ export function buildChromiumLaunchArgs(input: {
     readonly browserUiLocale?: string;
     readonly certificateErrorPolicy?: string;
   } | undefined;
+  const display = input.plan ? chromiumDisplayConfiguration(input.plan, "display.viewport") : undefined;
+  const scaleSwitch = process.platform === "win32"
+    ? /^\p{White_Space}*(?:--?|\/)force-device-scale-factor(?:=|\p{White_Space}*$)/iu
+    : /^[\t\n\v\f\r ]*--?force-device-scale-factor(?:=|[\t\n\v\f\r ]*$)/u;
+  if (display && input.extraArgs?.some(arg => scaleSwitch.test(arg))) {
+    throw new RuntimeAdapterError("Profile device scale cannot be replaced by an extra launch argument.", ["display scale is owned by Fingerprint Core"]);
+  }
   return [
     `--user-data-dir=${input.userDataDir}`,
     `--remote-debugging-port=${input.cdpPort}`,
@@ -554,6 +562,7 @@ export function buildChromiumLaunchArgs(input: {
     ...(launchPolicy?.headless ? ["--headless=new"] : []),
     ...(launchPolicy?.browserUiLocale ? [`--lang=${launchPolicy.browserUiLocale}`] : []),
     ...(launchPolicy?.certificateErrorPolicy === "ignore" ? ["--ignore-certificate-errors"] : []),
+    ...(display ? [`--window-size=${display.width},${display.height}`, `--force-device-scale-factor=${display.deviceScaleFactor}`] : []),
     ...proxyLaunchArgs(input.plan),
     ...(input.extraArgs ?? []),
     input.startupUrl

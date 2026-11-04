@@ -1,6 +1,8 @@
 #include "components/maskpilot/runtime_config.h"
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 
 #include "base/command_line.h"
 #include "base/files/file_util.h"
@@ -57,6 +59,29 @@ constexpr size_t kMaxRuntimeConfigBytes = 1024 * 1024;
 
 std::string TrimConfigString(const std::string& value) {
   return std::string(base::TrimWhitespaceASCII(value, base::TRIM_ALL));
+}
+
+void LoadDisplay(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+  const base::Value::Dict* display = fingerprint.FindDict("display");
+  if (!display) {
+    return;
+  }
+  const auto width = display->FindInt("width");
+  const auto height = display->FindInt("height");
+  const auto scale = display->FindDouble("deviceScaleFactor");
+  if (!width || !height || !scale || *width <= 0 || *height <= 0 ||
+      !std::isfinite(*scale) || *scale <= 0 ||
+      !std::isfinite(static_cast<float>(*scale)) ||
+      static_cast<float>(*scale) <= 0 ||
+      *width * *scale > std::numeric_limits<int>::max() ||
+      *height * *scale > std::numeric_limits<int>::max()) {
+    LOG(WARNING) << "MaskPilot display configuration is invalid";
+    return;
+  }
+  config->display.present = true;
+  config->display.width = *width;
+  config->display.height = *height;
+  config->display.device_scale_factor = *scale;
 }
 
 void LoadLocale(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
@@ -274,6 +299,7 @@ void LoadRendererConfigSwitch(const base::CommandLine* command_line,
   LoadClientHints(*fingerprint, config);
   LoadLocale(*fingerprint, config);
   LoadHardware(*fingerprint, config);
+  LoadDisplay(*fingerprint, config);
 }
 
 RuntimeConfig LoadRuntimeConfig() {
@@ -326,6 +352,7 @@ RuntimeConfig LoadRuntimeConfig() {
   LoadClientHints(*fingerprint, &config);
   LoadLocale(*fingerprint, &config);
   LoadHardware(*fingerprint, &config);
+  LoadDisplay(*fingerprint, &config);
   LoadCanvas(*fingerprint, &config);
   LoadFonts(*fingerprint, &config);
   LoadWebGl(*fingerprint, &config);
@@ -459,7 +486,8 @@ std::string GetRendererConfigSwitchValue() {
       !config.canvas_noise.present && config.user_agent.empty() &&
       config.locale_language.empty() && config.locale_languages.empty() &&
       config.locale_timezone.empty() && !config.hardware.present &&
-      !config.client_hints.present && config.font_expected_families.empty()) {
+      !config.client_hints.present && !config.display.present &&
+      config.font_expected_families.empty()) {
     return std::string();
   }
 
@@ -483,6 +511,13 @@ std::string GetRendererConfigSwitchValue() {
     }
     locale.Set("languages", std::move(languages));
     fingerprint.Set("locale", std::move(locale));
+  }
+  if (config.display.present) {
+    base::Value::Dict display;
+    display.Set("width", config.display.width);
+    display.Set("height", config.display.height);
+    display.Set("deviceScaleFactor", config.display.device_scale_factor);
+    fingerprint.Set("display", std::move(display));
   }
   if (config.hardware.present) {
     base::Value::Dict hardware;

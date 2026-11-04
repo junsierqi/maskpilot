@@ -20,7 +20,8 @@ const snapshotFields: Readonly<Record<string, string>> = {
   "locale.languages": "languages",
   "locale.timezone": "timezone",
   "hardware.concurrency": "concurrency",
-  "hardware.deviceMemory": "deviceMemory"
+  "hardware.deviceMemory": "deviceMemory",
+  "display.screen": "screen"
 };
 
 export function observationsFromBrowserSnapshot(

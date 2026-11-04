@@ -307,6 +307,8 @@ Automation must not:
 
 Agent tools must be bounded, schema-defined and auditable.
 
+Authenticated loopback probes must use a confirmed direct client or explicitly disable inherited development proxies for that loopback request. Keep Local API tokens off proxy routes and use task-owned credentials for transport experiments.
+
 POST idempotency must isolate authenticated callers, request methods and resource paths. Matching in-flight keys and bodies must share one execution; conflicting bodies must fail before executing. A cached result must not cross Profile or token scope, and replay responses must retain the current request ID. Process-local replay does not establish durable exactly-once external effects after restart or uncertain failure.
 
 Automation API behavior that routes product actions must be validated against the real service path when locally available. Contract tests, source checks, and mock ports are supporting evidence only; they do not prove the running Local API, profile lifecycle, runtime status, diagnostics, or packaged Chromium behavior works.

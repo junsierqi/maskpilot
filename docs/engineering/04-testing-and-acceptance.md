@@ -461,6 +461,8 @@ Fingerprint-related work must show:
 
 Product fingerprint acceptance requires browser observations from a MaskPilot-owned Chromium build produced from source with the relevant Browser Carrier implementations. System Chrome, third-party Chromium, Playwright bundled browsers, Puppeteer bundled browsers, or downloaded browser binaries can support development diagnostics, but they cannot make a fingerprint behavior accepted.
 
+Native patch verification must reject source whitespace errors with Git's strict apply checking. Preserve required unified-diff context prefixes; patch-container whitespace attributes do not replace the source check. Validate both a valid queue and a rejected bad-source fixture while preserving the caller's source/index.
+
 UI presence alone does not complete fingerprint behavior.
 
 Stored JSON alone does not complete fingerprint behavior.
@@ -481,6 +483,8 @@ Desktop UI work must show:
 - Reference UI parity inventory and parity validation when the task restores, matches, or uses a reference UI.
 
 ## Automation Acceptance Standard
+
+Local API acceptance must identify the actual service response through confirmed direct loopback access. A proxy-generated failure establishes a tooling/routing failure only; reproduce directly and correlate Local API request IDs or its error schema before classifying a service defect. Missing response metadata alone does not establish proxy origin.
 
 Automation API work must show:
 

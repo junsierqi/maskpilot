@@ -108,7 +108,7 @@ Bridge groups describe boundary planning. Carrier categories describe implementa
 
 | Bridge Group | Responsibility | Typical Carriers | Owning Inputs |
 | --- | --- | --- | --- |
-| Config Bridge | Launch and runtime configuration | Args, prefs, CDP | Profile Core, Runtime Settings |
+| Config Bridge | Logical screen, launch and runtime configuration | Patch, args, prefs, CDP | Fingerprint Core, Profile Core, Runtime Settings |
 | Identity Bridge | UA, Client Hints, platform, browser identity | Patch, hook, inject, CDP headers, args | Fingerprint Core |
 | Locale/Time Bridge | locale, language, timezone, geolocation | CDP, patch, hook, args | Fingerprint Core, Runtime Settings |
 | Graphics Bridge | WebGL, WebGPU, canvas, GPU-related behavior | Patch, hook, args, diagnostic-only | Fingerprint Core |
@@ -133,7 +133,8 @@ Current desktop mapping:
 | `identity.platform` | `fingerprint.schema.hardware.platform` | Identity Bridge | hook |
 | `locale.languages` | `fingerprint.schema.locale.languages` | Locale/Time Bridge | hook |
 | `locale.timezone` | `fingerprint.schema.locale.timezone` | Locale/Time Bridge | patch through native runtime configuration |
-| `display.viewport` | `fingerprint.schema.display` | Config Bridge | args |
+| `display.screen` | `fingerprint.schema.display` | Config Bridge | patch for native logical screen metadata and device media queries |
+| `display.viewport` | `fingerprint.schema.display` | Config Bridge | args for initial native window size and device scale; content viewport remains native |
 | `hardware.concurrency` | `fingerprint.schema.hardware.concurrency` | Capability Bridge | hook |
 | `hardware.deviceMemory` | `fingerprint.schema.hardware.deviceMemory` | Capability Bridge | hook |
 | `graphics.webgl` | `fingerprint.schema.graphics` | Graphics Bridge | hook |
@@ -162,6 +163,10 @@ Current desktop mapping:
 The `graphics.webgl` requirement carries GPU driver identity. Native translation selects `UNMASKED_VENDOR_WEBGL` and `UNMASKED_RENDERER_WEBGL`; it does not repurpose masked browser strings. The Chromium parameter carrier preserves the native context-loss check and enables these overrides only after the debug renderer extension is enabled, allowing the original invalid-enum path to handle premature reads. Acceptance includes WebGL1/WebGL2 and applicable Window/Worker contexts rather than configuration-file presence alone.
 
 `runtime.launch` carries launch-mode, browser-UI-locale, and certificate policy into Runtime Adapter arguments. Runtime argument generation remains separate from native fingerprint JSON generation, while both consume the same Bridge plan. A prepared configuration establishes delivery intent, not browser observation or complete fingerprint acceptance.
+
+Existing display width/height are logical screen dimensions in CSS pixels. Browser Bridge derives separate screen and launch requirements from the same Fingerprint Core fields; native screen configuration requires patch carrier permission and does not become an args-only policy bypass. Native serialization validates positive signed-integer dimensions, positive representable device scale and scaled dimensions before writing a configuration. The Chromium component forwards screen values to renderers. ChromeClientImpl supplies one adjusted current ScreenInfo to Screen APIs and device media queries, preserves native monitor IDs/list/origins and color/permission metadata, clamps available-area insets within the logical bounds and lets Chromium deduce orientation from those bounds and the native angle. Missing/invalid native screen input retains native screen behavior.
+
+Runtime Adapter maps the paired viewport requirement to initial window-size and device-scale arguments, rejects extra device-scale switches using the platform-native prefixes, case rules and whitespace that would replace Profile identity, and keeps real content layout/window resizing. A window-size extra argument remains an explicit initial-window choice; it does not replace logical screen identity. No innerWidth/innerHeight getter is frozen. Diagnose independently observes logical screen/DPR, while viewport/outer-size, device media queries, frames and popup/resize evidence are separate acceptance probes. Native preparation alone cannot close the display surface.
 
 Native configuration serialization enforces the Chromium reader's 1 MiB UTF-8 byte limit before creating a file. Runtime Adapter rejects invalid or occupied debugging ports and verifies the exact browser endpoint announced by its own child process against the listener response. Another browser's existing listener must not establish readiness for a new Profile.
 

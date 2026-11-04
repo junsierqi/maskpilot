@@ -37,8 +37,8 @@ test("Profile GPU identity and Canvas remain coherent across native page and wor
     await new Promise(complete => server.listen(0, "127.0.0.1", complete));
     api = await startLocalApi(root);
     const profiles = [
-      { id: "profile-1", fingerprint: "fingerprint-1", settings: "runtime-settings-1", vendor: "MaskPilot GPU Vendor A", renderer: "MaskPilot GPU Renderer A", noise: "stable", rgba: [1, 0, 0, 255] },
-      { id: "graphics-profile-2", fingerprint: "graphics-fingerprint-2", settings: "graphics-settings-2", vendor: "MaskPilot GPU Vendor B", renderer: "MaskPilot GPU Renderer B", noise: "off", rgba: [0, 0, 0, 255] }
+      { id: "profile-1", fingerprint: "fingerprint-1", settings: "runtime-settings-1", vendor: "MaskPilot GPU Vendor A", renderer: "MaskPilot GPU Renderer A", noise: "stable", rgba: [1, 0, 0, 255], dpr: 2 },
+      { id: "graphics-profile-2", fingerprint: "graphics-fingerprint-2", settings: "graphics-settings-2", vendor: "MaskPilot GPU Vendor B", renderer: "MaskPilot GPU Renderer B", noise: "off", rgba: [0, 0, 0, 255], dpr: 1 }
     ];
     const created = await api.request("/v1/profiles", { method: "POST", body: { profile: {
       id: profiles[1].id, name: "Independent graphics Profile", fingerprintId: profiles[1].fingerprint,
@@ -52,11 +52,12 @@ test("Profile GPU identity and Canvas remain coherent across native page and wor
       await new Promise(complete => portServer.close(complete));
       assert.equal((await api.request(`/v1/fingerprints/${profile.fingerprint}`, { method: "PATCH", body: { fingerprint: { schema: { graphics: {
         webglVendor: profile.vendor, webglRenderer: profile.renderer, canvasNoise: profile.noise, canvasNoiseSeed: "2"
-      } } } } })).status, 200);
+      }, display: { width: 1512, height: 982, deviceScaleFactor: profile.dpr } } } } })).status, 200);
       assert.equal((await api.request(`/v1/runtime-settings/${profile.settings}`, { method: "PATCH", body: { runtimeSettings: {
         mode: "headless", launchArgs: { extraArgs: [`--remote-debugging-port=${profile.port}`] }
       } } })).status, 200);
       await launch(profile);
+      assert.equal(await connections.get(profile.id).evaluate("devicePixelRatio"), profile.dpr);
       const values = await observe(profile);
       observations[profile.id] = values;
       await writeFile("runtime/product-graphics-observations.json", JSON.stringify(observations, null, 2));
@@ -86,7 +87,7 @@ test("Profile GPU identity and Canvas remain coherent across native page and wor
     assert.equal(afterRestart.page.canvas.encodedHash, observations[profiles[0].id].page.canvas.encodedHash);
     console.log(JSON.stringify({ status: "ok", validationType: "real product-path", path: "Local API -> Profile Core -> Browser Bridge -> Browser Carriers -> Runtime Adapter -> MaskPilot Chromium",
       contexts: Object.keys(afterRestart), webglVersions: [1, 2], profileIsolation: true, persistedRelaunch: true,
-      extensionErrorsPreserved: true, maskedStringsPreserved: true, contextLossPreserved: true, stableCanvas: true }));
+      extensionErrorsPreserved: true, maskedStringsPreserved: true, contextLossPreserved: true, stableCanvas: true, deviceScales: profiles.map(profile => profile.dpr) }));
 
     async function launch(profile) {
       const result = await api.request(`/v1/profiles/${profile.id}/launch`, { method: "POST", body: {} });

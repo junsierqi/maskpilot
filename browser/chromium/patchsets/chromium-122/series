@@ -9,3 +9,4 @@
 0009-maskpilot-worker-service-navigator-override.patch
 0010-maskpilot-canvas-float-imagedata-noise.patch
 0011-maskpilot-font-allowlist-native.patch
+0012-maskpilot-native-screen-metrics.patch

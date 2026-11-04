@@ -1,0 +1,3 @@
+# Empty unified-diff context lines carry a required space prefix.
+# The patch verifier checks source whitespace with git apply --whitespace=error-all.
+browser/chromium/patchsets/**/*.patch whitespace=-blank-at-eol

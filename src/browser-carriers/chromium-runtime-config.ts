@@ -8,6 +8,26 @@ export interface ChromiumRuntimeConfiguration {
   readonly fingerprint: Readonly<Record<string, unknown>>;
 }
 
+export interface ChromiumDisplayConfiguration {
+  readonly width: number;
+  readonly height: number;
+  readonly deviceScaleFactor: number;
+}
+
+export function chromiumDisplayConfiguration(plan: ExecutionPlan, requirementId: "display.screen" | "display.viewport" = "display.screen"): ChromiumDisplayConfiguration | undefined {
+  const requirement = plan.requirements.find(entry => entry.id === requirementId);
+  if (!requirement) return undefined;
+  const value = objectValue(requirement.expectedValue);
+  const dimension = (item: unknown): item is number => Number.isInteger(item) && (item as number) > 0 && (item as number) <= 2147483647;
+  const scale = value.deviceScaleFactor;
+  if (!dimension(value.width) || !dimension(value.height) || typeof scale !== "number" || !Number.isFinite(scale) ||
+      !(Math.fround(scale) > 0) || !Number.isFinite(Math.fround(scale)) ||
+      value.width * scale > 2147483647 || value.height * scale > 2147483647) {
+    throw new Error("Display configuration exceeds native numeric limits.");
+  }
+  return { width: value.width, height: value.height, deviceScaleFactor: scale };
+}
+
 export function serializeChromiumRuntimeConfiguration(plan: ExecutionPlan): string {
   const serialized = JSON.stringify(buildChromiumRuntimeConfiguration(plan), null, 2);
   if (Buffer.byteLength(serialized, "utf8") > MAX_CHROMIUM_RUNTIME_CONFIGURATION_BYTES) {
@@ -23,12 +43,14 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
   const clientHints = objectValue(value("identity.clientHintsMetadata"));
   const languages = value("locale.languages");
   const seed = canvas.seed === undefined ? 1 : nativeNoiseSeed(String(canvas.seed));
+  const display = chromiumDisplayConfiguration(plan);
 
   return {
     schemaVersion: 1,
     profileId: plan.profileId,
     fingerprint: {
       userAgent: value("identity.userAgent"),
+      ...(display ? { display } : {}),
       ...(Object.keys(clientHints).length ? { clientHints } : {}),
       locale: {
         language: value("locale.primary"),

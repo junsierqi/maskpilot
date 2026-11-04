@@ -64,6 +64,7 @@ export interface LocaleProfile {
 }
 
 export interface DisplayProfile {
+  // Logical screen dimensions in CSS pixels; content viewport remains native.
   readonly width: number;
   readonly height: number;
   readonly deviceScaleFactor: number;
@@ -389,11 +390,11 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     observableCategory: "screen / hardware",
     schemaPath: "schema.display, schema.hardware",
     bridgeGroup: "Config Bridge",
-    carrierStrategy: ["hook", "cdp", "args"],
-    runtimeImpact: "Runtime Adapter must keep launch window configuration and runtime script payload coherent.",
+    carrierStrategy: ["patch", "hook", "cdp", "args"],
+    runtimeImpact: "Browser Bridge separates native logical screen metadata from native window and device-scale launch configuration; actual content viewport remains native.",
     diagnosticsExpectations: ["screen dimensions", "viewport dimensions", "devicePixelRatio", "hardwareConcurrency", "deviceMemory"],
     acceptanceState: "unverified",
-    reopenCondition: "Requires product-runtime screen, viewport, DPR, and headful window manager evidence beyond the current CPU and memory observations."
+    reopenCondition: "Native logical screen, device media queries and DPR have bounded page/frame/popup evidence in headless and headful modes. Full display acceptance still requires broader headful window manager and context behavior beyond these native viewport observations and existing CPU/memory evidence."
   }),
   surfaceClosure({
     id: "graphics.rendering",

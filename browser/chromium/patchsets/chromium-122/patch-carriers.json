@@ -277,6 +277,59 @@
         }
       ],
       "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-122-screen-metrics-native",
+      "capability": "Native logical screen metadata and device media query consistency",
+      "fingerprintOwner": "Fingerprint Core",
+      "bridgeGroup": "Config Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter serializes the screen requirement and maps the paired viewport requirement into native window and device scale launch arguments. Content viewport and layout retain native behavior.",
+      "diagnosticsEvidence": [
+        "screen width and height",
+        "available bounds",
+        "devicePixelRatio",
+        "device-width and device-height media queries",
+        "resolution media queries",
+        "page and iframe propagation",
+        "headless and headful observations"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0012-maskpilot-native-screen-metrics.patch"
+      ],
+      "reopenCondition": "Reopen when Chromium ScreenInfo propagation, device media queries, window sizing, device scale or renderer configuration changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run native Profile screen and device media observations",
+          "required": true,
+          "status": "passed"
+        }
+      ],
+      "unverifiedFacts": []
     }
   ]
 }
