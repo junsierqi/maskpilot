@@ -861,7 +861,7 @@ Related Commits:
 
 ### MP-001 Establish clean architecture documentation baseline
 
-Status: In Progress
+Status: Done
 
 Primary Module: Governance
 
@@ -894,6 +894,17 @@ Acceptance:
 - MP-001/A7: Fingerprint implementation schemes are not stored in the backlog.
 - MP-001/A8: Browser Bridge and Browser Carriers design are not stored in the backlog.
 
+Validation Matrix:
+
+- MP-001/A1: expected path: AGENTS.md mandatory execution sections and links to authoritative owner documents; negative and invalid inputs: missing files, inconsistent owners, invalid identifiers or undeclared records are rejected by existing checks; boundary cases: audience-specific entries and documentation-only module references; unavailable dependencies: required repository files and Git objects are locally available; state transitions: current record moves to Done only after fresh role evidence; rollback or cancellation: record-only changes preserve historical implementation notes; error reporting: source assertions identify the affected document or record; observability: source-only checks and manual file inspection are recorded per criterion; real product-path effects: no product behavior or runtime execution is changed by this documentation-record task; module-specific requirements: Governance document ownership, language, entry consistency and task-record separation for this criterion.
+- MP-001/A2: expected path: CONTRIBUTING.md human entry and the shared GOV anchors in both audience entries; negative and invalid inputs: missing files, inconsistent owners, invalid identifiers or undeclared records are rejected by existing checks; boundary cases: audience-specific entries and documentation-only module references; unavailable dependencies: required repository files and Git objects are locally available; state transitions: current record moves to Done only after fresh role evidence; rollback or cancellation: record-only changes preserve historical implementation notes; error reporting: source assertions identify the affected document or record; observability: source-only checks and manual file inspection are recorded per criterion; real product-path effects: no product behavior or runtime execution is changed by this documentation-record task; module-specific requirements: Governance document ownership, language, entry consistency and task-record separation for this criterion.
+- MP-001/A3: expected path: English prose in all eight tracked engineering Markdown documents; negative and invalid inputs: missing files, inconsistent owners, invalid identifiers or undeclared records are rejected by existing checks; boundary cases: audience-specific entries and documentation-only module references; unavailable dependencies: required repository files and Git objects are locally available; state transitions: current record moves to Done only after fresh role evidence; rollback or cancellation: record-only changes preserve historical implementation notes; error reporting: source assertions identify the affected document or record; observability: source-only checks and manual file inspection are recorded per criterion; real product-path effects: no product behavior or runtime execution is changed by this documentation-record task; module-specific requirements: Governance document ownership, language, entry consistency and task-record separation for this criterion.
+- MP-001/A4: expected path: existing docs/user/en and docs/user/zh-CN directories and localized guide links; negative and invalid inputs: missing files, inconsistent owners, invalid identifiers or undeclared records are rejected by existing checks; boundary cases: audience-specific entries and documentation-only module references; unavailable dependencies: required repository files and Git objects are locally available; state transitions: current record moves to Done only after fresh role evidence; rollback or cancellation: record-only changes preserve historical implementation notes; error reporting: source assertions identify the affected document or record; observability: source-only checks and manual file inspection are recorded per criterion; real product-path effects: no product behavior or runtime execution is changed by this documentation-record task; module-specific requirements: Governance document ownership, language, entry consistency and task-record separation for this criterion.
+- MP-001/A5: expected path: charter and architecture ownership vocabulary with approved src module paths; negative and invalid inputs: missing files, inconsistent owners, invalid identifiers or undeclared records are rejected by existing checks; boundary cases: audience-specific entries and documentation-only module references; unavailable dependencies: required repository files and Git objects are locally available; state transitions: current record moves to Done only after fresh role evidence; rollback or cancellation: record-only changes preserve historical implementation notes; error reporting: source assertions identify the affected document or record; observability: source-only checks and manual file inspection are recorded per criterion; real product-path effects: no product behavior or runtime execution is changed by this documentation-record task; module-specific requirements: Governance documentation ownership, Fingerprint Core schema ownership, Browser Bridge ExecutionPlan ownership, Browser Carriers carrier application evidence rules, Diagnostics Center evidence section ownership, Desktop UI control inventory rules and Automation API route coverage obligations are checked as documented boundaries only, with runtime implementation checks not applicable because this task accepts documentation records.
+- MP-001/A6: expected path: docs/README.md engineering index with the sole official task ledger linked last; negative and invalid inputs: missing files, inconsistent owners, invalid identifiers or undeclared records are rejected by existing checks; boundary cases: audience-specific entries and documentation-only module references; unavailable dependencies: required repository files and Git objects are locally available; state transitions: current record moves to Done only after fresh role evidence; rollback or cancellation: record-only changes preserve historical implementation notes; error reporting: source assertions identify the affected document or record; observability: source-only checks and manual file inspection are recorded per criterion; real product-path effects: no product behavior or runtime execution is changed by this documentation-record task; module-specific requirements: Governance document ownership, language, entry consistency and task-record separation for this criterion.
+- MP-001/A7: expected path: fingerprint-implementation-matrix.md authoritative scheme tables and ledger task-history separation; negative and invalid inputs: missing files, inconsistent owners, invalid identifiers or undeclared records are rejected by existing checks; boundary cases: audience-specific entries and documentation-only module references; unavailable dependencies: required repository files and Git objects are locally available; state transitions: current record moves to Done only after fresh role evidence; rollback or cancellation: record-only changes preserve historical implementation notes; error reporting: source assertions identify the affected document or record; observability: source-only checks and manual file inspection are recorded per criterion; real product-path effects: no product behavior or runtime execution is changed by this documentation-record task; module-specific requirements: Governance document ownership, language, entry consistency and task-record separation for this criterion.
+- MP-001/A8: expected path: chromium-bridge-architecture.md authoritative design sections and ledger task-history separation; negative and invalid inputs: missing files, inconsistent owners, invalid identifiers or undeclared records are rejected by existing checks; boundary cases: audience-specific entries and documentation-only module references; unavailable dependencies: required repository files and Git objects are locally available; state transitions: current record moves to Done only after fresh role evidence; rollback or cancellation: record-only changes preserve historical implementation notes; error reporting: source assertions identify the affected document or record; observability: source-only checks and manual file inspection are recorded per criterion; real product-path effects: no product behavior or runtime execution is changed by this documentation-record task; module-specific requirements: Governance document ownership, language, entry consistency and task-record separation for this criterion.
+
 Discoveries:
 
 - MP-001/D1: The task ledger must stay separate from long-lived implementation schemes.
@@ -907,12 +918,7 @@ Iterations:
 - MP-001/I2: Tightened agent and contributor rules to prevent side documents and concept drift.
 - MP-001/I3: Removed the separate governance file, kept fingerprint and Chromium Bridge design documents, and moved the task ledger to `roadmap-and-backlog.md`.
 
-Risks:
-
-- MP-001/R1: Too many living documents can cause agents to write records in the wrong place.
-- MP-001/R2: Too few design documents can cause long-lived fingerprint implementation schemes to be buried in task history.
-
-Validation:
+- MP-001/I4: Planner by current agent: Refresh documentation baseline acceptance against the current maintainer-approved execution protocol, document ownership and tracked file inventory. Current maintainer intent is continued independently decidable development with rigorous acceptance and synchronized code/docs. Scope classification: continue the existing MP-001 task after MP-075, not a new global task. File changes yes, semantic impact yes, track required yes because acceptance/status/evidence records change. Workspace checked after 5accb0d, with only pre-existing untracked .idea-to-code/. Required governance and the current record, documentation index, owner files, locale folders and source checks read. Affected path is Governance documentation and record validation only. Current product architecture and the supplied AGENTS.md protocol remain authoritative, including its required detail rather than an invented line-count limit. Refreshed A1-A8 matrices before reconciliation. Plan: preserve historical records, add current structured gates/mappings, execute existing source checks and concrete file/identifier inspection, then perform separate Reviewer/Closer gates. Required validation types are source-only and manual inspection, with no native or formal Desktop behavior accepted by these tasks.
 
 - MP-001/V1: Passed. Repository file list contains only the approved documentation baseline files.
 - MP-001/V2: Passed. Engineering docs, `AGENTS.md`, `CONTRIBUTING.md`, and `README.md` contain no Chinese prose.
@@ -920,12 +926,57 @@ Validation:
 - MP-001/V4: Passed. Source directory rules are present in `AGENTS.md`, `CONTRIBUTING.md`, `03-development-rules.md`, and `02-module-boundaries.md`.
 - MP-001/V5: Passed. Testing and acceptance standards are required reading for AI agents.
 
+- MP-001/I5: Implementer by current agent: reconciled this existing documentation task into the current structured acceptance format, retaining historical notes and validation records under Iterations. Added current matrices, role gate placeholders, explicit residual/unverified fields and typed related commits. No product code, architecture ownership, source directory, policy anchor or engineering document structure changed. Current acceptance is not yet claimed.
+
+- MP-001/I6: Validator by current agent: source-only checks pass all 44 existing governance/module-path/user-guide cases (runtime/mp-001-mp-002-source-checks.log). Concrete document/identifier observation passes (runtime/mp-001-mp-002-document-observation.log). A1/A2: manual entry/owner inspection and 16 matching GOV anchors across AGENTS.md, CONTRIBUTING.md and the two rule owners. A3: all eight tracked engineering documents pass the non-English prose scan. A4: en and zh-CN folders and localized guide links exist. A5: approved module vocabulary and source-path checks pass. A6: the official ledger is the sole tracked engineering planning record and last engineering-index link. A7/A8: manual inspection confirms stable scheme/design tables remain in the two owning documents while the ledger records task history, supported by owner-claim guard checks. The supplied current execution protocol is retained without an invented size limit. Validation types are source-only and manual inspection, with no product execution or formal UI claim. Reviewer/Closer remain required.
+
+- MP-001/I7: Reviewer by current agent: reviewed current acceptance scope, document/source observations and Git history where applicable against the supplied authority order. This closeout accepts documentation structure, vocabulary and task traceability only, with no product module behavior inferred from source checks. Historical implementation/validation notes remain preserved, current module names and owner links are consistent, and the current role gates are actual sequential work by this agent. The mandatory supplied AGENTS.md detail remains intact. No new side ledger, engineering document, top-level module or policy owner is introduced. No blocker remains for the declared documentation criteria once the final structured record passes.
+
+- MP-001/I8: Closer by current agent: reconciled current Planner, Implementer, Validator and Reviewer records against A1-A8, the 44-case source run, concrete file/identifier observations and applicable Git history. All documentation criteria map to current source/manual evidence with no native behavior accepted. Historical notes remain preserved and the current structured record is ready for its final Done check. Mark this existing Governance task Done after that check, with commit intent closeout. Product-runtime and formal Desktop tasks retain their own incomplete states; the overall development goal remains active.
+
+Role Gates:
+
+- Planner: Current agent recorded MP-001/I4 goal, tracked classification, documentation acceptance matrix and source/manual inspection plan before record changes.
+- Implementer: Current agent recorded MP-001/I5 structured record changes, owner links and historical evidence preservation without product code changes.
+- Validator: Current agent recorded MP-001/I6 source-only and manual inspection for MP-001/A1 through MP-001/A8, including the 44-case run and concrete source observations.
+- Reviewer: Current agent reviewed MP-001/I7 scope, ownership references, historical traceability and documentation acceptance coverage without native claims.
+- Closer: Current agent reconciled MP-001/I8 Planner, Implementer, Validator, and Reviewer evidence for A1-A8 and bounded documentation closeout.
+
+Risks:
+
+- MP-001/R1: Too many living documents can cause agents to write records in the wrong place.
+- MP-001/R2: Too few design documents can cause long-lived fingerprint implementation schemes to be buried in task history.
+
+Residual Risks:
+
+- MP-001/RR1: Documentation limitation: later edits can introduce drift despite current source checks and ownership review.
+
+Validation:
+
+- MP-001/A1: Passed. Source-only and manual inspection of `AGENTS.md` confirm the scoped AI execution protocol, owner links and mandatory gates. Existing checks pass in runtime/mp-001-mp-002-source-checks.log while preserving the maintainer-supplied detail.
+- MP-001/A2: Passed. Source-only inspection of `CONTRIBUTING.md` and the two rule owners confirms audience-specific entry and 16 matching GOV anchors. The concrete observation is recorded in runtime/mp-001-mp-002-document-observation.log.
+- MP-001/A3: Passed. Source-only scan of all eight tracked engineering Markdown files and manual language inspection confirm English engineering prose. The recorded scan in runtime/mp-001-mp-002-document-observation.log has no prohibited prose finding.
+- MP-001/A4: Passed. Source-only directory and link inspection confirms docs/user/en and docs/user/zh-CN. `tests/user-docs-chromium-guide.test.mjs` checks both localized guides and links in the 44-case source run.
+- MP-001/A5: Passed. Source-only `tests/module-paths.test.mjs` and governance ownership checks confirm approved names, src paths and documented responsibility boundaries. The 44-case run in runtime/mp-001-mp-002-source-checks.log passes without accepting module execution behavior.
+- MP-001/A6: Passed. Source-only inspection of `docs/README.md` and the tracked engineering file inventory confirms the sole official ledger is the final engineering-index link. The concrete observation log records both conditions.
+- MP-001/A7: Passed. Source-only manual inspection of `docs/engineering/fingerprint-implementation-matrix.md` confirms stable scheme tables and owner references. Governance owner-claim scenarios in `tests/backlog-closeout.test.mjs` pass, with task iteration history retained separately.
+- MP-001/A8: Passed. Source-only manual inspection of `docs/engineering/chromium-bridge-architecture.md` confirms authoritative design sections and references. Governance document-ownership classification and owner-claim checks in `tests/backlog-closeout.test.mjs` pass for the documentation target.
+
+Unverified Items:
+
+- none
+
 Follow-up Tasks:
 
 - none
 
 Related Architecture Docs:
 
+- `AGENTS.md`
+- `CONTRIBUTING.md`
+- `docs/README.md`
+- `docs/engineering/03-development-rules.md`
+- `docs/engineering/04-testing-and-acceptance.md`
 - `docs/engineering/00-project-charter.md`
 - `docs/engineering/01-architecture-overview.md`
 - `docs/engineering/02-module-boundaries.md`
@@ -934,18 +985,19 @@ Related Architecture Docs:
 
 Related Commits:
 
-- `67ffa50` docs: establish architecture baseline MP-001
+- `67ffa50` docs: establish architecture baseline MP-001 (type: governance)
+
+- `docs(governance): reconcile baseline task acceptance MP-001 MP-002` (type: closeout)
 
 ### MP-002 Normalize task ideas into the clean task ledger
 
-Status: In Progress
+Status: Done
 
 Primary Module: Governance
 
 Affected Modules:
 
 - Governance
-- all product modules as discovered
 
 Source:
 
@@ -962,6 +1014,13 @@ Acceptance:
 - MP-002/A3: No P0/P1, D1/D2, row, phase, or sprint label becomes a global task ID.
 - MP-002/A4: Ideas must be classified by module and acceptance criteria before becoming tasks.
 
+Validation Matrix:
+
+- MP-002/A1: expected path: 84 unique MP-numbered current task records with valid declared statuses; negative and invalid inputs: missing files, inconsistent owners, invalid identifiers or undeclared records are rejected by existing checks; boundary cases: audience-specific entries and documentation-only module references; unavailable dependencies: required repository files and Git objects are locally available; state transitions: current record moves to Done only after fresh role evidence; rollback or cancellation: record-only changes preserve historical implementation notes; error reporting: source assertions identify the affected document or record; observability: source-only checks and manual file inspection are recorded per criterion; real product-path effects: no product behavior or runtime execution is changed by this documentation-record task; module-specific requirements: Governance unique task identifiers, valid statuses, module classification and acceptance-linked records.
+- MP-002/A2: expected path: reference-only labels remaining outside global task headings; negative and invalid inputs: missing files, inconsistent owners, invalid identifiers or undeclared records are rejected by existing checks; boundary cases: audience-specific entries and documentation-only module references; unavailable dependencies: required repository files and Git objects are locally available; state transitions: current record moves to Done only after fresh role evidence; rollback or cancellation: record-only changes preserve historical implementation notes; error reporting: source assertions identify the affected document or record; observability: source-only checks and manual file inspection are recorded per criterion; real product-path effects: no product behavior or runtime execution is changed by this documentation-record task; module-specific requirements: Governance unique task identifiers, valid statuses, module classification and acceptance-linked records.
+- MP-002/A3: expected path: global heading identifiers using MP plus three digits with no row/priority/sprint identifiers; negative and invalid inputs: missing files, inconsistent owners, invalid identifiers or undeclared records are rejected by existing checks; boundary cases: audience-specific entries and documentation-only module references; unavailable dependencies: required repository files and Git objects are locally available; state transitions: current record moves to Done only after fresh role evidence; rollback or cancellation: record-only changes preserve historical implementation notes; error reporting: source assertions identify the affected document or record; observability: source-only checks and manual file inspection are recorded per criterion; real product-path effects: no product behavior or runtime execution is changed by this documentation-record task; module-specific requirements: Governance unique task identifiers, valid statuses, module classification and acceptance-linked records.
+- MP-002/A4: expected path: Primary Module and declared acceptance bullets in every current task record; negative and invalid inputs: missing files, inconsistent owners, invalid identifiers or undeclared records are rejected by existing checks; boundary cases: audience-specific entries and documentation-only module references; unavailable dependencies: required repository files and Git objects are locally available; state transitions: current record moves to Done only after fresh role evidence; rollback or cancellation: record-only changes preserve historical implementation notes; error reporting: source assertions identify the affected document or record; observability: source-only checks and manual file inspection are recorded per criterion; real product-path effects: no product behavior or runtime execution is changed by this documentation-record task; module-specific requirements: Governance unique task identifiers, valid statuses, module classification and acceptance-linked records.
+
 Discoveries:
 
 - MP-002/D1: The next development step should be a backlog normalization pass before feature implementation, otherwise implementation work can outrun task traceability.
@@ -972,17 +1031,48 @@ Iterations:
 - MP-002/I1: Recorded the next prioritized tasks as `MP-006` through `MP-012`.
 - MP-002/I2: Kept `MP-006` as Ready and later feature tasks as Proposed so validation hardening is completed before product module implementation.
 
+- MP-002/I3: Planner by current agent: Reconcile recorded task ideas, global identifiers, module classification and current acceptance vocabulary without creating a new plan or changing product scope. Current maintainer intent is continued independently decidable development with rigorous acceptance and synchronized code/docs. Scope classification: continue the existing MP-002 task after MP-075, not a new global task. File changes yes, semantic impact yes, track required yes because acceptance/status/evidence records change. Workspace checked after 5accb0d, with only pre-existing untracked .idea-to-code/. Required governance and the current record, documentation index, owner files, locale folders and source checks read. Affected path is Governance documentation and record validation only. Current product architecture and the supplied AGENTS.md protocol remain authoritative, including its required detail rather than an invented line-count limit. Refreshed A1-A4 matrices before reconciliation. Plan: preserve historical records, add current structured gates/mappings, execute existing source checks and concrete file/identifier inspection, then perform separate Reviewer/Closer gates. Required validation types are source-only and manual inspection, with no native or formal Desktop behavior accepted by these tasks.
+
+- MP-002/V1: Passed. Current next-step work is recorded as `MP-006` through `MP-012` using current module names, acceptance criteria, and backlog status values.
+
+- MP-002/I4: Implementer by current agent: reconciled this existing documentation task into the current structured acceptance format, retaining historical notes and validation records under Iterations. Added current matrices, role gate placeholders, explicit residual/unverified fields and typed related commits. No product code, architecture ownership, source directory, policy anchor or engineering document structure changed. MP-002's non-module catch-all affected label is scoped to Governance for this record-only work. Current acceptance is not yet claimed.
+
+- MP-002/I5: Validator by current agent: source-only checks pass all 44 existing governance/module-path/user-guide cases (runtime/mp-001-mp-002-source-checks.log). Concrete document/identifier observation passes (runtime/mp-001-mp-002-document-observation.log). A1: all 84 current task records have unique MP IDs and permitted statuses. A2/A3: all global headings use the declared MP-number format and other labels remain local/reference text. A4: every current record declares a primary module and acceptance bullets. Git history inspection of 2c57812 independently confirms MP-006 through MP-012 had module/acceptance declarations before the Profile model implementation in 5cb6cb6 (runtime/mp-002-history-observation.log). Validation types are source-only and manual inspection, with no product execution or formal UI claim. Reviewer/Closer remain required.
+
+- MP-002/I6: Reviewer by current agent: reviewed current acceptance scope, document/source observations and Git history where applicable against the supplied authority order. This closeout accepts documentation structure, vocabulary and task traceability only, with no product module behavior inferred from source checks. Historical implementation/validation notes remain preserved, current module names and owner links are consistent, and the current role gates are actual sequential work by this agent. The mandatory supplied AGENTS.md detail remains intact. No new side ledger, engineering document, top-level module or policy owner is introduced. No blocker remains for the declared documentation criteria once the final structured record passes.
+
+- MP-002/I7: Closer by current agent: reconciled current Planner, Implementer, Validator and Reviewer records against A1-A4, the 44-case source run, concrete file/identifier observations and applicable Git history. All documentation criteria map to current source/manual evidence with no native behavior accepted. Historical notes remain preserved and the current structured record is ready for its final Done check. Mark this existing Governance task Done after that check, with commit intent closeout. Product-runtime and formal Desktop tasks retain their own incomplete states; the overall development goal remains active.
+
+Role Gates:
+
+- Planner: Current agent recorded MP-002/I3 goal, tracked classification, documentation acceptance matrix and source/manual inspection plan before record changes.
+- Implementer: Current agent recorded MP-002/I4 structured record changes, owner links and historical evidence preservation without product code changes.
+- Validator: Current agent recorded MP-002/I5 source-only and manual inspection for MP-002/A1 through MP-002/A4, including the 44-case run and concrete source observations.
+- Reviewer: Current agent reviewed MP-002/I6 scope, ownership references, historical traceability and documentation acceptance coverage without native claims.
+- Closer: Current agent reconciled MP-002/I7 Planner, Implementer, Validator, and Reviewer evidence for A1-A4 and bounded documentation closeout.
+
 Risks:
 
 - MP-002/R1: The new task list is intentionally high-level. Each task must refine implementation details inside its own task entry before code changes begin.
 
+Residual Risks:
+
+- MP-002/RR1: Documentation limitation: later edits can introduce drift despite current source checks and ownership review.
+
 Validation:
 
-- MP-002/V1: Passed. Current next-step work is recorded as `MP-006` through `MP-012` using current module names, acceptance criteria, and backlog status values.
+- MP-002/A1: Passed. Source-only inspection records 84 unique current MP task IDs with permitted statuses in runtime/mp-001-mp-002-document-observation.log. `tests/backlog-closeout.test.mjs` enforces task structure and unique global identifiers.
+- MP-002/A2: Passed. Source-only heading inspection and `tests/backlog-closeout.test.mjs` confirm other labels remain references or local sub-identifiers rather than global tasks. The current record inventory contains only MP-numbered task headings.
+- MP-002/A3: Passed. Source-only identifier inspection records all global headings in the approved three-digit MP form without priority, row or sprint identifiers. The concrete 84-record observation and existing governance tests pass.
+- MP-002/A4: Passed. Source-only Git history inspection of `2c57812` confirms MP-006 through MP-012 had module and acceptance declarations before the Profile model commit `5cb6cb6`. Current inspection also confirms those fields for all 84 records in runtime/mp-002-history-observation.log and runtime/mp-001-mp-002-document-observation.log.
+
+Unverified Items:
+
+- none
 
 Follow-up Tasks:
 
-- MP-002/F1: Start with `MP-006` before implementing product modules.
+- none
 
 Related Architecture Docs:
 
@@ -994,7 +1084,9 @@ Related Architecture Docs:
 
 Related Commits:
 
-- `docs: normalize next backlog tasks MP-002`
+- `2c57812` docs: normalize next backlog tasks MP-002 (type: governance)
+
+- `docs(governance): reconcile baseline task acceptance MP-001 MP-002` (type: closeout)
 
 ### MP-003 Rebuild fingerprint architecture records
 
