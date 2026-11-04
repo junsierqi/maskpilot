@@ -1,4 +1,5 @@
 import { createProfile, parseProfileBrowserAction, ProfileRuntimeUnavailableError, ProfileBrowserActionError, PROFILE_BROWSER_ACTION_LIMITS, type Profile, type ProfileBrowserAction, type ProfileBrowserActionResult } from "../profile-core/index.js";
+import { PROXY_CHECK_KINDS, PROXY_CHECK_LIMITS, PROXY_TYPES } from "../proxy-core/index.js";
 
 export const automationApiModule = "Automation API";
 export const AUTOMATION_API_SCHEMA_VERSION = 1 as const;
@@ -507,8 +508,8 @@ export function buildAutomationApiOperations(): readonly AutomationApiOperation[
       scopes: ["management:write"],
       risk: "medium",
       routeThrough: ["Proxy Core"],
-      requestSchema: objectSchema({ proxy: objectSchema({}) }),
-      responseSchema: objectSchema({ proxy: objectSchema({ id: stringSchema() }) }),
+      requestSchema: objectSchema({ proxy: proxyInputSchema() }),
+      responseSchema: objectSchema({ proxy: proxyProjectionSchema() }),
       audit: auditPolicy("proxy", "proxy.create", ["credentials.password"])
     }),
     operation({
@@ -519,8 +520,8 @@ export function buildAutomationApiOperations(): readonly AutomationApiOperation[
       scopes: ["management:write"],
       risk: "medium",
       routeThrough: ["Proxy Core"],
-      requestSchema: objectSchema({ proxy: objectSchema({}) }),
-      responseSchema: objectSchema({ proxy: objectSchema({ id: stringSchema() }) }),
+      requestSchema: objectSchema({ proxy: proxyInputSchema() }),
+      responseSchema: objectSchema({ proxy: proxyProjectionSchema() }),
       audit: auditPolicy("proxy", "proxy.update", ["credentials.password"])
     }),
     operation({
@@ -543,8 +544,16 @@ export function buildAutomationApiOperations(): readonly AutomationApiOperation[
       scopes: ["management:write"],
       risk: "medium",
       routeThrough: ["Proxy Core", "Diagnostics Center"],
-      requestSchema: objectSchema({ proxyId: stringSchema() }),
-      responseSchema: objectSchema({ result: objectSchema({}) }),
+      requestSchema: { ...objectSchema({
+        kind: { type: "string", enum: PROXY_CHECK_KINDS, description: "Defaults to exit-ip only when omitted." },
+        targetUrl: stringSchema("HTTP or HTTPS endpoint without embedded credentials; unsupported checker transports remain unverified."),
+        timeoutMs: { type: "integer", minimum: PROXY_CHECK_LIMITS.minTimeoutMs, maximum: PROXY_CHECK_LIMITS.maxTimeoutMs }
+      }), required: [], additionalProperties: true },
+      responseSchema: objectSchema({ result: { ...objectSchema({
+        proxyId: stringSchema(), kind: stringSchema(), status: { type: "string", enum: ["passed", "failed", "unverified"] },
+        checkedAt: stringSchema(), latencyMs: numberSchema(), exitIp: stringSchema(), route: { ...objectSchema({}), additionalProperties: true },
+        unavailableFacts: arraySchema(stringSchema()), message: stringSchema()
+      }), required: ["proxyId", "kind", "status", "checkedAt"], additionalProperties: true } }),
       audit: auditPolicy("proxy", "proxy.check", [])
     }),
     operation({
@@ -1255,8 +1264,11 @@ function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRout
     return {
       operationId: "proxy.check",
       requiredScopes: ["management:write"],
-      handle: async (options, requestInput, responseHeaders) =>
-        ok(200, responseHeaders, { result: await requirePort(options.proxyPort, "Proxy Core").check(proxyCheck.proxyId, requestInput.body ?? {}) })
+      handle: async (options, requestInput, responseHeaders) => {
+        const body = requestInput.body === undefined ? {} : requestInput.body;
+        if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("Proxy check requires an object body.");
+        return ok(200, responseHeaders, { result: await requirePort(options.proxyPort, "Proxy Core").check(proxyCheck.proxyId, body) });
+      }
     };
   }
 
@@ -1673,6 +1685,23 @@ function managementEndpoint(
       redactFields: []
     }
   };
+}
+
+function proxyInputSchema(): JsonObjectSchema {
+  return { ...objectSchema({
+    id: stringSchema("Creation identifier; update routes retain their path identifier."), name: stringSchema(), type: { type: "string", enum: PROXY_TYPES },
+    host: stringSchema(), port: { type: "integer", minimum: 0, maximum: 65535, description: "Zero applies only to direct configuration; proxy endpoints require 1 through 65535." },
+    credentials: { ...objectSchema({ username: stringSchema(), password: stringSchema("Write input only; omitting the credentials object preserves the pair, an explicit object replaces it, and an empty object clears it.") }), required: [], additionalProperties: true,
+      anyOf: [objectSchema({}), { ...objectSchema({ username: stringSchema() }), additionalProperties: true }, { ...objectSchema({ password: stringSchema() }), additionalProperties: true }]
+    }
+  }), required: [], additionalProperties: true };
+}
+
+function proxyProjectionSchema(): JsonObjectSchema {
+  return { ...objectSchema({
+    id: stringSchema(), name: stringSchema(), type: stringSchema(), host: stringSchema(), port: numberSchema(),
+    username: stringSchema(), hasPassword: booleanSchema(), lastCheck: { ...objectSchema({}), additionalProperties: true }
+  }), required: ["id", "type", "host", "port", "hasPassword"], additionalProperties: true };
 }
 
 function profileProjectionSchema(): JsonObjectSchema {

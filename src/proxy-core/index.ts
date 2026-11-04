@@ -3,8 +3,12 @@ export const PROXY_CORE_SCHEMA_VERSION = 1 as const;
 
 export type ProxyId = string;
 export type ProxyProfileId = string;
-export type ProxyType = "direct" | "http" | "https" | "socks5";
-export type ProxyCheckKind = "tcp-connectivity" | "exit-ip" | "route-evidence" | "external-facts";
+export const PROXY_TYPES = ["direct", "http", "https", "socks5"] as const;
+export type ProxyType = typeof PROXY_TYPES[number];
+export const PROXY_CHECK_KINDS = ["tcp-connectivity", "exit-ip", "route-evidence", "external-facts"] as const;
+export type ProxyCheckKind = typeof PROXY_CHECK_KINDS[number];
+export const PROXY_CHECK_LIMITS = { minTimeoutMs: 500, maxTimeoutMs: 30000, defaultTimeoutMs: 3000 } as const;
+
 export type ProxyCheckStatus = "passed" | "failed" | "unverified";
 export type ProxyRouteTransport =
   | "direct-tcp"
@@ -360,7 +364,7 @@ export function createProxyManagementService(input: {
         type: request.type ?? current.type,
         host: request.host ?? current.host,
         port: request.port ?? current.port,
-        credentials: request.credentials ?? current.credentials,
+        credentials: request.credentials ?? (request.type === "direct" ? {} : current.credentials),
         geoHint: request.geoHint ?? current.geoHint,
         now: request.now ?? new Date()
       });
@@ -404,20 +408,47 @@ export function createProxyManagementService(input: {
       const proxy = await requireProxy(input.repository, request.proxyId);
       const checkRequest: ProxyCheckRequest = {
         proxyId: proxy.id,
-        kind: request.kind,
+        kind: parseProxyCheckKind(request.kind),
         targetUrl: request.targetUrl,
         timeoutMs: request.timeoutMs,
         requestedAt: request.requestedAt ?? new Date()
       };
-      const result = input.checker && proxy.type !== "direct"
+      assertValidProxyCheckRequest(checkRequest);
+      const result = input.checker && proxy.type !== "direct" && checkRequest.kind !== "route-evidence"
         ? await input.checker.check(proxy, checkRequest)
         : createProxyCheckResult(proxy, checkRequest);
 
+      if (result.proxyId !== proxy.id || result.kind !== checkRequest.kind) {
+        throw new ProxyValidationError("Proxy checker returned evidence for a different request.", ["check evidence must match proxyId and kind"]);
+      }
       await input.repository.saveCheckResult(result);
       await recordOperation(input, "proxy.check", proxy.id, undefined, request.requestedAt, result.status === "failed" ? "failed" : "completed", toPublicProxyConfig(proxy), result.message);
       return result;
     }
   };
+}
+
+export function parseProxyCheckKind(value: unknown): ProxyCheckKind {
+  if (value === undefined) return "exit-ip";
+  if (typeof value === "string" && PROXY_CHECK_KINDS.includes(value as ProxyCheckKind)) return value as ProxyCheckKind;
+  throw new ProxyValidationError("Proxy check kind is invalid.", ["kind must name a supported Proxy check"]);
+}
+
+export function assertValidProxyCheckRequest(request: ProxyCheckRequest): void {
+  if (request.kind === undefined) throw new ProxyValidationError("Proxy check kind is required.", ["kind is required for a checker request"]);
+  parseProxyCheckKind(request.kind);
+  const issues: string[] = [];
+  if (request.timeoutMs !== undefined && (!Number.isInteger(request.timeoutMs) ||
+      request.timeoutMs < PROXY_CHECK_LIMITS.minTimeoutMs || request.timeoutMs > PROXY_CHECK_LIMITS.maxTimeoutMs)) {
+    issues.push("timeoutMs must be an integer between 500 and 30000");
+  }
+  if (request.targetUrl !== undefined) {
+    const target = typeof request.targetUrl === "string" ? parseTarget(request.targetUrl) : undefined;
+    if (!target || (target.protocol !== "http:" && target.protocol !== "https:") || target.username || target.password) {
+      issues.push("targetUrl must be an HTTP or HTTPS URL without embedded credentials");
+    }
+  }
+  if (issues.length) throw new ProxyValidationError("Proxy check request is invalid.", issues);
 }
 
 export function createProxyCheckResult(proxy: ProxyConfig, request: ProxyCheckRequest): ProxyCheckResult {
@@ -493,7 +524,7 @@ export function buildProxyDiagnosticExpectation(input: {
   return {
     proxyId: input.proxy.id,
     expectedRoute: buildProxyRouteEvidence(input.proxy, request),
-    checks: ["tcp-connectivity", "exit-ip", "route-evidence", "external-facts"],
+    checks: PROXY_CHECK_KINDS,
     webRtcPolicy: input.webRtcPolicy,
     evidenceSource: "proxy-core"
   };
@@ -524,9 +555,13 @@ function assertValidProxy(proxy: ProxyConfig): void {
   }
 }
 
+export function parseProxyType(value: unknown): ProxyType {
+  if (typeof value === "string" && allowedType(value as ProxyType) === undefined) return value as ProxyType;
+  throw new ProxyValidationError("Proxy protocol is invalid.", ["type must be direct, http, https, or socks5"]);
+}
+
 function allowedType(type: ProxyType): string | undefined {
-  const allowed: readonly ProxyType[] = ["direct", "http", "https", "socks5"];
-  return allowed.includes(type) ? undefined : "type must be direct, http, https, or socks5";
+  return PROXY_TYPES.includes(type) ? undefined : "type must be direct, http, https, or socks5";
 }
 
 function normalizeProxyType(protocol: string): ProxyType {
@@ -543,13 +578,26 @@ function defaultPort(type: ProxyType): number {
   return 80;
 }
 
-function normalizeCredentials(credentials: ProxyCredentials | undefined): ProxyCredentials | undefined {
-  if (!credentials?.username && !credentials?.password) return undefined;
+export function parseProxyCredentials(value: unknown): ProxyCredentials | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new ProxyValidationError("Proxy credentials are invalid.", ["credentials must be an object"]);
+  }
+  const credentials = value as Record<string, unknown>;
+  if (Object.keys(credentials).length && !Object.hasOwn(credentials, "username") && !Object.hasOwn(credentials, "password")) {
+    throw new ProxyValidationError("Proxy credentials are invalid.", ["a nonempty credentials object must specify username or password"]);
+  }
+  if ((credentials.username !== undefined && typeof credentials.username !== "string") ||
+      (credentials.password !== undefined && typeof credentials.password !== "string")) {
+    throw new ProxyValidationError("Proxy credentials are invalid.", ["username and password must be strings"]);
+  }
+  return { username: credentials.username as string | undefined, password: credentials.password as string | undefined };
+}
 
-  return {
-    username: credentials.username?.trim(),
-    password: credentials.password
-  };
+function normalizeCredentials(input: ProxyCredentials | undefined): ProxyCredentials | undefined {
+  const credentials = parseProxyCredentials(input);
+  if (!credentials?.username && !credentials?.password) return undefined;
+  return { username: credentials.username?.trim(), password: credentials.password };
 }
 
 function parseTarget(value: string | undefined): URL | undefined {

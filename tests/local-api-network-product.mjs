@@ -31,7 +31,7 @@ async function withNetworkProfile(proxyUrl, run) {
     launched = launch.body.profile?.status === "running";
     assert.equal(launch.status, 202, JSON.stringify(launch.body));
     page = await connectChromiumPage(port);
-    await run(page);
+    await run(page, api);
   } finally {
     page?.close();
     if (launched) await api?.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }).catch(() => {});
@@ -52,7 +52,10 @@ test("negative network case: unavailable proxy fails in headless product Chromiu
 test("positive network case: approved HTTP proxy loads a public HTTPS diagnostic document", {
   skip: process.env.MASKPILOT_NETWORK_PROXY_URL ? false : "Approved proxy is not configured in MASKPILOT_NETWORK_PROXY_URL; public-network acceptance is unavailable."
 }, async () => {
-  await withNetworkProfile(process.env.MASKPILOT_NETWORK_PROXY_URL, async (page) => {
+  await withNetworkProfile(process.env.MASKPILOT_NETWORK_PROXY_URL, async (page, api) => {
+    const check = await api.request("/v1/proxies/proxy-1/check", { method: "POST", body: { kind: "exit-ip", timeoutMs: 10000 } });
+    assert.equal(check.status, 200); assert.equal(check.body.result.status, "passed", JSON.stringify(check.body));
+    assert.ok(isIP(check.body.result.exitIp));
     const navigation = await page.send("Page.navigate", { url: "https://api.ipify.org?format=json" });
     let observed;
     const deadline = Date.now() + 20000;
@@ -70,6 +73,7 @@ test("positive network case: approved HTTP proxy loads a public HTTPS diagnostic
     assert.equal(observed.httpStatus, 200);
     assert.equal(observed.readyState, "complete");
     assert.ok(isIP(JSON.parse(observed.body).ip));
-    console.log(JSON.stringify({ validationType: "real product-path", networkCase: "positive", destination: observed.url, httpStatus: 200, browserError: false, validPublicExitIp: true }));
+    const proxyCheckerExitMatchesBrowser = JSON.parse(observed.body).ip === check.body.result.exitIp;
+    console.log(JSON.stringify({ validationType: "real product-path", networkCase: "positive", destination: observed.url, httpStatus: 200, browserError: false, validPublicExitIp: true, proxyCheckerExitMatchesBrowser }));
   });
 });

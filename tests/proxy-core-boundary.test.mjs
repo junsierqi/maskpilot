@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
+const moduleRoot = join(process.cwd(), "src", "proxy-core");
+const moduleSources = readdirSync(moduleRoot).filter(name => name.endsWith(".ts")).map(name => readFileSync(join(moduleRoot, name), "utf8")).join("\n");
 const source = readFileSync(join(process.cwd(), "src", "proxy-core", "index.ts"), "utf8");
 
 test("proxy core does not import execution modules", () => {
@@ -16,7 +18,7 @@ test("proxy core does not import execution modules", () => {
   ];
 
   for (const forbiddenImport of forbiddenImports) {
-    assert.equal(source.includes(forbiddenImport), false, `Proxy Core must not import ${forbiddenImport}`);
+    assert.equal(moduleSources.includes(forbiddenImport), false, `Proxy Core must not import ${forbiddenImport}`);
   }
 });
 

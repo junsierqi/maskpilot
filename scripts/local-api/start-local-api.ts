@@ -1,5 +1,4 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { Socket } from "node:net";
 import { randomBytes, randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
@@ -15,7 +14,8 @@ import { createMaskPilotApplication } from "../../src/automation-api/composition
 import { toAuditEventProjection, toProfileProjection, toLaunchLogProjection, toRuntimeSettingsProjection } from "../../src/automation-api/projections.js";
 import { createCookieSnapshot, type BrowserCookie } from "../../src/browser-storage/index.js";
 import { createChromiumProcessRuntimeAdapter } from "../../src/runtime-adapter/index.js";
-import type { ProxyCheckerPort } from "../../src/proxy-core/index.js";
+import { parseProxyCheckKind, parseProxyCredentials, parseProxyType } from "../../src/proxy-core/index.js";
+import { createNodeProxyChecker } from "../../src/proxy-core/node-proxy-checker.js";
 
 const allScopes: readonly AutomationApiScope[] = [
   "discovery:read",
@@ -44,7 +44,7 @@ await mkdir(appData, { recursive: true });
 
 const app = createMaskPilotApplication({
   persistenceRoot,
-  proxyChecker: createTcpProxyChecker(),
+  proxyChecker: createNodeProxyChecker(),
   runtimeAdapter: createChromiumProcessRuntimeAdapter({
     defaultExecutablePath: productExecutablePath,
     defaultUserDataRoot: userDataRoot,
@@ -106,7 +106,7 @@ const service = createLocalAutomationService({
     check: (proxyId, input) => app.proxies.check({
       proxyId,
       kind: normalizeProxyCheckKind(input),
-      targetUrl: bodyRecord(input).targetUrl ? String(bodyRecord(input).targetUrl) : undefined,
+      targetUrl: proxyCheckTarget(input),
       timeoutMs: normalizeProxyCheckTimeout(input)
     }),
     bindProfile: (profileId, proxyId) => app.proxies.bindProfile({ profileId, proxyId })
@@ -269,6 +269,7 @@ function normalizeProxyInput(input: unknown, fallbackId: string) {
   return {
     id: record.id === undefined ? fallbackId : String(record.id),
     name: record.name === undefined ? undefined : String(record.name),
+    credentials: parseProxyCredentials(record.credentials),
     type: normalizeProxyType(record.type),
     host: record.type === "direct" ? "" : record.host === undefined ? "127.0.0.1" : String(record.host),
     port: record.type === "direct" ? 0 : normalizeProxyPort(record.port)
@@ -281,32 +282,36 @@ function normalizeProxyUpdate(input: unknown) {
     : input);
   return {
     name: record.name === undefined ? undefined : String(record.name),
+    credentials: parseProxyCredentials(record.credentials),
     type: record.type === undefined ? undefined : normalizeProxyType(record.type),
     host: record.type === "direct" ? "" : record.host === undefined ? undefined : String(record.host),
     port: record.type === "direct" ? 0 : record.port === undefined ? undefined : normalizeProxyPort(record.port)
   };
 }
 
-function normalizeProxyType(value: unknown): "direct" | "http" | "https" | "socks5" {
-  const type = String(value ?? "http");
-  if (type === "direct" || type === "http" || type === "https" || type === "socks5") return type;
-  return "http";
+function normalizeProxyType(value: unknown) {
+  return parseProxyType(value === undefined ? "http" : value);
 }
 
 function normalizeProxyPort(value: unknown): number {
-  const port = Number(value ?? 18080);
-  return Number.isInteger(port) && port > 0 && port <= 65535 ? port : 18080;
+  if (value === undefined) return 18080;
+  return typeof value === "number" || typeof value === "string" ? Number(value) : NaN;
 }
 
-function normalizeProxyCheckKind(input: unknown): "tcp-connectivity" | "exit-ip" | "route-evidence" | "external-facts" {
-  const kind = String(bodyRecord(input).kind ?? "exit-ip");
-  if (kind === "tcp-connectivity" || kind === "exit-ip" || kind === "route-evidence" || kind === "external-facts") return kind;
-  return "exit-ip";
+function proxyCheckTarget(input: unknown): string | undefined {
+  const value = bodyRecord(input).targetUrl;
+  if (value === undefined || value === "") return undefined;
+  if (typeof value !== "string") throw new Error("Proxy check targetUrl must be a string.");
+  return value;
 }
 
-function normalizeProxyCheckTimeout(input: unknown): number {
-  const timeoutMs = Number(bodyRecord(input).timeoutMs ?? 3000);
-  return Number.isInteger(timeoutMs) && timeoutMs >= 500 && timeoutMs <= 30000 ? timeoutMs : 3000;
+function normalizeProxyCheckKind(input: unknown) {
+  return parseProxyCheckKind(bodyRecord(input).kind);
+}
+
+function normalizeProxyCheckTimeout(input: unknown): number | undefined {
+  const value = bodyRecord(input).timeoutMs;
+  return value === undefined ? undefined : typeof value === "number" || typeof value === "string" ? Number(value) : NaN;
 }
 
 function normalizeCookieRows(value: unknown): readonly BrowserCookie[] {
@@ -348,140 +353,6 @@ function optionalNumber(value: unknown): number | undefined {
 
 function booleanLike(value: unknown): boolean {
   return value === true || value === "true" || value === "1";
-}
-
-function createTcpProxyChecker(): ProxyCheckerPort {
-  return {
-    check(proxy, request) {
-      const checkedAt = request.requestedAt ?? new Date();
-      const startedAt = Date.now();
-      const timeoutMs = request.timeoutMs ?? 3000;
-      if (request.kind === "exit-ip") {
-        return checkExitIpThroughHttpProxy(proxy, checkedAt, startedAt, timeoutMs);
-      }
-
-      return new Promise((resolve) => {
-        const socket = new Socket();
-        let settled = false;
-        const finish = (status: "passed" | "failed", message: string) => {
-          if (settled) return;
-          settled = true;
-          socket.destroy();
-          resolve({
-            proxyId: proxy.id,
-            kind: request.kind,
-            status,
-            checkedAt,
-            latencyMs: Date.now() - startedAt,
-            message
-          });
-        };
-
-        socket.setTimeout(timeoutMs);
-        socket.once("connect", () => finish("passed", `TCP connection to ${proxy.host}:${proxy.port} succeeded.`));
-        socket.once("timeout", () => finish("failed", `TCP connection to ${proxy.host}:${proxy.port} timed out after ${timeoutMs}ms.`));
-        socket.once("error", (error) => finish("failed", `TCP connection to ${proxy.host}:${proxy.port} failed: ${error.message}`));
-        socket.connect(proxy.port, proxy.host);
-      });
-    }
-  };
-}
-
-function checkExitIpThroughHttpProxy(
-  proxy: { readonly id: string; readonly type: string; readonly host: string; readonly port: number },
-  checkedAt: Date,
-  startedAt: number,
-  timeoutMs: number
-): Promise<{
-  readonly proxyId: string;
-  readonly kind: "exit-ip";
-  readonly status: "passed" | "failed";
-  readonly checkedAt: Date;
-  readonly latencyMs: number;
-  readonly exitIp?: string;
-  readonly message: string;
-}> {
-  return new Promise((resolve) => {
-    if (proxy.type !== "http" && proxy.type !== "https") {
-      resolve({
-        proxyId: proxy.id,
-        kind: "exit-ip",
-        status: "failed",
-        checkedAt,
-        latencyMs: Date.now() - startedAt,
-        message: `Exit IP checking for ${proxy.type.toUpperCase()} proxies needs a dedicated adapter.`
-      });
-      return;
-    }
-
-    const socket = new Socket();
-    let response = "";
-    let settled = false;
-    const finish = (status: "passed" | "failed", message: string, exitIp?: string) => {
-      if (settled) return;
-      settled = true;
-      socket.destroy();
-      resolve({
-        proxyId: proxy.id,
-        kind: "exit-ip",
-        status,
-        checkedAt,
-        latencyMs: Date.now() - startedAt,
-        exitIp,
-        message
-      });
-    };
-
-    socket.setTimeout(timeoutMs);
-    socket.setEncoding("utf8");
-    socket.once("connect", () => {
-      socket.write([
-        "GET http://api.ipify.org?format=json HTTP/1.1",
-        "Host: api.ipify.org",
-        "Accept: application/json",
-        "Connection: close",
-        "",
-        ""
-      ].join("\r\n"));
-    });
-    socket.on("data", (chunk) => {
-      response += chunk;
-    });
-    socket.once("end", () => {
-      const body = response.split("\r\n\r\n").slice(1).join("\r\n\r\n").trim();
-      const exitIp = parseExitIp(body);
-      if (exitIp) {
-        finish("passed", `Exit IP ${exitIp} observed through ${proxy.host}:${proxy.port}.`, exitIp);
-        return;
-      }
-      finish("failed", `Exit IP response from ${proxy.host}:${proxy.port} did not include a valid public IP.`);
-    });
-    socket.once("timeout", () => finish("failed", `Exit IP check through ${proxy.host}:${proxy.port} timed out after ${timeoutMs}ms.`));
-    socket.once("error", (error) => finish("failed", `Exit IP check through ${proxy.host}:${proxy.port} failed: ${error.message}`));
-    socket.connect(proxy.port, proxy.host);
-  });
-}
-
-function parseExitIp(body: string): string | undefined {
-  try {
-    const parsed = JSON.parse(body) as { readonly ip?: unknown };
-    const ip = typeof parsed.ip === "string" ? parsed.ip : "";
-    return isPublicIpv4(ip) ? ip : undefined;
-  } catch {
-    const match = body.match(/\b(?:\d{1,3}\.){3}\d{1,3}\b/u)?.[0] ?? "";
-    return isPublicIpv4(match) ? match : undefined;
-  }
-}
-
-function isPublicIpv4(value: string): boolean {
-  const parts = value.split(".").map((part) => Number(part));
-  if (parts.length !== 4 || parts.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false;
-  const [a, b] = parts;
-  if (a === 10 || a === 127 || a === 0 || a >= 224) return false;
-  if (a === 172 && b >= 16 && b <= 31) return false;
-  if (a === 192 && b === 168) return false;
-  if (a === 169 && b === 254) return false;
-  return true;
 }
 
 function bodyRecord(body: unknown): Record<string, unknown> {

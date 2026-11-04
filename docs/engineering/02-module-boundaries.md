@@ -122,6 +122,10 @@ Responsibilities:
 
 Proxy Core must coordinate with Fingerprint Core and Diagnostics Center for consistency checks.
 
+Proxy Core owns check kind semantics, input constraints, checker result correlation and the concrete TCP/HTTP check implementation. Route evidence is derived from configuration without endpoint I/O; external facts require a capable provider and remain unverified in the default checker. TCP success establishes endpoint reachability only. The Node checker belongs under `src/proxy-core/`; Local API composes it and projects results without owning socket protocols, response framing or IP classification. The checker reports endpoint-provided IPv4 facts, separately from browser navigation evidence.
+
+Canonical Proxy credentials belong to Proxy Core. API resource adapters forward the existing credentials object without exposing its password in public projections. Omitting the credentials object retains the pair; an explicit object replaces the pair, an empty object clears it, and an explicit transition to direct configuration removes credentials. A nonempty credential object must include username or password; unknown fields alone cannot become a clearing request. Supplied invalid protocol/port values reach Core validation instead of being replaced with creation defaults. Checker authentication and native browser authentication are separate runtime capabilities.
+
 The existing no-proxy choice is represented by a direct configuration with no endpoint or credentials and maps to Browser Bridge mode none. It has no proxy endpoint to check and must not produce a successful proxy check. Seeded Profiles use direct configuration unless a proxy is explicitly selected or configured.
 
 Does not own:
