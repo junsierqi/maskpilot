@@ -83,6 +83,105 @@ Related Commits:
 
 ## Current Tasks
 
+### MP-083 Protect runtime-owned Profile launch configuration
+
+Status: Done
+
+Primary Module: Runtime Adapter
+
+Affected Modules:
+
+- Runtime Settings
+- Browser Bridge
+- Browser Storage
+- Automation API
+- Diagnostics Center
+
+Source:
+
+- Maintainer-authorized continuation of unfinished isolation and runtime integrity work; current launch code appends allowed user-data-dir arguments after the owned directory.
+
+Goal:
+
+Verify the suspected storage override through actual product execution and prevent extra launch arguments from replacing runtime-owned Profile storage and native configuration bindings. Preserve supported configuration, normal persistence and module ownership.
+
+Acceptance:
+
+- MP-083/A1: Record an actual controlled Local API/owned-Chromium reproduction or disproof of extra-argument storage replacement, distinguishing implementation evidence from hypothesis.
+- MP-083/A2: Runtime-owned user data directory, native configuration path and Profile marker cannot be replaced through extra launch arguments, including native platform spellings and custom allowlists. Supported unrelated arguments and the existing explicit remote-debugging-port workflow remain usable. Rejection occurs before process launch with an actionable error and no leaked managed configuration.
+- MP-083/A3: Actual Local API launch/import/export/stop/relaunch and API restart preserve each Profile's persistent Cookies independently; rejected overrides do not mutate an existing browser directory. Regression checks and boundary review prove the change remains within runtime execution/policy ownership.
+
+Validation Matrix:
+
+- MP-083/A1: expected path: authenticated loopback API with two temporary Profiles and controlled persistent Cookies; negative and invalid inputs: no override baseline; boundary cases: sequential launch against a shared argument path; unavailable dependencies: owned Chromium must exist; state transitions: create/launch/import/stop/launch/export; rollback or cancellation: normal Stop and guarded temporary-root cleanup; error reporting: HTTP result and actual Cookie observations; observability: sanitized reproduction log without tokens or real browsing data; real product-path effects: actual Chromium storage; module-specific requirements: Browser Storage import, export, clear, persistence, isolation, invalid input handling, unavailable dependency feedback and sensitive-value handling through the existing product regression, with Profile ownership unchanged.
+- MP-083/A2: expected path: generated runtime-owned bindings; negative and invalid inputs: reserved overrides and custom allowlist attempts; boundary cases: native prefixes, case, whitespace, separated values and benign lookalikes; unavailable dependencies: failure before child spawn; state transitions: rejected launch becomes failed without an active process; rollback or cancellation: managed configuration released; error reporting: explicit runtime failure and request correlation; observability: API errors and filesystem evidence; real product-path effects: native aliases rejected through composed launch; module-specific requirements: Runtime Settings argument filtering and runtime integration limits, Runtime Adapter launch arguments and process state, Browser Bridge owned input mapping and failure handling, Automation API route coverage/error codes and Diagnostics Center launch log evidence.
+- MP-083/A3: expected path: independent persistent jars across normal Stop/relaunch and API restart; negative and invalid inputs: attempted replacement must not write the supplied path; boundary cases: two Profiles and supported debugging port; unavailable dependencies: formal Desktop native control host remains unavailable, API entry is the target here; state transitions: running/stopped/restarted; rollback or cancellation: normal Stop and owned cleanup; error reporting: correlated public API results; observability: Cookie values and storage artifacts in isolated test roots; real product-path effects: actual packaged Chromium and composed API; module-specific requirements: existing cookie metadata/archive/lifecycle regressions and runtime boundary tests.
+
+Discoveries:
+
+- MP-083/D1: Source-only inspection finds generated --user-data-dir before extraArgs and the default allowlist includes --user-data-dir=*. This was a hypothesis, not a confirmed Cookie isolation failure.
+- MP-083/D2: Actual two-Profile probes did not reproduce storage replacement or Cookie leakage on the configured Windows browser (runtime/mp-083-owned-launch-red.log and runtime/mp-083-native-argument-observation.log). Both arguments reached Chromium but the shared test directory was not created. The first probe deliberately asserted the hypothesis and failed; it is not passing defect evidence. Local Chromium chrome/install_static/install_util.cc GetSwitchValueFromCommandLine returns the first canonical user-data-dir occurrence during early Windows initialization, explaining the observation. No Linux/macOS runtime claim is made.
+- MP-083/D3: Actual native configuration replacement is reproduced: an authenticated Runtime Settings update with a custom allowlist permits --maskpilot-runtime-config pointing to a controlled alternate JSON. Profile launch returns HTTP 202 and the isolated native Browser Control reader observes the alternate UA instead of the bound fingerprint (runtime/mp-083-native-binding-red.log). This bypass of the owned configuration is the demonstrated implementation gap. Directory and marker guards enforce the same existing launch-ownership contract; they are not a claim of reproduced Windows storage leakage.
+
+Iterations:
+
+- MP-083/I1: Planner by current agent. Current request continues autonomous, evidence-based development after maintainer confirmation that the approved proxy resolves No Internet. Scope change classification: switch from accepted MP-078/I16 to a new runtime-isolation task, not a new session ID for the same fingerprint work. File changes yes; semantic impact yes; track required yes because launch/policy/tests and acceptance may change. Workspace checked: only pre-existing untracked .idea-to-code/ after a64fd2a. Required governance, relevant launch/settings/composition code and real cookie/product fixtures read. Product path: Automation API -> Profile Core -> Browser Bridge/Runtime Settings -> Runtime Adapter -> owned Chromium -> Browser Storage live cookie operations. First run a controlled reproduction; implement only an evidenced gap, then validate A1-A3 and review boundaries before Closer. Validation types: real product-path, supporting functional/fixture/source-only; no formal Desktop acceptance. No product edits precede this plan. Validator and Reviewer gates required, performed sequentially by the current agent.
+
+- MP-083/I2: Planner refinement by current agent after actual probes: retain A1-A3, with A1 explicitly recording the disproven Windows storage hypothesis and reproduced native-config replacement. Implement a single platform-native switch-name parser inside Runtime Adapter; use it for existing scale ownership and reserved user-data-dir/maskpilot-profile-id/maskpilot-runtime-config protection. Keep Runtime Settings configurable allowlists and explicit debugging port behavior; allowlist permission cannot replace generated execution bindings. Add functional native spelling/lookalike coverage and real API rejection/cleanup plus two-Profile persistent Cookie restart coverage. No native source/binary, schema, module structure or Desktop behavior change is needed.
+
+- MP-083/I3: Implementer by current agent: added a Runtime Adapter-local platform-native switch-name parser and reused it for the existing scale guard and three owned launch bindings. Rejected bindings raise RuntimeAdapterError before child spawn; the existing launch catch releases managed configuration. Runtime Settings filtering and supported requested ports remain unchanged. Added functional platform/name/lookalike tests and actual API native-alias rejection, supplied-path integrity, two independent native jars, supported arguments and normal Stop/API restart fixtures; included them in the product suite. Updated the existing Browser Bridge design owner without new documents or modules. No native source, binary or fingerprint schema changed. Implementation is ready for independent execution checks, not yet accepted.
+
+- MP-083/I4: Validator return by current agent: supporting four functional cases pass. Initial repository run has one ledger-format failure; standalone affected-module/source fields were corrected and all 39 ledger checks then pass. Initial product run has nine passing cases, one failing new rejection assertion and one unavailable proxy-positive skip (runtime/mp-083-product.log). The failure proves rejection returns HTTP 503/failed state, but generic public launch handling loses the actionable owned-argument reason; do not weaken the acceptance assertion. Two-Profile native Cookie persistence/API restart/requested-port coverage passes. Resume implementation to retain a typed, static safe failure in existing Profile operation/launch-log evidence without forwarding arbitrary runtime exceptions; then repeat the full matrix with the approved test proxy configured only for the command. No completed delivery is claimed.
+
+- MP-083/I5: Implementer return by current agent: added typed RuntimeLaunchBindingError with a static switch-name/removal message and code MP_RUNTIME_OWNED_ARGUMENT. Composition maps only this typed error into the existing Profile failure operation; generic exception sanitization and public launch responses stay unchanged. Actual API tests now require the actionable launch-log reason and absence of the supplied value, alongside rejection/cleanup. The corrected ledger format and final design description are current.
+
+- MP-083/I6: Validator by current agent: final npm test passes typecheck and all 246 repository cases without failures/skips (runtime/mp-083-final-repository.log). Final npm run test:product-runtime passes all 11 cases without failures/skips using the approved proxy as command-local environment configuration (runtime/mp-083-final-product.log). A1 maps to the explicit Windows storage disproof and native-config replacement observations in D2/D3. A2 maps to 18 actual native-alias rejections with HTTP 503/failed Profile, safe switch/removal launch-log reasons, untouched supplied paths and released generated configurations; functional tests additionally cover native Linux/macOS spelling semantics and benign lookalikes without claiming execution on those platforms. A3 maps to actual simultaneous independent native jars, normal Stop/API restart/relaunch, requested debugging ports and unrelated arguments; existing actual native graphics, display, diagnostics, cookie archive/invalid-input/unavailable-state and public HTTPS proxy regressions also pass. git diff --check passes. This is real product-path API/native validation plus supporting functional/source/fixture evidence, not formal Desktop UI acceptance.
+- MP-083/I7: Reviewer by current agent: independently reviewed final launch/composition diff, parser against configured Chromium base/command_line.cc and the separate Windows early directory parser, and the assertions/logs rather than implementation confidence. Reserved binding checks run before spawn and use a single native-name parser also covering the existing DPR guard. Runtime Settings retains filtering ownership; Runtime Adapter enforces concrete execution bindings; Profile Core still owns lifecycle/operation records and Browser Storage still owns Cookie operations. Composition recognizes only the static typed binding error, keeping supplied paths and arbitrary exceptions out of operation evidence. Real API negative cases prove rejection/cleanup and the supported path proves persistence/port compatibility. No native changes, new schema, module, documentation structure or fabricated Windows Cookie leakage. Reviewed source/fixture versus real-platform evidence and missing formal UI coverage; no blocker remains for A1-A3 scope.
+- MP-083/I8: Closer by current agent: reconciled Planner I1/I2, implementation I3/I5, the failing Validator return I4 and final Validator I6/Reviewer I7. All A1-A3 map to passing evidence, including explicit disproof rather than a fabricated storage defect. Mark this bounded task Done; commit intent closeout. Broader directory-name ownership, other operating-system integration and formal Desktop controls are not represented as accepted by this task. The overall autonomous development goal and MP-078/MP-081 remain unfinished; this closeout does not claim whole-project completion.
+
+Role Gates:
+
+- Planner: Current agent recorded MP-083/I1 and I2 goal, classification, bounded acceptance matrix and actual product route before implementation, refining the storage hypothesis from concrete probes.
+- Implementer: Current agent recorded MP-083/I3 and I5 native-name parsing, owned-binding guards, typed safe failure mapping, product tests and existing design-owner changes without native/schema changes.
+- Validator: Current agent recorded MP-083/I4 failures and final I6 real product-path acceptance for MP-083/A1 through MP-083/A3, 18 native aliases, 11 product cases and 246 repository checks with concrete logs.
+- Reviewer: Current agent recorded MP-083/I7 review of native parser behavior, actual counterexamples, module boundaries, failure privacy, persistence, cleanup and missing formal UI coverage.
+- Closer: Current agent reconciled MP-083/I8 Planner, Implementer, Validator, and Reviewer evidence for A1-A3 and bounded closeout without a whole-project completion claim.
+
+Risks:
+
+- MP-083/R1: Additional native switch spellings can bypass textual checks; use the configured Chromium parser behavior and actual negative launches rather than one canonical spelling.
+
+Residual Risks:
+
+- MP-083/RR1: Integration limitation: actual native integration runs on the locally configured Windows runtime. Linux/macOS name parsing has functional supporting coverage only; broader filesystem directory-name ownership and unrelated native switches are outside this bounded task. No blanket runtime-isolation guarantee is inferred.
+
+Validation:
+
+- MP-083/A1: Passed. Real product-path Local API and owned MaskPilot Chromium browser observation artifact runtime/mp-083-native-argument-observation.log and runtime/mp-083-native-binding-red.log record no Windows storage replacement and actual native configuration replacement; the controlled alternate UA is observed through the isolated reader. The deliberate failing hypothesis assertion in runtime/mp-083-owned-launch-red.log is classified in D2, not counted as a passing defect reproduction.
+- MP-083/A2: Passed. Real product-path Local API browser observation artifact runtime/mp-083-final-product.log records 18 rejected native binding variants, HTTP 503, safe switch/removal launch logs, unchanged supplied files/directories and released managed configurations. Supporting platform-name and benign-lookalike functional evidence is recorded in I6.
+- MP-083/A3: Passed. Real product-path Local API and MaskPilot Chromium browser observation artifact runtime/mp-083-final-product.log records independent persistent Cookies across normal Stop/API restart/relaunch, supported requested debugging ports and unrelated arguments. Eleven API/runtime regression cases pass, including native fingerprint/diagnostic/graphics/display observations, Cookie archive/invalid-input/unavailable-state handling and approved-proxy public HTTPS 200. The separately classified 246-case repository/typecheck regression is detailed in I6. No storage migration or native schema changes occur.
+
+Unverified Items:
+
+- none
+
+Follow-up Tasks:
+
+- none
+
+Related Architecture Docs:
+
+- docs/engineering/00-project-charter.md
+- docs/engineering/01-architecture-overview.md
+- docs/engineering/02-module-boundaries.md
+- docs/engineering/03-development-rules.md
+- docs/engineering/04-testing-and-acceptance.md
+- docs/engineering/chromium-bridge-architecture.md
+
+Related Commits:
+
+- `fix(runtime): protect owned Profile launch bindings MP-083` (type: closeout)
+
 ### MP-082 Execute bounded Browser Control on live Profiles
 
 Status: Done

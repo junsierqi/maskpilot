@@ -3,6 +3,7 @@ import { access, mkdir, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { createServer } from "node:net";
 import { writeChromiumRuntimeConfiguration } from "./chromium-runtime-config.js";
+import { chromiumSwitchName } from "./chromium-launch-arguments.js";
 import { chromiumDisplayConfiguration } from "../browser-carriers/chromium-runtime-config.js";
 import { collectChromiumBrowserSnapshot, type RuntimeBrowserSnapshot } from "./browser-snapshot.js";
 import { executeChromiumCookieOperation, type RuntimeCookieRequest, type RuntimeCookieResult } from "./browser-cookies.js";
@@ -545,11 +546,14 @@ export function buildChromiumLaunchArgs(input: {
     readonly certificateErrorPolicy?: string;
   } | undefined;
   const display = input.plan ? chromiumDisplayConfiguration(input.plan, "display.viewport") : undefined;
-  const scaleSwitch = process.platform === "win32"
-    ? /^\p{White_Space}*(?:--?|\/)force-device-scale-factor(?:=|\p{White_Space}*$)/iu
-    : /^[\t\n\v\f\r ]*--?force-device-scale-factor(?:=|[\t\n\v\f\r ]*$)/u;
-  if (display && input.extraArgs?.some(arg => scaleSwitch.test(arg))) {
-    throw new RuntimeAdapterError("Profile device scale cannot be replaced by an extra launch argument.", ["display scale is owned by Fingerprint Core"]);
+  for (const argument of input.extraArgs ?? []) {
+    const name = chromiumSwitchName(argument);
+    if (name === "user-data-dir" || name === "maskpilot-profile-id" || name === "maskpilot-runtime-config") {
+      throw new RuntimeLaunchBindingError(name);
+    }
+    if (display && name === "force-device-scale-factor") {
+      throw new RuntimeAdapterError("Profile device scale cannot be replaced by an extra launch argument.", ["display scale is owned by Fingerprint Core"]);
+    }
   }
   return [
     `--user-data-dir=${input.userDataDir}`,
@@ -834,5 +838,13 @@ export class RuntimeAdapterError extends Error {
   ) {
     super(message);
     this.name = "RuntimeAdapterError";
+  }
+}
+
+export class RuntimeLaunchBindingError extends RuntimeAdapterError {
+  readonly code = "MP_RUNTIME_OWNED_ARGUMENT";
+
+  constructor(name: "user-data-dir" | "maskpilot-profile-id" | "maskpilot-runtime-config") {
+    super(`Runtime-owned Profile binding --${name} cannot be replaced. Remove this extra launch argument.`, [`${name} is assigned by Runtime Adapter`]);
   }
 }

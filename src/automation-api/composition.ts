@@ -63,6 +63,7 @@ import {
 import {
   createInMemoryRuntimeSessionRepository,
   createRuntimeExecutionBridge,
+  RuntimeLaunchBindingError,
   type RuntimeAdapter,
   type RuntimeControlResult,
   type RuntimeExecutionBridge
@@ -234,16 +235,24 @@ export function createMaskPilotApplication(input: {
     },
     async launch(intent) {
       const { runtimeSettings, runtimeSettingsBridgeInput, plan } = await createPlanForProfile(intent.profileId, intent.requestedAt);
-      const launch = await runtime.launch({
-        sessionId: `${intent.profileId}:runtime:${intent.requestedAt.toISOString()}`,
-        plan,
-        adapterKind: "chromium",
-        executablePath: runtimeSettings.paths.productExecutablePath ?? runtimeSettings.paths.executablePath,
-        userDataDir: `${runtimeSettings.paths.userDataRoot}/${intent.profileId}`,
-        downloadDirectory: join(runtimeSettings.paths.downloadRoot, `profile-${createHash("sha256").update(intent.profileId).digest("hex")}`),
-        launchArgs: [...runtimeSettingsBridgeInput.filteredArgs, ...(input.runtimeLaunchArgs ?? [])],
-        requestedAt: intent.requestedAt
-      });
+      let launch: Awaited<ReturnType<typeof runtime.launch>>;
+      try {
+        launch = await runtime.launch({
+          sessionId: `${intent.profileId}:runtime:${intent.requestedAt.toISOString()}`,
+          plan,
+          adapterKind: "chromium",
+          executablePath: runtimeSettings.paths.productExecutablePath ?? runtimeSettings.paths.executablePath,
+          userDataDir: `${runtimeSettings.paths.userDataRoot}/${intent.profileId}`,
+          downloadDirectory: join(runtimeSettings.paths.downloadRoot, `profile-${createHash("sha256").update(intent.profileId).digest("hex")}`),
+          launchArgs: [...runtimeSettingsBridgeInput.filteredArgs, ...(input.runtimeLaunchArgs ?? [])],
+          requestedAt: intent.requestedAt
+        });
+      } catch (error) {
+        if (error instanceof RuntimeLaunchBindingError) {
+          return { status: "failed", message: error.message, errorCode: error.code };
+        }
+        throw error;
+      }
       carrierEvidence.set(launch.session.id, launch.carrierResults);
 
       try {

@@ -27,6 +27,10 @@ Browser Carriers must never bypass Browser Bridge, reverse-drive Fingerprint Cor
 
 Runtime Adapter applies the execution plan to concrete Chromium launch, automation, and runtime integration paths.
 
+Runtime Adapter assigns the user data directory, Profile marker and native configuration file for each launch. Extra launch arguments cannot replace these generated bindings, even when a Runtime Settings allowlist permits the spelling. Enforcement recognizes the native platform's prefixes, case and surrounding whitespace. Explicit adapter configuration remains the entry point for directory/configuration paths; argument allowlists do not grant ownership over these bindings. Existing requested debugging ports remain supported.
+
+Rejected binding overrides stop before process launch and release managed configuration. Composition maps only the typed owned-argument failure to a static Profile operation reason with the switch name and corrective action; supplied values and arbitrary runtime exception messages are not forwarded. The existing public launch response remains generic, while launch logs expose the safe reason.
+
 Diagnostics Center proves expected values against observed browser evidence.
 
 MaskPilot product runtime is a MaskPilot-owned Chromium build produced from source with MaskPilot Browser Carriers. System Chrome, third-party Chromium, Playwright bundled browsers, Puppeteer bundled browsers, or downloaded browser binaries may support development diagnostics and adapter tests, but they cannot satisfy product fingerprint acceptance.
