@@ -25,8 +25,13 @@ export async function connectChromiumWebSocket(endpoint) {
   });
   let nextId = 0;
   const pending = new Map();
+  const listeners = new Map();
   socket.addEventListener("message", (event) => {
     const response = JSON.parse(String(event.data));
+    if (response.method) {
+      for (const listener of listeners.get(response.method) ?? []) listener(response.params);
+      return;
+    }
     const request = pending.get(response.id);
     if (!request) return;
     pending.delete(response.id);
@@ -49,6 +54,11 @@ export async function connectChromiumWebSocket(endpoint) {
   });
   return {
     send,
+    on(method, listener) {
+      if (!listeners.has(method)) listeners.set(method, new Set());
+      listeners.get(method).add(listener);
+      return () => listeners.get(method)?.delete(listener);
+    },
     async evaluate(expression) {
       const result = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
       if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));

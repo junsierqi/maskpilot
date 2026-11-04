@@ -444,14 +444,15 @@ function fontTextRequirements(schema: FingerprintSchema): readonly CarrierRequir
 }
 
 function capabilityRequirements(schema: FingerprintSchema): readonly CarrierRequirement[] {
+  const pdfVisibility = schema.media.plugins === "hidden" || schema.media.pdfViewer === "hidden" ? "hidden" : "real";
   return [
-    requirement("media.plugins", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.media.plugins", visibilityCarrier(schema.media.plugins), {
-      expectedValue: schema.media.plugins,
+    requirement("media.plugins", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.media", visibilityCarrier(pdfVisibility), {
+      expectedValue: pdfVisibility,
       observable: "navigator.plugins",
       evidenceSource: "browser script probe"
     }),
-    requirement("media.pdfViewer", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.media.pdfViewer", visibilityCarrier(schema.media.pdfViewer), {
-      expectedValue: schema.media.pdfViewer,
+    requirement("media.pdfViewer", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.media", visibilityCarrier(pdfVisibility), {
+      expectedValue: pdfVisibility,
       observable: "PDF viewer exposure",
       evidenceSource: "browser script probe"
     }),
@@ -574,7 +575,7 @@ function clientRectsCarrier(policy: "native" | "stable-noise" | "diagnostic-only
 }
 
 function visibilityCarrier(policy: "real" | "hidden"): CarrierRequirementKind {
-  return policy === "hidden" ? "hook" : "diagnostic-only";
+  return policy === "hidden" ? "patch" : "diagnostic-only";
 }
 
 function mediaDevicesCarrier(policy: "real" | "empty" | "metadata"): CarrierRequirementKind {

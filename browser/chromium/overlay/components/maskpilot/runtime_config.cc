@@ -71,6 +71,8 @@ void LoadMedia(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
   const auto* media = fingerprint.FindDict("media");
   const auto* speech = media ? media->FindString("speechVoices") : nullptr;
   config->empty_speech_voices = speech && *speech == "empty";
+  const auto* pdf = media ? media->FindString("pdfViewer") : nullptr;
+  config->pdf_viewer_hidden = pdf && *pdf == "hidden";
 }
 
 void LoadWebGpu(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
@@ -418,6 +420,10 @@ bool IsWebGpuDisabled() {
 
 bool ShouldHideSpeechVoices() {
   return GetRuntimeConfig().empty_speech_voices;
+}
+
+bool ShouldHidePdfViewer() {
+  return GetRuntimeConfig().pdf_viewer_hidden;
 }
 
 bool HasAudioNoise() {

@@ -669,6 +669,56 @@
         }
       ],
       "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-122-native-pdf-policy",
+      "capability": "Existing plugin and PDF visibility through native PDF capability",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Capability Bridge",
+      "sourceImplementationLevel": "chromium-source",
+      "runtimeAdapterImpact": "Map Bridge effective PDF visibility to browser-only native configuration; no persistent user preference mutation.",
+      "diagnosticsEvidence": [
+        "Native positive and hidden plugin/MIME/PDF capability across page/frame/popup",
+        "Valid PDF native inline versus external/download navigation",
+        "Independent Profiles, running snapshots, restart and ephemeral preference override",
+        "Malformed optional native PDF policies retain default capability"
+      ],
+      "patchFiles": [
+        "0019-maskpilot-native-pdf-policy.patch"
+      ],
+      "reopenCondition": "Reopen when native command-line preference precedence, PDF interception, PluginPrefs or plugin/MIME bindings change.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "node --test tests/local-api-pdf-product.mjs",
+          "required": true,
+          "status": "passed"
+        }
+      ],
+      "unverifiedFacts": []
     }
   ]
 }

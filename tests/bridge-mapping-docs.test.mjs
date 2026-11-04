@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import test from "node:test";
 
-test("documented policy carriers agree with actual audio and speech execution plans", () => {
+test("documented policy carriers agree with actual audio speech and PDF execution plans", () => {
   execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", String.raw`
     import assert from "node:assert/strict";
     import {readFileSync} from "node:fs";
@@ -10,7 +10,9 @@ test("documented policy carriers agree with actual audio and speech execution pl
     const document=readFileSync("docs/engineering/chromium-bridge-architecture.md","utf8");
     const selections=[
       ["graphics.audioNoise","graphics","audioNoise",["off","stable"]],
-      ["media.speechVoices","media","speechVoices",["real","empty","custom"]]
+      ["media.speechVoices","media","speechVoices",["real","empty","custom"]],
+      ["media.plugins","media","plugins",["real","hidden"]],
+      ["media.pdfViewer","media","pdfViewer",["real","hidden"]]
     ];
     for(const [id,group,key,policies] of selections) {
       const rows=document.split(/\r?\n/).filter(line=>line.startsWith("|")&&line.split("|")[1]?.includes(id));

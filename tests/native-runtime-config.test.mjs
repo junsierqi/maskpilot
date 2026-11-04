@@ -133,3 +133,27 @@ test("native translation and local file delivery stay in their owning modules", 
   assert.equal(sidecar.includes("toChromiumRuntimeFingerprint"), false);
   assert.equal(composition.includes("writeRuntimeConfig"), false);
 });
+
+
+test("plugin and PDF selection resolves the native capability in Bridge and merges media carriers", () => {
+  execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import {createFingerprint} from "./src/fingerprint-core/index.ts";
+    import {createExecutionPlan} from "./src/browser-bridge/index.ts";
+    import {buildChromiumRuntimeConfiguration} from "./src/browser-carriers/chromium-runtime-config.ts";
+    import {createDefaultCarrierExecutorRegistry} from "./src/browser-carriers/index.ts";
+    for(const plugins of ["real","hidden"]) for(const pdfViewer of ["real","hidden"]) {
+      const fingerprint=createFingerprint({id:"pdf",name:"PDF",schema:{media:{plugins,pdfViewer,speechVoices:"empty"}}});
+      const plan=createExecutionPlan({profileId:"profile",fingerprint,runtimeSettings:{id:"settings",target:"chromium",headless:true}});
+      const hidden=plugins==="hidden"||pdfViewer==="hidden";
+      for(const id of ["media.plugins","media.pdfViewer"]) {
+        const requirement=plan.requirements.find(item=>item.id===id);
+        assert.equal(requirement.expectedValue,hidden?"hidden":"real");assert.equal(requirement.kind,hidden?"patch":"diagnostic-only");
+        if(hidden)assert.equal((await createDefaultCarrierExecutorRegistry().get("patch").execute(requirement,{profileId:"profile",planId:plan.id,target:"chromium"})).status,"prepared");
+      }
+      assert.equal(plan.requirements.find(item=>item.id==="media.highSignalApis").kind,"diagnostic-only");
+      assert.equal(fingerprint.schema.media.plugins,plugins);assert.equal(fingerprint.schema.media.pdfViewer,pdfViewer);
+      assert.deepEqual(buildChromiumRuntimeConfiguration(plan).fingerprint.media,{speechVoices:"empty",...(hidden?{pdfViewer:"hidden"}:{})});
+    }
+  `], {encoding:"utf8",windowsHide:true,timeout:20000});
+});

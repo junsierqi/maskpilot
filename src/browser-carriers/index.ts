@@ -183,7 +183,9 @@ export function createNativeConfigurationCarrierExecutor(): CarrierExecutor {
     "network.webRtc",
     "graphics.webgpu",
     "graphics.audioNoise",
-    "media.speechVoices"
+    "media.speechVoices",
+    "media.plugins",
+    "media.pdfViewer"
   ]);
   const fallback = createBaselineCarrierExecutor("patch", "unsupported", "Patch carrier requires a version-scoped Chromium patchset artifact.");
   return {

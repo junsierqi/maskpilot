@@ -38,6 +38,10 @@ export function serializeChromiumRuntimeConfiguration(plan: ExecutionPlan): stri
 
 export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): ChromiumRuntimeConfiguration {
   const value = (id: string) => plan.requirements.find((requirement) => requirement.id === id)?.expectedValue;
+  const media = {
+    ...(value("media.speechVoices") === "empty" ? { speechVoices: "empty" } : {}),
+    ...(value("media.pdfViewer") === "hidden" ? { pdfViewer: "hidden" } : {})
+  };
   const graphics = objectValue(value("graphics.webgl"));
   const canvas = objectValue(value("graphics.canvasNoise"));
   const audio = objectValue(value("graphics.audioNoise"));
@@ -57,7 +61,7 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
     profileId: plan.profileId,
     fingerprint: {
       userAgent: value("identity.userAgent"),
-      ...(value("media.speechVoices") === "empty" ? { media: { speechVoices: "empty" } } : {}),
+      ...(Object.keys(media).length ? { media } : {}),
       ...(value("network.webRtc") === "block" ? { network: { webRtc: "block" } } : {}),
       ...(value("graphics.webgpu") === "disabled" ? { webgpu: { policy: "disabled" } } : {}),
       ...(display ? { display } : {}),

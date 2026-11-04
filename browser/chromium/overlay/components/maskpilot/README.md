@@ -19,3 +19,5 @@ The optional exact `fingerprint.webgpu.policy=disabled` setting is forwarded to 
 Hardware configuration uses positive unsigned 32-bit concurrency and finite positive float32 memory values, including fractional gigabytes. Malformed optional native values retain native behavior instead of being clamped to one.
 
 `HasAudioNoise` and `PerturbAudioSample` expose the optional native stable generated-audio policy to OfflineAudioContext completion and analyser read copies. Off bypasses processing, silence and nonfinite samples are preserved, and no AudioBuffer JavaScript getter or live audio input buffer is replaced. Policy and seed are forwarded to renderers even when audio is the only configured capability.
+
+`ShouldHidePdfViewer()` exposes the exact optional browser-only PDF visibility policy. ChromeCommandLinePrefStore applies the existing external-PDF preference in memory, so native plugin/MIME availability and PDF interception stay consistent without writing user preferences. Independent speech media configuration remains merged; no plugin JavaScript bindings are replaced.
