@@ -85,7 +85,7 @@ Related Commits:
 
 ### MP-086 Restore actionable Profile launch recovery
 
-Status: Ready
+Status: In Progress
 
 Primary Module: Profile Core
 
@@ -130,13 +130,23 @@ Iterations:
 
 - MP-086/I1: Planner by current agent: latest user intent authorizes fixing real independently decidable defects with clear ownership and real acceptance. Classification and A1-A4 above are recorded before this task's product edits. Read current Core lifecycle/service, API launch handler, composition and renderer gating; actual D1 proves the blocked corrected retry. Scope is separate from MP-078 numeric mapping because Profile Core owns this behavior. Finish the numeric delivery first, then inspect existing lifecycle/readiness/runtime contracts and implement a guarded retry plus authoritative action projection through existing modules. Native API dependency is available, while formal Desktop control/rendering remains missing. Required types: actual API/owned-runtime recovery and persistence plus functional/source ownership/state checks; formal native Desktop clicks remain independently required for A4. No new top-level module or engineering document. Sequential current-agent role gates required; this task cannot be Done from API or DOM evidence alone.
 
+- MP-086/I2: Planner refinement by current agent before product edits: continue this task, file changes yes/semantic impact yes/tracked yes. One integrated recovery execution item maps to A1-A4: Core owns launch/stop action eligibility and guards launch with an explicitly configured successful runtime-status query; running/starting/stopping or an unknown/unavailable query cannot authorize launch. A successful undefined status means no session tracked by that runtime port, not proof about arbitrary processes or independent services. Same-service per-Profile launch/stop exclusion prevents overlapping requests and is released on all outcomes. Failed/crashed become eligible for revalidated launch, never a forced reset to ready. Existing launch composition rebuilds from latest bound resources, preserving prior records and data. Automation API owns projection serialization, and Desktop UI consumes availableActions instead of status-based runtime policy. Tests: functional status/action matrix, absent/throwing runtime and active stale-state protection, concurrent launch/stop and independent Profiles; actual native API bad configuration -> failed -> repeated invalid retry -> corrected running, immutable unrelated resources, latest configuration, audit evidence, stop/restart and permissions. Supporting rendered-control source/model coverage cannot close A4 formal Desktop clicks while host/rendering is unavailable. No native source change or Chromium rebuild is required. Sequential current-agent Implementer/Validator/Reviewer/Closer evidence remains mandatory; Progress only unless all formal criteria become available.
+
+- MP-086/I3: Implementer by current agent: Profile Core now owns runtime action eligibility, allows failed/crashed launch requests through the existing composition, queries the configured runtime before any starting write, rejects active/unknown/unavailable status, and excludes overlapping launch/stop requests per Profile within the service instance. Unavailable queries return a static typed error mapped to API 503 without mutating the Profile or leaking dependency details. Automation API projection adds availableActions to Profile create/update/list/launch/stop responses; Desktop UI uses those actions for row, selection and mixed batch controls, with no status-policy fallback. Updated the owning module documentation and added supporting functional state, unavailable, permissions, rollback and concurrency matrices plus an actual native API recovery test. No native source or private environment setting changed. Typecheck and 27 focused functional/source cases pass. Initial actual API/native run reached recovery, corrected native concurrency, concurrent rejection, stop/restart and Cookie export, then failed because the new test incorrectly expected export HTTP 202 instead of its established 200 contract; corrected that assertion without product changes and strengthened structured failure-history checks. Actual final validation, review and formal UI coverage remain pending; no completed claim.
+
+- MP-086/I4: Validator by current agent: actual native API recovery passes in runtime/mp-086-product-final-2.log and again in the full runtime/mp-086-product-all.log. A1 observes invalid launch 503/failed, repeated invalid retry 503, persistence of failed state after independent API restart, corrected concurrency 6 in the launched native page and isolated native Diagnostics, then valid stop/relaunch. A2 observes exactly one 202 for concurrent same-service launch requests with a rejected second request, rejection while running, unchanged original createdAt/references and unrelated Profile, retained existing snapshot contents, persistent Cookie after another independent API/browser restart, and unchanged runtime-config contents after rejected numeric input. Structured failure records survive recovery within their service instance; this slice does not add durable lifecycle-log storage. Supporting functional-only tests cover created/ready/starting/running/stopping/stopped/failed/crashed/archived/unknown action policy, active stale failed metadata, stop failure with a still-active runtime, missing/throwing/unknown runtime status without state/evidence mutation, launch/stop overlap and released exclusion after failures. A3 Core projection and discovery schema checks pass; source-only renderer review covers row/selection/mixed-batch eligibility with no duplicated status rule. Actual unauthorized launch returns 401; supporting scoped API fixture returns 403, and unavailable status produces static 503 without dependency leakage. npm/typecheck regression passes 258 cases (runtime/mp-086-repository.log), containing actual metadata API tests plus supporting functional/source/fixture checks; subsequent focused source/functional review passes 31 (runtime/mp-086-review-functional.log). Full owned-runtime regression is 20 passed/1 failed/0 skipped: the existing MP-078/U7 headful/cross viewport-bounds failure remains, so there is no complete native-regression pass or A4 formal UI acceptance. Earlier test failures were corrected test assumptions: export uses HTTP 200 and deliberately appends an export archive; original archive/reference equality is now checked by identity/content rather than incorrectly forbidding that new record. No product change was made to accommodate those assertions. No forced process termination, direct repository mutation or synthetic Desktop clicks are claimed as recovery acceptance.
+
+- MP-086/I5: Reviewer by current agent: independently reviewed the complete Core/API/renderer diff, functional matrices and actual native logs after Validator I4. Lifecycle policy is in Profile Core; Automation API only serializes actions and maps typed unavailable errors, and Desktop UI consumes the projected actions for row, selection and mixed batch controls without imports or duplicated status eligibility. Existing launch composition still resolves the latest resources through Browser Bridge and owned carriers. The exclusion is acquired before asynchronous repository reads and released in finally on successful, rejected and throwing paths; independent Profiles are not serialized. Runtime status failures are rejected before starting/evidence writes and error details are static. Active stale metadata and failed stop protection are exercised in functional fixtures, not relabeled as native user-window-close acceptance. Native API tests prove failure correction, same-service concurrent rejection, current configuration, persistence and original Cookie/archive preservation. The intentionally created export archive is allowed by its established contract. Discovery schemas now describe the actual Profile/action response instead of the old unused executionPlanId fields. No data migration, seed reset, global proxy change, native patch or extra ownership module appears. Remaining limitations are material: no formal Desktop click/typing evidence, no global cross-service exclusion/durable lifecycle history guarantee, and native regression retains U7 at 20/21. No blocker found for implementation Progress; A4 prevents Done and completed delivery.
+
+- MP-086/I6: Closer by current agent: reconciled Planner I1/I2, Implementer I3, independently observed Validator I4 and substantive Reviewer I5. A1 and scoped A2 Core/API recovery evidence pass; A3's policy/projection ownership is supported by functional/API and renderer source evidence. A4 remains incomplete for the concrete missing native Desktop control/visible-session dependency, and the current 20/21 native regression is explicitly not a full pass. Commit intent is implementation Progress, not closeout. Parent stays In Progress; this is a reviewable recovery increment, not completed Desktop delivery. Existing operation history and runtime ownership scope are documented rather than expanded silently. Final ledger/source/functional checks pass 65 cases (runtime/mp-086-validation-ledger.log); full npm/typecheck passes 258 and 20 native cases including approved-proxy connectivity pass, with the remaining headful case still failed. No Browser Bridge or fingerprint scheme changed, so those design documents need no update for this task. No incomplete criterion is marked Done and no separate agent role is claimed.
+
 Role Gates:
 
-- Planner: Current agent I1 records source failure, scope, classification, A1-A4 matrices, boundaries and real versus unavailable formal paths.
-- Implementer: Pending.
-- Validator: Pending.
-- Reviewer: Pending.
-- Closer: Pending.
+- Planner: Current agent I1/I2 records source failure, scope, classification, A1-A4 matrices, boundaries and real versus unavailable formal paths.
+- Implementer: Current agent I3 records Core guards, action projections, UI consumption, tests and scope; no completion claim.
+- Validator: Current agent I4 maps A1-A4 to actual native/API and supporting functional/source evidence, 258 repository cases and the explicit 20/21 native limitation.
+- Reviewer: Current agent I5 reviews Core ownership, error/state safety, API contracts, UI projection use, current native evidence and uncovered formal interaction.
+- Closer: Current agent I6 reconciles all gates for implementation Progress only; missing formal Desktop A4 prevents Done.
 
 Risks:
 
@@ -145,18 +155,21 @@ Risks:
 Residual Risks:
 
 - Current visible native Desktop session and control host remain unavailable, so formal interaction acceptance cannot yet be established.
+- Runtime ownership and operation exclusion are scoped to the configured runtime port/service instance. Independent service instances and arbitrary external browser processes are not globally coordinated by this change.
+- Existing lifecycle operation records are kept in the current operation sink; this slice does not add durable history across API restarts.
 
 Validation:
 
-- MP-086/A1: Failed before implementation, actual public corrected-configuration retry remains HTTP 400 in D1.
-- MP-086/A2: Pending guarded implementation and evidence.
-- MP-086/A3: Pending authoritative action projection.
-- MP-086/A4: Unverified formal Desktop control/rendering dependency; API recovery validation also awaits implementation.
+- MP-086/A1: Passed. Actual native/API failed and repeated invalid launch, independent-process failed-state reload, corrected launch with observed concurrency 6, stop/relaunch and latest bindings are verified by I4; crashed lifecycle eligibility is supporting functional evidence, not a real crash/user-window-close claim.
+- MP-086/A2: Passed for the configured runtime-port/application-service boundary. I4 actual API concurrent/running protection and preserved resources/browser data are supported by functional active-stale-state, unavailable-status, stop-failure and exclusion matrices. No cross-service or arbitrary external-process ownership guarantee is asserted.
+- MP-086/A3: Passed for Core/API action ownership and source-level renderer consumption. I4 validates the Core status matrix, projected API state and discovery response schema; formal click/typing behavior stays under incomplete A4.
+- MP-086/A4: Incomplete. Actual API recovery matrices pass, but formal native Desktop control/visible rendering is unavailable. Full native regression also retains the pre-existing MP-078/U7 headful bounds failure (20/21), and cannot be described as fully passed.
 
 Unverified Items:
 
-- Implementation and actual recovery matrices are pending.
-- Formal Desktop pipe/browser host and visible native window rendering are currently unavailable.
+- Formal Desktop pipe/browser host and visible native window rendering are currently unavailable; source/API evidence cannot close A4.
+- Current native headful/cross bounds remain failed under MP-078/U7; a visible native session is needed to complete that acceptance.
+- Crash eligibility is functional-only; no real user-window-close or native crash recovery workflow is claimed.
 
 Follow-up Tasks:
 
@@ -173,7 +186,7 @@ Related Commits:
 
 - `fix(bridge): preserve native hardware numeric precision MP-078 (Progress)` (type: ledger-only; Progress planning of reproduced retry failure, no recovery implementation or completion).
 
-- pending (type: implementation)
+- `fix(profile): restore guarded launch recovery MP-086 (Progress)` (type: implementation; Progress only, A4 formal Desktop acceptance remains incomplete).
 
 ### MP-085 Preserve independently created resources with generated IDs
 

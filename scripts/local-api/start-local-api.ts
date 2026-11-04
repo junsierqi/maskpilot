@@ -12,7 +12,7 @@ import {
   type LocalAutomationRequest
 } from "../../src/automation-api/index.js";
 import { createMaskPilotApplication } from "../../src/automation-api/composition.js";
-import { toAuditEventProjection, toLaunchLogProjection, toRuntimeSettingsProjection } from "../../src/automation-api/projections.js";
+import { toAuditEventProjection, toProfileProjection, toLaunchLogProjection, toRuntimeSettingsProjection } from "../../src/automation-api/projections.js";
 import { createCookieSnapshot, type BrowserCookie } from "../../src/browser-storage/index.js";
 import { createChromiumProcessRuntimeAdapter } from "../../src/runtime-adapter/index.js";
 import type { ProxyCheckerPort } from "../../src/proxy-core/index.js";
@@ -81,14 +81,14 @@ const service = createLocalAutomationService({
         proxyId: input.proxyId,
         runtimeSettingsId: input.runtimeSettingsId
       });
-      return seeded.profile;
+      return toProfileProjection(seeded.profile);
     },
     updateProfile: (profileId, input) => app.profiles.update(profileId, {
       name: input.name,
       references: profileReferencePatch(input)
-    }),
-    launchProfile: (profileId) => app.profiles.launch(profileId),
-    stopProfile: (profileId) => app.profiles.stop(profileId)
+    }).then(toProfileProjection),
+    launchProfile: (profileId) => app.profiles.launch(profileId).then(toProfileProjection),
+    stopProfile: (profileId) => app.profiles.stop(profileId).then(toProfileProjection)
   },
   fingerprintPort: {
     list: () => app.fingerprints.list(),
@@ -174,7 +174,7 @@ const service = createLocalAutomationService({
 async function listProfilesWithRuntimeReconciliation() {
   const profiles = await app.listProfiles();
   await Promise.all(profiles.map((profile) => app.profiles.reconcileStatus(profile.id)));
-  return app.listProfiles();
+  return (await app.listProfiles()).map(toProfileProjection);
 }
 
 async function listBrowserStorageProjection() {

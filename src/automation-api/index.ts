@@ -1,4 +1,4 @@
-import { createProfile, parseProfileBrowserAction, ProfileBrowserActionError, PROFILE_BROWSER_ACTION_LIMITS, type Profile, type ProfileBrowserAction, type ProfileBrowserActionResult } from "../profile-core/index.js";
+import { createProfile, parseProfileBrowserAction, ProfileRuntimeUnavailableError, ProfileBrowserActionError, PROFILE_BROWSER_ACTION_LIMITS, type Profile, type ProfileBrowserAction, type ProfileBrowserActionResult } from "../profile-core/index.js";
 
 export const automationApiModule = "Automation API";
 export const AUTOMATION_API_SCHEMA_VERSION = 1 as const;
@@ -460,7 +460,7 @@ export function buildAutomationApiOperations(): readonly AutomationApiOperation[
           runtimeSettingsId: stringSchema()
         })
       }),
-      responseSchema: objectSchema({ profile: objectSchema({ id: stringSchema(), status: stringSchema() }) }),
+      responseSchema: objectSchema({ profile: profileProjectionSchema() }),
       audit: auditPolicy("profile", "profile.create", ["profile.proxy.password", "profile.notes"])
     }),
     operation({
@@ -472,7 +472,7 @@ export function buildAutomationApiOperations(): readonly AutomationApiOperation[
       risk: "medium",
       routeThrough: ["Profile Core"],
       requestSchema: objectSchema({ profile: objectSchema({}) }),
-      responseSchema: objectSchema({ profile: objectSchema({ id: stringSchema(), status: stringSchema() }) }),
+      responseSchema: objectSchema({ profile: profileProjectionSchema() }),
       audit: auditPolicy("profile", "profile.update", ["references.proxyId"])
     }),
     operation({
@@ -556,11 +556,7 @@ export function buildAutomationApiOperations(): readonly AutomationApiOperation[
       risk: "high",
       routeThrough: ["Profile Core", "Fingerprint Core", "Browser Bridge", "Diagnostics Center"],
       requestSchema: objectSchema({ profileId: stringSchema() }),
-      responseSchema: objectSchema({
-        profileId: stringSchema(),
-        executionPlanId: stringSchema(),
-        diagnosticsStatus: stringSchema()
-      }),
+      responseSchema: profileOperationSchema(),
       audit: auditPolicy("launch", "profile.launch", ["runtime.userDataDir"])
     }),
     operation({
@@ -572,10 +568,7 @@ export function buildAutomationApiOperations(): readonly AutomationApiOperation[
       risk: "medium",
       routeThrough: ["Profile Core", "Diagnostics Center"],
       requestSchema: objectSchema({ profileId: stringSchema() }),
-      responseSchema: objectSchema({
-        profileId: stringSchema(),
-        status: stringSchema()
-      }),
+      responseSchema: profileOperationSchema(),
       audit: auditPolicy("launch", "profile.stop", [])
     }),
     operation({
@@ -964,7 +957,7 @@ export function createLocalAutomationService(options: LocalAutomationServiceOpti
         try {
           return await route.handle(options, request, responseHeaders);
         } catch (error) {
-          if (error instanceof AutomationRouteUnavailableError || (error instanceof ProfileBrowserActionError && error.kind === "unavailable")) {
+          if (error instanceof AutomationRouteUnavailableError || error instanceof ProfileRuntimeUnavailableError || (error instanceof ProfileBrowserActionError && error.kind === "unavailable")) {
             return localError("MP_AUTOMATION_UNAVAILABLE", error.message, 503, requestId, responseHeaders);
           }
           return localError(
@@ -1680,6 +1673,28 @@ function managementEndpoint(
       redactFields: []
     }
   };
+}
+
+function profileProjectionSchema(): JsonObjectSchema {
+  return objectSchema({
+    id: stringSchema(),
+    name: stringSchema(),
+    status: stringSchema(),
+    references: {
+      ...objectSchema({
+        workspaceId: stringSchema(), fingerprintId: stringSchema(), browserStorageId: stringSchema(),
+        proxyId: stringSchema(), runtimeSettingsId: stringSchema()
+      }),
+      required: ["fingerprintId", "browserStorageId", "proxyId", "runtimeSettingsId"]
+    },
+    createdAt: stringSchema(),
+    updatedAt: stringSchema(),
+    availableActions: arraySchema({ type: "string", enum: ["launch", "stop"] })
+  });
+}
+
+function profileOperationSchema(): JsonObjectSchema {
+  return objectSchema({ profileId: stringSchema(), profile: profileProjectionSchema(), status: stringSchema() });
 }
 
 function objectSchema(properties: Readonly<Record<string, JsonSchema>>): JsonObjectSchema {

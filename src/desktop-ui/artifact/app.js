@@ -1692,7 +1692,7 @@
     if (!action) return "";
     const disabled = action.status !== "active"
       || (action.id === "profile.start" && !isStartableProfile(row))
-      || (action.id === "profile.stop" && !isRunningProfile(row))
+      || (action.id === "profile.stop" && !isStoppableProfile(row))
       || (action.id === "proxy.check" && !isCheckableProxy(row));
     const danger = action.id.includes("stop") || action.id.includes("delete") ? " danger" : "";
     return `
@@ -1707,7 +1707,7 @@
     if (!action) return "";
     const disabled = action.status !== "active"
       || (action.id === "profile.start" && !isStartableProfile(row))
-      || (action.id === "profile.stop" && !isRunningProfile(row));
+      || (action.id === "profile.stop" && !isStoppableProfile(row));
     return `
       <button class="button ${escapeHtml(tone)} profile-action" type="button" data-inline-action="${action.id}" data-inline-row="${escapeHtml(row.id)}" data-action-status="${escapeHtml(action.status)}" ${disabled ? "disabled" : ""}>
         <span class="button-icon">${icon(action.icon)}</span>
@@ -2125,28 +2125,28 @@
       const selectedRows = activeSelectedIds(activeView.id).map((id) => rows.find((row) => row.id === id)).filter(Boolean);
       if (selectedRows.length === 0) return true;
       if (action.id === "profile.batchStart") return !selectedRows.some(isStartableProfile);
-      if (action.id === "profile.batchStop") return !selectedRows.some(isRunningProfile);
+      if (action.id === "profile.batchStop") return !selectedRows.some(isStoppableProfile);
       if (action.id === "proxy.batchCheck") return !selectedRows.some(isCheckableProxy);
       return false;
     }
 
     if (action.requiresSelection && !selectedRow) return true;
     if (action.id === "profile.start") return !selectedRow || !isStartableProfile(selectedRow);
-    if (action.id === "profile.stop") return !selectedRow || !isRunningProfile(selectedRow);
+    if (action.id === "profile.stop") return !selectedRow || !isStoppableProfile(selectedRow);
     if (action.id === "proxy.check") return !isCheckableProxy(selectedRow);
     return false;
   }
 
   function runtimeActionFor(row) {
-    return row.statusKey === "ui.status.running" ? "profile.stop" : "profile.start";
+    return isStoppableProfile(row) ? "profile.stop" : "profile.start";
   }
 
-  function isRunningProfile(row) {
-    return row?.statusKey === "ui.status.running";
+  function isStoppableProfile(row) {
+    return row?.availableActions?.includes("stop") === true;
   }
 
   function isStartableProfile(row) {
-    return row?.statusKey === "ui.status.ready" || row?.statusKey === "ui.status.stopped";
+    return row?.availableActions?.includes("launch") === true;
   }
 
   async function loadActiveView(options = {}) {
@@ -2257,7 +2257,10 @@
       const selectedRows = action.batch
         ? activeSelectedIds(activeView.id).map((id) => rows.find((row) => row.id === id)).filter(Boolean)
         : [selectedRow].filter(Boolean);
-      const targetRows = action.id === "proxy.batchCheck" ? selectedRows.filter(isCheckableProxy) : selectedRows;
+      const targetRows = action.id === "proxy.batchCheck" ? selectedRows.filter(isCheckableProxy)
+        : action.id === "profile.batchStart" ? selectedRows.filter(isStartableProfile)
+        : action.id === "profile.batchStop" ? selectedRows.filter(isStoppableProfile)
+        : selectedRows;
       const responses = [];
 
       for (const row of targetRows) {
@@ -2501,6 +2504,7 @@
       id: String(item.reportId ?? item.id ?? item.profileId ?? item.fingerprintId ?? item.proxyId ?? `row-${index + 1}`),
       name: String(item.name ?? item.title ?? item.id ?? item.profileId ?? `Record ${index + 1}`),
       statusKey: statusKey(item.lastCheck?.status ?? item.status ?? item.state ?? item.acceptance?.status),
+      availableActions: Array.isArray(item.availableActions) ? item.availableActions : [],
       fingerprintId: String(item.fingerprintId ?? item.references?.fingerprintId ?? ""),
       fingerprintName: String(item.fingerprintName ?? item.fingerprint?.name ?? item.fingerprintId ?? item.references?.fingerprintId ?? ""),
       proxyId: String(item.proxyId ?? item.references?.proxyId ?? ""),

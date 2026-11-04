@@ -1,4 +1,4 @@
-import type { ProfileOperationRecord } from "../profile-core/index.js";
+import { profileRuntimeActions, type Profile, type ProfileRuntimeAction, type ProfileOperationRecord } from "../profile-core/index.js";
 import type { RuntimeSettings } from "../runtime-settings/index.js";
 
 export function toRuntimeSettingsProjection(settings: RuntimeSettings): Record<string, unknown> {
@@ -41,4 +41,8 @@ export function toAuditEventProjection(operation: ProfileOperationRecord): Recor
     detail: operation.message ?? "Controlled profile action recorded by the Local API projection.",
     updatedAt: operation.createdAt.toISOString()
   };
+}
+
+export function toProfileProjection(profile: Profile): Profile & { readonly availableActions: readonly ProfileRuntimeAction[] } {
+  return { ...profile, availableActions: profileRuntimeActions(profile) };
 }

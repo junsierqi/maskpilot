@@ -31,6 +31,8 @@ export type ProfileWorkflowModule =
   | "Browser Carriers"
   | "Runtime Adapter"
   | "Diagnostics Center";
+export type ProfileRuntimeAction = "launch" | "stop";
+
 export type ProfileOperationKind = "create" | "launch" | "stop" | "failure";
 
 export interface ProfileReferences {
@@ -136,6 +138,28 @@ export class ProfileValidationError extends Error {
   }
 }
 
+export class ProfileRuntimeUnavailableError extends Error {
+  constructor() {
+    super("Profile runtime status is unavailable; launch was not attempted.");
+    this.name = "ProfileRuntimeUnavailableError";
+  }
+}
+
+export function profileRuntimeActions(profile: Pick<Profile, "status">): readonly ProfileRuntimeAction[] {
+  switch (profile.status) {
+    case "ready":
+    case "stopped":
+    case "failed":
+    case "crashed":
+      return ["launch"];
+    case "starting":
+    case "running":
+      return ["stop"];
+    default:
+      return [];
+  }
+}
+
 export function createProfile(input: CreateProfileInput): Profile {
   const now = input.now ?? new Date();
   const profile: Profile = {
@@ -202,8 +226,8 @@ export function markProfileCrashed(profile: Profile, now = new Date()): Profile 
 }
 
 export function createProfileLaunchIntent(profile: Profile, requestedAt = new Date()): ProfileLaunchIntent {
-  if (profile.status !== "ready" && profile.status !== "stopped") {
-    throw new ProfileValidationError("Profile is not ready to launch.", ["status must be ready or stopped before launch"]);
+  if (!profileRuntimeActions(profile).includes("launch")) {
+    throw new ProfileValidationError("Profile is not ready to launch.", ["status must allow launch"]);
   }
 
   return {
@@ -215,7 +239,7 @@ export function createProfileLaunchIntent(profile: Profile, requestedAt = new Da
 }
 
 export function createProfileStopIntent(profile: Profile, requestedAt = new Date()): ProfileStopIntent {
-  if (profile.status !== "running" && profile.status !== "starting") {
+  if (!profileRuntimeActions(profile).includes("stop")) {
     throw new ProfileValidationError("Profile is not active.", ["status must be starting or running before stop"]);
   }
 
@@ -276,6 +300,35 @@ export async function deleteProfileRecord(repository: ProfileRepository, profile
 
 export function createProfileApplicationService(options: ProfileApplicationServiceOptions): ProfileApplicationService {
   const operationId = options.operationId ?? ((kind, profileId, now) => `${profileId}:${kind}:${now.toISOString()}`);
+  const pendingRuntimeOperations = new Set<ProfileId>();
+
+  async function exclusiveRuntimeOperation<T>(id: ProfileId, operation: () => Promise<T>): Promise<T> {
+    if (pendingRuntimeOperations.has(id)) {
+      throw new ProfileValidationError("A Profile runtime operation is already in progress.", ["wait for the current operation"]);
+    }
+    pendingRuntimeOperations.add(id);
+    try {
+      return await operation();
+    } finally {
+      pendingRuntimeOperations.delete(id);
+    }
+  }
+
+  async function requireInactiveRuntime(id: ProfileId): Promise<void> {
+    if (!options.runtime) throw new ProfileRuntimeUnavailableError();
+    let status: ProfileLifecycleStatus | undefined;
+    try {
+      status = await options.runtime.status(id);
+    } catch {
+      throw new ProfileRuntimeUnavailableError();
+    }
+    if (status === "starting" || status === "running" || status === "stopping") {
+      throw new ProfileValidationError("Profile already has an active runtime.", ["stop the active runtime before launch"]);
+    }
+    if (status !== undefined && status !== "stopped" && status !== "failed" && status !== "crashed") {
+      throw new ProfileRuntimeUnavailableError();
+    }
+  }
 
   async function record(profile: Profile, kind: ProfileOperationKind, now: Date, message?: string, errorCode?: string): Promise<void> {
     await options.operations?.record(createProfileOperationRecord({
@@ -323,56 +376,61 @@ export function createProfileApplicationService(options: ProfileApplicationServi
       await deleteProfileRecord(options.profiles, id);
     },
     async launch(id, requestedAt = new Date()) {
-      const profile = await requireProfile(id);
-      const intent = createProfileLaunchIntent(profile, requestedAt);
-      const starting = markProfileStarting(profile, requestedAt);
-      await options.profiles.update(starting);
-      await record(starting, "launch", requestedAt, "Profile launch requested.");
-      let result: Awaited<ReturnType<ProfileRuntimePort["launch"]>>;
-      try {
-        if (!options.runtime) throw new Error("Runtime port is not configured.");
-        result = await options.runtime.launch(intent);
-      } catch {
-        result = { status: "failed", message: "Profile runtime launch was unavailable or failed.", errorCode: "MP_PROFILE_RUNTIME_LAUNCH_FAILED" };
-      }
+      return exclusiveRuntimeOperation(id, async () => {
+        const profile = await requireProfile(id);
+        const intent = createProfileLaunchIntent(profile, requestedAt);
+        await requireInactiveRuntime(id);
+        const starting = markProfileStarting(profile, requestedAt);
+        await options.profiles.update(starting);
+        await record(starting, "launch", requestedAt, "Profile launch requested.");
+        let result: Awaited<ReturnType<ProfileRuntimePort["launch"]>>;
+        try {
+          if (!options.runtime) throw new Error("Runtime port is not configured.");
+          result = await options.runtime.launch(intent);
+        } catch {
+          result = { status: "failed", message: "Profile runtime launch was unavailable or failed.", errorCode: "MP_PROFILE_RUNTIME_LAUNCH_FAILED" };
+        }
 
-      if (result?.status === "failed") {
-        const failed = markProfileFailed(starting, requestedAt);
-        await options.profiles.update(failed);
-        await record(failed, "failure", requestedAt, result.message, result.errorCode);
-        return failed;
-      }
+        if (result?.status === "failed") {
+          const failed = markProfileFailed(starting, requestedAt);
+          await options.profiles.update(failed);
+          await record(failed, "failure", requestedAt, result.message, result.errorCode);
+          return failed;
+        }
 
-      const running = markProfileRunning(starting, requestedAt);
-      await options.profiles.update(running);
-      await record(running, "launch", requestedAt, result?.message);
-      return running;
+        const running = markProfileRunning(starting, requestedAt);
+        await options.profiles.update(running);
+        await record(running, "launch", requestedAt, result?.message);
+        return running;
+      });
     },
     async stop(id, requestedAt = new Date()) {
-      const profile = await requireProfile(id);
-      const intent = createProfileStopIntent(profile, requestedAt);
-      const stopping = markProfileStopping(profile, requestedAt);
-      await options.profiles.update(stopping);
-      await record(stopping, "stop", requestedAt, "Profile stop requested.");
-      let result: Awaited<ReturnType<ProfileRuntimePort["stop"]>>;
-      try {
-        if (!options.runtime) throw new Error("Runtime port is not configured.");
-        result = await options.runtime.stop(intent);
-      } catch {
-        result = { status: "failed", message: "Profile runtime stop was unavailable or failed.", errorCode: "MP_PROFILE_RUNTIME_STOP_FAILED" };
-      }
+      return exclusiveRuntimeOperation(id, async () => {
+        const profile = await requireProfile(id);
+        const intent = createProfileStopIntent(profile, requestedAt);
+        const stopping = markProfileStopping(profile, requestedAt);
+        await options.profiles.update(stopping);
+        await record(stopping, "stop", requestedAt, "Profile stop requested.");
+        let result: Awaited<ReturnType<ProfileRuntimePort["stop"]>>;
+        try {
+          if (!options.runtime) throw new Error("Runtime port is not configured.");
+          result = await options.runtime.stop(intent);
+        } catch {
+          result = { status: "failed", message: "Profile runtime stop was unavailable or failed.", errorCode: "MP_PROFILE_RUNTIME_STOP_FAILED" };
+        }
 
-      if (result?.status === "failed") {
-        const failed = markProfileFailed(stopping, requestedAt);
-        await options.profiles.update(failed);
-        await record(failed, "failure", requestedAt, result.message, result.errorCode);
-        return failed;
-      }
+        if (result?.status === "failed") {
+          const failed = markProfileFailed(stopping, requestedAt);
+          await options.profiles.update(failed);
+          await record(failed, "failure", requestedAt, result.message, result.errorCode);
+          return failed;
+        }
 
-      const stopped = markProfileStopped(stopping, requestedAt);
-      await options.profiles.update(stopped);
-      await record(stopped, "stop", requestedAt, result?.message);
-      return stopped;
+        const stopped = markProfileStopped(stopping, requestedAt);
+        await options.profiles.update(stopped);
+        await record(stopped, "stop", requestedAt, result?.message);
+        return stopped;
+      });
     },
     async reconcileStatus(id, checkedAt = new Date()) {
       const profile = await options.profiles.read(id);

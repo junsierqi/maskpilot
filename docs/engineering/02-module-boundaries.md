@@ -47,6 +47,8 @@ Does not own:
 
 Profile Core owns the binding between these modules and the profile lifecycle.
 
+Profile Core owns runtime action eligibility. Ready, stopped, failed and crashed Profiles may request launch through the existing resource validation and execution chain; starting and running Profiles may request stop. Launch requires a successful query to the configured runtime port and rejects an active or indeterminate runtime. An absent tracked session from that port does not establish ownership of arbitrary external processes. Concurrent launch/stop requests for one Profile are excluded within an application-service instance. Automation API projects these actions, and Desktop UI renders them without duplicating lifecycle eligibility rules. Recovery preserves resource bindings and browser data, and appends lifecycle evidence to the existing operation sink rather than resetting the Profile or its resources.
+
 Profile creation may reuse selected Fingerprint and Proxy records without resetting their values. Browser Storage and Profile-owned Runtime Settings retain their owning Profile and cannot be reassigned by creating another Profile. Unowned Runtime Settings may be reused as defaults without assigning or resetting their owner. New owned records use conditional insertion so a concurrent creation cannot replace an existing owner. Editing a Profile name preserves resource IDs that the editor did not change.
 
 ## Fingerprint Core

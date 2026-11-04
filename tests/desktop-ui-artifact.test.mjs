@@ -176,12 +176,12 @@ test("desktop profiles view is a multi-profile workspace", () => {
   assert.equal(css.includes("#asset-drawer"), true);
 });
 
-test("desktop profile row runtime action is state driven", () => {
+test("desktop profile runtime controls consume authoritative projected actions", () => {
   assert.equal(appSource.includes("runtimeActionFor(row)"), true);
-  assert.equal(appSource.includes("row.statusKey === \"ui.status.running\" ? \"profile.stop\" : \"profile.start\""), true);
+  assert.equal(appSource.includes("isStoppableProfile(row) ? \"profile.stop\" : \"profile.start\""), true);
   assert.equal(appSource.includes("isActionDisabled(action)"), true);
   assert.equal(appSource.includes("isStartableProfile"), true);
-  assert.equal(appSource.includes("isRunningProfile"), true);
+  assert.equal(appSource.includes("isStoppableProfile"), true);
   assert.equal(appSource.includes("captureActiveViewScroll(activeView.id)"), true);
   assert.equal(appSource.includes("restoreActiveViewScroll(scrollSnapshot)"), true);
   assert.equal(appSource.includes("function captureActiveViewScroll"), true);
