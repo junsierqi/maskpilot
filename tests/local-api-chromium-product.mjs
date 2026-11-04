@@ -14,6 +14,16 @@ test("Local API Profile execution observes native values and preserves live diag
   const requests = [];
   const echo = createServer((request, response) => {
     requests.push(request.headers);
+    if (request.url === "/poisoned-diagnostics") {
+      response.writeHead(200, { "content-type": "text/html" });
+      response.end(`<!doctype html><title>Native diagnostic reader</title><script>
+        window.diagnosticGetterCalls = 0;
+        Object.defineProperty(navigator, "userAgent", { get() { window.diagnosticGetterCalls++; return "page-defined-diagnostic-agent"; } });
+        Object.defineProperty(navigator, "language", { get() { throw new Error("Page language getter"); } });
+        Intl.DateTimeFormat = function() { throw new Error("Page Intl override"); };
+      </script>`);
+      return;
+    }
     if (request.url === "/audio-worklet.js") {
       response.writeHead(200, { "content-type": "text/javascript" });
       response.end(`class Probe extends AudioWorkletProcessor {
@@ -140,6 +150,24 @@ test("Local API Profile execution observes native values and preserves live diag
     assert.equal(mismatchRow.expected, changedUa);
     assert.equal(mismatchRow.status, "failed");
     assert.equal(mismatch.body.report.status, "failed");
+    const poisonedUrl = `${url}poisoned-diagnostics`;
+    await cdp.send("Page.navigate", { url: poisonedUrl });
+    const poisonDeadline = Date.now() + 5000;
+    while (Date.now() < poisonDeadline && !await cdp.evaluate("document.readyState === 'complete' && window.diagnosticGetterCalls === 0")) {
+      await new Promise(complete => setTimeout(complete, 50));
+    }
+    assert.equal(await cdp.evaluate("navigator.userAgent"), "page-defined-diagnostic-agent");
+    assert.equal((await api.request("/v1/fingerprints/fingerprint-1", { method: "PATCH", body: { fingerprint: { schema: { browser: { userAgent: "page-defined-diagnostic-agent" } } } } })).status, 200);
+    const nativeReport = await api.request("/v1/profiles/profile-1/diagnostics", { method: "POST", body: {} });
+    assert.equal(nativeReport.status, 202);
+    for (const [id, actual] of [["identity.userAgent", ua], ["locale.primary", "fr-FR"], ["locale.timezone", "Europe/Paris"]]) {
+      const row = nativeReport.body.report.rows.find(row => row.kind === "observed" && row.requirementId === id);
+      assert.equal(row.actual, actual, JSON.stringify(row));
+      assert.equal(row.status, id === "identity.userAgent" ? "failed" : "passed");
+      assert.match(row.source, /native isolated-reader/);
+    }
+    assert.equal(await cdp.evaluate("window.diagnosticGetterCalls"), 1, "Native diagnostics must not invoke page-defined getters");
+    assert.equal(await cdp.evaluate("location.href"), poisonedUrl, "Native diagnostics must preserve the current page");
     cdp.close();
     cdp = undefined;
     const stopped = await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} });
@@ -189,7 +217,7 @@ test("Local API Profile execution observes native values and preserves live diag
       diagnostics: { reportId: live.body.report.reportId, observedValues: liveRows.filter((row) => row.actual !== undefined).length,
         mismatch: { actual: mismatchRow.actual, expected: mismatchRow.expected, status: mismatchRow.status },
         restoredReports: afterRestart.length, stoppedReason: stoppedReport.body.report.rows.find((row) => row.kind === "observed").message,
-        preservedCurrentPage: true, corruptStoreLaunchCleanup: true } }));
+        preservedCurrentPage: true, pageGetterFalsePassPrevented: true, corruptStoreLaunchCleanup: true } }));
   } finally {
     cdp?.close();
     for (const id of extraRunningProfiles) await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});

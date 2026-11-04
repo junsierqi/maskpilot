@@ -1,7 +1,7 @@
 import { lstat, mkdir, opendir } from "node:fs/promises";
 import { join } from "node:path";
 import { assertBrowserControlExecutionPlan, type BrowserControlExecutionPlan } from "../browser-bridge/index.js";
-import { ChromiumCommandError, listChromiumPages, withChromiumConnection, type ChromiumConnection } from "./chromium-connection.js";
+import { ChromiumCommandError, createChromiumReaderContext, listChromiumPages, withChromiumConnection, type ChromiumConnection } from "./chromium-connection.js";
 import type { RuntimeSession } from "./index.js";
 
 export class ChromiumBrowserControlError extends Error {
@@ -74,7 +74,7 @@ export async function executeChromiumBrowserControl(session: RuntimeSession, pla
         return { input: { selector: action.selector } };
       }
       case "evaluateJson": {
-        const contextId = await readerContext(connection);
+        const contextId = await createChromiumReaderContext(connection);
         const result = await connection.send<{ result?: { type?: string; subtype?: string; value?: unknown; unserializableValue?: unknown }; exceptionDetails?: unknown }>("Runtime.evaluate", {
           expression: `(${action.expression})`, returnByValue: true, throwOnSideEffect: true, timeout: 1000,
           contextId, awaitPromise: false, includeCommandLineAPI: false, silent: true, allowUnsafeEvalBlockedByCSP: false
@@ -100,21 +100,10 @@ export async function executeChromiumBrowserControl(session: RuntimeSession, pla
   }, action.action === "screenshot" ? 4 * 1024 * 1024 : 65536);
 }
 
-async function readerContext(connection: ChromiumConnection): Promise<number> {
-  const frame = await connection.send<{ frameTree?: { frame?: { id?: string } } }>("Page.getFrameTree");
-  const frameId = frame.frameTree?.frame?.id;
-  if (!frameId) throw new ChromiumBrowserControlError("The readable page context is unavailable.", "MP_BROWSER_RUNTIME_UNAVAILABLE");
-  const world = await connection.send<{ executionContextId?: number }>("Page.createIsolatedWorld", { frameId, worldName: "maskpilot-read-only-query" });
-  if (!Number.isInteger(world.executionContextId) || world.executionContextId! <= 0) {
-    throw new ChromiumBrowserControlError("The read-only query context is unavailable.", "MP_BROWSER_RUNTIME_UNAVAILABLE");
-  }
-  return world.executionContextId!;
-}
-
 async function readPage<T = unknown>(connection: ChromiumConnection, expression: string): Promise<T> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const contextId = await readerContext(connection);
+      const contextId = await createChromiumReaderContext(connection);
       const result = await connection.send<{ result?: { value?: T }; exceptionDetails?: unknown }>("Runtime.evaluate", {
         expression, contextId, returnByValue: true, awaitPromise: true, timeout: 2000, silent: true, allowUnsafeEvalBlockedByCSP: false
       });

@@ -22,6 +22,19 @@ export interface ChromiumConnection {
   readonly isClosed: () => boolean;
 }
 
+export async function createChromiumReaderContext(connection: ChromiumConnection): Promise<number> {
+  const frame = await connection.send<{ frameTree?: { frame?: { id?: string } } }>("Page.getFrameTree");
+  const frameId = frame.frameTree?.frame?.id;
+  if (!frameId) throw new Error("The readable page context is unavailable.");
+  const world = await connection.send<{ executionContextId?: number }>("Page.createIsolatedWorld", {
+    frameId, worldName: "maskpilot-read-only-query"
+  });
+  if (!Number.isInteger(world.executionContextId) || world.executionContextId! <= 0) {
+    throw new Error("The read-only query context is unavailable.");
+  }
+  return world.executionContextId!;
+}
+
 function runtimeOrigin(session: RuntimeSession): URL {
   if (session.status !== "running" || !session.cdpPort || !session.cdpEndpoint) {
     throw new Error("A running product browser session with a debugging listener is required.");

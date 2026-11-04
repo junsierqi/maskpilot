@@ -167,6 +167,8 @@ Native configuration serialization enforces the Chromium reader's 1 MiB UTF-8 by
 
 Runtime Adapter shares a bounded internal Chromium connection between observation and live Cookie operations. Connections validate the owned loopback listener and command responses, retain finite timeouts and size limits, and close after use. Live Cookie commands operate only on the active Profile process; Browser Storage retains input validation, archive and isolation semantics. Normal Stop requests browser-owned shutdown so persistent browser data can flush before process exit; a bounded force-stop fallback remains for an unresponsive process.
 
+Native Profile Diagnose snapshots and Browser Control reuse the same internal reader-world creation helper. The helper selects the current root frame and creates an isolated world without universal access; native diagnostic reads cannot invoke main-world platform getters or overridden globals. New snapshots identify isolated-reader provenance explicitly, while snapshots without that marker retain generic page provenance. Unavailable frames/contexts fail collection without main-world fallback. This read-only evidence path does not apply fingerprint changes or establish equivalence across page script, frames and workers.
+
 ### Patch Carriers
 
 Patch carriers are allowed when runtime hooks cannot reliably cover early, native, worker, or encoding paths.

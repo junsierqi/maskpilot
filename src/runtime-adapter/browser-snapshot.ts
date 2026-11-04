@@ -1,4 +1,4 @@
-import { withChromiumConnection } from "./chromium-connection.js";
+import { createChromiumReaderContext, withChromiumConnection } from "./chromium-connection.js";
 import type { RuntimeSession } from "./index.js";
 
 export interface RuntimeBrowserSnapshot {
@@ -6,11 +6,12 @@ export interface RuntimeBrowserSnapshot {
   readonly sessionId: string;
   readonly planId: string;
   readonly collectedAt: string;
+  readonly world?: "isolated-reader";
   readonly values: Readonly<Record<string, unknown>>;
   readonly unavailable: Readonly<Record<string, string>>;
 }
 
-// Read the current page without navigating, registering workers, or changing permissions.
+// Read native wrappers without page-defined getters, navigation, or permission changes.
 const snapshotExpression = `(async () => {
   const values = {}, unavailable = {};
   const read = (key, getter) => {
@@ -42,7 +43,13 @@ const snapshotExpression = `(async () => {
 
 export async function collectChromiumBrowserSnapshot(session: RuntimeSession): Promise<RuntimeBrowserSnapshot> {
   return withChromiumConnection(session, "page", async (connection) => {
-    const payload = await connection.evaluate<unknown>(snapshotExpression);
+    const contextId = await createChromiumReaderContext(connection);
+    const result = await connection.send<{ result?: { value?: unknown }; exceptionDetails?: unknown }>("Runtime.evaluate", {
+      expression: snapshotExpression, contextId, awaitPromise: true, returnByValue: true,
+      timeout: 2000, silent: true, allowUnsafeEvalBlockedByCSP: false
+    });
+    if (result.exceptionDetails || !result.result) throw new Error("Product browser evaluation failed.");
+    const payload = result.result.value;
     if (!payload || typeof payload !== "object") throw new Error("Product browser returned an invalid snapshot.");
     const snapshot = payload as { values?: unknown; unavailable?: unknown };
     if (!snapshot.values || typeof snapshot.values !== "object" || Array.isArray(snapshot.values) ||
@@ -50,7 +57,7 @@ export async function collectChromiumBrowserSnapshot(session: RuntimeSession): P
         Object.values(snapshot.unavailable).some((value) => typeof value !== "string")) {
       throw new Error("Product browser returned an invalid snapshot.");
     }
-    return { profileId: session.profileId, sessionId: session.id, planId: session.planId, collectedAt: new Date().toISOString(),
+    return { profileId: session.profileId, sessionId: session.id, planId: session.planId, collectedAt: new Date().toISOString(), world: "isolated-reader",
       values: snapshot.values as Record<string, unknown>, unavailable: snapshot.unavailable as Record<string, string> };
   });
 }

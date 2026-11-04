@@ -27,6 +27,8 @@ test("live evidence comparison preserves mismatches, provenance, missing capabil
     assert.equal(ua.actualValue, "actual-browser-agent");
     assert.equal(ua.status, "failed"); assert.equal(ua.comparison, "mismatch");
     assert.match(ua.evidenceSource, /original-runtime-plan/);
+    assert.doesNotMatch(ua.evidenceSource, /isolated-reader/);
+    assert.match(observationsFromBrowserSnapshot(plan, { ...snapshot, world: "isolated-reader" }).find(r => r.requirementId === "identity.userAgent").evidenceSource, /native isolated-reader/);
     assert.equal(observations.find(r => r.requirementId === "identity.clientHintsMetadata").comparison, "match");
     assert.match(observations.find(r => r.requirementId === "hardware.deviceMemory").message, /unavailable in this context/);
     assert.ok(observations.filter(r => r.status === "unverified").every(r => r.message));
@@ -84,9 +86,14 @@ test("runtime snapshot rejects foreign endpoints, malformed responses and unavai
     server.on("upgrade", (request, socket) => {
       const accept = createHash("sha1").update(request.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64");
       socket.write("HTTP/1.1 101 Switching Protocols\\r\\nUpgrade: websocket\\r\\nConnection: Upgrade\\r\\nSec-WebSocket-Accept: " + accept + "\\r\\n\\r\\n");
-      socket.once("data", () => {
+      let command = 0;
+      socket.on("data", () => {
         if (mode === "timeout") return;
-        const body = Buffer.from(mode === "invalid-response" ? "{broken" : JSON.stringify({ id: 1, result: { result: { value: { values: { userAgent: "fixture-agent" }, unavailable: {} } } } }));
+        command++;
+        const result = command === 1 ? (mode === "no-frame" ? {} : { frameTree: { frame: { id: "fixture-root" } } })
+          : command === 2 ? { executionContextId: mode === "invalid-world" ? -1 : 7 }
+          : mode === "evaluation-error" ? { exceptionDetails: {} } : { result: { value: { values: { userAgent: "fixture-agent" }, unavailable: {} } } };
+        const body = Buffer.from(mode === "invalid-response" ? "{broken" : JSON.stringify({ id: command, result }));
         const header = body.length < 126 ? Buffer.from([0x81, body.length]) : Buffer.from([0x81, 126, body.length >> 8, body.length & 255]);
         socket.write(Buffer.concat([header, body]));
       });
@@ -95,13 +102,14 @@ test("runtime snapshot rejects foreign endpoints, malformed responses and unavai
     const port = server.address().port;
     const session = { id: "session", profileId: "profile", planId: "plan", status: "running", cdpPort: port, cdpEndpoint: "http://127.0.0.1:" + port };
     try {
-      for (const [value, reason] of [["foreign", /owned loopback/], ["no-page", /No readable/], ["oversized", /exceeds/], ["invalid-list", /inventory is invalid/], ["invalid-response", /invalid protocol response/], ["timeout", /timed out/]]) {
+      for (const [value, reason] of [["foreign", /owned loopback/], ["no-page", /No readable/], ["oversized", /exceeds/], ["invalid-list", /inventory is invalid/], ["invalid-response", /invalid protocol response/], ["timeout", /timed out/], ["no-frame", /readable page context/], ["invalid-world", /read-only query context/], ["evaluation-error", /evaluation failed/]]) {
         mode = value;
         await assert.rejects(collectChromiumBrowserSnapshot(session), reason);
       }
       mode = "valid";
       const snapshot = await collectChromiumBrowserSnapshot(session);
       assert.equal(snapshot.values.userAgent, "fixture-agent"); assert.equal(snapshot.sessionId, "session");
+      assert.equal(snapshot.world, "isolated-reader");
       await assert.rejects(collectChromiumBrowserSnapshot({ ...session, status: "stopped" }), /running product browser/);
     } finally {
       for (const socket of sockets) socket.destroy();

@@ -6,6 +6,7 @@ export interface BrowserEvidenceSnapshot {
   readonly sessionId: string;
   readonly planId: string;
   readonly collectedAt: string;
+  readonly world?: "isolated-reader";
   readonly values: Readonly<Record<string, unknown>>;
   readonly unavailable: Readonly<Record<string, string>>;
 }
@@ -30,8 +31,9 @@ export function observationsFromBrowserSnapshot(
   const belongsToProfile = snapshot?.profileId === plan.profileId;
   return buildBrowserObservationProbes(plan).map((probe) => {
     const key = snapshotFields[probe.requirementId];
+    const collection = snapshot?.world === "isolated-reader" ? "native isolated-reader page snapshot" : "page snapshot";
     const source = belongsToProfile
-      ? `Runtime Adapter page snapshot; session ${snapshot.sessionId}; runtime plan ${snapshot.planId}; collected ${snapshot.collectedAt}`
+      ? `Runtime Adapter ${collection}; session ${snapshot.sessionId}; runtime plan ${snapshot.planId}; collected ${snapshot.collectedAt}`
       : "Runtime Adapter page observation unavailable";
     if (!snapshot || !belongsToProfile || !key || snapshot.values[key] === undefined) {
       return createBrowserObservation(probe, {

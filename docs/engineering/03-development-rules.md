@@ -206,6 +206,8 @@ Profile is a durable product asset. It should bind related resources by ID or st
 
 Fingerprint Core owns stable fingerprint data.
 
+The Profile Diagnose native current-page collector must read platform wrappers in an owned isolated reader world, without invoking page-defined globals or getters or granting universal access. If that context cannot be created, report unavailable evidence instead of falling back to the page's main world. Identify the collection world in new evidence provenance; do not relabel historical snapshots as isolated observations.
+
 New fingerprint fields must define:
 
 - Schema key.

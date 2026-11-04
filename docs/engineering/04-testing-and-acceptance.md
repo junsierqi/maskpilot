@@ -447,6 +447,8 @@ When user feedback contradicts a previous completion or validation claim:
 
 ## Fingerprint Acceptance Standard
 
+Profile Diagnose native current-page acceptance must include a controlled page that supplies a misleading platform getter and overrides a native global. Compare the independent native value with the reported value and current expected configuration, assert the page getter is not invoked by collection, and verify explicit unavailable feedback for missing reader contexts. Ordinary page-script values alone cannot establish native carrier application. Evidence must identify its collection world; an isolated-reader observation does not establish main-world or cross-context equivalence.
+
 Fingerprint-related work must show:
 
 - Fingerprint Core schema or template ownership.
