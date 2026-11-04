@@ -4,6 +4,7 @@ import { dirname, join, resolve } from "node:path";
 import { createServer } from "node:net";
 import { writeChromiumRuntimeConfiguration } from "./chromium-runtime-config.js";
 import { chromiumSwitchName } from "./chromium-launch-arguments.js";
+import { resolveRuntimeProfileDirectory, type RuntimeProfileDirectoryBinding } from "./profile-directory.js";
 import { chromiumDisplayConfiguration } from "../browser-carriers/chromium-runtime-config.js";
 import { collectChromiumBrowserSnapshot, type RuntimeBrowserSnapshot } from "./browser-snapshot.js";
 import { executeChromiumCookieOperation, type RuntimeCookieRequest, type RuntimeCookieResult } from "./browser-cookies.js";
@@ -19,6 +20,7 @@ import {
 } from "../browser-carriers/index.js";
 
 export const runtimeAdapterModule = "Runtime Adapter";
+export { RuntimeProfileDirectoryError } from "./profile-directory.js";
 export const RUNTIME_ADAPTER_SCHEMA_VERSION = 1 as const;
 
 export type RuntimeSessionId = string;
@@ -34,6 +36,8 @@ export interface RuntimeLaunchRequest {
   readonly adapterKind: RuntimeAdapterKind;
   readonly executablePath?: string;
   readonly userDataDir?: string;
+  readonly userDataRoot?: string;
+  readonly profileDirectoryBindings?: readonly RuntimeProfileDirectoryBinding[];
   readonly downloadDirectory?: string;
   readonly runtimeConfigPath?: string;
   readonly launchArgs?: readonly string[];
@@ -56,6 +60,7 @@ export interface RuntimeSession {
   readonly startedAt: Date;
   readonly downloadDirectory?: string;
   readonly updatedAt: Date;
+  readonly directoryNotice?: string;
   readonly endedAt?: Date;
   readonly failure?: RuntimeFailure;
 }
@@ -225,7 +230,14 @@ export function createChromiumProcessRuntimeAdapter(input: {
       let child: ChildProcess | undefined;
       try {
         const executablePath = resolveRequiredPath(request.executablePath ?? input.defaultExecutablePath, "executablePath");
-        const userDataDir = resolve(request.userDataDir ?? join(input.defaultUserDataRoot ?? "runtime/profiles", request.plan.profileId));
+        if (request.userDataDir !== undefined && request.userDataRoot !== undefined) {
+          throw new RuntimeAdapterError("Specify either an explicit user data directory or a Profile directory root.", ["userDataDir and userDataRoot are mutually exclusive"]);
+        }
+        const directory: { readonly path: string; readonly notice?: string } = request.userDataDir !== undefined
+          ? { path: resolve(request.userDataDir) }
+          : await resolveRuntimeProfileDirectory({ profileId: request.plan.profileId,
+            userDataRoot: request.userDataRoot ?? input.defaultUserDataRoot ?? "runtime/profiles", bindings: request.profileDirectoryBindings });
+        const userDataDir = directory.path;
         const launchArgs = [...(input.extraLaunchArgs ?? []), ...(request.launchArgs ?? [])];
         const requestedPort = [...launchArgs].reverse().find((arg) => arg.startsWith("--remote-debugging-port="))?.split("=")[1];
         if (requestedPort !== undefined && (!/^\d+$/u.test(requestedPort) || Number(requestedPort) > 65535)) {
@@ -268,16 +280,19 @@ export function createChromiumProcessRuntimeAdapter(input: {
         });
         await waitForChromiumReady(launchedProcess, cdpPort);
 
-        const session = markRuntimeSessionRunning(createRuntimeSession({
-          request: {
-            ...request,
-            cdpPort,
-            runtimeConfigPath,
-            downloadDirectory: resolve(request.downloadDirectory ?? join(userDataDir, "Downloads"))
-          },
-          processId: child.pid,
-          cdpEndpoint: `http://127.0.0.1:${cdpPort}`
-        }));
+        const session = markRuntimeSessionRunning({
+          ...createRuntimeSession({
+            request: {
+              ...request,
+              cdpPort,
+              runtimeConfigPath,
+              downloadDirectory: resolve(request.downloadDirectory ?? join(userDataDir, "Downloads"))
+            },
+            processId: child.pid,
+            cdpEndpoint: `http://127.0.0.1:${cdpPort}`
+          }),
+          ...(directory.notice ? { directoryNotice: directory.notice } : {})
+        });
 
         knownSessions.set(request.sessionId, session);
         processes.set(request.sessionId, child);

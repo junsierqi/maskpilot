@@ -1,0 +1,193 @@
+import { createHash } from "node:crypto";
+import { lstat, mkdir, open, readFile, readdir, realpath } from "node:fs/promises";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
+
+const namespace = ".maskpilot-native-v1";
+const layoutMarker = ".layout.json";
+const ownerMarker = ".maskpilot-owner.json";
+const directoryLocks = new Map<string, Promise<void>>();
+
+export interface RuntimeProfileDirectoryBinding {
+  readonly profileId: string;
+  readonly userDataRoot: string;
+}
+
+export class RuntimeProfileDirectoryError extends Error {
+  readonly code = "MP_RUNTIME_PROFILE_DIRECTORY";
+
+  constructor(reason: "ownership" | "linked" | "unavailable") {
+    super(reason === "ownership"
+      ? "Profile directory ownership is conflicting or unknown. Preserve the existing data and resolve its ownership before launching."
+      : reason === "linked"
+        ? "Profile directory contains a linked or invalid child. Restore an ordinary owned directory before launching."
+        : "Profile directory is unavailable. Check the configured root and filesystem permissions before launching.");
+    this.name = "RuntimeProfileDirectoryError";
+  }
+}
+
+export function profileDirectoryKey(profileId: string): string {
+  return createHash("sha256").update(profileId, "utf16le").digest("hex");
+}
+
+export async function resolveRuntimeProfileDirectory(input: {
+  readonly profileId: string;
+  readonly userDataRoot: string;
+  readonly bindings?: readonly RuntimeProfileDirectoryBinding[];
+}): Promise<{ readonly path: string; readonly notice?: string }> {
+  try {
+    await mkdir(resolve(input.userDataRoot), { recursive: true });
+    const root = await realpath(resolve(input.userDataRoot));
+    return await withDirectoryLock(root, async () => {
+      const container = join(root, namespace);
+      await initializeContainer(root, container);
+      const target = join(container, profileDirectoryKey(input.profileId));
+      const existing = existingCandidate(root, input.profileId);
+      const notice = !existing
+        ? "Existing directory was not adopted because the Profile ID has no safe existing directory inside the configured root. Existing data requires explicit ownership resolution and remains untouched."
+        : undefined;
+      if (await plainDirectory(root, target)) {
+        await requireOwner(target, input.profileId);
+        return { path: target, ...(notice ? { notice } : {}) };
+      }
+
+      if (existing && await plainDirectory(root, existing)) {
+        const owner = await readMarker(join(existing, ownerMarker));
+        if (owner) {
+          if (!isOwner(owner)) throw new RuntimeProfileDirectoryError("ownership");
+          if (owner.profileId === input.profileId) return { path: existing };
+        } else {
+          if (!input.bindings?.some(binding => binding.profileId === input.profileId)) throw new RuntimeProfileDirectoryError("ownership");
+          const actual = identity(await realpath(existing));
+          for (const binding of input.bindings ?? []) {
+            if (binding.profileId === input.profileId) continue;
+            const candidate = await existingRealpath(resolve(binding.userDataRoot, binding.profileId));
+            if (candidate && identity(candidate) === actual) {
+              throw new RuntimeProfileDirectoryError("ownership");
+            }
+          }
+          await claimMarker(join(existing, ownerMarker), { schemaVersion: 1, profileId: input.profileId });
+          return { path: existing };
+        }
+      }
+
+      await mkdir(target);
+      await claimMarker(join(target, ownerMarker), { schemaVersion: 1, profileId: input.profileId });
+      return {
+        path: target,
+        ...(notice ? { notice } : {})
+      };
+    });
+  } catch (error) {
+    if (error instanceof RuntimeProfileDirectoryError) throw error;
+    throw new RuntimeProfileDirectoryError("unavailable");
+  }
+}
+
+async function withDirectoryLock<T>(root: string, operation: () => Promise<T>): Promise<T> {
+  const key = identity(root);
+  const previous = directoryLocks.get(key) ?? Promise.resolve();
+  let release!: () => void;
+  const current = new Promise<void>(complete => { release = complete; });
+  directoryLocks.set(key, current);
+  await previous;
+  try { return await operation(); }
+  finally {
+    release();
+    if (directoryLocks.get(key) === current) directoryLocks.delete(key);
+  }
+}
+
+function identity(path: string): string {
+  return process.platform === "win32" ? path.toLowerCase() : path;
+}
+
+function existingCandidate(root: string, profileId: string): string | undefined {
+  const candidate = resolve(root, profileId);
+  const path = relative(root, candidate);
+  if (!path || path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path) || identity(path.split(sep)[0]!) === identity(namespace)) return undefined;
+  return candidate;
+}
+
+async function existingRealpath(path: string): Promise<string | undefined> {
+  try { return await realpath(path); }
+  catch (error) { if (missing(error)) return undefined; throw error; }
+}
+
+async function plainDirectory(root: string, path: string): Promise<boolean> {
+  const parts = relative(root, path).split(sep);
+  let current = root;
+  for (const part of parts) {
+    current = join(current, part);
+    let info;
+    try { info = await lstat(current); }
+    catch (error) { if (missing(error)) return false; throw error; }
+    if (info.isSymbolicLink() || !info.isDirectory()) throw new RuntimeProfileDirectoryError("linked");
+  }
+  return true;
+}
+
+async function initializeContainer(root: string, container: string): Promise<void> {
+  if (!await plainDirectory(root, container)) {
+    try { await mkdir(container); }
+    catch (error) { if (!exists(error)) throw error; }
+  }
+  if (!await plainDirectory(root, container)) throw new RuntimeProfileDirectoryError("unavailable");
+  const marker = join(container, layoutMarker);
+  const value = await readMarker(marker);
+  if (value) {
+    if (value.schemaVersion !== 1 || value.kind !== "profile-directories") throw new RuntimeProfileDirectoryError("ownership");
+    return;
+  }
+  if ((await readdir(container)).length) throw new RuntimeProfileDirectoryError("ownership");
+  await claimMarker(marker, { schemaVersion: 1, kind: "profile-directories" });
+}
+
+async function requireOwner(directory: string, profileId: string): Promise<void> {
+  const owner = await readMarker(join(directory, ownerMarker));
+  if (!owner || !isOwner(owner) || owner.profileId !== profileId) throw new RuntimeProfileDirectoryError("ownership");
+}
+
+function isOwner(value: Record<string, unknown>): value is { schemaVersion: 1; profileId: string } {
+  return value.schemaVersion === 1 && typeof value.profileId === "string";
+}
+
+async function readMarker(path: string): Promise<Record<string, unknown> | undefined> {
+  let info;
+  try { info = await lstat(path); }
+  catch (error) { if (missing(error)) return undefined; throw error; }
+  if (info.isSymbolicLink() || !info.isFile() || info.size > 1024 * 1024) throw new RuntimeProfileDirectoryError("ownership");
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      const value: unknown = JSON.parse(await readFile(path, "utf8"));
+      if (!value || typeof value !== "object" || Array.isArray(value)) throw new RuntimeProfileDirectoryError("ownership");
+      return value as Record<string, unknown>;
+    } catch (error) {
+      if (!(error instanceof SyntaxError) || attempt === 19) throw new RuntimeProfileDirectoryError("ownership");
+      await new Promise(complete => setTimeout(complete, 10));
+    }
+  }
+  throw new RuntimeProfileDirectoryError("ownership");
+}
+
+async function claimMarker(path: string, value: Record<string, unknown>): Promise<void> {
+  const serialized = JSON.stringify(value);
+  if (Buffer.byteLength(serialized, "utf8") > 1024 * 1024) throw new RuntimeProfileDirectoryError("ownership");
+  let file;
+  try { file = await open(path, "wx", 0o600); }
+  catch (error) {
+    if (!exists(error)) throw error;
+    const current = await readMarker(path);
+    if (!current || current.schemaVersion !== value.schemaVersion || current.kind !== value.kind || current.profileId !== value.profileId) throw new RuntimeProfileDirectoryError("ownership");
+    return;
+  }
+  try { await file.writeFile(serialized, "utf8"); }
+  finally { await file.close(); }
+}
+
+function missing(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "ENOENT";
+}
+
+function exists(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "EEXIST";
+}

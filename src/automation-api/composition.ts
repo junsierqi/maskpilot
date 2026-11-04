@@ -64,6 +64,7 @@ import {
   createInMemoryRuntimeSessionRepository,
   createRuntimeExecutionBridge,
   RuntimeLaunchBindingError,
+  RuntimeProfileDirectoryError,
   type RuntimeAdapter,
   type RuntimeControlResult,
   type RuntimeExecutionBridge
@@ -235,6 +236,10 @@ export function createMaskPilotApplication(input: {
     },
     async launch(intent) {
       const { runtimeSettings, runtimeSettingsBridgeInput, plan } = await createPlanForProfile(intent.profileId, intent.requestedAt);
+      const profileDirectoryBindings = await Promise.all((await listProfiles(profilesRepository)).map(async profile => {
+        const settings = await runtimeSettingsRepository.read(profile.references.runtimeSettingsId);
+        return { profileId: profile.id, userDataRoot: settings?.paths.userDataRoot ?? runtimeSettings.paths.userDataRoot };
+      }));
       let launch: Awaited<ReturnType<typeof runtime.launch>>;
       try {
         launch = await runtime.launch({
@@ -242,13 +247,14 @@ export function createMaskPilotApplication(input: {
           plan,
           adapterKind: "chromium",
           executablePath: runtimeSettings.paths.productExecutablePath ?? runtimeSettings.paths.executablePath,
-          userDataDir: `${runtimeSettings.paths.userDataRoot}/${intent.profileId}`,
+          userDataRoot: runtimeSettings.paths.userDataRoot,
+          profileDirectoryBindings,
           downloadDirectory: join(runtimeSettings.paths.downloadRoot, `profile-${createHash("sha256").update(intent.profileId).digest("hex")}`),
           launchArgs: [...runtimeSettingsBridgeInput.filteredArgs, ...(input.runtimeLaunchArgs ?? [])],
           requestedAt: intent.requestedAt
         });
       } catch (error) {
-        if (error instanceof RuntimeLaunchBindingError) {
+        if (error instanceof RuntimeLaunchBindingError || error instanceof RuntimeProfileDirectoryError) {
           return { status: "failed", message: error.message, errorCode: error.code };
         }
         throw error;
@@ -271,7 +277,7 @@ export function createMaskPilotApplication(input: {
       }
 
       return launch.session.status === "running"
-        ? { status: "running", message: "Profile launched through composed MaskPilot services." }
+        ? { status: "running", message: ["Profile launched through composed MaskPilot services.", launch.session.directoryNotice].filter(Boolean).join(" ") }
         : { status: "failed", message: launch.session.failure?.message ?? "Runtime launch failed.", errorCode: launch.session.failure?.code };
     },
     async stop(intent) {

@@ -83,6 +83,108 @@ Related Commits:
 
 ## Current Tasks
 
+### MP-084 Preserve Profile directory ownership across filesystem aliases
+
+Status: Done
+
+Primary Module: Runtime Adapter
+
+Affected Modules:
+
+- Profile Core
+- Browser Storage
+- Runtime Settings
+- Automation API
+
+Source:
+
+- Maintainer-authorized evidence-based continuation. Source inspection finds Profile IDs are non-empty opaque strings while composition directly appends them to userDataRoot; filesystem aliases need actual verification.
+
+Goal:
+
+Reproduce or disprove native storage aliasing from accepted Profile IDs, then preserve distinct Profile directory ownership within the configured root without silently discarding existing native browsing data.
+
+Acceptance:
+
+- MP-084/A1: Record actual controlled native Cookie isolation observations for distinct case-sensitive Profile IDs, distinguishing filesystem aliasing from the extra-argument hypothesis disproven in MP-083.
+- MP-084/A2: Accepted opaque Profile IDs resolve to distinct, root-contained owned native directories without path traversal or platform filename aliasing. Preserve unambiguous existing data safely and report conflicting or unsafe existing ownership explicitly rather than assigning another Profile's data or deleting it.
+- MP-084/A3: Real Local API/owned-Chromium launch/import/export/Stop/relaunch and API restart prove isolation and persistence for the affected IDs. Supporting functional filesystem checks cover aliasing, migration conflicts, unavailable paths, cleanup and error observability with module boundaries intact.
+
+Validation Matrix:
+
+- MP-084/A1: expected path: two temporary Profiles through authenticated Local API and native persistent Cookies; negative and invalid inputs: independently named baseline Profiles; boundary cases: case-only IDs on the configured Windows filesystem; unavailable dependencies: locally available owned Chromium required; state transitions: create/launch/import/stop/other launch/export; rollback or cancellation: normal Stop and guarded temporary-root cleanup; error reporting: actual API observations; observability: sanitized browser observation artifact; real product-path effects: actual native jars; module-specific requirements: Browser Storage import, export, clear, persistence, isolation, invalid input handling, unavailable dependency feedback and sensitive-value handling through product regressions.
+- MP-084/A2: expected path: stable opaque-ID directory mapping and explicit ownership; negative and invalid inputs: traversal/alias names and conflicting existing ownership; boundary cases: case-only IDs and existing directories; unavailable dependencies: inaccessible or unsafe filesystem locations; state transitions: first launch and existing-data adoption; rollback or cancellation: fail without deleting native data or borrowing another owner; error reporting: safe static corrective reason; observability: filesystem integrity and launch log evidence; real product-path effects: adapter-owned directories; module-specific requirements: Runtime Adapter profile directory and launch arguments, Runtime Settings runtime integration limits, Profile Core resource binding and lifecycle state transitions, Automation API route coverage and error codes.
+- MP-084/A3: expected path: independent native Cookie jars across Stop and restart; negative and invalid inputs: conflicting/unsafe old directories; boundary cases: valid opaque IDs and existing paths; unavailable dependencies: explicit failure instead of false launch success; state transitions: running/stopped/restarted; rollback or cancellation: normal Stop and owned cleanup; error reporting: correlated API outcomes; observability: independent Cookie values and untouched rejected data; real product-path effects: packaged Chromium and composed Local API; module-specific requirements: Browser Storage persistence/isolation and sensitive data, Runtime Adapter process state/shutdown behavior and cleanup, no new product schema or top-level module.
+
+Discoveries:
+
+- MP-084/D1: Source-only inspection: Profile validation requires non-empty ID but does not define filesystem names. Composition currently appends the opaque ID directly to userDataRoot.
+- MP-084/D2: Actual controlled Local API/owned-Chromium reproduction passes its defect assertion: Case-Owner and case-owner are distinct accepted Profiles, both launches return HTTP 202, and the second exports the first Profile's persistent synthetic Cookie after normal Stop (runtime/mp-084-directory-alias-red.log). This is a reproduced implementation/isolation boundary gap, unlike MP-083's disproven duplicate-switch storage hypothesis. Prior ordinary-ID isolation tests did not cover Windows filename equivalence.
+
+Iterations:
+
+- MP-084/I1: Planner by current agent: current user goal remains uninterrupted high-quality development with rigorous actual acceptance, following confirmation that the approved proxy resolves No Internet. Scope classification: new directory-ownership task distinct from MP-083 argument binding. File changes yes, semantic impact yes, track required yes because concrete path/persistence/migration behavior and tests may change. Workspace checked after 1260172: only pre-existing untracked .idea-to-code/. Governance and relevant Profile validation, native launch, composition, Browser Storage live operations and test helpers read. Product route: Automation API -> Profile Core -> Browser Bridge -> Runtime Adapter -> owned Chromium/Browser Storage. Execute a controlled two-Profile native reproduction before choosing a correction. Refine the implementation and existing-data plan from evidence before product edits. Validator and Reviewer must independently execute/check A1-A3 before Closer, with real product-path and supporting filesystem/source/functional types explicitly separated. Formal Desktop native control is unavailable and is not the entry point targeted here.
+
+- MP-084/I2: Planner refinement by current agent from D2: replace direct ID filename mapping at the concrete Runtime Adapter boundary with a versioned internal namespace and SHA-256 keys over UTF-16 code units, preserving opaque IDs including non-scalar strings without Windows case/name aliases. Composition supplies configured roots and the existing Profile/root binding inventory, not filesystem rules. Keep explicit lower-level adapter userDataDir configuration as a distinct trusted entry. New native directories require ownership markers and reject linked/unowned namespace children. Retain existing unambiguous root-contained existing directories in place, claiming them only after all configured bindings exclude an alias owner; do not move/rewrite Chromium data. An existing ownership marker is authoritative, so new case-only Profiles get fresh internal directories. Ambiguous or linked existing paths fail safely without deleting data. Unsafe existing paths outside the root are never read/adopted: opaque IDs still get safe new directories with an explicit static launch notice, preserving any external browser data untouched rather than silently treating it as migrated. Add root/child/marker/concurrency functional tests and actual case-only/opaque-ID isolation, restart, existing preservation/conflict and notice coverage before acceptance. No native Chromium patch or fingerprint schema change is required.
+
+- MP-084/I3: Implementer by current agent: added a Runtime Adapter-local directory allocator with canonical-root serialization, versioned namespace, exact UTF-16 hashed keys, bounded ownership markers and child-link checks. Composition passes root/binding inventory instead of joining Profile IDs into paths, maps only the typed safe directory failure, and preserves explicit adapter paths as a separate target. Unique safe existing directories stay in place and require inventory before adoption, while conflicts fail and unsafe existing candidates get a static notice without opening external browser data. Added functional opaque-ID/concurrency/existing/link/corruption/unavailable-root tests and actual API case-only/traversal-ID Cookie restart and genuine native existing-data fixture checks. Functional tests initially compared short Windows temp paths against canonical real paths incorrectly; corrected those expectations to realpath, and both functional cases pass. Product tests are being exercised as implementation checks before independent Validator acceptance. No native binary or fingerprint schema changed. Updated the existing Bridge design owner.
+
+- MP-084/I4: Implementer refinement by current agent: implementation checks pass both actual API directory cases (runtime/mp-084-directory-product.log), including genuine persisted Cookie retention and two conflicting-owner rejections with unchanged native database bytes. Added missing-inventory, linked existing/target children, semantic wrong-owner, unknown namespace and root-alias filesystem coverage. Unsafe-path notices now remain visible on subsequent launches. Initial full repository run found only prohibited wording in the new public task record, corrected to current-data terminology without changing governance or acceptance. The refined 41-case directory/ledger supporting run passes (runtime/mp-084-refined-functional.log). Final independent full repository/product validation is still required after these refinements.
+
+- MP-084/I5: Implementer review/refinement by current agent: a real-filesystem counterexample shows that checking only equal roots misses a second configured root plus parent-relative ID resolving to the same existing directory (runtime/mp-084-cross-root-red.log, expected rejection absent). Updated adoption inventory comparison to canonical actual directory paths across all configured roots, including a missing intermediate root normalized before launch. Inventory comparison inspects path metadata only and does not open external browser data. Supporting coverage now rejects the cross-root alias and preserves its files. Added an actual Local API negative launch using separate configured roots and a filesystem fixture to verify composition passes the complete binding inventory. Earlier full runs are not final acceptance for this refinement, so repeat repository and actual product validation before closure.
+
+- MP-084/I6: Validator/Planner return by current agent: full reviewed repository/typecheck suite passes 248 cases (runtime/mp-084-reviewed-repository.log). The reviewed product run passes 13 of 14 cases, including all new directory and cross-root targets, but the existing corrupt-diagnostic-store cleanup request exceeds the helper's 10-second timeout (runtime/mp-084-reviewed-product.log). Isolated rerun passes its full native lifecycle/diagnostic/corrupt-store assertions (runtime/mp-084-diagnostic-timeout-isolation.log). No orphaned test main-browser process was found in the sanitized process inventory. These observations do not establish a product regression or a definitive resource cause. Scope refinement: bound cross-file native workload concurrency at two in the product test command, retaining existing timeout assertions and each file's concurrent multi-Profile coverage. This is a tracked validation-orchestration change, not product behavior or a relaxed acceptance condition. Repeat the full bounded suite before final acceptance.
+- MP-084/I7: Implementer validation-orchestration return by current agent: product-runtime command now uses --test-concurrency=2 for its eight native test files. Per-file API assertions, 10-second request budget and multi-Profile cases are unchanged. No product code changed after the reviewed repository run. Final product evidence is still required.
+
+- MP-084/I8: Validator by current agent: final product command with bounded cross-file concurrency passes all 14 cases without skips or failures (runtime/mp-084-bounded-product.log), including the earlier timeout target, approved-proxy HTTPS 200 and all native identity/graphics/display/control/Cookie regressions. The current implementation's repository/typecheck run passes 248 cases (runtime/mp-084-reviewed-repository.log). After adding explicit resolved-root containment assertions before the stopped-data fixture directory move, all three directory product cases pass again (runtime/mp-084-guarded-directory-product.log). A1 maps to the actual Cookie alias defect in D2 and passing case-only isolation/restart. A2 maps to exact-key/owner/concurrency/link/marker/unavailable-root functional evidence (runtime/mp-084-cross-root-green.log), actual root-confined parent-relative IDs and static notices, unique existing-directory retention, two ambiguous-owner rejections and separate-root API rejection. A3 maps to persistent independent jars across Stop/API restart, genuine native Cookie preservation in an in-place existing directory, byte-identical native database after rejected claims and unchanged supplied data. Existing-layout preparation is explicitly a filesystem fixture using stopped genuine native data, followed by real API/native execution, not a formal Desktop action. Explicit adapter directory requests are separately retained by existing native parser regression. All checks use the configured owned Windows runtime; other platform spelling/key checks are supporting evidence only. No product code changed after the reviewed repository run. git diff --check passes. Reviewer/Closer still required before completion.
+
+- MP-084/I9: Reviewer by current agent after Validator I8: inspected allocator and full launch/composition diff against the actual test observations. Exact UTF-16LE keys and owner checks separate case/reserved/path-normalized IDs without changing Profile data; canonical root and child-link checks keep native allocation within the configured target. Unambiguous existing directories are retained rather than copied/moved, missing inventory/unknown markers fail, and all configured binding paths participate in adoption conflict detection across roots. Reviewed the cross-root counterexample remediation and separate actual API test, namespace lock cleanup and safe independent-process failure, marker bounds/exclusive creation, static error/notice privacy and trusted explicit adapter entry distinction. Composition supplies product data while Runtime Adapter owns concrete filesystem integration; Browser Storage retains Cookie/state ownership, Profile Core retains lifecycle, and Bridge/native fingerprint behavior is unchanged. Reviewed genuine native fixture setup, resolved-path move guards and byte-integrity rejection assertions without promoting fixture setup or API checks to formal Desktop workflow acceptance. Cross-file test concurrency is bounded, original request assertions are intact, and the earlier timeout remains recorded alongside isolated and final passing evidence. Design text now specifies UTF-16LE byte order. No blocker remains for A1-A3 on the configured runtime.
+
+- MP-084/I10: Closer by current agent: reconciled Planner I1/I2, implementation I3/I4/I5/I7, actual counterexamples and Validator I6/I8 with Reviewer I9. All A1-A3 have current mapped actual product-path and supporting filesystem evidence. Original case-only Cookie sharing and the cross-root adoption gap are covered; existing native data is preserved in place and ambiguous claims retain unchanged data with explicit errors. The timeout run remains a recorded validation return, followed by passing isolated and bounded full execution. Mark this configured-runtime/API task Done; commit intent closeout. MP-078, MP-081 and the overall autonomous goal remain open for their separately recorded fingerprint/network/formal-UI requirements. No whole-project or formal Desktop completion is claimed.
+
+Role Gates:
+
+- Planner: Current agent recorded MP-084/I1/I2 goal, classification, acceptance matrix and real product route, then refined concrete ownership and validation orchestration from actual counterexamples.
+- Implementer: Current agent recorded MP-084/I3/I4/I5/I7 allocator, root/binding DTO changes, safe failure/notice mapping, filesystem/product tests and bounded test orchestration without native/schema changes.
+- Validator: Current agent recorded MP-084/I6 and MP-084/I8 real product-path validation for MP-084/A1 through MP-084/A3, 14 product cases, 248 repository checks and concrete existing-data/alias artifacts.
+- Reviewer: Current agent recorded MP-084/I9 review of allocator boundaries, root/case/path alias handling, existing-data safety, safe errors, timeout evidence and formal UI coverage limits.
+- Closer: Current agent reconciled MP-084/I10 Planner, Implementer, Validator, and Reviewer evidence for A1-A3 and bounded closeout while the overall development goal remains open.
+
+Risks:
+
+- MP-084/R1: Changing directory naming can silently abandon existing data unless existing ownership is handled explicitly.
+
+Residual Risks:
+
+- MP-084/RR1: Integration limitation: native acceptance targets the configured Windows runtime. Directory claim serialization is process-local and independent processes may receive a safe ownership error during an incomplete claim. Ambiguous pre-existing ownership requires explicit resolution because automatic assignment could disclose another Profile's data.
+
+Validation:
+
+- MP-084/A1: Passed. Real product-path Local API/MaskPilot Chromium browser observation artifact runtime/mp-084-directory-alias-red.log records distinct case-sensitive Profiles sharing a persistent test Cookie under the direct filename mapping. Browser observation artifact runtime/mp-084-bounded-product.log records independent jars for the same case-only IDs and the parent-relative ID across normal Stop/API restart/relaunch.
+- MP-084/A2: Passed. Real product-path Local API browser observation artifact runtime/mp-084-bounded-product.log records root-confined opaque-ID execution, explicit non-adoption notice with unchanged external data, genuine native Cookie retention in the same existing directory, two conflicting-owner HTTP 503 outcomes and rejection through different configured roots. Supporting real-filesystem functional evidence in runtime/mp-084-cross-root-green.log covers key uniqueness, exact markers, same-process concurrency, short/canonical root aliases, links, corruption, unknown ownership and unavailable roots. Supporting filesystem checks and controlled existing-layout preparation are classified separately in MP-084/I8, with actual API/native launch or negative launch evidence above.
+- MP-084/A3: Passed. Real product-path MaskPilot Chromium browser observation artifact runtime/mp-084-bounded-product.log records 14 passing cases including independent Cookie persistence, unchanged database bytes after rejected adoption, live Cookie archive/invalid-input/unavailable-state regression, native identity/display/graphics/control/diagnostics and approved-proxy HTTPS 200. Browser observation artifact runtime/mp-084-guarded-directory-product.log records all three directory cases with explicit resolved-root guards before controlled existing-layout preparation. The separately classified 248-case repository/typecheck and timeout-return analysis are detailed in I6/I8. No native data is moved by product code and no formal Desktop click acceptance is inferred.
+
+Unverified Items:
+
+- none
+
+Follow-up Tasks:
+
+- none
+
+Related Architecture Docs:
+
+- docs/engineering/00-project-charter.md
+- docs/engineering/01-architecture-overview.md
+- docs/engineering/02-module-boundaries.md
+- docs/engineering/03-development-rules.md
+- docs/engineering/04-testing-and-acceptance.md
+- docs/engineering/chromium-bridge-architecture.md
+
+Related Commits:
+
+- `fix(runtime): isolate native Profile directory ownership MP-084` (type: closeout)
+
 ### MP-083 Protect runtime-owned Profile launch configuration
 
 Status: Done
