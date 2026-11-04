@@ -579,6 +579,7 @@ function visibilityCarrier(policy: "real" | "hidden"): CarrierRequirementKind {
 }
 
 function mediaDevicesCarrier(policy: "real" | "empty" | "metadata"): CarrierRequirementKind {
+  if (policy === "empty") return "patch";
   return policy === "real" ? "diagnostic-only" : "hook";
 }
 

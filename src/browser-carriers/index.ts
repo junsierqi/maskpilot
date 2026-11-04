@@ -185,7 +185,8 @@ export function createNativeConfigurationCarrierExecutor(): CarrierExecutor {
     "graphics.audioNoise",
     "media.speechVoices",
     "media.plugins",
-    "media.pdfViewer"
+    "media.pdfViewer",
+    "media.mediaDevices"
   ]);
   const fallback = createBaselineCarrierExecutor("patch", "unsupported", "Patch carrier requires a version-scoped Chromium patchset artifact.");
   return {

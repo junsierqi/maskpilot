@@ -71,6 +71,8 @@ void LoadMedia(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
   const auto* media = fingerprint.FindDict("media");
   const auto* speech = media ? media->FindString("speechVoices") : nullptr;
   config->empty_speech_voices = speech && *speech == "empty";
+  const auto* devices = media ? media->FindString("mediaDevices") : nullptr;
+  config->empty_media_devices = devices && *devices == "empty";
   const auto* pdf = media ? media->FindString("pdfViewer") : nullptr;
   config->pdf_viewer_hidden = pdf && *pdf == "hidden";
 }
@@ -422,6 +424,10 @@ bool ShouldHideSpeechVoices() {
   return GetRuntimeConfig().empty_speech_voices;
 }
 
+bool ShouldHideMediaDevices() {
+  return GetRuntimeConfig().empty_media_devices;
+}
+
 bool ShouldHidePdfViewer() {
   return GetRuntimeConfig().pdf_viewer_hidden;
 }
@@ -564,14 +570,19 @@ std::string GetRendererConfigSwitchValue() {
       !config.client_hints.present && !config.display.present &&
       config.font_expected_families.empty() && !config.web_rtc_blocked &&
       !config.web_gpu_disabled && !config.audio_noise_seed &&
-      !config.empty_speech_voices) {
+      !config.empty_speech_voices && !config.empty_media_devices) {
     return std::string();
   }
 
   base::Value::Dict fingerprint;
-  if (config.empty_speech_voices) {
+  if (config.empty_speech_voices || config.empty_media_devices) {
     base::Value::Dict media;
-    media.Set("speechVoices", "empty");
+    if (config.empty_speech_voices) {
+      media.Set("speechVoices", "empty");
+    }
+    if (config.empty_media_devices) {
+      media.Set("mediaDevices", "empty");
+    }
     fingerprint.Set("media", std::move(media));
   }
   if (config.audio_noise_seed) {

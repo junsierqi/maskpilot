@@ -157,3 +157,26 @@ test("plugin and PDF selection resolves the native capability in Bridge and merg
     }
   `], {encoding:"utf8",windowsHide:true,timeout:20000});
 });
+
+
+test("empty device enumeration selects native filtering and merges independent media policies", () => {
+  execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import {createFingerprint} from "./src/fingerprint-core/index.ts";
+    import {createExecutionPlan} from "./src/browser-bridge/index.ts";
+    import {buildChromiumRuntimeConfiguration} from "./src/browser-carriers/chromium-runtime-config.ts";
+    import {createDefaultCarrierExecutorRegistry} from "./src/browser-carriers/index.ts";
+    for(const [mediaDevices,kind] of [["real","diagnostic-only"],["empty","patch"],["metadata","hook"]]) {
+      const fingerprint=createFingerprint({id:"media",name:"Media",schema:{media:{mediaDevices,plugins:"hidden",speechVoices:"empty"}}});
+      const plan=createExecutionPlan({profileId:"profile",fingerprint,runtimeSettings:{id:"settings",target:"chromium",headless:true}});
+      const requirement=plan.requirements.find(item=>item.id==="media.mediaDevices");assert.equal(requirement.kind,kind);assert.equal(requirement.expectedValue,mediaDevices);
+      assert.deepEqual(buildChromiumRuntimeConfiguration(plan).fingerprint.media,{speechVoices:"empty",pdfViewer:"hidden",...(mediaDevices==="empty"?{mediaDevices:"empty"}:{})});
+      if(mediaDevices==="empty") {
+        assert.equal((await createDefaultCarrierExecutorRegistry().get("patch").execute(requirement,{profileId:"profile",planId:plan.id,target:"chromium"})).status,"prepared");
+        assert.throws(()=>createExecutionPlan({profileId:"profile",fingerprint,runtimeSettings:{id:"settings",target:"chromium",headless:true,allowedCarriers:["args","config-only","diagnostic-only","hook","inject","cdp","proxy"]}}),error=>error.issues.some(issue=>issue.path==="requirements.media.mediaDevices.kind"));
+      }
+      assert.deepEqual(buildChromiumRuntimeConfiguration({...plan,requirements:plan.requirements.filter(item=>item.id!=="media.mediaDevices")}).fingerprint.media,{speechVoices:"empty",pdfViewer:"hidden"});
+      assert.equal(fingerprint.schema.media.mediaDevices,mediaDevices);
+    }
+  `], {encoding:"utf8",windowsHide:true,timeout:20000});
+});

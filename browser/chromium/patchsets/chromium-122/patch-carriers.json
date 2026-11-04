@@ -719,6 +719,56 @@
         }
       ],
       "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-122-native-media-devices",
+      "capability": "Existing empty native media-device enumeration policy",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Capability Bridge",
+      "sourceImplementationLevel": "chromium-source",
+      "runtimeAdapterImpact": "Map existing exact empty enumeration policy into merged media configuration and renderer forwarding; retain backend request/permission/error/promise flow.",
+      "diagnosticsEvidence": [
+        "Positive controlled native device backend versus empty enumeration across native Window contexts",
+        "Native object/promise/sequence/concurrency/error and query-only permission observations",
+        "Independent Profiles, combined media controls, running snapshots and persisted relaunch",
+        "Malformed optional native policies preserve baseline; media-only renderer propagation"
+      ],
+      "patchFiles": [
+        "0020-maskpilot-native-media-devices.patch"
+      ],
+      "reopenCondition": "Reopen when MediaDevices callback lifecycle, enumeration filtering, native Promise bindings, permissions or renderer media propagation change.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "node --test tests/local-api-media-devices-product.mjs",
+          "required": true,
+          "status": "passed"
+        }
+      ],
+      "unverifiedFacts": []
     }
   ]
 }

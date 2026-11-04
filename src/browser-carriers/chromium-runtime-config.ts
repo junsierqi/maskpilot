@@ -40,7 +40,8 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
   const value = (id: string) => plan.requirements.find((requirement) => requirement.id === id)?.expectedValue;
   const media = {
     ...(value("media.speechVoices") === "empty" ? { speechVoices: "empty" } : {}),
-    ...(value("media.pdfViewer") === "hidden" ? { pdfViewer: "hidden" } : {})
+    ...(value("media.pdfViewer") === "hidden" ? { pdfViewer: "hidden" } : {}),
+    ...(value("media.mediaDevices") === "empty" ? { mediaDevices: "empty" } : {})
   };
   const graphics = objectValue(value("graphics.webgl"));
   const canvas = objectValue(value("graphics.canvasNoise"));

@@ -430,7 +430,7 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     runtimeImpact: "Runtime Adapter must apply permission and document-start capability controls before page scripts run.",
     diagnosticsExpectations: ["plugins", "mimeTypes", "pdfViewerEnabled", "mediaDevices", "speech voices", "permissions", "high-signal API presence"],
     acceptanceState: "unverified",
-    reopenCondition: "Bounded native speech catalog and plugin/MIME/PDF policy, object, navigation and lifecycle observations are recorded. Media devices, custom speech, permissions, high-signal APIs, rendered PDF/Desktop workflows and broader capability coherence remain unverified."
+    reopenCondition: "Bounded native speech catalog, plugin/MIME/PDF and empty device enumeration observations are recorded. Custom device metadata, custom speech, permission prompts, high-signal APIs, physical media/capture, rendered PDF/Desktop workflows and broader capability coherence remain unverified."
   }),
   surfaceClosure({
     id: "network.identity",
