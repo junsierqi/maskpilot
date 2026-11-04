@@ -1,0 +1,116 @@
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -59,6 +59,12 @@
+ 
+ std::string TrimConfigString(const std::string& value) {
+   return std::string(base::TrimWhitespaceASCII(value, base::TRIM_ALL));
++}
++
++void LoadNetwork(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
++  const base::Value::Dict* network = fingerprint.FindDict("network");
++  const std::string* policy = network ? network->FindString("webRtc") : nullptr;
++  config->web_rtc_blocked = policy && *policy == "block";
+ }
+ 
+ void LoadDisplay(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+@@ -300,6 +306,7 @@
+   LoadLocale(*fingerprint, config);
+   LoadHardware(*fingerprint, config);
+   LoadDisplay(*fingerprint, config);
++  LoadNetwork(*fingerprint, config);
+ }
+ 
+ RuntimeConfig LoadRuntimeConfig() {
+@@ -353,6 +360,7 @@
+   LoadLocale(*fingerprint, &config);
+   LoadHardware(*fingerprint, &config);
+   LoadDisplay(*fingerprint, &config);
++  LoadNetwork(*fingerprint, &config);
+   LoadCanvas(*fingerprint, &config);
+   LoadFonts(*fingerprint, &config);
+   LoadWebGl(*fingerprint, &config);
+@@ -370,6 +378,10 @@
+ bool IsEnabled() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   return !config.profile_id.empty() && !config.config_path.empty();
++}
++
++bool IsWebRtcBlocked() {
++  return GetRuntimeConfig().web_rtc_blocked;
+ }
+ 
+ absl::optional<std::string> GetUserAgentOverride() {
+@@ -487,11 +499,16 @@
+       config.locale_language.empty() && config.locale_languages.empty() &&
+       config.locale_timezone.empty() && !config.hardware.present &&
+       !config.client_hints.present && !config.display.present &&
+-      config.font_expected_families.empty()) {
++      config.font_expected_families.empty() && !config.web_rtc_blocked) {
+     return std::string();
+   }
+ 
+   base::Value::Dict fingerprint;
++  if (config.web_rtc_blocked) {
++    base::Value::Dict network;
++    network.Set("webRtc", "block");
++    fingerprint.Set("network", std::move(network));
++  }
+   if (!config.user_agent.empty()) {
+     fingerprint.Set("userAgent", config.user_agent);
+   }
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -104,6 +104,7 @@
+   std::string locale_timezone;
+   HardwareConfig hardware;
+   DisplayConfig display;
++  bool web_rtc_blocked = false;
+   CanvasNoiseConfig canvas_noise;
+   std::vector<std::string> font_expected_families;
+   std::vector<WebGlParameterOverride> webgl_parameter_overrides;
+@@ -111,6 +112,7 @@
+ 
+ const RuntimeConfig& GetRuntimeConfig();
+ bool IsEnabled();
++bool IsWebRtcBlocked();
+ absl::optional<std::string> GetUserAgentOverride();
+ absl::optional<UserAgentClientHintsConfig> GetUserAgentClientHintsOverride();
+ absl::optional<std::string> GetLocaleLanguageOverride();
+diff --git a/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc b/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
+--- a/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
++++ b/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
+@@ -44,6 +44,7 @@
+ #include "base/task/thread_pool.h"
+ #include "build/build_config.h"
+ #include "build/buildflag.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "services/metrics/public/cpp/ukm_builders.h"
+ #include "third_party/abseil-cpp/absl/types/optional.h"
+ #include "third_party/blink/public/common/features.h"
+@@ -513,6 +514,13 @@
+     return nullptr;
+   }
+ 
++  if (maskpilot::IsWebRtcBlocked()) {
++    exception_state.ThrowDOMException(
++        DOMExceptionCode::kNotSupportedError,
++        "PeerConnections are disabled by the Profile network policy.");
++    return nullptr;
++  }
++
+   // Count number of PeerConnections that could potentially be impacted by CSP
+   auto* content_security_policy = context->GetContentSecurityPolicy();
+   if (content_security_policy &&
+diff --git a/third_party/blink/renderer/modules/peerconnection/BUILD.gn b/third_party/blink/renderer/modules/peerconnection/BUILD.gn
+--- a/third_party/blink/renderer/modules/peerconnection/BUILD.gn
++++ b/third_party/blink/renderer/modules/peerconnection/BUILD.gn
+@@ -158,6 +158,7 @@
+   public_deps = [ "//third_party/webrtc_overrides:webrtc_component" ]
+   deps = [
+     "//build:chromecast_buildflags",
++    "//components/maskpilot",
+     "//components/webrtc:thread_wrapper",
+     "//media/mojo/clients:clients",
+     "//services/metrics/public/cpp:ukm_builders",

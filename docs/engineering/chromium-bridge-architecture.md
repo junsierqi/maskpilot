@@ -121,7 +121,7 @@ Bridge groups describe boundary planning. Carrier categories describe implementa
 | Locale/Time Bridge | locale, language, timezone, geolocation | CDP, patch, hook, args | Fingerprint Core, Runtime Settings |
 | Graphics Bridge | WebGL, WebGPU, canvas, GPU-related behavior | Patch, hook, args, diagnostic-only | Fingerprint Core |
 | Font/Text Bridge | fonts, text metrics, layout metrics | Patch, hook, profile font set | Fingerprint Core, Browser Storage where needed |
-| Network Identity Bridge | proxy, WebRTC, DNS/TLS/QUIC evidence | Proxy, args, prefs, hook, diagnostic-only | Proxy Core, Runtime Settings |
+| Network Identity Bridge | proxy, WebRTC, DNS/TLS/QUIC evidence | Patch, proxy, args, prefs, hook, diagnostic-only | Proxy Core, Runtime Settings |
 | Capability Bridge | permissions, media, plugins, high-signal APIs | Hook, CDP, args, policy | Fingerprint Core, Runtime Settings |
 | Context Propagation Bridge | workers, service workers, iframes, isolated worlds | Patch, inject, hook | Fingerprint Core, Runtime Adapter |
 
@@ -181,6 +181,10 @@ Native configuration serialization enforces the Chromium reader's 1 MiB UTF-8 by
 Runtime Adapter shares a bounded internal Chromium connection between observation and live Cookie operations. Connections validate the owned loopback listener and command responses, retain finite timeouts and size limits, and close after use. Live Cookie commands operate only on the active Profile process; Browser Storage retains input validation, archive and isolation semantics. Normal Stop requests browser-owned shutdown so persistent browser data can flush before process exit; a bounded force-stop fallback remains for an unresponsive process.
 
 Native Profile Diagnose snapshots and Browser Control reuse the same internal reader-world creation helper. The helper selects the current root frame and creates an isolated world without universal access; native diagnostic reads cannot invoke main-world platform getters or overridden globals. New snapshots identify isolated-reader provenance explicitly, while snapshots without that marker retain generic page provenance. Unavailable frames/contexts fail collection without main-world fallback. This read-only evidence path does not apply fingerprint changes or establish equivalence across page script, frames and workers.
+
+The existing `network.webRtc=block` requirement selects a Chromium-source patch carrier. Native serialization derives `fingerprint.network.webRtc=block` only from that Bridge requirement. The component forwards it to every renderer and rejects standard and prefixed PeerConnection construction with native NotSupportedError before backend allocation or ICE traffic. This blocks new connections without replacing browser constructors or page properties. Default behavior remains native; relay-only retains its separate proxy/evidence requirement and is not implemented by this block carrier. Missing, non-string and unsupported optional native values leave native behavior unchanged. The Core schema rejects invalid product policy values before launch. Running Profiles retain their original launch configuration until relaunch.
+
+Controlled endpoint and constructor probes belong to explicit acceptance runs. The read-only live Diagnose collector must not create PeerConnections or network traffic to infer blocking. A prepared patch result is not a network acceptance result; WebRTC egress, relay behavior, DNS, TLS and QUIC retain their own evidence gates.
 
 ### Patch Carriers
 

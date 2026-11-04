@@ -3,6 +3,30 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+test("WebRTC block has a native requirement and only that policy enables native blocking", () => {
+  execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import {createFingerprint} from "./src/fingerprint-core/index.ts";
+    import {createExecutionPlan} from "./src/browser-bridge/index.ts";
+    import {createDefaultCarrierExecutorRegistry} from "./src/browser-carriers/index.ts";
+    import {buildChromiumRuntimeConfiguration} from "./src/browser-carriers/chromium-runtime-config.ts";
+    for(const [webRtc,kind] of [["default","diagnostic-only"],["block","patch"],["relay-only","proxy"]]) {
+      const fingerprint=createFingerprint({id:"network",name:"Network",schema:{network:{webRtc}}});
+      const plan=createExecutionPlan({profileId:"profile",fingerprint,proxy:{id:"proxy",mode:"http",endpoint:"http://127.0.0.1:9"},runtimeSettings:{id:"settings",target:"chromium",headless:true}});
+      assert.equal(plan.requirements.find(item=>item.id==="network.webRtc").kind,kind);
+      assert.deepEqual(buildChromiumRuntimeConfiguration(plan).fingerprint.network,webRtc==="block"?{webRtc:"block"}:undefined);
+      const without={...plan,requirements:plan.requirements.filter(item=>item.id!=="network.webRtc")};
+      assert.equal(buildChromiumRuntimeConfiguration(without).fingerprint.network,undefined);
+      if(webRtc==="block") {
+        const requirement=plan.requirements.find(item=>item.id==="network.webRtc");
+        assert.equal((await createDefaultCarrierExecutorRegistry().get("patch").execute(requirement,{profileId:"profile",planId:plan.id,target:"chromium"})).status,"prepared");
+        assert.throws(()=>createExecutionPlan({profileId:"profile",fingerprint,runtimeSettings:{id:"settings",target:"chromium",headless:true,allowedCarriers:["args","config-only","diagnostic-only","hook","inject","cdp","proxy"]}}),error=>error.issues.some(issue=>issue.path==="requirements.network.webRtc.kind"));
+      }
+    }
+    assert.throws(()=>createFingerprint({id:"invalid",name:"Invalid",schema:{network:{webRtc:"unsupported"}}}));
+  `], { encoding: "utf8", windowsHide: true, timeout: 20000 });
+});
+
 test("native configuration preserves validated Client Hints and derives all fields from the Bridge plan", () => {
   const output = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
     import assert from "node:assert/strict";

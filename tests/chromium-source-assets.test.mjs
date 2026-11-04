@@ -18,10 +18,10 @@ test("chromium 122 patch queue is migrated with an ordered series", () => {
     .filter(Boolean);
   const patchFiles = readdirSync(patchsetRoot).filter((name) => name.endsWith(".patch")).sort();
 
-  assert.equal(series.length, 12);
+  assert.equal(series.length, 13);
   assert.deepEqual(series, patchFiles);
   assert.equal(series[0], "0001-maskpilot-components-runtime-config.patch");
-  assert.equal(series.at(-1), "0012-maskpilot-native-screen-metrics.patch");
+  assert.equal(series.at(-1), "0013-maskpilot-native-webrtc-block.patch");
 });
 
 test("chromium patch metadata references every migrated patch file exactly once", () => {

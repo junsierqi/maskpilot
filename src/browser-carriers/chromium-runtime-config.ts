@@ -50,6 +50,7 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
     profileId: plan.profileId,
     fingerprint: {
       userAgent: value("identity.userAgent"),
+      ...(value("network.webRtc") === "block" ? { network: { webRtc: "block" } } : {}),
       ...(display ? { display } : {}),
       ...(Object.keys(clientHints).length ? { clientHints } : {}),
       locale: {

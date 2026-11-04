@@ -575,7 +575,7 @@ function permissionsCarrier(permissions: readonly unknown[]): CarrierRequirement
 }
 
 function webRtcCarrier(policy: "default" | "block" | "relay-only"): CarrierRequirementKind {
-  if (policy === "block") return "args";
+  if (policy === "block") return "patch";
   if (policy === "relay-only") return "proxy";
   return "diagnostic-only";
 }

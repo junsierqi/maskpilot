@@ -265,6 +265,8 @@ Adding a carrier behavior requires:
 - Test or validation path.
 - Backlog task update.
 
+Native call sites that include a MaskPilot helper must declare a permitted GN dependency in their owning target. A private dependency reachable through another target is not an implicit public include contract.
+
 Chromium-source carrier work also requires:
 
 - Version-scoped patchset artifact under `browser/chromium/patchsets/chromium-{chromiumMajor}/`.

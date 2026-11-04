@@ -31,7 +31,7 @@ test("Profile native screen and CSS device metrics isolate headless and headful 
         const report = (context, value = observe()) => fetch('/observe${query}&context=' + context, { method: 'POST', body: JSON.stringify(value) });
         const reportReady = async context => {
           let value;
-          for (let attempt = 0; attempt < 40; attempt++) {
+          for (let attempt = 0, deadline = performance.now() + 2000; attempt < 40 && performance.now() < deadline; attempt++) {
             value = observe();
             if (Object.values(value.viewport).every(size => Number.isFinite(size) && size > 0)) break;
             await new Promise(complete => setTimeout(complete, 50));

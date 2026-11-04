@@ -10,3 +10,4 @@
 0010-maskpilot-canvas-float-imagedata-noise.patch
 0011-maskpilot-font-allowlist-native.patch
 0012-maskpilot-native-screen-metrics.patch
+0013-maskpilot-native-webrtc-block.patch

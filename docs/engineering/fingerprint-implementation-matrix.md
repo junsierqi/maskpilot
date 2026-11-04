@@ -61,7 +61,7 @@ New fields must follow the record format below and define schema key, type, defa
 | Media devices | Fingerprint Core / Runtime Settings | media/capability | Capability Bridge | Hook, permission control | device enumeration shape, permission behavior | Reopen when real-device passthrough is required |
 | Speech synthesis | Fingerprint Core | media/capability | Capability Bridge | Hook | voice list shape and locale coherence | Reopen when OS voices leak |
 | Permissions | Runtime Settings / Fingerprint Core | capability | Capability Bridge | CDP permission control, hook where needed | permissions API state and browser prompt behavior | Reopen when permission state diverges from runtime settings |
-| WebRTC IP policy | Proxy Core / Runtime Settings | network | Network Identity Bridge | Args, prefs, hook, proxy policy | ICE candidates, local IP exposure, relay policy | Reopen with endpoint-backed leak evidence |
+| WebRTC IP policy | Proxy Core / Runtime Settings | network | Network Identity Bridge | Native patch for block, proxy policy for relay-only, diagnostics for default | ICE candidates, local IP exposure, relay policy | Reopen with endpoint-backed leak evidence |
 | Proxy consistency | Proxy Core | network | Network Identity Bridge | Browser Bridge proxy requirement, Runtime Adapter Chromium proxy launch config, diagnostics-only endpoint checks | exit IP, DNS/TLS/QUIC evidence where available; dead endpoint must not be bypassed by browser navigation | Reopen when network-layer evidence conflicts |
 | Service worker navigator inheritance | Fingerprint Core / Runtime Adapter | worker | Context Propagation Bridge | Patch, inject, hook | worker navigator sample equals page expectations | Reopen when worker context misses a capability |
 | Dedicated/shared worker propagation | Fingerprint Core / Runtime Adapter | worker | Context Propagation Bridge | Inject and hook wrappers | worker samples for navigator, screen, locale, graphics where available | Reopen when new worker creation paths appear |
@@ -195,6 +195,8 @@ Any change that adds, changes, or removes browser-observable fingerprint behavio
 10. Validate and update the parent task with discoveries, iterations, risks, evidence, and follow-up work.
 
 Do not create a separate global task for every schema, Browser Bridge, Browser Carriers, diagnostics, or UI step unless the work has a separate goal, owner, acceptance criteria, or release boundary.
+
+The existing WebRTC block policy is implemented at native PeerConnection creation through the Network Identity Bridge requirement and version-scoped Chromium patch. Blocking leaves the native constructors exposed but rejects new standard/prefixed connections before backend allocation; it does not masquerade as a UDP-only restriction. Default remains native, and relay-only is a separate incomplete network requirement. Owned-runtime headless page/frame/popup construction and controlled STUN observations cover blocking, independent Profiles, immutable running configuration, return to default and persistent relaunch. Nine separate native parser inputs preserve default behavior except for the exact block setting. This capability does not promote the broader `network.identity` surface, and routine read-only diagnostics must not create connections.
 
 ## Completion Meaning
 

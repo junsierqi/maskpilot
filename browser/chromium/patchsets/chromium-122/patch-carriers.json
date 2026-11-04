@@ -330,6 +330,68 @@
         }
       ],
       "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-122-webrtc-block-native",
+      "capability": "Native Profile WebRTC connection creation blocking",
+      "fingerprintOwner": "Fingerprint Core",
+      "bridgeGroup": "Network Identity Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter delivers the Bridge-derived native configuration; block rejects PeerConnection creation before backend allocation, without page scripts or global machine policy.",
+      "diagnosticsEvidence": [
+        "native standard and legacy constructor errors",
+        "default versus blocked controlled STUN endpoint traffic",
+        "headless page iframe and popup propagation",
+        "independent Profile isolation and persisted relaunch"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0013-maskpilot-native-webrtc-block.patch"
+      ],
+      "reopenCondition": "Reopen when Chromium PeerConnection construction, aliases or renderer config propagation changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run native Profile WebRTC block and controlled STUN endpoint observations",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "local-unit",
+          "command": "gn check configured-build //third_party/blink/renderer/modules/peerconnection:peerconnection",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "local-unit",
+          "command": "gn check configured-build //components/maskpilot:maskpilot",
+          "required": true,
+          "status": "passed"
+        }
+      ],
+      "unverifiedFacts": []
     }
   ]
 }

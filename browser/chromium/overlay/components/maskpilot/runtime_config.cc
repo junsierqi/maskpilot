@@ -61,6 +61,12 @@ std::string TrimConfigString(const std::string& value) {
   return std::string(base::TrimWhitespaceASCII(value, base::TRIM_ALL));
 }
 
+void LoadNetwork(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+  const base::Value::Dict* network = fingerprint.FindDict("network");
+  const std::string* policy = network ? network->FindString("webRtc") : nullptr;
+  config->web_rtc_blocked = policy && *policy == "block";
+}
+
 void LoadDisplay(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
   const base::Value::Dict* display = fingerprint.FindDict("display");
   if (!display) {
@@ -300,6 +306,7 @@ void LoadRendererConfigSwitch(const base::CommandLine* command_line,
   LoadLocale(*fingerprint, config);
   LoadHardware(*fingerprint, config);
   LoadDisplay(*fingerprint, config);
+  LoadNetwork(*fingerprint, config);
 }
 
 RuntimeConfig LoadRuntimeConfig() {
@@ -353,6 +360,7 @@ RuntimeConfig LoadRuntimeConfig() {
   LoadLocale(*fingerprint, &config);
   LoadHardware(*fingerprint, &config);
   LoadDisplay(*fingerprint, &config);
+  LoadNetwork(*fingerprint, &config);
   LoadCanvas(*fingerprint, &config);
   LoadFonts(*fingerprint, &config);
   LoadWebGl(*fingerprint, &config);
@@ -370,6 +378,10 @@ const RuntimeConfig& GetRuntimeConfig() {
 bool IsEnabled() {
   const RuntimeConfig& config = GetRuntimeConfig();
   return !config.profile_id.empty() && !config.config_path.empty();
+}
+
+bool IsWebRtcBlocked() {
+  return GetRuntimeConfig().web_rtc_blocked;
 }
 
 absl::optional<std::string> GetUserAgentOverride() {
@@ -487,11 +499,16 @@ std::string GetRendererConfigSwitchValue() {
       config.locale_language.empty() && config.locale_languages.empty() &&
       config.locale_timezone.empty() && !config.hardware.present &&
       !config.client_hints.present && !config.display.present &&
-      config.font_expected_families.empty()) {
+      config.font_expected_families.empty() && !config.web_rtc_blocked) {
     return std::string();
   }
 
   base::Value::Dict fingerprint;
+  if (config.web_rtc_blocked) {
+    base::Value::Dict network;
+    network.Set("webRtc", "block");
+    fingerprint.Set("network", std::move(network));
+  }
   if (!config.user_agent.empty()) {
     fingerprint.Set("userAgent", config.user_agent);
   }

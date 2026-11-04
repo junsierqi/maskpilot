@@ -11,3 +11,5 @@ The component is intentionally small and dependency-light. It owns:
 Chromium patch files should call `maskpilot::` helpers instead of duplicating
 business logic in Chromium-owned files. This keeps upgrade work focused on
 relocating call sites when upstream files move.
+
+The optional exact `fingerprint.network.webRtc=block` setting is forwarded to renderers and exposed by `IsWebRtcBlocked()`. Native PeerConnection construction enforces it before allocating a backend. Missing or unsupported optional values preserve native behavior.

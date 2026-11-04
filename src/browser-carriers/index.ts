@@ -173,7 +173,7 @@ export function createBaselineCarrierExecutor(
 }
 
 export function createNativeConfigurationCarrierExecutor(): CarrierExecutor {
-  const nativeRequirements = new Set(["identity.clientHintsMetadata", "identity.clientHintsPlatform", "locale.primary", "locale.timezone", "fontText.expectedFamilies", "display.screen"]);
+  const nativeRequirements = new Set(["identity.clientHintsMetadata", "identity.clientHintsPlatform", "locale.primary", "locale.timezone", "fontText.expectedFamilies", "display.screen", "network.webRtc"]);
   const fallback = createBaselineCarrierExecutor("patch", "unsupported", "Patch carrier requires a version-scoped Chromium patchset artifact.");
   return {
     kind: "patch",
