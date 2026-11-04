@@ -39,29 +39,6 @@ try {
     }
   }
 
-  if ($Worktree) {
-    $worktreePatches = @($patches)
-    if ($Reverse) {
-      [array]::Reverse($worktreePatches)
-    }
-
-    foreach ($patch in $worktreePatches) {
-      $mode = if ($Reverse) { "--reverse --check" } else { "--check" }
-      Write-Host "Checking worktree $patch $mode"
-      if ($Reverse) {
-        git apply --reverse --check $patch
-      } else {
-        git apply --check $patch
-      }
-
-      if ($LASTEXITCODE -ne 0) {
-        throw "git apply worktree check failed for $patch"
-      }
-    }
-
-    exit 0
-  }
-
   $tempIndex = Join-Path ([System.IO.Path]::GetTempPath()) ("maskpilot-chromium-index-" + [System.Guid]::NewGuid().ToString("N"))
   $previousIndex = $env:GIT_INDEX_FILE
   $env:GIT_INDEX_FILE = $tempIndex
@@ -72,20 +49,73 @@ try {
       throw "Failed to initialize temporary git index from HEAD."
     }
 
-    foreach ($patch in $patches) {
-      Write-Host "Checking clean-index apply $patch"
-      git apply --cached --check $patch
-      if ($LASTEXITCODE -ne 0) {
-        throw "git apply --cached --check failed for $patch"
+    if ($Worktree) {
+      # Replace only queue-owned paths with current worktree content. HEAD supplies
+      # file modes without reading or modifying the caller's index.
+      $affectedPaths = [System.Collections.Generic.HashSet[string]]::new()
+      foreach ($patch in $patches) {
+        # Git apply reports the destination path for renames. Read both
+        # directions so deleted/renamed source paths are refreshed as well.
+        foreach ($direction in @("forward", "reverse")) {
+          $statArgs = @("--numstat", "-z")
+          if ($direction -eq "reverse") { $statArgs += "--reverse" }
+          $stats = @(git apply @statArgs $patch)
+          if ($LASTEXITCODE -ne 0) {
+            throw "Cannot inspect worktree paths for $patch"
+          }
+          foreach ($record in ($stats -join "`n").Split([char]0)) {
+            if (!$record) { continue }
+            $columns = $record.Split([char]9, 3)
+            if ($columns.Length -ne 3 -or !$columns[2]) {
+              throw "Invalid patch path metadata in $patch"
+            }
+            [void]$affectedPaths.Add($columns[2])
+          }
+        }
       }
 
-      git apply --cached $patch
-      if ($LASTEXITCODE -ne 0) {
-        throw "git apply --cached failed for $patch"
+      $sourceRoot = [System.IO.Path]::GetFullPath($sourceDir).TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
+      foreach ($path in $affectedPaths) {
+        $fullPath = [System.IO.Path]::GetFullPath((Join-Path $sourceDir $path))
+        if (!$fullPath.StartsWith($sourceRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+          throw "Patch path is outside the source checkout: $path"
+        }
+        if (Test-Path -LiteralPath $fullPath) {
+          git --literal-pathspecs add --force -- $path
+        } else {
+          git --literal-pathspecs update-index --force-remove -- $path
+        }
+        if ($LASTEXITCODE -ne 0) {
+          throw "Cannot snapshot worktree path: $path"
+        }
       }
     }
 
-    if ($Reverse) {
+    $applyPatches = @($patches)
+    $applyArgs = @("--cached")
+    $label = "clean-index apply"
+    if ($Worktree) {
+      $label = "worktree snapshot apply"
+      if ($Reverse) {
+        [array]::Reverse($applyPatches)
+        $applyArgs += "--reverse"
+        $label = "worktree snapshot reverse"
+      }
+    }
+    foreach ($patch in $applyPatches) {
+      Write-Host "Checking $label $patch"
+      git apply @applyArgs --check $patch
+      if ($LASTEXITCODE -ne 0) {
+        throw "git apply $label check failed for $patch"
+      }
+
+      git apply @applyArgs $patch
+      if ($LASTEXITCODE -ne 0) {
+        throw "git apply $label failed for $patch"
+      }
+    }
+
+    if ($Reverse -and !$Worktree) {
       $reversePatches = @($patches)
       [array]::Reverse($reversePatches)
       foreach ($patch in $reversePatches) {
@@ -109,6 +139,7 @@ try {
       Remove-Item Env:GIT_INDEX_FILE -ErrorAction SilentlyContinue
     }
     Remove-Item -LiteralPath $tempIndex -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath ($tempIndex + ".lock") -Force -ErrorAction SilentlyContinue
   }
 }
 finally {

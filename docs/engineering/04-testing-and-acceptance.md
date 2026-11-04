@@ -250,6 +250,8 @@ Validate:
 - Whether a carrier is runtime-level, Chromium-source-level, or both.
 - Version-scoped Chromium patchset artifacts when source-level behavior is required.
 
+Ordered Chromium patch queues must be verified through sequential application or reversal in disposable state. Independent checks of overlapping patches against unchanged files cannot establish queue applicability or checkout drift. Worktree verification must preserve the source files and caller index, report the failing patch, and remove temporary index state on success and failure; regression coverage must include overlapping patches, additions/deletions and conflicts.
+
 ### Runtime Adapter
 
 Validate:
