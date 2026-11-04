@@ -1,12 +1,20 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 
+async function temporaryAppData(prefix) {
+  const root = await mkdtemp(join(tmpdir(), prefix));
+  assert.equal(dirname(resolve(root)), resolve(tmpdir()));
+  assert.ok(basename(root).startsWith(prefix));
+  return root;
+}
+
 test("real Local API projection reads use the same token boundary as management routes", async () => {
-  const root = await mkdtemp(join(tmpdir(), "maskpilot-api-authorization-"));
+  const root = await temporaryAppData("maskpilot-api-authorization-");
   let api;
   try {
     api = await startLocalApi(root);
@@ -38,7 +46,7 @@ test("real Local API projection reads use the same token boundary as management 
 });
 
 test("real Local API concurrent Profile creates preserve resources across sidecar restart", async () => {
-  const root = await mkdtemp(join(tmpdir(), "maskpilot-api-concurrency-"));
+  const root = await temporaryAppData("maskpilot-api-concurrency-");
   let api;
   try {
     api = await startLocalApi(root);
@@ -74,6 +82,131 @@ test("real Local API concurrent Profile creates preserve resources across sideca
     }
   } finally {
     await api?.stop();
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+test("real API restarts retain edited seeds bound resource contents and snapshot CRUD", async () => {
+  const root = await temporaryAppData("maskpilot-api-resource-roundtrip-");
+  let api;
+  const profile = { id: "roundtrip", name: "Persistent resources", fingerprintId: "roundtrip-fp", browserStorageId: "roundtrip-bs", proxyId: "roundtrip-proxy", runtimeSettingsId: "roundtrip-settings" };
+  async function resources() {
+    const [profiles, fingerprints, storage, proxies, settings] = await Promise.all([
+      api.request("/v1/profiles"), api.request("/v1/fingerprints"), api.request("/v1/browser-storage/roundtrip-bs"), api.request("/v1/proxies"), api.request("/v1/runtime-settings")
+    ]);
+    for (const response of [profiles, fingerprints, storage, proxies, settings]) assert.equal(response.status, 200);
+    return {
+      profile: profiles.body.profiles.find(row => row.id === profile.id),
+      seed: profiles.body.profiles.find(row => row.id === "profile-1"),
+      fingerprint: fingerprints.body.fingerprints.find(row => row.id === profile.fingerprintId),
+      storage: storage.body.browserStorage,
+      proxy: proxies.body.proxies.find(row => row.id === profile.proxyId),
+      settings: settings.body.items.find(row => row.id === profile.runtimeSettingsId)
+    };
+  }
+  try {
+    api = await startLocalApi(root);
+    assert.equal((await api.request("/v1/profiles", { method: "POST", body: { profile } })).status, 201);
+    assert.equal((await api.request("/v1/profiles/profile-1", { method: "PATCH", body: { profile: { name: "Edited seed retained" } } })).status, 200);
+    assert.equal((await api.request("/v1/fingerprints/roundtrip-fp", { method: "PATCH", body: { fingerprint: { name: "Edited fingerprint", schema: { hardware: { cpuCores: 6 } } } } })).status, 200);
+    assert.equal((await api.request("/v1/proxies/roundtrip-proxy", { method: "PATCH", body: { proxy: { name: "Edited direct proxy" } } })).status, 200);
+    assert.equal((await api.request("/v1/runtime-settings/roundtrip-settings", { method: "PATCH", body: { runtimeSettings: { mode: "headless", browserUiLocale: "fr-FR", launchArgs: { extraArgs: ["--disable-features=Translate"] } } } })).status, 200);
+    const snapshot = { id: "roundtrip-snapshot", name: "Initial", cookies: [{ name: "session", value: "synthetic-value", domain: "example.test", path: "/", httpOnly: true }] };
+    const first = await api.request("/v1/browser-storage/roundtrip-bs/snapshots", { method: "POST", body: { snapshot } });
+    assert.equal(first.status, 200);
+    await new Promise(complete => setTimeout(complete, 25));
+    const updated = await api.request("/v1/browser-storage/roundtrip-bs/snapshots", { method: "POST", body: { snapshot: { ...snapshot, name: "Edited snapshot" } } });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.body.snapshot.createdAt, first.body.snapshot.createdAt);
+    const before = await resources();
+    assert.equal(before.seed.name, "Edited seed retained");
+    assert.equal(before.fingerprint.schema.hardware.cpuCores, 6);
+    assert.equal(before.proxy.name, "Edited direct proxy");
+    assert.equal(before.settings.browserUiLocale, "fr-FR");
+    assert.equal(before.storage.snapshots[0].name, "Edited snapshot");
+    await api.stop(); api = await startLocalApi(root);
+    assert.deepEqual(await resources(), before);
+    assert.equal((await api.request("/v1/browser-storage/roundtrip-bs/snapshots/roundtrip-snapshot", { method: "DELETE" })).status, 200);
+    await api.stop(); api = await startLocalApi(root);
+    const afterDelete = await resources();
+    assert.deepEqual(afterDelete.storage.snapshots, []);
+    assert.equal(afterDelete.seed.name, "Edited seed retained");
+    console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API metadata", separateProcessRestarts: 2,
+      editedSeedPreserved: true, boundResourceContentsPreserved: true, snapshotCrudPersisted: true, nativeCookieMutationProven: false }));
+  } finally {
+    await api?.stop();
+    await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
+
+test("real API snapshot owner checks remain atomic across independent sidecars", async () => {
+  const root = await temporaryAppData("maskpilot-api-snapshot-owners-");
+  let first, second;
+  const snapshot = (id, value) => ({ id, name: id, cookies: [{ name: "session", value, domain: "example.test" }] });
+  const save = (api, owner, id, value) => api.request(`/v1/browser-storage/${owner}-bs/snapshots`, { method: "POST", body: { snapshot: snapshot(id, value) } });
+  const read = async (api, owner) => {
+    const response = await api.request(`/v1/browser-storage/${owner}-bs`);
+    assert.equal(response.status, 200);
+    return response.body.browserStorage.snapshots.slice().sort((a, b) => a.id.localeCompare(b.id));
+  };
+  try {
+    first = await startLocalApi(root);
+    for (const owner of ["owner-a", "owner-b"]) {
+      assert.equal((await first.request("/v1/profiles", { method: "POST", body: { profile: {
+        id: owner, name: owner, fingerprintId: `${owner}-fp`, browserStorageId: `${owner}-bs`, proxyId: `${owner}-proxy`, runtimeSettingsId: `${owner}-settings`
+      } } })).status, 201);
+    }
+    second = await startLocalApi(root);
+    const secret = "synthetic-owner-a-value";
+    assert.equal((await save(first, "owner-a", "shared", secret)).status, 200);
+    const before = await read(first, "owner-a");
+    const beforeRejected = await readFile(join(root, "persistence", "browserStorage.json"), "utf8");
+    const replacement = await save(second, "owner-b", "shared", "foreign");
+    const deletion = await second.request("/v1/browser-storage/owner-b-bs/snapshots/shared", { method: "DELETE" });
+    for (const response of [replacement, deletion]) {
+      assert.equal(response.status, 400, JSON.stringify(response.body));
+      assert.ok(response.headers.get("x-maskpilot-request-id"));
+      assert.ok(!JSON.stringify(response.body).includes(secret));
+    }
+    assert.deepEqual(await read(first, "owner-a"), before);
+    assert.deepEqual(await read(second, "owner-b"), []);
+    assert.equal(await readFile(join(root, "persistence", "browserStorage.json"), "utf8"), beforeRejected);
+    // Fixture preparation adds a second valid reference for the same Profile.
+    execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+      import {createMaskPilotApplication} from "./src/automation-api/composition.ts";
+      import {createBrowserStorageReference,createCookieSnapshot} from "./src/browser-storage/index.ts";
+      const app=createMaskPilotApplication({persistenceRoot:${JSON.stringify(join(root, "persistence"))}});
+      await app.browserStorage.saveReference(createBrowserStorageReference({id:"owner-a-extra-bs",profileId:"owner-a"}));
+      await app.browserStorage.saveSnapshot(createCookieSnapshot({id:"extra-snapshot",name:"Extra reference",browserStorageId:"owner-a-extra-bs",profileId:"owner-a",cookies:[]}));
+    `], { stdio: "pipe" });
+    assert.deepEqual(await read(first, "owner-a"), before);
+    const extra = await first.request("/v1/browser-storage/owner-a-extra-bs");
+    assert.deepEqual(extra.body.browserStorage.snapshots.map(row => row.id), ["extra-snapshot"]);
+    const projection = await first.request("/v1/browser-storage");
+    assert.equal(projection.body.items.find(row => row.id === "owner-a-bs").snapshotCount, 1);
+    assert.equal(projection.body.items.find(row => row.id === "owner-a-extra-bs").snapshotCount, 1);
+    for (let index = 0; index < 8; index++) {
+      const id = `race-${index}`;
+      const results = await Promise.all([save(first, "owner-a", id, "a"), save(second, "owner-b", id, "b")]);
+      assert.deepEqual(results.map(result => result.status).sort(), [200, 400]);
+    }
+    const a = await read(first, "owner-a"), b = await read(second, "owner-b");
+    assert.equal(a.length + b.length, 9);
+    for (const row of a) assert.equal(row.browserStorageId, "owner-a-bs");
+    for (const row of b) assert.equal(row.browserStorageId, "owner-b-bs");
+    assert.equal((await first.request("/v1/browser-storage/owner-a-bs/snapshots/shared", { method: "DELETE" })).status, 200);
+    assert.equal((await save(second, "owner-b", "shared", "new-owner")).status, 200);
+    assert.equal((await save(first, "owner-a", "shared", "late-write")).status, 400);
+    const expectedA = await read(first, "owner-a"), expectedB = await read(second, "owner-b");
+    await second.stop(); second = undefined;
+    await first.stop(); first = await startLocalApi(root);
+    assert.deepEqual(await read(first, "owner-a"), expectedA);
+    assert.deepEqual(await read(first, "owner-b"), expectedB);
+    console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API metadata", independentSidecars: 2,
+      foreignSaveAndDeleteRejected: true, concurrentOwnerRaces: 8, lateFormerOwnerRejected: true, parentScopedReads: true,
+      extraReferenceSetup: "service fixture", recordsPreservedAfterRestart: true, nativeCookieMutationProven: false }));
+  } finally {
+    await second?.stop(); await first?.stop();
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });

@@ -116,7 +116,7 @@ const service = createLocalAutomationService({
     read: async (browserStorageId) => {
       const reference = await app.browserStorage.readReference(browserStorageId);
       if (!reference) throw new Error(`Browser Storage not found: ${browserStorageId}`);
-      const snapshots = await app.browserStorage.listSnapshots(reference.profileId, { includeSecrets: true });
+      const snapshots = await app.browserStorage.listSnapshots(reference.profileId, { includeSecrets: true, browserStorageId: reference.id });
       return { reference, snapshots };
     },
     saveSnapshot: async (browserStorageId, input) => {
@@ -136,7 +136,7 @@ const service = createLocalAutomationService({
     deleteSnapshot: async (browserStorageId, snapshotId) => {
       const reference = await app.browserStorage.readReference(browserStorageId);
       if (!reference) throw new Error(`Browser Storage not found: ${browserStorageId}`);
-      await app.browserStorage.deleteSnapshot(snapshotId);
+      await app.browserStorage.deleteSnapshot({ snapshotId, reference });
       return { browserStorageId, snapshotId, status: "deleted" };
     },
     importCookies: (browserStorageId, input) => app.importCookiesForStorage(browserStorageId, bodyRecord(input).cookies),
@@ -180,7 +180,7 @@ async function listProfilesWithRuntimeReconciliation() {
 async function listBrowserStorageProjection() {
   const references = await app.browserStorage.listReferences();
   return Promise.all(references.map(async (reference) => {
-    const snapshots = await app.browserStorage.listSnapshots(reference.profileId);
+    const snapshots = await app.browserStorage.listSnapshots(reference.profileId, { browserStorageId: reference.id });
     const latest = snapshots.reduce((latestSnapshot, snapshot) =>
       !latestSnapshot || snapshot.updatedAt > latestSnapshot.updatedAt ? snapshot : latestSnapshot, undefined as typeof snapshots[number] | undefined);
     return {

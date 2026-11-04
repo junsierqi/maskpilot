@@ -91,6 +91,8 @@ Browser Storage is part of a profile, but it is not Fingerprint Core.
 
 Live Cookie import, export and clear resolve the owning Profile's active Runtime Adapter session. Browser Storage validates the complete batch and supported areas before execution. Clearing live cookies does not delete archived Cookie snapshots or the Browser Storage reference; archive deletion is a separate operation. Unavailable runtimes and unsupported storage areas must leave those records intact. Collection projections redact Cookie values. Authenticated per-resource snapshot reads retain values for the editable snapshot workflow, and an explicit live export returns values to its authorized caller.
 
+Existing Cookie snapshots retain their original Profile and Browser Storage ownership. Updates preserve creation metadata, parent-specific reads filter that reference, and deletion requires its owning reference. Browser Storage defines these checks; adapters apply them inside atomic record mutation so concurrent saves or deletes cannot replace another owner's snapshot. Persistence Infrastructure supplies generic mutation, identity checks and rollback without defining Cookie ownership policy.
+
 Expected source path:
 
 - `src/browser-storage/`

@@ -44,9 +44,14 @@ export interface PersistenceQueryResult<TData extends Record<string, unknown> = 
   readonly nextCursor?: string;
 }
 
+/** Synchronous callback; throwing rejects the record change. */
+export type PersistenceRecordMutation<TData extends Record<string, unknown>> =
+  (current: PersistenceRecord<TData> | undefined) => PersistenceRecord<TData> | undefined;
+
 export interface PersistenceRepository<TData extends Record<string, unknown> = Record<string, unknown>> {
   readonly dataset: PersistenceDataset;
   readonly put: (record: PersistenceRecord<TData>, options?: { readonly ifAbsent?: boolean }) => Promise<void>;
+  readonly mutate: (id: string, transform: PersistenceRecordMutation<TData>) => Promise<PersistenceRecord<TData> | undefined>;
   readonly get: (id: string) => Promise<PersistenceRecord<TData> | undefined>;
   readonly getRedacted: (id: string) => Promise<PersistenceRecord<Record<string, unknown>> | undefined>;
   readonly delete: (id: string) => Promise<void>;
@@ -245,6 +250,9 @@ export function createInMemoryPersistenceRepository<TData extends Record<string,
       if (options.ifAbsent && records.has(record.id)) throw new Error(`Record already exists in ${dataset}.`);
       records.set(record.id, record);
     },
+    async mutate(id, transform) {
+      return mutatePersistenceRecord(records, dataset, id, transform);
+    },
     async get(id) {
       return records.get(id);
     },
@@ -294,6 +302,14 @@ export function createFileStorePersistenceRepository<TData extends Record<string
         if (options.ifAbsent && records.has(record.id)) throw new Error(`Record already exists in ${dataset}.`);
         records.set(record.id, record);
         await writeFileStoreRecords(filePath, records);
+      });
+    },
+    async mutate(id, transform) {
+      return withFileStoreWriteLock(filePath, async () => {
+        const records = await readFileStoreRecords<TData>(filePath);
+        const result = mutatePersistenceRecord(records, dataset, id, transform);
+        await writeFileStoreRecords(filePath, records);
+        return result;
       });
     },
     async get(id) {
@@ -395,6 +411,30 @@ export function redactPersistenceRecord<TData extends Record<string, unknown>>(
 
 function cloneRecord(data: Record<string, unknown>): Record<string, unknown> {
   return JSON.parse(JSON.stringify(data)) as Record<string, unknown>;
+}
+
+function mutatePersistenceRecord<TData extends Record<string, unknown>>(
+  records: Map<string, PersistenceRecord<TData>>,
+  dataset: PersistenceDataset,
+  id: string,
+  transform: PersistenceRecordMutation<TData>
+): PersistenceRecord<TData> | undefined {
+  const current = records.get(id);
+  const next = transform(current ? clonePersistenceRecord(current) : undefined);
+  if (next === undefined) {
+    records.delete(id);
+    return undefined;
+  }
+  if (!next || typeof next !== "object" || next.dataset !== dataset || next.id !== id) {
+    throw new Error("Record mutation cannot change its dataset or identifier.");
+  }
+  const stored = clonePersistenceRecord(next);
+  records.set(id, stored);
+  return clonePersistenceRecord(stored);
+}
+
+function clonePersistenceRecord<TData extends Record<string, unknown>>(record: PersistenceRecord<TData>): PersistenceRecord<TData> {
+  return deserializePersistenceRecord(JSON.parse(JSON.stringify(serializePersistenceRecord(record))) as SerializedPersistenceRecord<TData>);
 }
 
 async function readFileStoreRecords<TData extends Record<string, unknown>>(

@@ -110,9 +110,9 @@ export interface BrowserStorageRepository {
   readonly saveReference: (reference: BrowserStorageReference) => Promise<void>;
   readonly readReference: (id: BrowserStorageId) => Promise<BrowserStorageReference | undefined>;
   readonly listReferences: () => Promise<readonly BrowserStorageReference[]>;
-  readonly saveCookieSnapshot: (snapshot: CookieSnapshot) => Promise<void>;
+  readonly saveCookieSnapshot: (snapshot: CookieSnapshot) => Promise<CookieSnapshot>;
   readonly listCookieSnapshots: (profileId: BrowserStorageProfileId) => Promise<readonly CookieSnapshot[]>;
-  readonly deleteCookieSnapshot: (id: string) => Promise<void>;
+  readonly deleteCookieSnapshot: (id: string, reference: BrowserStorageReference) => Promise<void>;
   readonly deleteByProfile: (profileId: BrowserStorageProfileId) => Promise<void>;
 }
 
@@ -136,8 +136,8 @@ export interface BrowserStorageService {
   readonly readReference: (id: BrowserStorageId) => Promise<BrowserStorageReference | undefined>;
   readonly listReferences: () => Promise<readonly BrowserStorageReference[]>;
   readonly saveSnapshot: (snapshot: CookieSnapshot) => Promise<CookieSnapshot>;
-  readonly listSnapshots: (profileId: BrowserStorageProfileId, options?: { readonly includeSecrets?: boolean }) => Promise<readonly CookieSnapshot[]>;
-  readonly deleteSnapshot: (snapshotId: string) => Promise<void>;
+  readonly listSnapshots: (profileId: BrowserStorageProfileId, options?: { readonly includeSecrets?: boolean; readonly browserStorageId?: BrowserStorageId }) => Promise<readonly CookieSnapshot[]>;
+  readonly deleteSnapshot: (request: { readonly snapshotId: string; readonly reference: BrowserStorageReference }) => Promise<void>;
   readonly importCookies: (input: {
     readonly reference: BrowserStorageReference;
     readonly cookies: readonly BrowserCookie[];
@@ -283,12 +283,16 @@ export function createInMemoryBrowserStorageRepository(): BrowserStorageReposito
       return Array.from(references.values());
     },
     async saveCookieSnapshot(snapshot) {
-      snapshots.set(snapshot.id, snapshot);
+      const saved = mergeCookieSnapshot(snapshots.get(snapshot.id), snapshot);
+      snapshots.set(snapshot.id, saved);
+      return saved;
     },
     async listCookieSnapshots(profileId) {
       return Array.from(snapshots.values()).filter((snapshot) => snapshot.profileId === profileId);
     },
-    async deleteCookieSnapshot(id) {
+    async deleteCookieSnapshot(id, reference) {
+      const snapshot = snapshots.get(id);
+      if (snapshot) assertCookieSnapshotOwner(snapshot, reference);
       snapshots.delete(id);
     },
     async deleteByProfile(profileId) {
@@ -313,7 +317,7 @@ export function createBrowserStorageService(input: {
 }): BrowserStorageService {
   async function assertOwnedReference(reference: BrowserStorageReference): Promise<void> {
     const stored = await input.repository.readReference(reference.id);
-    if (!stored) throw new BrowserStorageError("Browser Storage reference was not found.", ["reference must exist before live operations"]);
+    if (!stored) throw new BrowserStorageError("Browser Storage reference was not found.", ["reference must exist before storage operations"]);
     assertBrowserStorageIsolation(stored, reference.profileId);
     if (stored.isolationKey !== reference.isolationKey) throw new BrowserStorageError("Browser Storage isolation key does not match.", ["reference must match stored ownership"]);
   }
@@ -328,15 +332,19 @@ export function createBrowserStorageService(input: {
       return input.repository.listReferences();
     },
     async saveSnapshot(snapshot) {
-      await input.repository.saveCookieSnapshot(snapshot);
-      return snapshot;
+      const reference = await input.repository.readReference(snapshot.browserStorageId);
+      if (!reference) throw new BrowserStorageError("Browser Storage reference was not found.", ["snapshot reference must exist"]);
+      assertBrowserStorageIsolation(reference, snapshot.profileId);
+      return input.repository.saveCookieSnapshot(snapshot);
     },
     async listSnapshots(profileId, options = {}) {
-      const snapshots = await input.repository.listCookieSnapshots(profileId);
+      const snapshots = (await input.repository.listCookieSnapshots(profileId))
+        .filter(snapshot => options.browserStorageId === undefined || snapshot.browserStorageId === options.browserStorageId);
       return options.includeSecrets ? snapshots : snapshots.map(redactCookieSnapshot);
     },
-    async deleteSnapshot(snapshotId) {
-      await input.repository.deleteCookieSnapshot(snapshotId);
+    async deleteSnapshot(request) {
+      await assertOwnedReference(request.reference);
+      await input.repository.deleteCookieSnapshot(request.snapshotId, request.reference);
     },
     async importCookies(request) {
       await assertOwnedReference(request.reference);
@@ -377,8 +385,7 @@ export function createBrowserStorageService(input: {
         cookies,
         now: request.requestedAt
       });
-      await input.repository.saveCookieSnapshot(snapshot);
-      return snapshot;
+      return input.repository.saveCookieSnapshot(snapshot);
     },
     async clear(request) {
       await assertOwnedReference(request.reference);
@@ -403,6 +410,19 @@ export function assertBrowserStorageIsolation(reference: BrowserStorageReference
       "browserStorage.profileId must match the owning Profile reference"
     ]);
   }
+}
+
+export function assertCookieSnapshotOwner(snapshot: CookieSnapshot, reference: Pick<BrowserStorageReference, "id" | "profileId">): void {
+  if (snapshot.browserStorageId !== reference.id || snapshot.profileId !== reference.profileId) {
+    throw new BrowserStorageError("Cookie snapshot belongs to a different Browser Storage reference.", ["snapshot ownership cannot change"]);
+  }
+}
+
+export function mergeCookieSnapshot(current: CookieSnapshot | undefined, incoming: CookieSnapshot): CookieSnapshot {
+  if (!current) return incoming;
+  assertCookieSnapshotOwner(current, { id: incoming.browserStorageId, profileId: incoming.profileId });
+  if (current.id !== incoming.id) throw new BrowserStorageError("Cookie snapshot identifier cannot change.", ["snapshot id must match the stored record"]);
+  return { ...incoming, createdAt: current.createdAt };
 }
 
 export class BrowserStorageError extends Error {

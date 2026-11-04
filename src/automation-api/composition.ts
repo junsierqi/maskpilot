@@ -7,6 +7,8 @@ import { createDefaultCarrierExecutorRegistry, type CarrierExecutionResult } fro
 import {
   createBrowserStorageReference,
   createBrowserStorageService,
+  assertCookieSnapshotOwner,
+  mergeCookieSnapshot,
   parseLiveCookies,
   parseCookieClearAreas,
   type BrowserStorageActionResult,
@@ -583,10 +585,15 @@ function createPersistentBrowserStorageRepository(repository: PersistenceReposit
         .map((record) => deserializeBrowserStorageReference(record.data));
     },
     async saveCookieSnapshot(snapshot) {
-      await repository.put(persistenceRecord("browserStorage", browserStorageSnapshotKey(snapshot.id), {
-        kind: "cookieSnapshot",
-        ...serializeCookieSnapshot(snapshot)
-      }, snapshot.createdAt, snapshot.updatedAt));
+      const saved = await repository.mutate(browserStorageSnapshotKey(snapshot.id), current => {
+        if (current && current.data.kind !== "cookieSnapshot") throw new Error("Stored Cookie snapshot has an invalid record kind.");
+        const value = mergeCookieSnapshot(current ? deserializeCookieSnapshot(current.data) : undefined, snapshot);
+        return persistenceRecord("browserStorage", browserStorageSnapshotKey(value.id), {
+          kind: "cookieSnapshot", ...serializeCookieSnapshot(value)
+        }, value.createdAt, value.updatedAt);
+      });
+      if (!saved) throw new Error("Cookie snapshot update did not produce a record.");
+      return deserializeCookieSnapshot(saved.data);
     },
     async listCookieSnapshots(profileId) {
       const result = await repository.list({ profileId });
@@ -594,12 +601,18 @@ function createPersistentBrowserStorageRepository(repository: PersistenceReposit
         .filter((record) => record.data.kind === "cookieSnapshot")
         .map((record) => deserializeCookieSnapshot(record.data));
     },
-    async deleteCookieSnapshot(id) {
-      await repository.delete(browserStorageSnapshotKey(id));
+    async deleteCookieSnapshot(id, reference) {
+      await repository.mutate(browserStorageSnapshotKey(id), current => {
+        if (current) {
+          if (current.data.kind !== "cookieSnapshot") throw new Error("Stored Cookie snapshot has an invalid record kind.");
+          assertCookieSnapshotOwner(deserializeCookieSnapshot(current.data), reference);
+        }
+        return undefined;
+      });
     },
     async deleteByProfile(profileId) {
       const result = await repository.list({ profileId });
-      await Promise.all(result.records.map((record) => repository.delete(record.id)));
+      await Promise.all(result.records.map(record => repository.mutate(record.id, current => current?.data.profileId === profileId ? undefined : current)));
     }
   };
 }

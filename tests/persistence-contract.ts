@@ -25,6 +25,9 @@ createFileStorePersistenceRepository("profiles", "runtime/persistence") satisfie
 const repository: PersistenceRepository = {
   dataset: "profiles",
   async put() {},
+  async mutate() {
+    return undefined;
+  },
   async get() {
     return undefined;
   },
@@ -41,6 +44,8 @@ const repository: PersistenceRepository = {
 };
 
 repository satisfies PersistenceRepository;
+// @ts-expect-error Mutation callbacks are synchronous within the storage transaction.
+repository.mutate("record", async () => undefined);
 
 const record: PersistenceRecord = {
   dataset: "proxies",
