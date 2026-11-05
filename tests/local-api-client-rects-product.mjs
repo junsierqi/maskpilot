@@ -228,3 +228,144 @@ test("native ClientRects parser preserves default geometry and forwards policy-o
     await api?.stop(); await new Promise(done => server.close(done)); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
 });
+
+async function nativeFontTextSnapshot() {
+  const sample = "Wiimmmmmilll0123456789";
+  const context = document.createElement("canvas").getContext("2d");
+  const rows = {}, localFaces = {};
+  function measure(family) {
+    const font = `32px ${family}`;
+    context.font = font;
+    const metrics = context.measureText(sample), repeat = context.measureText(sample);
+    const span = document.createElement("span");
+    span.textContent = sample; span.style.cssText = `font:${font};white-space:pre;display:inline-block`;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    const text = document.createElementNS(svg.namespaceURI, "text");
+    text.textContent = sample; text.style.font = font; svg.append(text);
+    document.body.append(span, svg);
+    try {
+      const range = document.createRange(); range.selectNodeContents(span);
+      return { canvas: metrics.width, repeat: repeat.width, css: span.getBoundingClientRect().width,
+        range: range.getBoundingClientRect().width, svg: text.getComputedTextLength(), ink: text.getBBox().width,
+        ascent: metrics.actualBoundingBoxAscent, descent: metrics.actualBoundingBoxDescent, native: metrics instanceof TextMetrics };
+    } finally { span.remove(); svg.remove(); }
+  }
+  for (const family of ["Arial", "Times New Roman", "Consolas", "Courier New", "arial", "MaskPilotMissingFamily"]) rows[family] = measure(JSON.stringify(family));
+  for (const family of ["serif", "sans-serif", "monospace", '"Consolas", "Arial"', '"MaskPilotMissingFamily", "Arial"']) rows[family] = measure(family);
+  for (const family of ["Arial", "Times New Roman", "Consolas", "Courier New"]) {
+    const face = new FontFace("NativeFontAudit", `local(${JSON.stringify(family)})`);
+    try {
+      await face.load(); document.fonts.add(face);
+      localFaces[family] = { status: face.status, native: face instanceof FontFace, metrics: measure('"NativeFontAudit"') };
+    } catch (error) { localFaces[family] = { status: face.status, error: error.name }; }
+    finally { document.fonts.delete(face); }
+  }
+  let invalidReceiver, invalidFont;
+  try { CanvasRenderingContext2D.prototype.measureText.call({}, sample); } catch (error) { invalidReceiver = error.name; }
+  try { document.fonts.check("definitely invalid size"); } catch (error) { invalidFont = error.name; }
+  return { rows, localFaces, invalidReceiver, invalidFont };
+}
+
+function assertNativeFontMetrics(observed) {
+  assert.equal(observed.invalidReceiver, "TypeError"); assert.equal(observed.invalidFont, "SyntaxError");
+  const metrics = [...Object.values(observed.rows), ...Object.values(observed.localFaces).flatMap(face => face.metrics ? [face.metrics] : [])];
+  for (const value of metrics) {
+    assert.equal(value.native, true); assert.ok(value.canvas > 0);
+    for (const field of ["canvas", "repeat", "css", "range", "svg", "ink", "ascent", "descent"]) assert.ok(Number.isFinite(value[field]), field);
+    for (const field of ["repeat", "css", "range", "svg"]) assert.equal(value[field], value.canvas, `${field} must preserve native Latin advance`);
+  }
+}
+
+test("native font restrictions preserve installed metrics, fallback and session snapshots", { timeout: 120000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "maskpilot-font-text-"));
+  assert.equal(dirname(resolve(root)), resolve(tmpdir())); assert.ok(basename(root).startsWith("maskpilot-font-text-"));
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "Content-Type": "text/html" }); response.end("<!doctype html><title>Native font text</title>");
+  });
+  const families = ["Arial", "Times New Roman", "Consolas", "Courier New"], observations = [], pageErrors = [];
+  let api, page, running = false;
+  async function configure(expectedFamilies) {
+    return api.request("/v1/fingerprints/fingerprint-1", { method: "PATCH", body: { fingerprint: { schema: {
+      fontText: { expectedFamilies, clientRects: "native" }
+    } } } });
+  }
+  async function read() {
+    const observed = await page.evaluate(`(${nativeFontTextSnapshot.toString()})()`);
+    assertNativeFontMetrics(observed); observations.push(observed); return observed;
+  }
+  async function launch() {
+    const result = await api.request("/v1/profiles/profile-1/launch", { method: "POST", body: {} });
+    running = result.body.profile?.status === "running"; assert.equal(result.status, 202, JSON.stringify(result.body));
+    page = await connectChromiumPage(port);
+    page.on("Runtime.exceptionThrown", event => pageErrors.push(event.exceptionDetails.text)); await page.send("Runtime.enable");
+    assert.equal((await api.request("/v1/profiles/profile-1/browser-control", { method: "POST", body: {
+      action: "navigate", url: `http://127.0.0.1:${server.address().port}/`
+    } })).status, 200);
+    return read();
+  }
+  async function stop() {
+    page?.close(); page = undefined;
+    assert.equal((await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} })).status, 202); running = false;
+  }
+  const listener = createServer(); await new Promise(done => listener.listen(0, "127.0.0.1", done));
+  const port = listener.address().port; await new Promise(done => listener.close(done));
+  try {
+    await new Promise(done => server.listen(0, "127.0.0.1", done)); api = await startLocalApi(root);
+    assert.equal((await api.request("/v1/runtime-settings/runtime-settings-1", { method: "PATCH", body: { runtimeSettings: {
+      mode: "headless", launchArgs: { allowlist: ["--remote-debugging-port=*"], extraArgs: [`--remote-debugging-port=${port}`] }
+    } } })).status, 200);
+    assert.equal((await configure(families)).status, 200);
+    const baseline = await launch();
+    assert.equal(new Set(families.map(family => baseline.rows[family].canvas)).size, families.length, "Installed native controls must have distinct metrics");
+    for (const family of families) {
+      assert.equal(baseline.localFaces[family].status, "loaded"); assert.equal(baseline.localFaces[family].native, true);
+      assert.deepEqual(baseline.localFaces[family].metrics, baseline.rows[family]);
+    }
+    assert.deepEqual(baseline.rows.arial, baseline.rows.Arial);
+    assert.deepEqual(baseline.rows['"Consolas", "Arial"'], baseline.rows.Consolas);
+    assert.deepEqual(baseline.rows['"MaskPilotMissingFamily", "Arial"'], baseline.rows.Arial);
+    assert.equal((await configure(["Arial"])).status, 200);
+    assert.deepEqual(await read(), baseline, "A live Core edit must not mutate the launched font snapshot"); await stop();
+    const restricted = await launch();
+    assert.deepEqual(restricted.rows.Arial, baseline.rows.Arial);
+    assert.deepEqual(restricted.localFaces.Arial, baseline.localFaces.Arial);
+    for (const family of families.slice(1)) {
+      assert.deepEqual(restricted.localFaces[family], { status: "error", error: "NetworkError" });
+      assert.deepEqual(restricted.rows[family], restricted.rows['"MaskPilotMissingFamily", "Arial"']);
+    }
+    assert.deepEqual(restricted.rows['"Consolas", "Arial"'], restricted.rows.Arial);
+    const saved = await api.request("/v1/fingerprints"); assert.equal(saved.status, 200);
+    for (const invalid of [[], [" "], [42], null]) assert.equal((await configure(invalid)).status, 400);
+    assert.deepEqual((await api.request("/v1/fingerprints")).body, saved.body);
+    assert.deepEqual(await read(), restricted, "Invalid updates must preserve native live state");
+    await page.evaluate("(()=>{document.cookie='font-state=kept; Path=/; Max-Age=3600';localStorage.setItem('font-state','kept');return true;})()");
+    await stop();
+    assert.equal((await configure(["arial"])).status, 200);
+    assert.deepEqual(await launch(), restricted, "Family matching must preserve native ASCII case behavior"); await stop();
+    for (const selected of ["Times New Roman", "Consolas"]) {
+      assert.equal((await configure([selected])).status, 200);
+      const actual = await launch();
+      assert.deepEqual(actual.rows[selected], baseline.rows[selected]);
+      assert.deepEqual(actual.localFaces[selected], baseline.localFaces[selected]);
+      for (const family of families.filter(value => value !== selected)) assert.deepEqual(actual.localFaces[family], { status: "error", error: "NetworkError" });
+      assert.deepEqual(actual.rows['"MaskPilotMissingFamily", "Arial"'], actual.rows.MaskPilotMissingFamily);
+      await stop();
+    }
+    assert.equal((await configure(families)).status, 200);
+    await api.stop(); api = await startLocalApi(root);
+    assert.deepEqual(await launch(), baseline, "Normal API restart/relaunch must restore the persisted font selection");
+    const state = await page.evaluate("({cookie:document.cookie,storage:localStorage.getItem('font-state')})");
+    assert.match(state.cookie, /font-state=kept/u); assert.equal(state.storage, "kept"); await stop();
+    assert.deepEqual(pageErrors, []);
+    console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API native font/text",
+      installedPositiveControls: families.length, canvasCssRangeSvgLatinAdvance: true, localFontFaceRestriction: true,
+      explicitFallbackAndCaseMatching: true, immutableLiveSnapshot: true, invalidUpdateRollback: true, apiRestartAndPersistentState: true,
+      fixtureSupport: "Controlled Latin text and CDP reads, not formal Desktop or full font identity acceptance",
+      otherFontsScriptsPlatformsOrWebfontCoverageProven: false }));
+  } finally {
+    page?.close(); if (running) await api?.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }).catch(() => {});
+    await api?.stop(); await new Promise(done => server.close(done));
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    await writeFile(`runtime/mp-078-i41-font-observations-${process.pid}.json`, JSON.stringify(observations, null, 2));
+  }
+});

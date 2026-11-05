@@ -438,7 +438,7 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     runtimeImpact: "Runtime Adapter must preserve installed-font reality and text metrics probe context.",
     diagnosticsExpectations: ["font availability", "fallback samples", "text metrics", "Element DOMRect", "Range DOMRect"],
     acceptanceState: "unverified",
-    reopenCondition: "Requires product-runtime ClientRects, DOMRect, and text metrics evidence in addition to the current native font fallback observations."
+    reopenCondition: "Broader font, script, platform, fallback and text-metric coherence remains unverified beyond bounded native geometry and installed Latin-font observations."
   }),
   surfaceClosure({
     id: "media.capabilities",
