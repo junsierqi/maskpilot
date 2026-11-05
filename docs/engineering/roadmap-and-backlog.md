@@ -386,13 +386,28 @@ Iterations:
 
 - MP-086/I6: Closer by current agent: reconciled Planner I1/I2, Implementer I3, independently observed Validator I4 and substantive Reviewer I5. A1 and scoped A2 Core/API recovery evidence pass; A3's policy/projection ownership is supported by functional/API and renderer source evidence. A4 remains incomplete for the concrete missing native Desktop control/visible-session dependency, and the current 20/21 native regression is explicitly not a full pass. Commit intent is implementation Progress, not closeout. Parent stays In Progress; this is a reviewable recovery increment, not completed Desktop delivery. Existing operation history and runtime ownership scope are documented rather than expanded silently. Final ledger/source/functional checks pass 65 cases (runtime/mp-086-validation-ledger.log); full npm/typecheck passes 258 and 20 native cases including approved-proxy connectivity pass, with the remaining headful case still failed. No Browser Bridge or fingerprint scheme changed, so those design documents need no update for this task. No incomplete criterion is marked Done and no separate agent role is claimed.
 
+
+- MP-086/D1: Planner by current agent before reconciliation edits: switch from accepted MP-078 bounded Progress to this existing task's stale current validation record, continuing the user's code/documentation consistency goal. File changes yes; semantic impact yes; tracked yes because current acceptance and missing-dependency claims change. Workspace is clean except unrelated untracked .idea-to-code after b9211bb. Read MP-086 acceptance/matrix/gates and actual latest owned-runtime log. Historical I4-I6 correctly preserve their original 20/21 result, but current A4/Unverified still repeat that historical U7 failure after I27 resolves it and I28 full regression passes 41/41 including recovery. No product, architecture, policy or UI change. D1/A1 reconcile only current native-regression facts to actual current evidence while retaining historical failed records; D1/A2 keep formal Desktop click/input and crash/ownership limits incomplete and distinguish unavailable native control from proven rendering failure. Validate through independent current-log assertions and source-only ledger checks; sequential current-agent Implementer/Validator/Reviewer/Closer gates required. Commit intent ledger-only Progress, never MP-086 Done.
+
+
+- MP-086/D1: Implementer by current agent: updated only current A4, residual-risk and unverified records to cite the actual b9211bb 41/41 owned-native regression including recovery and the resolved I27 headful bounds failure. Retained historical I4-I6 20/21 reports unchanged. Formal Desktop native control, realistic input, real crash/user-window-close and service-instance ownership limits stay incomplete. Removed the unsupported implication that unavailable native-control access itself proves a current browser rendering failure. No product code, test assertion, acceptance requirement or governance policy changes.
+
+
+- MP-086/D1: Validator by current agent: independent actual-log assertions find the current recovery success case and full 41 tests/41 pass/zero failures/zero skips in runtime/mp-078-i28-full-product.log. Source-only record assertions confirm current A4 cites that evidence, parent remains In Progress, historical 20/21 evidence survives and obsolete current U7 failure is absent. Source-only ledger enforcement passes 39/39 in runtime/mp-086-d1-ledger.log. D1/A1-A2 are validated as evidence reconciliation only; no new browser, Desktop input or crash experiment is claimed. Formal control dependency remains explicitly unverified.
+
+
+- MP-086/D1: Reviewer by current agent: reviewed the complete ledger-only diff against the actual current native recovery/display results and original I4-I6 records. Current facts are reconciled without rewriting historical failures or relaxing A4. Unavailable native control remains a concrete interaction dependency, while current headful browser rendering is independently proven and no longer classified failed. No product behavior, module boundary, architecture/policy ownership or acceptance requirement changes. D1/A1-A2 evidence is sufficient for this bounded record correction; MP-086 cannot be marked Done from the API results.
+
+
+- MP-086/D1: Closer by current agent: reconciled separate current-agent Planner/Implementer/Validator/Reviewer evidence and local D1/A1-A2. Bounded current-evidence reconciliation is accepted; parent remains In Progress for formal Desktop A4. Commit intent ledger-only Progress, not completed delivery. Validation is current-log/manual inspection and source-only record enforcement, not a new runtime/UI execution. Residual crash/ownership/history and formal interaction limits are unchanged; no policy/root-governance update is required because existing evidence/consistency rules already apply.
+
 Role Gates:
 
-- Planner: Current agent I1/I2 records source failure, scope, classification, A1-A4 matrices, boundaries and real versus unavailable formal paths.
-- Implementer: Current agent I3 records Core guards, action projections, UI consumption, tests and scope; no completion claim.
-- Validator: Current agent I4 maps A1-A4 to actual native/API and supporting functional/source evidence, 258 repository cases and the explicit 20/21 native limitation.
-- Reviewer: Current agent I5 reviews Core ownership, error/state safety, API contracts, UI projection use, current native evidence and uncovered formal interaction.
-- Closer: Current agent I6 reconciles all gates for implementation Progress only; missing formal Desktop A4 prevents Done.
+- Planner: Current agent I1/I2 records source failure, scope, classification, A1-A4 matrices, boundaries and real versus unavailable formal paths. Current agent D1 records the corresponding bounded evidence-reconciliation gate.
+- Implementer: Current agent I3 records Core guards, action projections, UI consumption, tests and scope; no completion claim. Current agent D1 records the corresponding bounded evidence-reconciliation gate.
+- Validator: Current agent I4 maps A1-A4 to actual native/API and supporting functional/source evidence, 258 repository cases and the explicit 20/21 native limitation. Current agent D1 records the corresponding bounded evidence-reconciliation gate.
+- Reviewer: Current agent I5 reviews Core ownership, error/state safety, API contracts, UI projection use, current native evidence and uncovered formal interaction. Current agent D1 records the corresponding bounded evidence-reconciliation gate.
+- Closer: Current agent I6 reconciles all gates for implementation Progress only; missing formal Desktop A4 prevents Done. Current agent D1 records the corresponding bounded evidence-reconciliation gate.
 
 Risks:
 
@@ -400,7 +415,7 @@ Risks:
 
 Residual Risks:
 
-- Current visible native Desktop session and control host remain unavailable, so formal interaction acceptance cannot yet be established.
+- Formal Desktop native control is unavailable, so realistic interaction acceptance cannot yet be established. Current API-launched native headful rendering is independently validated under MP-078; it does not establish the Desktop workflow.
 - Runtime ownership and operation exclusion are scoped to the configured runtime port/service instance. Independent service instances and arbitrary external browser processes are not globally coordinated by this change.
 - Existing lifecycle operation records are kept in the current operation sink; this slice does not add durable history across API restarts.
 
@@ -409,12 +424,11 @@ Validation:
 - MP-086/A1: Passed. Actual native/API failed and repeated invalid launch, independent-process failed-state reload, corrected launch with observed concurrency 6, stop/relaunch and latest bindings are verified by I4; crashed lifecycle eligibility is supporting functional evidence, not a real crash/user-window-close claim.
 - MP-086/A2: Passed for the configured runtime-port/application-service boundary. I4 actual API concurrent/running protection and preserved resources/browser data are supported by functional active-stale-state, unavailable-status, stop-failure and exclusion matrices. No cross-service or arbitrary external-process ownership guarantee is asserted.
 - MP-086/A3: Passed for Core/API action ownership and source-level renderer consumption. I4 validates the Core status matrix, projected API state and discovery response schema; formal click/typing behavior stays under incomplete A4.
-- MP-086/A4: Incomplete. Actual API recovery matrices pass, but formal native Desktop control/visible rendering is unavailable. Full native regression also retains the pre-existing MP-078/U7 headful bounds failure (20/21), and cannot be described as fully passed.
+- MP-086/A4: Incomplete. Actual API recovery matrices pass again in the current owned-package 41/41 full runtime regression (runtime/mp-078-i28-full-product.log, b9211bb). MP-078/I27 resolves the former headful/cross bounds failure and I28 revalidates it; historical I4-I6 retain their original 20/21 evidence. Formal Desktop native control remains unavailable and realistic click/input acceptance has not been established. Current API/native success cannot close that formal workflow criterion.
 
 Unverified Items:
 
-- Formal Desktop pipe/browser host and visible native window rendering are currently unavailable; source/API evidence cannot close A4.
-- Current native headful/cross bounds remain failed under MP-078/U7; a visible native session is needed to complete that acceptance.
+- Formal Desktop native control pipe/browser host remains unavailable; realistic visible click/input acceptance is unverified for that dependency. API/source evidence does not establish the formal workflow or a current rendering failure.
 - Crash eligibility is functional-only; no real user-window-close or native crash recovery workflow is claimed.
 
 Follow-up Tasks:
@@ -429,6 +443,8 @@ Related Architecture Docs:
 - docs/engineering/04-testing-and-acceptance.md
 
 Related Commits:
+
+- `docs(ledger): reconcile current recovery acceptance MP-086 (Progress)` (type: ledger-only; updates current native-regression facts and retains incomplete formal Desktop A4).
 
 - `fix(bridge): preserve native hardware numeric precision MP-078 (Progress)` (type: ledger-only; Progress planning of reproduced retry failure, no recovery implementation or completion).
 
