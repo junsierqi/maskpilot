@@ -1,6 +1,7 @@
 import { request as requestHttp, type ClientRequest, type IncomingMessage } from "node:http";
-import { BlockList, isIPv4, Socket } from "node:net";
+import { BlockList, isIPv4, isIPv6, Socket } from "node:net";
 import { TextDecoder } from "node:util";
+import { ProxyAgent, request as requestHttps } from "undici";
 import {
   assertValidProxyCheckRequest,
   buildProxyRouteEvidence,
@@ -13,7 +14,7 @@ import {
 } from "./index.js";
 
 export const PROXY_EXIT_RESPONSE_MAX_BYTES = 64 * 1024;
-const DEFAULT_EXIT_TARGET = "http://api.ipify.org?format=json";
+const DEFAULT_EXIT_TARGET = "https://api.ipify.org?format=json";
 const nonGlobalIpv4 = new BlockList();
 
 // IANA IPv4 Special-Purpose Address Space, plus multicast and reserved space.
@@ -58,14 +59,15 @@ function checkExitIp(proxy: ProxyConfig, request: ProxyCheckRequest): Promise<Pr
   const startedAt = Date.now(), target = new URL(request.targetUrl || DEFAULT_EXIT_TARGET);
   target.hash = "";
   const effectiveRequest = { ...request, targetUrl: target.href };
-  if (proxy.type !== "http" || target.protocol !== "http:") {
+  if (proxy.type !== "http") {
     return Promise.resolve({ ...result(proxy, effectiveRequest, startedAt, "unverified",
-      "The configured exit-IP checker requires an HTTP proxy and HTTP target; other transports need a dedicated adapter."),
+      "The configured exit-IP checker requires an HTTP proxy; other proxy transports need a dedicated adapter."),
       unavailableFacts: ["exitIp"] });
   }
   if (proxy.credentials?.username?.includes(":")) {
     return Promise.resolve(result(proxy, effectiveRequest, startedAt, "failed", "Basic proxy authentication cannot encode a username containing a colon."));
   }
+  if (target.protocol === "https:") return checkHttpsExitIp(proxy, effectiveRequest, target, startedAt);
   return new Promise(resolve => {
     let client: ClientRequest | undefined, response: IncomingMessage | undefined, settled = false, bytes = 0;
     const chunks: Buffer[] = [];
@@ -112,6 +114,67 @@ function checkExitIp(proxy: ProxyConfig, request: ProxyCheckRequest): Promise<Pr
       client.end();
     } catch { finish("failed", "Proxy exit-IP request could not start."); }
   });
+}
+
+async function checkHttpsExitIp(proxy: ProxyConfig, request: ProxyCheckRequest, target: URL, startedAt: number): Promise<ProxyCheckResult> {
+  const controller = new AbortController();
+  const deadline = setTimeout(() => controller.abort(), timeoutFor(request));
+  let dispatcher: ProxyAgent | undefined;
+  function finish(status: ProxyCheckResult["status"], message: string, exitIp?: string): ProxyCheckResult {
+    return { ...result(proxy, request, startedAt, status, message), ...(exitIp ? { exitIp } : {}) };
+  }
+  try {
+    const host = socketHost(proxy.host);
+    const endpoint = new URL(`http://${isIPv6(host) ? `[${host}]` : host}:${proxy.port}`);
+    if (endpoint.username || endpoint.password || endpoint.pathname !== "/" || endpoint.search || endpoint.hash ||
+        Number(endpoint.port || 80) !== proxy.port) {
+      return finish("failed", "Proxy endpoint is not a valid HTTP socket address.");
+    }
+    dispatcher = new ProxyAgent({
+      uri: endpoint.href,
+      ...(proxy.credentials ? { token: `Basic ${Buffer.from(`${proxy.credentials.username ?? ""}:${proxy.credentials.password ?? ""}`, "utf8").toString("base64")}` } : {}),
+      // Bound tunnel establishment too, including CONNECT before the origin request exists.
+      proxyTls: { port: proxy.port, signal: controller.signal },
+      requestTls: { port: Number(target.port || 443), signal: controller.signal }
+    });
+    const response = await requestHttps(target, {
+      dispatcher, method: "GET", signal: controller.signal,
+      headers: { Accept: "application/json, text/plain", "Accept-Encoding": "identity" }
+    });
+    try {
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return finish("failed", `Proxy exit-IP endpoint returned HTTP ${response.statusCode}.`);
+      }
+      const encoding = response.headers["content-encoding"];
+      if (encoding && (typeof encoding !== "string" || encoding.trim().toLowerCase() !== "identity")) {
+        return finish("failed", "Proxy exit-IP response encoding is unsupported.");
+      }
+      if (Number(response.headers["content-length"] ?? 0) > PROXY_EXIT_RESPONSE_MAX_BYTES) {
+        return finish("failed", "Proxy exit-IP response exceeds the size limit.");
+      }
+      let bytes = 0;
+      const chunks: Buffer[] = [];
+      for await (const chunk of response.body) {
+        bytes += chunk.length;
+        if (bytes > PROXY_EXIT_RESPONSE_MAX_BYTES) return finish("failed", "Proxy exit-IP response exceeds the size limit.");
+        chunks.push(chunk);
+      }
+      let exitIp: string | undefined;
+      try { exitIp = parseExitIpv4(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))); }
+      catch { return finish("failed", "Proxy exit-IP response is not valid UTF-8."); }
+      return exitIp
+        ? finish("passed", "Public IPv4 exit address reported by the configured check endpoint.", exitIp)
+        : finish("failed", "Proxy exit-IP response did not contain a valid public IPv4 address.");
+    } finally {
+      response.body.destroy();
+    }
+  } catch {
+    return finish("failed", controller.signal.aborted ? "Proxy exit-IP check timed out." : "Proxy exit-IP HTTPS request failed.");
+  } finally {
+    clearTimeout(deadline);
+    controller.abort();
+    await dispatcher?.destroy();
+  }
 }
 
 function result(proxy: ProxyConfig, request: ProxyCheckRequest, startedAt: number, status: ProxyCheckResult["status"], message: string): ProxyCheckResult {

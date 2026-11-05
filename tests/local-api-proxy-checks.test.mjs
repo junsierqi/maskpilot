@@ -33,7 +33,9 @@ async function fixture(run) {
       assert.equal(response.status, 200); return response.body.proxy;
     },
     async check(body = {}, options = {}) {
-      return api.request("/v1/proxies/proxy-1/check", { method: "POST", body, ...options });
+      const request = body && typeof body === "object" && !Array.isArray(body)
+        ? { targetUrl: "http://requested.example.test/ip", ...body } : body;
+      return api.request("/v1/proxies/proxy-1/check", { method: "POST", body: request, ...options });
     }
   };
   try {
@@ -133,7 +135,7 @@ test("real API preserves clears and validates existing Proxy credentials across 
     assert.equal(created.status, 201); assert.equal(created.body.proxy.hasPassword, true);
     assert.equal(created.body.proxy.username, "resource-user"); assert.equal(JSON.stringify(created.body).includes(secret), false);
     const path = "/v1/proxies/credential-resource";
-    const checkResource = () => environment.api.request(`${path}/check`, { method: "POST", body: {} });
+    const checkResource = () => environment.api.request(`${path}/check`, { method: "POST", body: { targetUrl: "http://requested.example.test/ip" } });
     assert.equal((await checkResource()).body.result.status, "passed");
     const renamed = await environment.api.request(path, { method: "PATCH", body: { proxy: { name: "Renamed resource" } } });
     assert.equal(renamed.body.proxy.hasPassword, true); await environment.restart();
@@ -200,8 +202,9 @@ test("real API bounds stalled oversized truncated and unsupported Proxy checks",
       const unsupported = await check(); assert.equal(unsupported.body.result.status, "unverified"); assert.equal(state.connections, connections);
     }
     await update({ type: "http" }); const connections = state.connections;
-    assert.equal((await check({ targetUrl: "https://requested.example.test/ip" })).body.result.status, "unverified");
-    assert.equal(state.connections, connections);
+    assert.equal((await check({ targetUrl: "https://requested.example.test/ip", timeoutMs: 500 })).body.result.status, "failed");
+    assert.ok(state.connections > connections, "HTTPS attempts CONNECT through the configured proxy");
+    await assertNoOpenSockets(sockets);
     const listener = createPortServer(); await new Promise(done => listener.listen(0, "127.0.0.1", done));
     const closedPort = listener.address().port; await new Promise(done => listener.close(done));
     await update({ port: closedPort });
