@@ -68,4 +68,3 @@ export async function withMediaPolicyFixture(run) {
     await api?.stop(); await new Promise(done => server.close(done)); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   }
 }
-
