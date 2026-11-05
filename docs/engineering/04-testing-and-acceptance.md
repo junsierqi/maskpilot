@@ -491,6 +491,8 @@ Native numeric acceptance must cover supported fractional values, native precisi
 
 Geometry hit-test acceptance must distinguish early frames without a usable viewport from settled native hit testing. Preserve early geometry observations and validate the native null result for out-of-viewport points under the CSSOM View contract. Every settled context still requires a usable viewport and a true target hit after bounded readiness. A missing settled viewport, wrong target or absent positive control must fail; early viewport lifecycle differences must not be compared as stable fingerprint geometry.
 
+Media permission evidence must distinguish enumeration, permission queries, actual capture authorization, native frame delivery and capture lifetime. Capture authorization requires positive device/request controls alongside denied and invalid requests; a fake permission UI bypass cannot establish the configured permission behavior. Synthetic-device backends establish controlled native API behavior, not physical devices, actual microphone samples or hardware release. Decode real synthetic video frames for video-data claims, exercise active-capture Stop and subsequent recapture for owned-process lifetime, and separate one-camera context coverage from simultaneous camera sharing. A session cookie is not a persistent-cookie control across browser restarts.
+
 ## UI Acceptance Standard
 
 Desktop UI work must show:
