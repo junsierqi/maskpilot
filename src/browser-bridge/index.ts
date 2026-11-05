@@ -603,7 +603,7 @@ function webRtcCarrier(policy: "default" | "block" | "relay-only"): CarrierRequi
 }
 
 function portGuardCarrier(policy: "off" | "block-localhost"): CarrierRequirementKind {
-  return policy === "block-localhost" ? "hook" : "config-only";
+  return policy === "block-localhost" ? "patch" : "config-only";
 }
 
 function requireText(issues: BrowserBridgeValidationIssue[], path: string, value: string | undefined): void {

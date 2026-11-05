@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 
+#include "base/base64.h"
 #include "base/command_line.h"
 #include "base/files/file_util.h"
 #include "base/json/json_reader.h"
@@ -56,6 +57,7 @@ RuntimeConfig::~RuntimeConfig() = default;
 namespace {
 
 constexpr size_t kMaxRuntimeConfigBytes = 1024 * 1024;
+constexpr size_t kLocalPortBitmapBytes = 65536 / 8;
 
 std::string TrimConfigString(const std::string& value) {
   return std::string(base::TrimWhitespaceASCII(value, base::TRIM_ALL));
@@ -65,6 +67,22 @@ void LoadNetwork(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
   const base::Value::Dict* network = fingerprint.FindDict("network");
   const std::string* policy = network ? network->FindString("webRtc") : nullptr;
   config->web_rtc_blocked = policy && *policy == "block";
+  config->local_port_guard_enabled = false;
+  config->local_port_allowlist_bits.clear();
+  const auto* guard = network ? network->FindDict("portGuard") : nullptr;
+  const auto* guard_policy = guard ? guard->FindString("policy") : nullptr;
+  if (!guard_policy || *guard_policy != "block-localhost") {
+    return;
+  }
+  config->local_port_guard_enabled = true;
+  const auto* bitmap = guard->FindString("allowlistBitmap");
+  std::string decoded;
+  if (bitmap && bitmap->size() == ((kLocalPortBitmapBytes + 2) / 3) * 4 &&
+      base::Base64Decode(*bitmap, &decoded) &&
+      decoded.size() == kLocalPortBitmapBytes &&
+      (static_cast<uint8_t>(decoded[0]) & 1) == 0) {
+    config->local_port_allowlist_bits = std::move(decoded);
+  }
 }
 
 void LoadMedia(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
@@ -345,6 +363,20 @@ void LoadRendererConfigSwitch(const base::CommandLine* command_line,
   LoadMedia(*fingerprint, config);
 }
 
+void LoadNetworkConfigSwitch(const base::CommandLine* command_line,
+                             RuntimeConfig* config) {
+  const std::string json =
+      command_line->GetSwitchValueASCII(switches::kMaskPilotNetworkConfig);
+  if (json.empty()) {
+    return;
+  }
+  auto root = base::JSONReader::ReadDict(json);
+  const auto* fingerprint = root ? root->FindDict("fingerprint") : nullptr;
+  if (fingerprint) {
+    LoadNetwork(*fingerprint, config);
+  }
+}
+
 RuntimeConfig LoadRuntimeConfig() {
   const base::CommandLine* command_line =
       base::CommandLine::ForCurrentProcess();
@@ -355,6 +387,7 @@ RuntimeConfig LoadRuntimeConfig() {
   config.config_path =
       command_line->GetSwitchValuePath(switches::kMaskPilotRuntimeConfig);
   LoadRendererConfigSwitch(command_line, &config);
+  LoadNetworkConfigSwitch(command_line, &config);
 
   if (config.config_path.empty()) {
     return config;
@@ -421,6 +454,20 @@ bool IsEnabled() {
 
 bool IsWebRtcBlocked() {
   return GetRuntimeConfig().web_rtc_blocked;
+}
+
+bool IsLocalPortBlocked(int port) {
+  const RuntimeConfig& config = GetRuntimeConfig();
+  if (!config.local_port_guard_enabled) {
+    return false;
+  }
+  if (port < 1 || port > 65535 ||
+      config.local_port_allowlist_bits.size() != kLocalPortBitmapBytes) {
+    return true;
+  }
+  const auto byte =
+      static_cast<uint8_t>(config.local_port_allowlist_bits[port >> 3]);
+  return (byte & (1u << (port & 7))) == 0;
 }
 
 bool IsWebGpuDisabled() {
@@ -721,6 +768,30 @@ std::string GetRendererConfigSwitchValue() {
   std::string json;
   if (!base::JSONWriter::Write(root, &json)) {
     return std::string();
+  }
+  return json;
+}
+
+std::string GetNetworkConfigSwitchValue() {
+  const RuntimeConfig& config = GetRuntimeConfig();
+  if (!config.local_port_guard_enabled) {
+    return {};
+  }
+  const std::string bits = config.local_port_allowlist_bits.empty()
+                               ? std::string(kLocalPortBitmapBytes, '\0')
+                               : config.local_port_allowlist_bits;
+  base::Value::Dict guard;
+  guard.Set("policy", "block-localhost");
+  guard.Set("allowlistBitmap", base::Base64Encode(bits));
+  base::Value::Dict network;
+  network.Set("portGuard", std::move(guard));
+  base::Value::Dict fingerprint;
+  fingerprint.Set("network", std::move(network));
+  base::Value::Dict root;
+  root.Set("fingerprint", std::move(fingerprint));
+  std::string json;
+  if (!base::JSONWriter::Write(root, &json)) {
+    return {};
   }
   return json;
 }

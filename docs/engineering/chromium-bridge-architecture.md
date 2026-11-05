@@ -152,7 +152,7 @@ Current desktop mapping:
 | `graphics.audioNoise` | `fingerprint.schema.graphics.audioNoise` | Graphics Bridge | native patch when stable, diagnostic-only when off |
 | `graphics.webgpu` | `fingerprint.schema.graphics.webgpu` | Graphics Bridge | native patch when disabled, diagnostic-only when report-only |
 | `fontText.expectedFamilies` | `fingerprint.schema.fontText.expectedFamilies` | Font/Text Bridge | patch |
-| `fontText.clientRects` | `fingerprint.schema.fontText.clientRects` | Font/Text Bridge | hook, config-only, or diagnostic-only by policy |
+| `fontText.clientRects` | `fingerprint.schema.fontText.clientRects` | Font/Text Bridge | patch when stable-noise, config-only when native, diagnostic-only when diagnostic-only |
 | `media.plugins` | `fingerprint.schema.media` | Capability Bridge | native patch when hidden, diagnostic-only when real |
 | `media.pdfViewer` | `fingerprint.schema.media` | Capability Bridge | native patch when hidden, diagnostic-only when real |
 | `media.mediaDevices` | `fingerprint.schema.media.mediaDevices` | Capability Bridge | native patch when empty, hook with evidence required when metadata, diagnostic-only when real |
@@ -160,7 +160,7 @@ Current desktop mapping:
 | `media.highSignalApis` | `fingerprint.schema.media.highSignalApis` | Capability Bridge | hook when hidden, diagnostic-only otherwise |
 | `capabilities.permissions` | `fingerprint.schema.capabilities.permissions` | Capability Bridge | CDP when non-empty, config-only when empty |
 | `network.webRtc` | `fingerprint.schema.network.webRtc` | Network Identity Bridge | patch when block, proxy when relay-only, diagnostic-only when default |
-| `network.portGuard` | `fingerprint.schema.network.portGuard` | Network Identity Bridge | hook when block-localhost, config-only when off |
+| `network.portGuard` | `fingerprint.schema.network.portGuard` | Network Identity Bridge | native patch when block-localhost, config-only when off |
 | `network.proxy` | `proxy` | Network Identity Bridge | proxy when Proxy Core input exists; Runtime Adapter must translate the endpoint into Chromium launch network configuration and Diagnostics Center must still record endpoint evidence |
 | `context.propagation` | `fingerprint.schema` | Context Propagation Bridge | inject |
 
@@ -189,6 +189,10 @@ The existing `network.webRtc=block` requirement selects a Chromium-source patch 
 The separate `network.webRtc=relay-only` proxy requirement retains the Bridge requirement for a bound Proxy Core route. Browser Carriers maps this requirement to Chrome's existing `--webrtc-ip-handling-policy=disable_non_proxied_udp` preference; Runtime Adapter applies it at launch and rejects extra arguments using either this switch or the force-prefixed spelling, including native platform aliases. This reuses native routing rather than replacing PeerConnection constructors or changing the client's `getConfiguration()` result. The native preference disables non-proxied UDP, STUN and UDP relay allocation; controlled TCP TURN provides the tested usable relay path. No TURN endpoint or credentials are product defaults. Proxy carrier preparation is not endpoint acceptance: absence of candidates alone cannot establish usable relay transport or public proxy exit identity. The block carrier, default configuration, and persisted browser preferences are independent of this per-launch switch.
 
 The local relay product test uses the pinned protocol dependency in `tests/helpers/turn-provider` (Go 1.24 or newer). Build that directory with `go build -mod=readonly -trimpath -o <fixture-executable> .`, set `MASKPILOT_TEST_TURN_EXECUTABLE` to its executable, and run `npm run test:product-webrtc-relay`. The helper uses authenticated loopback TCP ingress, a discovered local IPv4 relay address and owned-process shutdown; it implements no TURN protocol. Missing executable configuration produces an explicit skipped test, never relay acceptance. The fixture requires a usable non-loopback local IPv4 interface. This validates local native transport, not public ICE/proxy egress, arbitrary TURN protocols, or formal Desktop interaction.
+
+The existing `network.portGuard=block-localhost` requirement selects a native patch. Core retains the original numeric `portAllowlist`; Carriers projects it into private `fingerprint.network.portGuard` configuration with the exact policy and an 8192-byte bitmap encoded as base64. Port p uses bit p modulo 8 in byte floor(p divided by 8); port zero is reserved. This bounds both the native file and utility binding for large valid lists without changing stored data, ordering or duplicates. Missing or invalid bitmap data under the exact native block policy permits no local ports; absent or unknown policy preserves default behavior.
+
+The browser forwards only the derived network subset to the Network Service utility using the reserved `maskpilot-network-config` switch. In-process network execution reads the same managed browser configuration. The native network delegate checks HTTP(S)/WebSocket destination URLs before request execution and before its non-URLLoader return, reusing Chromium localhost classification, IPv4-mapped address conversion, loopback/unspecified predicates and effective ports. Allowed ports retain native request handling; excluded canonical local destinations receive a native blocked-client error. Redirects, applicable worker contexts and actual endpoint counters require product evidence. This policy targets destination URLs, so a loopback proxy transport must not implicitly block an otherwise non-loopback destination. Arbitrary-hostname DNS rebinding, LAN-wide or all-protocol filtering, UDP, WebRTC and WebTransport are separate unverified network scope, not consequences of this URL classification. Default/off adds no utility policy. Adapter-owned argument checks protect the new binding; routine diagnostics must not generate port probes.
 
 Controlled endpoint and constructor probes belong to explicit acceptance runs. The read-only live Diagnose collector must not create PeerConnections or network traffic to infer blocking. A prepared patch result is not a network acceptance result; WebRTC egress, relay behavior, DNS, TLS and QUIC retain their own evidence gates.
 
@@ -344,7 +348,7 @@ Supported baseline surfaces:
 - Graphics Bridge: WebGL, WebGPU API presence, canvas readback or encoding hash, and OfflineAudioContext hash.
 - Font/Text Bridge: ClientRects and DOMRect metrics.
 - Capability Bridge: plugins, PDF viewer exposure, media devices, speech voices, high-signal API presence, and permissions API state.
-- Network Identity Bridge: local port guard behavior.
+- Network Identity Bridge: local port guard is declared unsupported for runtime script execution; its native patch owns request filtering.
 - Context Propagation Bridge: runtime propagation markers.
 
 Context coverage classification:

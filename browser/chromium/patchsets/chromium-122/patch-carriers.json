@@ -819,6 +819,64 @@
         }
       ],
       "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-122-native-local-port-guard",
+      "capability": "Canonical localhost HTTP and WebSocket port policy",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Network Identity Bridge",
+      "runtimeAdapterImpact": "Managed native configuration carries the compact allowlist; Runtime Adapter protects the derived network utility binding and retains normal Profile lifecycle.",
+      "diagnosticsEvidence": [
+        "actual controlled HTTP and WebSocket payloads",
+        "excluded-port target request and connection counts",
+        "native errors and allowed-port restoration",
+        "utility binding, available contexts, independent Profiles and persisted relaunch"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0022-maskpilot-native-local-port-guard.patch"
+      ],
+      "reopenCondition": "Reopen when canonical localhost classification, effective ports, network request delegation, utility process forwarding or actual endpoint/context evidence changes. Do not infer arbitrary-hostname DNS rebinding or all-protocol filtering.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches -- -Worktree -Reverse",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "unverified",
+          "unverifiedReason": "New configured native build and packaged artifacts are not present yet."
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "node --test tests/local-api-port-guard-product.mjs",
+          "required": true,
+          "status": "unverified",
+          "unverifiedReason": "Rebuilt native endpoint acceptance is not present yet; the current package reproduces the missing guard."
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "id": "local-port-native-acceptance",
+          "fact": "New native build, packaged artifacts and accepted endpoint observations are not present yet.",
+          "reason": "Source implementation is under tracked validation; the existing owned package fails the new request-enforcement regression."
+        }
+      ]
     }
   ]
 }

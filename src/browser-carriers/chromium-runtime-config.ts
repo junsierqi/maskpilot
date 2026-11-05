@@ -1,5 +1,6 @@
 import type { ExecutionPlan } from "../browser-bridge/index.js";
 import { isPositiveChromiumUint32, positiveChromiumFloat32 } from "../browser-bridge/chromium-numbers.js";
+import { chromiumPortGuardConfiguration } from "./chromium-port-guard.js";
 
 export const MAX_CHROMIUM_RUNTIME_CONFIGURATION_BYTES = 1024 * 1024;
 
@@ -53,6 +54,11 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
   const languages = value("locale.languages");
   const seed = canvas.seed === undefined ? 1 : nativeNoiseSeed(String(canvas.seed));
   const display = chromiumDisplayConfiguration(plan);
+  const portGuard = chromiumPortGuardConfiguration(plan);
+  const network = {
+    ...(value("network.webRtc") === "block" ? { webRtc: "block" } : {}),
+    ...(portGuard ? { portGuard } : {})
+  };
   const concurrency = value("hardware.concurrency"), memory = value("hardware.deviceMemory");
   if ((concurrency !== undefined && !isPositiveChromiumUint32(concurrency)) ||
       (memory !== undefined && (typeof memory !== "number" || positiveChromiumFloat32(memory) !== memory))) {
@@ -65,7 +71,7 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
     fingerprint: {
       userAgent: value("identity.userAgent"),
       ...(Object.keys(media).length ? { media } : {}),
-      ...(value("network.webRtc") === "block" ? { network: { webRtc: "block" } } : {}),
+      ...(Object.keys(network).length ? { network } : {}),
       ...(value("graphics.webgpu") === "disabled" ? { webgpu: { policy: "disabled" } } : {}),
       ...(display ? { display } : {}),
       ...(Object.keys(clientHints).length ? { clientHints } : {}),

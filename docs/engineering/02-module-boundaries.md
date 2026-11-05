@@ -239,6 +239,8 @@ Browser Carriers must emit enough metadata for Diagnostics Center to explain wha
 
 Browser Carriers maps planned permission expectations to native commands through a narrow internal Runtime Adapter port. It owns exact setting/origin projection and applied/failed/unsupported evidence, while Fingerprint Core retains data validity and Browser Bridge retains carrier selection. Native permission execution must not be replaced with page-script getters or exposed as a raw command API.
 
+Native local-port execution derives its private compact allowlist from the Bridge requirement; it must not reshape persisted Core arrays or own Proxy Core configuration. Browser Carriers owns the native network-service request hook and selective process forwarding. Runtime Adapter owns the managed launch binding and rejects extra arguments that could replace it. Endpoint acceptance and unresolved network scope remain Diagnostics Center responsibilities.
+
 Proxy credential execution consumes a protected launch descriptor bound to the Bridge plan, Profile, Proxy reference and endpoint. Composition resolves that snapshot from Proxy Core; Browser Carriers must not fetch Proxy repositories or place passwords in plans, fingerprint configuration or public execution results. Native proxy authentication and its browser-only credential transport are execution mechanisms, not Fingerprint Core data. Runtime Adapter manages their launch and terminal cleanup; the detailed native contract is recorded in `chromium-bridge-architecture.md`.
 
 ## Runtime Adapter

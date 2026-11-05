@@ -212,6 +212,7 @@ export function createNativeConfigurationCarrierExecutor(): CarrierExecutor {
     "fontText.clientRects",
     "display.screen",
     "network.webRtc",
+    "network.portGuard",
     "graphics.webgpu",
     "graphics.audioNoise",
     "media.speechVoices",
@@ -255,7 +256,7 @@ export function buildFingerprintRuntimeScriptManifest(): RuntimeScriptManifest {
       runtimeSurface("Capability Bridge", "speechSynthesis.getVoices", ["page", "iframe"], "evidence-required", ["media.speechVoices"]),
       runtimeSurface("Capability Bridge", "high-signal API presence", ["page", "iframe", "worker", "capability-only"], "evidence-required", ["media.highSignalApis"]),
       runtimeSurface("Capability Bridge", "permissions API state", ["page", "iframe", "capability-only"], "unsupported", ["capabilities.permissions"]),
-      runtimeSurface("Network Identity Bridge", "localhost port probe behavior", ["page", "iframe"], "evidence-required", ["network.portGuard"]),
+      runtimeSurface("Network Identity Bridge", "localhost port probe behavior", ["page", "iframe"], "unsupported", ["network.portGuard"]),
       runtimeSurface("Context Propagation Bridge", "runtimePropagation", ["worker", "shared-worker", "service-worker", "worklet"], "evidence-required", ["context.propagation"])
     ],
     outputPolicy: {

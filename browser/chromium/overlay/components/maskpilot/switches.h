@@ -4,6 +4,7 @@
 namespace maskpilot::switches {
 
 extern const char kMaskPilotProfileId[];
+extern const char kMaskPilotNetworkConfig[];
 extern const char kMaskPilotRendererConfig[];
 extern const char kMaskPilotRuntimeConfig[];
 extern const char kMaskPilotProxyAuthConfig[];

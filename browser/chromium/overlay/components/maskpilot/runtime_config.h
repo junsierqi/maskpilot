@@ -105,6 +105,8 @@ struct RuntimeConfig {
   HardwareConfig hardware;
   DisplayConfig display;
   bool web_rtc_blocked = false;
+  bool local_port_guard_enabled = false;
+  std::string local_port_allowlist_bits;
   bool web_gpu_disabled = false;
   bool empty_speech_voices = false;
   bool empty_media_devices = false;
@@ -119,6 +121,7 @@ struct RuntimeConfig {
 const RuntimeConfig& GetRuntimeConfig();
 bool IsEnabled();
 bool IsWebRtcBlocked();
+bool IsLocalPortBlocked(int port);
 bool IsWebGpuDisabled();
 bool ShouldHideSpeechVoices();
 bool ShouldHideMediaDevices();
@@ -140,6 +143,7 @@ bool IsFontFamilyAllowed(const std::string& family);
 absl::optional<WebGlParameterOverride> GetWebGlParameterOverride(
     const std::string& name);
 std::string GetRendererConfigSwitchValue();
+std::string GetNetworkConfigSwitchValue();
 void LogRuntimeConfigMarker();
 
 }  // namespace maskpilot

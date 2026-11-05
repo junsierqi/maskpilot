@@ -694,7 +694,7 @@ export function buildChromiumLaunchArgs(input: {
     if (webRtcArgs.length && (name === "webrtc-ip-handling-policy" || name === "force-webrtc-ip-handling-policy")) {
       throw new RuntimeLaunchBindingError(name);
     }
-    if (name === "user-data-dir" || name === "maskpilot-profile-id" || name === "maskpilot-runtime-config" || name === "maskpilot-proxy-auth-config") {
+    if (name === "user-data-dir" || name === "maskpilot-profile-id" || name === "maskpilot-runtime-config" || name === "maskpilot-proxy-auth-config" || name === "maskpilot-network-config") {
       throw new RuntimeLaunchBindingError(name);
     }
     if (input.proxyAuthenticationPath && name && ["proxy-server", "proxy-pac-url", "proxy-auto-detect", "no-proxy-server", "proxy-bypass-list"].includes(name)) {
@@ -997,7 +997,7 @@ export class RuntimeAdapterError extends Error {
 export class RuntimeLaunchBindingError extends RuntimeAdapterError {
   readonly code = "MP_RUNTIME_OWNED_ARGUMENT";
 
-  constructor(name: "user-data-dir" | "maskpilot-profile-id" | "maskpilot-runtime-config" | "maskpilot-proxy-auth-config" | "webrtc-ip-handling-policy" | "force-webrtc-ip-handling-policy") {
+  constructor(name: "user-data-dir" | "maskpilot-profile-id" | "maskpilot-runtime-config" | "maskpilot-proxy-auth-config" | "maskpilot-network-config" | "webrtc-ip-handling-policy" | "force-webrtc-ip-handling-policy") {
     super(`Runtime-owned Profile binding --${name} cannot be replaced. Remove this extra launch argument.`, [`${name} is assigned by Runtime Adapter`]);
   }
 }
