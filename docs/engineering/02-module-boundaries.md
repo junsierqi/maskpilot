@@ -251,6 +251,8 @@ Responsibilities:
 
 Runtime Adapter executes plans created by Browser Bridge through Browser Carriers.
 
+Concrete Chromium startup includes platform rendering integration. Windows headful launches disable native window occlusion calculation by default so covered windows can still render for browser control. Explicit Runtime Settings feature choices take precedence; headless and other platforms retain their existing defaults. Runtime Adapter preserves unrelated arguments and native last-switch semantics. This does not change Fingerprint Core screen data, emulate window getters, or establish Desktop interaction acceptance.
+
 Runtime Adapter must treat the MaskPilot-owned Chromium build as the product browser runtime. Automation frameworks and system browsers may be used as development or comparison adapters only; they do not satisfy product fingerprint acceptance.
 
 Does not own:

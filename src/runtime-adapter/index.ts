@@ -5,7 +5,7 @@ import { createServer } from "node:net";
 import { writeChromiumRuntimeConfiguration } from "./chromium-runtime-config.js";
 import { writeChromiumProxyAuthentication } from "./chromium-proxy-auth.js";
 import type { ChromiumProxyCredentials } from "../browser-carriers/chromium-proxy-auth.js";
-import { chromiumSwitchName } from "./chromium-launch-arguments.js";
+import { chromiumRenderingArgs, chromiumSwitchName } from "./chromium-launch-arguments.js";
 import { resolveRuntimeProfileDirectory, type RuntimeProfileDirectoryBinding } from "./profile-directory.js";
 import { chromiumDisplayConfiguration } from "../browser-carriers/chromium-runtime-config.js";
 import { collectChromiumBrowserSnapshot, type RuntimeBrowserSnapshot } from "./browser-snapshot.js";
@@ -603,7 +603,7 @@ export function buildChromiumLaunchArgs(input: {
     ...(launchPolicy?.certificateErrorPolicy === "ignore" ? ["--ignore-certificate-errors"] : []),
     ...(display ? [`--window-size=${display.width},${display.height}`, `--force-device-scale-factor=${display.deviceScaleFactor}`] : []),
     ...proxyLaunchArgs(input.plan),
-    ...(input.extraArgs ?? []),
+    ...chromiumRenderingArgs(input.extraArgs ?? [], launchPolicy?.headless === true),
     input.startupUrl
   ];
 }

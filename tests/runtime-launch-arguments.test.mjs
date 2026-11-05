@@ -38,7 +38,56 @@ test("launch bindings reject native overrides without blocking supported extra a
     const args=buildChromiumLaunchArgs({...input,extraArgs:["--disable-features=TestFeature","--user-data-dir-suffix=lookalike"]});
     assert.ok(args.includes("--user-data-dir=owned-directory"));
     assert.ok(args.includes("--maskpilot-runtime-config=owned-config.json"));
-    assert.ok(args.includes("--disable-features=TestFeature"));
+    assert.ok(args.includes("--disable-features=TestFeature" + (process.platform === "win32" ? ",CalculateNativeWinOcclusion" : "")));
     assert.ok(args.includes("--user-data-dir-suffix=lookalike"));
+  `], { stdio: "pipe" });
+});
+
+test("headful Windows rendering remains available with native feature argument precedence", () => {
+  execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import { buildChromiumLaunchArgs } from "./src/runtime-adapter/index.ts";
+    const input = {profileId:"owned", userDataDir:"owned-directory", cdpPort:1, startupUrl:"about:blank"};
+    const args = buildChromiumLaunchArgs(input);
+    assert.equal(args.includes("--disable-features=CalculateNativeWinOcclusion"), process.platform === "win32");
+    const { chromiumRenderingArgs: rendering } = await import("./src/runtime-adapter/chromium-launch-arguments.ts");
+    const feature = "CalculateNativeWinOcclusion";
+    for (const platform of ["win32", "linux", "darwin"]) {
+      for (const headless of [false, true]) {
+        const original = Object.freeze(["--disable-features=Other", "--lang=en-US"]);
+        const expected = platform === "win32" && !headless
+          ? ["--disable-features=Other,"+feature, "--lang=en-US"] : original;
+        assert.deepEqual(rendering(original, headless, platform), expected);
+        assert.deepEqual(original, ["--disable-features=Other", "--lang=en-US"]);
+      }
+    }
+    assert.deepEqual(rendering([], false, "win32"), ["--disable-features="+feature]);
+    assert.deepEqual(rendering(["--disable-features=Earlier", "--disable-features=Effective"], false, "win32"),
+      ["--disable-features=Earlier", "--disable-features=Effective,"+feature]);
+    for (const list of ["--enable-features=", "--disable-features="]) {
+      for (const choice of [feature, "*"+feature, feature+"<Trial"]) {
+        const original = Object.freeze([list+"Other, "+choice+" ", "--disable-features=Unrelated"]);
+        const effective = list.startsWith("--disable") ? ["--disable-features=Unrelated,"+feature] : ["--disable-features=Unrelated"];
+        assert.deepEqual(rendering(original, false, "win32"), [original[0], ...effective]);
+        assert.deepEqual(rendering(["--disable-features=Unrelated", list+choice], false, "win32"),
+          ["--disable-features=Unrelated", list+choice]);
+      }
+    }
+    for (const choice of [feature+":param/value", feature+"<Trial:param/value"]) {
+      const original = ["--disable-features=Other", "--enable-features="+choice];
+      assert.deepEqual(rendering(original, false, "win32"), original);
+    }
+    for (const choice of [feature+"Suffix", feature.toLowerCase(), feature+":unparsed/disable-param"]) {
+      assert.deepEqual(rendering(["--disable-features="+choice], false, "win32"),
+        ["--disable-features="+choice+","+feature]);
+    }
+    assert.deepEqual(rendering(["--enable-features="+feature, "--enable-features=Other"], false, "win32"),
+      ["--enable-features="+feature, "--enable-features=Other", "--disable-features="+feature]);
+    assert.deepEqual(rendering([" /DISABLE-FEATURES=Other ", "--lang=en-US"], false, "win32"),
+      ["--disable-features=Other,"+feature, "--lang=en-US"]);
+    assert.deepEqual(rendering(["--disable-features", "separate-value"], false, "win32"),
+      ["--disable-features="+feature, "separate-value"]);
+    const headlessPlan = {requirements:[{id:"runtime.launch", expectedValue:{headless:true}}]};
+    assert.ok(!buildChromiumLaunchArgs({...input, plan:headlessPlan}).some(arg=>arg.includes(feature)));
   `], { stdio: "pipe" });
 });

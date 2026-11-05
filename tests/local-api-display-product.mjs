@@ -6,7 +6,73 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
+import { connectChromiumWebSocket } from "./helpers/chromium-cdp.mjs";
 import { displayContextSnapshot, displaySnapshotIssues } from "../scripts/chromium/display-observation.mjs";
+
+test("Windows rendering defaults preserve explicit Runtime Settings across native launches", {
+  timeout: 120000, skip: process.platform !== "win32" && "Native Windows integration requires Windows."
+}, async () => {
+  const root = await mkdtemp(join(tmpdir(), "maskpilot-rendering-product-"));
+  assert.equal(dirname(resolve(root)), resolve(tmpdir())); assert.ok(basename(root).startsWith("maskpilot-rendering-product-"));
+  const listener = createServer();
+  await new Promise(complete => listener.listen(0, "127.0.0.1", complete));
+  const port = listener.address().port;
+  await new Promise(complete => listener.close(complete));
+  let api, running = false;
+  const feature = "CalculateNativeWinOcclusion";
+  const cases = [
+    { mode: "headful", flags: [], disabled: feature },
+    { mode: "headful", flags: ["--disable-features=Earlier", "--disable-features=Unrelated"], disabled: `Unrelated,${feature}` },
+    { mode: "headful", flags: [`--enable-features=${feature}`], disabled: undefined },
+    { mode: "headful", flags: [`--disable-features=${feature}`], disabled: feature },
+    { mode: "headless", flags: [], disabled: undefined },
+    { mode: "headful", flags: [], disabled: feature }
+  ];
+  try {
+    api = await startLocalApi(root);
+    for (const row of cases) {
+      const extraArgs = [`--remote-debugging-port=${port}`, ...row.flags];
+      assert.equal((await api.request("/v1/runtime-settings/runtime-settings-1", { method: "PATCH", body: { runtimeSettings: {
+        mode: row.mode, launchArgs: { allowlist: ["--remote-debugging-port=*", "--enable-features=*", "--disable-features=*"], extraArgs }
+      } } })).status, 200);
+      const saved = await api.request("/v1/runtime-settings");
+      assert.equal(saved.status, 200);
+      const launch = await api.request("/v1/profiles/profile-1/launch", { method: "POST", body: {} });
+      running = launch.body.profile?.status === "running";
+      assert.equal(launch.status, 202, JSON.stringify(launch.body));
+      const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+      const browser = await connectChromiumWebSocket(version.webSocketDebuggerUrl);
+      try {
+        const info = await browser.send("SystemInfo.getProcessInfo");
+        const pid = info.processInfo.find(process => process.type === "browser")?.id;
+        assert.ok(Number.isInteger(pid) && pid > 0);
+        // Inspect only the task-owned browser identified by its native debugging endpoint.
+        const command = execFileSync("powershell", ["-NoProfile", "-Command",
+          `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`
+        ], { encoding: "utf8", windowsHide: true, timeout: 10000 });
+        const disabled = [...command.matchAll(/--disable-features=([^\s"]+)/gu)].map(match => match[1]);
+        assert.equal(disabled.at(-1), row.disabled);
+        assert.equal(command.includes(`--enable-features=${feature}`), row.flags.some(flag => flag.startsWith("--enable-features=")));
+        assert.equal(command.includes("--disable-backgrounding-occluded-windows"), false);
+        if (row.flags.includes("--disable-features=Earlier")) assert.deepEqual(disabled, ["Earlier", row.disabled]);
+      } finally { browser.close(); }
+      if (!row.flags.some(flag => flag.startsWith("--enable-features="))) {
+        const screenshot = await api.request("/v1/profiles/profile-1/browser-control", { method: "POST", body: { action: "screenshot", fullPage: false } });
+        assert.equal(screenshot.status, 200);
+        assert.equal(Buffer.from(screenshot.body.screenshot.data, "base64").subarray(1, 4).toString(), "PNG");
+      }
+      assert.equal((await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} })).status, 202); running = false;
+      const current = await api.request("/v1/runtime-settings");
+      assert.equal(current.status, 200);
+      assert.deepEqual(current.body, saved.body, "Generated rendering arguments must not rewrite saved settings");
+    }
+    console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API native Windows launches", cases: cases.length,
+      explicitFeatureChoice: true, unrelatedFeaturesPreserved: true, storedSettingsUnchanged: true, defaultRestored: true, formalDesktopProven: false }));
+  } finally {
+    if (running) await api?.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }).catch(() => {});
+    await api?.stop(); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  }
+});
 
 test("Profile native screen and CSS device metrics isolate headless and headful contexts", { timeout: 120000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "maskpilot-display-product-"));
