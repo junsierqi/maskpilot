@@ -83,6 +83,74 @@ Related Commits:
 
 ## Current Tasks
 
+### MP-089 Update affected Desktop shell dependencies
+
+Status: In Progress
+
+Primary Module: Desktop UI
+
+Affected Modules:
+- Desktop UI
+
+Source:
+- Existing dependency audit during MP-078/I34; maintainer authorization to continue evidenced unfinished repairs.
+
+Goal: Remove the advisory-affected locked Electron and downloader dependency versions through a compatible Electron 42 update, preserving the desktop shell contract and the separate owned Chromium runtime.
+
+Acceptance:
+- MP-089/A1: Manifest minimum and lockfile select a patched Electron 42 version; the installed dependency tree has no reported npm advisories at validation time.
+- MP-089/A2: The actual selected Electron binary matches the locked version and starts the existing desktop application with its local API ready marker.
+- MP-089/A3: Existing renderer interaction and visual harnesses, source tests and typecheck pass without changing UI behavior, ownership or product defaults.
+- MP-089/A4: Integrate the reviewed dependency and fixture changes into the main workspace after its native task progress is committed; preserve the existing port-guard changes, task records and unrelated user files, and verify the resulting dependency tree and repository checks.
+
+Validation Matrix:
+- MP-089/A1: expected path: patched Electron 42 and zero current npm advisories; negative and invalid inputs: dependency/version mismatch or nonzero audit fails acceptance; boundary cases: compatible 42 release with supported existing Node environment; unavailable dependencies: registry failure remains unverified; state transitions: regenerated lock and installed dependency tree agree; rollback or cancellation: isolated Git worktree permits reversal without touching the maintainer's data; error reporting: retain npm/download logs; observability: manifest/lock/tree, package integrity and audit JSON; real product-path effects: actual binary/startup checked separately in A2; module-specific requirements: only existing shell/downloader packages, no inference of app exploit reachability or Node bundled-library remediation. Validation type is source-only dependency inspection with a network registry audit.
+- MP-089/A2: expected path: selected binary version matches lock and existing npm desktop entry emits local API ready marker; negative and invalid inputs: missing binary preflight fails with installation guidance; boundary cases: startup with isolated empty task app/user data; unavailable dependencies: missing binary/download or desktop initialization failure cannot pass; state transitions: installed binary reaches ready state and existing smoke owns cleanup; rollback or cancellation: only task-owned app data/processes are used; error reporting: retain version, preflight, phase and startup logs; observability: selected executable, actual version and ready payload; real product-path effects: actual Desktop shell startup through existing entry; module-specific requirements: no formal click/window-close or fingerprint acceptance implied by startup.
+- MP-089/A3: expected path: full repository/typecheck and existing renderer interaction/visual harness pass; negative and invalid inputs: assertion or renderer error fails the relevant check; boundary cases: existing responsive harness scenarios; unavailable dependencies: missing shell/display remains explicitly unverified; state transitions: existing task-owned harness fixture and screenshot generation; rollback or cancellation: existing owned-process cleanup and verified task output paths; error reporting: retain results and screenshots; observability: test counts, harness JSON and manual screenshot inspection; real product-path effects: source-only and DOM-only/Electron renderer evidence, not formal native Desktop or fingerprint behavior; module-specific requirements: no change to source, persisted defaults, native patches or configured Chromium paths.
+- MP-089/A4: expected path: main workspace retains both scoped changes and valid dependencies; negative and invalid inputs: merge conflict or unexpected diff blocks integration; boundary cases: adjacent dependency entries and separate ledger updates; unavailable dependencies: required native task commit is a sequencing dependency; state transitions: isolated Progress commit then reviewed integration; rollback or cancellation: keep the isolated branch and original commits for safe reversal; error reporting: preserve conflict/check results; observability: inspected diff, npm tree and repository results; real product-path effects: integration must retain A2 startup and A3 evidence for the same unchanged shell inputs; module-specific requirements: no loss of MP-078 native inputs or unrelated user data.
+
+Discoveries:
+- MP-089/D1: Baseline locks Electron 42.4.1, @electron/get 5.0.0 and undici 7.28.0. npm reports two high-severity affected packages. Official Electron GHSA-jr5w-w6x2-84p9 fixes the affected 42 line in 42.11.16; registry offers compatible 42.11.18. Official undici GHSA-4qv8-2p9j-2685 includes 7.28.0 in the affected range. Actual application exploitability was not demonstrated. Inspecting only the downloader's dependencies field initially omitted its optionalDependencies: 5.1.0 still uses optional undici ^7.24.4 for proxy support. Update that existing compatible optional dependency explicitly; do not remove proxy support or add a direct dependency/override to hide the audit.
+
+Iterations:
+- MP-089/I1: Use an isolated task worktree from 2282a2d, raise the compatible Electron minimum to 42.11.18 and regenerate its lockfile with install scripts initially disabled; inspect the exact dependency diff, install the selected official shell binary, then run A1-A3 validation. Integrate only after the independent MP-078 changes are committed and conflict resolution can preserve both task records and dependency updates.
+- MP-089/I2: Planner refresh by current agent before test edits: continue A3 validation, file changes yes, semantic impact yes, tracked yes because harness evidence changes. The unchanged interaction harness fails with the same missing profile-1 Stop selector on both Electron 42.11.18 and the original 42.4.1 (retained new/old logs and result JSON). Source inspection confirms the authoritative API projection requires availableActions and Desktop UI uses that field; static running/stopped fixtures in both renderer harnesses omit it. Correct only these existing fixture projections to stop/launch actions, retain click/assertion coverage, then rerun new/old interaction and new visual checks. No product UI, API, ownership or native input change. This is a test gap, not evidence of an Electron regression or formal Desktop failure. Existing governance rules already require contract-aligned fixtures and equivalent validation; no governance change is required.
+- MP-089/I3: Planner clarified A4 integration as an explicit delivery gate before any closeout: an isolated dependency branch is Progress until merged and checked in the main workspace. This records the existing integration plan and current sequencing dependency rather than silently presenting a separate worktree as delivered. File changes yes, semantic impact yes, tracked yes; current native build inputs remain untouched.
+
+Role Gates:
+- Planner: Current agent confirmed the latest autonomous repair goal and constraints, inspected clean worktree status, existing package/lock, desktop startup/verification and harness scripts, architecture/development/acceptance owners and upstream advisories. Classification: file changes yes; semantic impact yes; tracked yes because release dependencies and validation change. Scope classification: new evidenced dependency task, separate from MP-078 port enforcement. No new feature, module, engineering document or architecture change. Required gates proceed sequentially as current-agent work: Implementer, Validator, Reviewer, Closer.
+- Implementer: Current agent raised the existing Electron 42 minimum to ^42.11.18 and updated only the three existing resolved packages: electron 42.11.18, @electron/get 5.1.0 and optional undici 7.30.2, with npm-generated integrity values. The two existing renderer harnesses now include the API-owned stop/launch availableActions in static Profile projections; product source, UI behavior, native input and architecture are unchanged. Initial Electron-only installation retained affected optional undici; targeted compatible updates addressed that remaining audit. Two installer network attempts failed/stalled and were retained; only the identified task-owned stalled installer was stopped after checking its entire parent chain. The official release archive was downloaded separately, SHA-256 checked against the installed official package checksums, placed through the existing downloader cache API and installed through the unchanged installer. Scoped proxy environment was restored. Implementation is isolated and awaits independent role reconciliation and A4 integration.
+- Validator: Current agent independently verified A1 with clean npm ci --ignore-scripts, installed dependency tree and npm audit JSON (zero reported advisories). A2 passes: official archive is 149404826 bytes with SHA-256 95db2e9cdbe61d292f28ba42e863518b605115a79e6aebb3c21d5a99b28f35ba; actual selected executable reports Electron 42.11.18 and SHA-256 d91b374ab299b88d406e7e2b6865445a3d795d141a8a36cf2c05b4ec02d0ca4d; existing desktop:smoke reaches MASKPILOT_DESKTOP_SMOKE_OK. The missing-binary preflight independently exits 1 with installation guidance. A3 passes 280/280 source/type tests without skips, corrected interaction harness on both new/original shell binaries, new-shell visual harness and manual inspection of all six screenshots. Evidence types: source-only, real Desktop shell startup, DOM-only/Electron renderer harness and manual inspection. No formal native click/window-close or owned-Chromium fingerprint acceptance is claimed. A4 remains unverified because main integration is sequenced after the separate MP-078 progress commit.
+- Reviewer: Current agent reviewed all five changed files and A1-A3 evidence after Validator recording. Only the Electron minimum, three compatible existing lock resolutions, two pairs of static availableActions fields and this task record change. Production UI/API/native code, product defaults and fingerprint ownership remain unchanged; affected-module mapping is Desktop UI only. Original/new shell runs reproduce the same stale fixture failure and both pass the corrected contract without weakened assertions. Clean install, actual selected binary, startup and six screenshot observations support the bounded claim; renderer mocks do not establish formal click workflows or actual API operations. npm-managed and bundled libraries are explicitly distinguished. A4 is the only remaining delivery acceptance and prevents task Done. No additional product requirement or architecture change is justified by these findings.
+- Closer: Current agent reconciled recorded Planner, Implementer, Validator and Reviewer evidence. A1-A3 pass in the isolated candidate; A4 remains unverified for the concrete integration sequencing dependency. Task remains In Progress. Commit intent is implementation Progress with validation/fixture evidence, not closeout or completed delivery. Preserve the branch and all failed/successful evidence, integrate only after the main MP-078 progress commit and reconcile A4 before any Done claim. Bundled-library and formal Desktop limitations remain explicit.
+
+Risks:
+- MP-089/R1: The patched shell download and runtime compatibility must be verified before acceptance; npm audit alone cannot prove startup compatibility.
+
+Residual Risks:
+- Updating a shell patch release may expose renderer/runtime compatibility regressions; inspect actual startup and harness results before integration. An npm advisory report is time-specific and does not prove absence of all vulnerabilities.
+- The actual shell reports bundled Node 24.19.0 and undici 7.29.0 independently of npm's optional undici 7.30.2. This task's npm audit result does not establish bundled-library remediation or upstream backport status. No EventSource usage was found in Desktop main/preload; application exploit reachability was not demonstrated.
+
+Validation:
+- MP-089/A1: Passed in isolated candidate. Source-only dependency inspection and clean installation: runtime/mp-089-clean-install.log, mp-089-installed-tree.log and mp-089-audit.json (zero advisories).
+- MP-089/A2: Passed in isolated candidate. Actual selected shell and real Desktop startup: runtime/mp-089-download-integrity.json, mp-089-selected-binary.json, mp-089-missing-binary-preflight.log and mp-089-desktop-startup.log. Startup cleanup is not window-close acceptance.
+- MP-089/A3: Passed in isolated candidate. Source/type: runtime/mp-089-repository-final-candidate.log (280/280, zero skips). DOM-only/Electron renderer: mp-089-renderer-interaction-corrected.log, mp-089-renderer-interaction-old-corrected.log and mp-089-renderer-visual.log; retained JSON results and six visually inspected screenshots under the task worktree runtime. Earlier uncorrected new/old failures remain retained as the reproduced fixture gap.
+- MP-089/A4: Unverified. Candidate has not yet been integrated; the main native task implementation progress commit is the sequencing dependency. No task Done or completed handoff is claimed.
+
+Unverified Items:
+- A4 awaits main integration after MP-078 progress commit. Formal native Desktop interaction and window-close workflows remain outside this dependency task and retain their existing unavailable-host limitations.
+
+Follow-up Tasks:
+- MP-089/F1: Integrate the independently verified dependency change after MP-078 native work is safely committed; preserve both ledger records.
+
+Related Architecture Docs:
+- docs/engineering/01-architecture-overview.md
+- docs/engineering/02-module-boundaries.md
+- docs/engineering/04-testing-and-acceptance.md
+
+Related Commits:
+- pending (type: implementation; no closeout claim).
+
 ### MP-088 Apply configured Proxy credentials to native browser traffic
 
 Status: Done
