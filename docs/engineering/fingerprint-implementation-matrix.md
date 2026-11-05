@@ -127,9 +127,17 @@ Schema version `1` keeps the original baseline groups and adds optional surface 
 - `network.portAllowlist`: defaults to an empty list.
 - `capabilities.permissions`: defaults to an empty list.
 
-Fingerprint Core normalizes boolean-only mediaDevicesEnabled input to the existing mediaDevices enum: false selects empty and true selects real. An explicit mediaDevices property in the same input always wins, including invalid explicit values which must be rejected rather than replaced. Other partial edits retain the current policy. Provided boolean values must have boolean type; strings, numbers, null, arrays and objects are invalid. The boolean is a compatibility input, not a separate carrier policy; conflicting boolean/enum values do not cause the explicit enum to be guessed or mirrored away.
+Fingerprint Core resolves existing boolean media inputs through one shared mapping:
 
-Stored records with a missing mediaDevices property are restored by Core from a valid boolean; if both are absent, the existing real default applies. Explicit stored enums remain authoritative. Restoration preserves other fields, IDs, state and timestamps, leaves malformed values invalid and never rewrites the persisted dataset during read/list/launch. A normal valid owner update may persist the restored canonical policy. The shared repository adapter delegates to Core for both file and memory backends. Execution resource resolution calls Core validation before Bridge planning, so invalid stored values cannot silently reach native execution; ordinary Core updates can apply valid corrections without requiring migration rules in API or generic persistence.
+| Boolean input | Canonical policy | False | True |
+| --- | --- | --- | --- |
+| `pluginsEnabled` | `plugins` | `hidden` | `real` |
+| `pdfViewerEnabled` | `pdfViewer` | `hidden` | `real` |
+| `mediaDevicesEnabled` | `mediaDevices` | `empty` | `real` |
+
+An explicit policy property in the same input always wins, including invalid explicit values which must reject rather than fall back. Other partial edits retain current policies. Provided boolean values must have boolean type; strings, numbers, null, arrays and objects are invalid. Booleans are compatibility inputs, not separate carrier policies or observations. Explicit conflicting enums are not guessed or mirrored away. Real remains native passthrough, not forced capability installation or enabling.
+
+Stored records with missing policy properties are restored by Core from their valid booleans; if both fields of a mapping are absent, the existing real default applies. Explicit stored policies remain authoritative. Restoration preserves other fields, IDs, state and timestamps, leaves malformed values invalid and never rewrites the dataset during read/list/launch. A normal valid owner update may persist restored canonical fields. The shared repository adapter delegates to Core for file and memory backends. Execution resolution calls Core validation before Bridge planning; invalid stored values cannot silently reach native execution, and ordinary valid owner updates can correct them without API-owned or generic persistence rules. The existing Bridge PDF capability coupling remains unchanged: either hidden request hides plugin/MIME/PDF availability together through its native mechanism.
 
 Media migration evidence distinguishes fixture-only preparation of a stopped task-owned dataset from actual API reads, planned expectations and owned-native launches. Positive native synthetic device inventory tests policy behavior, not physical media capture or a formal Desktop edit workflow.
 

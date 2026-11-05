@@ -313,10 +313,28 @@ export const fingerprintFieldDefinitions: readonly FingerprintFieldDefinition[] 
     diagnosticExpectations: ["Element DOMRect", "Range DOMRect"]
   },
   {
+    key: "media.plugins",
+    type: "string",
+    defaultBehavior: "Use native desktop plugin capability unless visibility is explicitly hidden.",
+    validation: "Must be real or hidden; provided pluginsEnabled must be boolean.",
+    migrationStrategy: "Default missing policy from pluginsEnabled; preserve explicit policy and use real when both fields are absent.",
+    coherenceRules: ["media.pdfViewer"],
+    diagnosticExpectations: ["navigator.plugins", "MIME types"]
+  },
+  {
+    key: "media.pdfViewer",
+    type: "string",
+    defaultBehavior: "Use native PDF capability unless visibility is explicitly hidden.",
+    validation: "Must be real or hidden; provided pdfViewerEnabled must be boolean.",
+    migrationStrategy: "Default missing policy from pdfViewerEnabled; preserve explicit policy and use real when both fields are absent.",
+    coherenceRules: ["media.plugins"],
+    diagnosticExpectations: ["pdfViewerEnabled", "native PDF navigation"]
+  },
+  {
     key: "media.mediaDevices",
     type: "string",
     defaultBehavior: "Use real device enumeration for desktop templates.",
-    validation: "Must be real, empty, or metadata.",
+    validation: "Must be real, empty, or metadata; provided mediaDevicesEnabled must be boolean.",
     migrationStrategy: "Default missing policy from mediaDevicesEnabled; preserve explicit policy and use real when both fields are absent.",
     coherenceRules: ["media.highSignalApis", "capabilities.permissions"],
     diagnosticExpectations: ["enumerateDevices shape", "permission state"]
@@ -800,7 +818,7 @@ export function updateFingerprint(fingerprint: Fingerprint, input: UpdateFingerp
 }
 
 export function restoreFingerprint(fingerprint: Fingerprint): Fingerprint {
-  const media = normalizeMediaDevicePolicy(fingerprint.schema?.media, true);
+  const media = normalizeMediaPolicies(fingerprint.schema?.media, true);
   if (media === fingerprint.schema?.media) return fingerprint;
   return { ...fingerprint, schema: { ...fingerprint.schema, media: media as MediaProfile } };
 }
@@ -883,8 +901,10 @@ export function validateFingerprint(fingerprint: Fingerprint): readonly Fingerpr
   requireOneOf(issues, "schema.fontText.clientRects", fingerprint.schema.fontText.clientRects, ["native", "stable-noise", "diagnostic-only"]);
   requireOneOf(issues, "schema.media.plugins", fingerprint.schema.media.plugins, ["real", "hidden"]);
   requireOneOf(issues, "schema.media.pdfViewer", fingerprint.schema.media.pdfViewer, ["real", "hidden"]);
-  if (fingerprint.schema.media.mediaDevicesEnabled !== undefined && typeof fingerprint.schema.media.mediaDevicesEnabled !== "boolean") {
-    issues.push({ path: "schema.media.mediaDevicesEnabled", message: "must be a boolean" });
+  for (const { enabled } of mediaBooleanPolicyMappings) {
+    if (fingerprint.schema.media[enabled] !== undefined && typeof fingerprint.schema.media[enabled] !== "boolean") {
+      issues.push({ path: `schema.media.${enabled}`, message: "must be a boolean" });
+    }
   }
   requireOneOf(issues, "schema.media.mediaDevices", fingerprint.schema.media.mediaDevices, ["real", "empty", "metadata"]);
   requireOneOf(issues, "schema.media.speechVoices", fingerprint.schema.media.speechVoices, ["real", "empty", "custom"]);
@@ -945,7 +965,7 @@ function mergeFingerprintSchema(
       ...override.fontText,
       expectedFamilies: override.fontText?.expectedFamilies ?? base.fontText.expectedFamilies
     },
-    media: { ...base.media, ...normalizeMediaDevicePolicy(override.media) },
+    media: { ...base.media, ...normalizeMediaPolicies(override.media) },
     network: {
       ...base.network,
       ...override.network,
@@ -959,12 +979,23 @@ function mergeFingerprintSchema(
   };
 }
 
-function normalizeMediaDevicePolicy(media: Partial<MediaProfile> | undefined, defaultWhenMissing = false): Partial<MediaProfile> | undefined {
-  if (!media || typeof media !== "object" || Array.isArray(media) || Object.hasOwn(media, "mediaDevices")) return media;
-  const enabled = media.mediaDevicesEnabled;
-  if (enabled === undefined && !defaultWhenMissing) return media;
-  if (enabled !== undefined && typeof enabled !== "boolean") return media;
-  return { ...media, mediaDevices: enabled === false ? "empty" : "real" };
+const mediaBooleanPolicyMappings = [
+  { enabled: "pluginsEnabled", policy: "plugins", disabled: "hidden" },
+  { enabled: "pdfViewerEnabled", policy: "pdfViewer", disabled: "hidden" },
+  { enabled: "mediaDevicesEnabled", policy: "mediaDevices", disabled: "empty" }
+] as const;
+
+function normalizeMediaPolicies(media: Partial<MediaProfile> | undefined, defaultWhenMissing = false): Partial<MediaProfile> | undefined {
+  if (!media || typeof media !== "object" || Array.isArray(media)) return media;
+  let normalized = media;
+  for (const { enabled, policy, disabled } of mediaBooleanPolicyMappings) {
+    if (Object.hasOwn(media, policy)) continue;
+    const value = media[enabled];
+    if (value === undefined && !defaultWhenMissing) continue;
+    if (value !== undefined && typeof value !== "boolean") continue;
+    normalized = { ...normalized, [policy]: value === false ? disabled : "real" };
+  }
+  return normalized;
 }
 
 function stableCatalogSchema(

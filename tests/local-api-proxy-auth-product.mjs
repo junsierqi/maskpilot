@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
+import { once } from "node:events";
+import { connect as connectTls } from "node:tls";
 import { createServer as createPortServer, connect } from "node:net";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,6 +11,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage, connectChromiumWebSocket } from "./helpers/chromium-cdp.mjs";
+import { trackTlsServerSockets } from "./helpers/tls-server-sockets.mjs";
 
 async function availablePort() {
   const listener = createPortServer();
@@ -181,8 +184,9 @@ test("native HTTPS proxy authentication preserves CONNECT TLS and secure worker 
     else response.end("<!doctype html><title>Secure native proxy</title><body>secure-success</body>");
   });
   const proxy = createHttpsServer({ key: pem, cert: pem }, (_request, response) => { response.writeHead(502); response.end(); });
-  for (const server of [origin, proxy]) server.on("connection", socket => { sockets.add(socket); socket.on("error", () => {}); socket.on("close", () => sockets.delete(socket)); });
+  const socketObservers = [origin, proxy].map(server => trackTlsServerSockets(server, sockets));
   proxy.on("connect", (request, socket, head) => {
+    if (request.url === "fixture-reset.invalid:443" && request.headers["x-maskpilot-reset-probe"] === "1") return;
     requests.push({ target: request.url, auth: request.headers["proxy-authorization"] });
     if (request.headers["proxy-authorization"] !== auth) {
       socket.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="secure-proxy"\r\nConnection: close\r\nContent-Length: 0\r\n\r\n'); return;
@@ -197,7 +201,19 @@ test("native HTTPS proxy authentication preserves CONNECT TLS and secure worker 
   await new Promise(done => origin.listen(0, "127.0.0.1", done));
   await new Promise(done => proxy.listen(process.env.MASKPILOT_PROXY_DEFAULT_PORT_TEST === "1" ? 443 : 0, "127.0.0.1", done));
   let api, page, running = false;
+  const fixtureClientErrors = [];
   try {
+    const connected = once(proxy, "connect"), rawClient = connect(proxy.address().port, "127.0.0.1");
+    const tlsClient = connectTls({ socket: rawClient, rejectUnauthorized: false });
+    const observeClientError = error => { if (error.code !== "ECONNRESET") fixtureClientErrors.push(error); };
+    rawClient.on("error", observeClientError); tlsClient.on("error", observeClientError);
+    try {
+      await once(tlsClient, "secureConnect");
+      tlsClient.write("CONNECT fixture-reset.invalid:443 HTTP/1.1\r\nHost:fixture-reset.invalid:443\r\nX-MaskPilot-Reset-Probe:1\r\n\r\n");
+      const [, peer] = await connected; rawClient.resetAndDestroy();
+      for (let i = 0; i < 40 && sockets.has(peer); i++) await new Promise(done => setTimeout(done, 25));
+      assert.equal(sockets.has(peer), false); assert.ok(socketObservers.some(observer => observer.peerResets > 0), "Controlled CONNECT peer reset must actually be observed");
+    } finally { tlsClient.destroy(); rawClient.destroy(); }
     api = await startLocalApi(root); const port = await availablePort();
     assert.equal((await api.request("/v1/proxies/proxy-1", { method: "PATCH", body: { proxy: {
       type: "https", host: "127.0.0.1", port: proxy.address().port, credentials: { username: "tls-user", password: secret }
@@ -224,14 +240,19 @@ test("native HTTPS proxy authentication preserves CONNECT TLS and secure worker 
     assert.ok(requests.some(row => row.auth === auth && row.target === "native-secure.invalid:443"));
     assert.ok(origins.some(row => row.path === "/shared-fetch")); assert.ok(origins.some(row => row.path === "/service-fetch"));
     assert.ok(origins.every(row => row.authorization === undefined && row.proxyAuthorization === undefined), "Tunnel target must never receive proxy credentials");
+    assert.deepEqual(socketObservers.flatMap(observer => observer.failures), [], "Unexpected fixture TLS errors must fail acceptance");
+    assert.deepEqual(fixtureClientErrors, [], "Unexpected reset-probe client errors must fail acceptance");
     console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API Profile launch", endpointEvidence: "fixture-only HTTPS proxy and TLS origin",
       nativeAuthenticatedConnect: true, targetDnsHandledByProxy: true, sharedAndServiceWorkerTraffic: true, targetCredentialLeak: false,
-      nativeDefaultPort: proxy.address().port === 443, certificateErrorPolicy: "ignore for public test certificate", provesPublicInternet: false }));
+      nativeDefaultPort: proxy.address().port === 443, controlledConnectResetObserved: true, unexpectedTlsErrors: false,
+      certificateErrorPolicy: "ignore for public test certificate", provesPublicInternet: false }));
   } finally {
     page?.close(); if (running) await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }).catch(() => {});
     await api?.stop(); for (const socket of sockets) socket.destroy();
     await Promise.all([new Promise(done => proxy.close(done)), new Promise(done => origin.close(done))]);
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    assert.deepEqual(socketObservers.flatMap(observer => observer.failures), [], "Unexpected TLS cleanup errors must remain visible");
+    assert.deepEqual(fixtureClientErrors, [], "Unexpected probe cleanup errors must remain visible");
   }
 });
 
