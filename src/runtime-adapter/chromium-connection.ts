@@ -20,6 +20,7 @@ export interface ChromiumConnection {
   readonly evaluate: <T = unknown>(expression: string) => Promise<T>;
   readonly close: () => void;
   readonly isClosed: () => boolean;
+  readonly onClose: (listener: () => void) => () => void;
 }
 
 export async function createChromiumReaderContext(connection: ChromiumConnection): Promise<number> {
@@ -102,6 +103,7 @@ export async function openChromiumConnection(
   const socket = new WebSocket(endpoint);
   let nextId = 0;
   const pending = new Map<number, { complete: (value: unknown) => void; reject: (error: Error) => void; timeout: ReturnType<typeof setTimeout> }>();
+  const closeListeners = new Set<() => void>();
   const rejectPending = (message: string) => {
     for (const request of pending.values()) {
       clearTimeout(request.timeout);
@@ -133,7 +135,10 @@ export async function openChromiumConnection(
       socket.close();
     }
   });
-  socket.addEventListener("close", () => rejectPending("Product browser closed the runtime connection."));
+  socket.addEventListener("close", () => {
+    rejectPending("Product browser closed the runtime connection.");
+    for (const listener of [...closeListeners]) { closeListeners.delete(listener); listener(); }
+  });
   socket.addEventListener("error", () => rejectPending("Product browser runtime connection failed."));
   try {
     await new Promise<void>((complete, reject) => {
@@ -157,6 +162,11 @@ export async function openChromiumConnection(
       send,
       close,
       isClosed: () => socket.readyState !== WebSocket.OPEN,
+      onClose(listener) {
+        if (socket.readyState !== WebSocket.OPEN) { queueMicrotask(listener); return () => {}; }
+        closeListeners.add(listener);
+        return () => { closeListeners.delete(listener); };
+      },
       async evaluate<TValue>(expression: string) {
         const result = await send<{ result?: { value?: TValue }; exceptionDetails?: unknown }>("Runtime.evaluate", {
           expression, awaitPromise: true, returnByValue: true, timeout: 2000

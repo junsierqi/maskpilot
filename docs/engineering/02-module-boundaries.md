@@ -237,6 +237,8 @@ Does not own:
 
 Browser Carriers must emit enough metadata for Diagnostics Center to explain what was attempted.
 
+Browser Carriers maps planned permission expectations to native commands through a narrow internal Runtime Adapter port. It owns exact setting/origin projection and applied/failed/unsupported evidence, while Fingerprint Core retains data validity and Browser Bridge retains carrier selection. Native permission execution must not be replaced with page-script getters or exposed as a raw command API.
+
 Proxy credential execution consumes a protected launch descriptor bound to the Bridge plan, Profile, Proxy reference and endpoint. Composition resolves that snapshot from Proxy Core; Browser Carriers must not fetch Proxy repositories or place passwords in plans, fingerprint configuration or public execution results. Native proxy authentication and its browser-only credential transport are execution mechanisms, not Fingerprint Core data. Runtime Adapter manages their launch and terminal cleanup; the detailed native contract is recorded in `chromium-bridge-architecture.md`.
 
 ## Runtime Adapter
@@ -254,6 +256,8 @@ Responsibilities:
 Runtime Adapter executes plans created by Browser Bridge through Browser Carriers.
 
 Concrete Chromium startup includes platform rendering integration. Windows headful launches disable native window occlusion calculation by default so covered windows can still render for browser control. Explicit Runtime Settings feature choices take precedence; headless and other platforms retain their existing defaults. Runtime Adapter preserves unrelated arguments and native last-switch semantics. This does not change Fingerprint Core screen data, emulate window getters, or establish Desktop interaction acceptance.
+
+Runtime Adapter owns the retained permission connection, process/session binding and terminal cleanup. When an adapter supports startup completion, the execution bridge defers initial navigation for CDP plans until carriers apply, then completes startup before reporting readiness. Native network-error pages retain normal browser-launch semantics; command/transport failures prevent readiness. Unexpected loss of an active permission connection fails the owned session and closes its process, while normal Stop and browser exit retain their normal lifecycle.
 
 Runtime Adapter must treat the MaskPilot-owned Chromium build as the product browser runtime. Automation frameworks and system browsers may be used as development or comparison adapters only; they do not satisfy product fingerprint acceptance.
 

@@ -18,6 +18,7 @@ import {
   createCarrierResult,
   type CarrierExecutionContext,
   type CarrierExecutionResult,
+  type BrowserCarrierRuntimePort,
   type CarrierExecutorRegistry
 } from "../browser-carriers/index.js";
 
@@ -27,7 +28,7 @@ export const RUNTIME_ADAPTER_SCHEMA_VERSION = 1 as const;
 
 export type RuntimeSessionId = string;
 export type RuntimeSessionStatus = "starting" | "running" | "stopping" | "stopped" | "failed" | "crashed" | "timeout";
-export type RuntimeStopReason = "normal-stop" | "failed-start" | "crash" | "timeout";
+export type RuntimeStopReason = "normal-stop" | "failed-start" | "carrier-failure" | "crash" | "timeout";
 export type RuntimeAdapterKind = "chromium" | "playwright" | "puppeteer" | "desktop";
 export type RuntimeEventKind = "launch-started" | "launch-failed" | "launch-ready" | "carrier-results" | "control-action" | "stopped" | "crashed" | "timeout";
 export type RuntimeControlActionKind = ProfileBrowserAction["action"];
@@ -45,6 +46,7 @@ export interface RuntimeLaunchRequest {
   readonly proxyCredentials?: ChromiumProxyCredentials;
   readonly launchArgs?: readonly string[];
   readonly startupUrl?: string;
+  readonly deferStartupUntilCarriers?: boolean;
   readonly cdpPort?: number;
   readonly requestedAt: Date;
 }
@@ -138,6 +140,8 @@ export interface RuntimeAdapter {
   readonly shutdown: (sessionId: RuntimeSessionId, requestedAt: Date) => Promise<RuntimeSession>;
   readonly status: (sessionId: RuntimeSessionId) => Promise<RuntimeSession | undefined>;
   readonly attachCdp: (session: RuntimeSession, requestedAt: Date) => Promise<RuntimeCdpAttachment>;
+  readonly carrierRuntime?: (session: RuntimeSession) => BrowserCarrierRuntimePort;
+  readonly completeLaunch?: (session: RuntimeSession) => Promise<void>;
   readonly observe?: (session: RuntimeSession) => Promise<RuntimeBrowserSnapshot>;
   readonly cookies?: (session: RuntimeSession, request: RuntimeCookieRequest) => Promise<RuntimeCookieResult>;
   readonly control?: (session: RuntimeSession, plan: BrowserControlExecutionPlan) => Promise<Record<string, unknown>>;
@@ -182,8 +186,48 @@ export function createChromiumProcessRuntimeAdapter(input: {
   const managedConfigurations = new Map<RuntimeSessionId, string>();
   const managedProxyAuthentication = new Map<RuntimeSessionId, string>();
   const controlConnections = new Map<RuntimeSessionId, Promise<ChromiumConnection>>();
+  const deferredStartup = new Map<RuntimeSessionId, string>();
+  const permissionBindings = new Map<RuntimeSessionId, { readonly connection: ChromiumConnection; readonly release: () => void }>();
+  const permissionConnectionFailures = new Map<RuntimeSessionId, Promise<void>>();
+  const stoppingSessions = new Set<RuntimeSessionId>();
+
+  function releasePermissionBinding(sessionId: string) {
+    permissionBindings.get(sessionId)?.release();
+    permissionBindings.delete(sessionId);
+  }
+
+  async function handlePermissionConnectionLoss(session: RuntimeSession, connection: ChromiumConnection) {
+    if (permissionBindings.get(session.id)?.connection !== connection) return;
+    releasePermissionBinding(session.id);
+    const child = processes.get(session.id);
+    if (!child || await waitForChromiumExit(child)) return;
+    await terminateChromiumProcess(child);
+    const current = knownSessions.get(session.id);
+    if (current && current.status !== "stopped" && !stoppingSessions.has(session.id)) knownSessions.set(session.id, failRuntimeSession(current, {
+      reason: "carrier-failure", code: "MP_RUNTIME_PERMISSION_CONNECTION_LOST", message: "Native permission connection was lost."
+    }));
+    await cleanupConfiguration(session.id);
+  }
+
+  function bindPermissionConnection(session: RuntimeSession, connection: ChromiumConnection) {
+    if (permissionBindings.has(session.id)) return;
+    const release = connection.onClose(() => {
+      if (!stoppingSessions.has(session.id)) startPermissionConnectionFailure(session, connection);
+    });
+    permissionBindings.set(session.id, { connection, release });
+  }
+
+  function startPermissionConnectionFailure(session: RuntimeSession, connection: ChromiumConnection) {
+    if (permissionConnectionFailures.has(session.id)) return;
+    const failure = handlePermissionConnectionLoss(session, connection);
+    permissionConnectionFailures.set(session.id, failure);
+    void failure.then(() => {
+      if (permissionConnectionFailures.get(session.id) === failure) permissionConnectionFailures.delete(session.id);
+    }).catch(() => { /* Retain failed cleanup so status cannot authorize another launch. */ });
+  }
 
   async function releaseControlConnection(sessionId: string): Promise<void> {
+    releasePermissionBinding(sessionId);
     const pending = controlConnections.get(sessionId);
     controlConnections.delete(sessionId);
     try { (await pending)?.close(); }
@@ -191,10 +235,12 @@ export function createChromiumProcessRuntimeAdapter(input: {
   }
 
   async function controlConnection(session: RuntimeSession): Promise<ChromiumConnection> {
+    if (permissionConnectionFailures.has(session.id)) throw new Error("Native permission connection is unavailable.");
     const current = controlConnections.get(session.id);
     if (current) {
       const connection = await current;
       if (!connection.isClosed()) return connection;
+      if (permissionBindings.has(session.id)) throw new Error("Native permission connection is unavailable.");
       if (controlConnections.get(session.id) !== current) return controlConnection(session);
       controlConnections.delete(session.id);
     }
@@ -214,6 +260,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
   }
 
   async function cleanupConfiguration(sessionId: string) {
+    deferredStartup.delete(sessionId);
     const authenticationPath = managedProxyAuthentication.get(sessionId);
     if (authenticationPath) {
       await rm(authenticationPath, { force: true });
@@ -227,6 +274,30 @@ export function createChromiumProcessRuntimeAdapter(input: {
 
   return {
     kind: "chromium",
+    carrierRuntime(session) {
+      return {
+        async setPermission(command) {
+          const owned = knownSessions.get(session.id);
+          if (!owned || owned.status !== "running" || owned.profileId !== session.profileId || owned.planId !== session.planId ||
+              owned.processId !== session.processId || !processes.has(owned.id)) {
+            throw new RuntimeAdapterError("Permission configuration requires an owned running browser.", ["owned runtime is unavailable"]);
+          }
+          const connection = await controlConnection(owned);
+          bindPermissionConnection(owned, connection);
+          await connection.send("Browser.setPermission", { ...command });
+        }
+      };
+    },
+    async completeLaunch(session) {
+      const url = deferredStartup.get(session.id);
+      if (url === undefined) return;
+      const owned = knownSessions.get(session.id);
+      if (!owned || owned.status !== "running" || owned.profileId !== session.profileId || owned.planId !== session.planId || !processes.has(owned.id)) {
+        throw new RuntimeAdapterError("Startup navigation requires an owned running browser.", ["owned runtime is unavailable"]);
+      }
+      await withChromiumConnection(owned, "page", connection => connection.send("Page.navigate", { url }));
+      deferredStartup.delete(session.id);
+    },
     observe: collectChromiumBrowserSnapshot,
     cookies: executeChromiumCookieOperation,
     async control(session, plan) {
@@ -270,6 +341,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
 
         const proxyAuthenticationPath = await writeChromiumProxyAuthentication(request.plan, request.proxyCredentials, join(userDataDir, "maskpilot-auth"));
         if (proxyAuthenticationPath) managedProxyAuthentication.set(request.sessionId, proxyAuthenticationPath);
+        const startupUrl = request.startupUrl ?? input.defaultStartupUrl ?? "about:blank";
         const args = buildChromiumLaunchArgs({
           plan: request.plan,
           profileId: request.plan.profileId,
@@ -277,7 +349,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
           cdpPort,
           runtimeConfigPath,
           proxyAuthenticationPath,
-          startupUrl: request.startupUrl ?? input.defaultStartupUrl ?? "about:blank",
+          startupUrl: request.deferStartupUntilCarriers ? "about:blank" : startupUrl,
           extraArgs: launchArgs.filter((arg) => !arg.startsWith("--remote-debugging-port="))
         });
         child = spawn(executablePath, args, {
@@ -308,6 +380,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
 
         knownSessions.set(request.sessionId, session);
         processes.set(request.sessionId, child);
+        if (request.deferStartupUntilCarriers && startupUrl !== "about:blank") deferredStartup.set(request.sessionId, startupUrl);
         child.once("exit", () => {
           processes.delete(request.sessionId);
           void releaseControlConnection(request.sessionId);
@@ -332,16 +405,27 @@ export function createChromiumProcessRuntimeAdapter(input: {
         throw new RuntimeAdapterError("Runtime session was not found.", [`session not found: ${sessionId}`]);
       }
       const child = processes.get(sessionId);
-      try { if (child) await closeChromiumProcess(child, session); }
-      finally { await releaseControlConnection(sessionId); }
-      processes.delete(sessionId);
-      await cleanupConfiguration(sessionId);
-      const stopped = stopRuntimeSession(session, requestedAt);
-      knownSessions.set(sessionId, stopped);
-      return stopped;
+      stoppingSessions.add(sessionId);
+      try {
+        if (child) await closeChromiumProcess(child, session);
+        processes.delete(sessionId);
+        await releaseControlConnection(sessionId);
+        await cleanupConfiguration(sessionId);
+        permissionConnectionFailures.delete(sessionId);
+        const stopped = stopRuntimeSession(session, requestedAt);
+        knownSessions.set(sessionId, stopped);
+        return stopped;
+      } catch (error) {
+        const binding = permissionBindings.get(sessionId);
+        if (binding?.connection.isClosed()) startPermissionConnectionFailure(session, binding.connection);
+        else if (!binding) await releaseControlConnection(sessionId);
+        throw error;
+      } finally { stoppingSessions.delete(sessionId); }
     },
     async status(sessionId) {
-      const session = await input.sessions?.read(sessionId) ?? knownSessions.get(sessionId);
+      await permissionConnectionFailures.get(sessionId);
+      const known = knownSessions.get(sessionId);
+      const session = known?.failure?.code === "MP_RUNTIME_PERMISSION_CONNECTION_LOST" ? known : await input.sessions?.read(sessionId) ?? known;
       if (!session) return undefined;
 
       if (session.status !== "running" && session.status !== "starting") {
@@ -398,9 +482,23 @@ async function waitForChromiumReady(child: ChildProcess, port: number): Promise<
 async function terminateChromiumProcess(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
   await new Promise<void>((complete, reject) => {
-    const timeout = setTimeout(() => reject(new RuntimeAdapterError("Chromium shutdown timed out.", ["product process did not exit within 5 seconds"])), 5000);
-    child.once("exit", () => { clearTimeout(timeout); complete(); });
-    child.kill();
+    const release = () => { clearTimeout(timeout); child.off("exit", onExit); };
+    const onExit = () => { release(); complete(); };
+    const timeout = setTimeout(() => {
+      release();
+      reject(new RuntimeAdapterError("Chromium shutdown timed out.", ["product process did not exit within 5 seconds"]));
+    }, 5000);
+    child.once("exit", onExit);
+    try {
+      if (!child.kill()) {
+        release();
+        if (child.exitCode !== null || child.signalCode !== null) complete();
+        else reject(new RuntimeAdapterError("Chromium termination failed.", ["owned process did not accept termination"]));
+      }
+    } catch {
+      release();
+      reject(new RuntimeAdapterError("Chromium termination failed.", ["owned process did not accept termination"]));
+    }
   });
 }
 
@@ -411,13 +509,16 @@ async function closeChromiumProcess(child: ChildProcess, session: RuntimeSession
   } catch {
     // Browser.close can close its own connection before acknowledging the command.
   }
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  const exited = await new Promise<boolean>((complete) => {
+  if (!await waitForChromiumExit(child)) await terminateChromiumProcess(child);
+}
+
+async function waitForChromiumExit(child: ChildProcess): Promise<boolean> {
+  if (child.exitCode !== null || child.signalCode !== null) return true;
+  return new Promise<boolean>((complete) => {
     const onExit = () => { clearTimeout(timeout); complete(true); };
     const timeout = setTimeout(() => { child.off("exit", onExit); complete(false); }, 3000);
     child.once("exit", onExit);
   });
-  if (!exited) await terminateChromiumProcess(child);
 }
 
 export function createRuntimeExecutionBridge(input: {
@@ -450,7 +551,8 @@ export function createRuntimeExecutionBridge(input: {
     async launch(request) {
       const launchStarted = runtimeEventFromRequest(request, "launch-started", "info", "MaskPilot runtime launch started.");
       await input.events?.record(launchStarted);
-      const launched = await input.adapter.launch(request);
+      const deferStartup = input.adapter.completeLaunch && request.plan.requirements.some(requirement => requirement.kind === "cdp");
+      const launched = await input.adapter.launch({ ...request, ...(deferStartup ? { deferStartupUntilCarriers: true } : {}) });
       assertRuntimeSessionMatchesRequest(launched, request);
       await input.sessions.save(launched);
 
@@ -459,11 +561,19 @@ export function createRuntimeExecutionBridge(input: {
         result = await applyExecutionPlanWithCarriers({
           session: launched,
           plan: request.plan,
-          registry: input.carrierRegistry
+          registry: input.carrierRegistry,
+          runtime: input.adapter.carrierRuntime?.(launched)
         });
       } catch {
         const failed = failRuntimeSession(launched, { reason: "failed-start", message: "Browser Carrier execution failed.", code: "MP_RUNTIME_CARRIER_FAILED" });
         result = { session: failed, carrierResults: [], events: [runtimeEvent(failed, "launch-failed", "error", "Browser Carrier execution failed.")] };
+      }
+      if (result.session.status === "running" && deferStartup && input.adapter.completeLaunch) {
+        try { await input.adapter.completeLaunch(result.session); }
+        catch {
+          const failed = failRuntimeSession(result.session, { reason: "failed-start", message: "Product startup navigation failed.", code: "MP_RUNTIME_STARTUP_FAILED" });
+          result = { ...result, session: failed, events: [...result.events, runtimeEvent(failed, "launch-failed", "error", "Product startup navigation failed.")] };
+        }
       }
       await input.sessions.save(result.session);
       if (result.session.status !== "running") await input.adapter.shutdown(result.session.id, request.requestedAt);
@@ -639,12 +749,14 @@ export async function applyExecutionPlanWithCarriers(input: {
   readonly session: RuntimeSession;
   readonly plan: ExecutionPlan;
   readonly registry: CarrierExecutorRegistry;
+  readonly runtime?: BrowserCarrierRuntimePort;
 }): Promise<RuntimeLaunchResult> {
   const context: CarrierExecutionContext = {
     planId: input.plan.id,
     profileId: input.plan.profileId,
     target: input.plan.target,
-    runtimeSessionId: input.session.id
+    runtimeSessionId: input.session.id,
+    ...(input.runtime ? { runtime: input.runtime } : {})
   };
   const carrierResults = await executeCarrierRequirements(input.registry, input.plan.requirements, context);
   const failed = carrierResults.filter((result) => result.status === "failed");

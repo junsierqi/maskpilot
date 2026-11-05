@@ -1,4 +1,5 @@
 import type { CarrierRequirement, CarrierRequirementKind } from "../browser-bridge/index.js";
+import { chromiumPermissionCommands, type ChromiumPermissionCommand } from "./chromium-permissions.js";
 
 export const browserCarriersModule = "Browser Carriers";
 
@@ -92,6 +93,11 @@ export interface CarrierExecutionContext {
   readonly profileId: string;
   readonly target: "chromium";
   readonly runtimeSessionId?: string;
+  readonly runtime?: BrowserCarrierRuntimePort;
+}
+
+export interface BrowserCarrierRuntimePort {
+  readonly setPermission: (command: ChromiumPermissionCommand) => Promise<void>;
 }
 
 export interface CarrierExecutionResult {
@@ -141,12 +147,36 @@ export function createDefaultCarrierExecutorRegistry(): CarrierExecutorRegistry 
     createNativeConfigurationCarrierExecutor(),
     createRuntimeScriptCarrierExecutor("hook"),
     createRuntimeScriptCarrierExecutor("inject"),
-    createBaselineCarrierExecutor("cdp", "unsupported", "CDP carrier requires Runtime Adapter CDP command integration."),
+    createPermissionCarrierExecutor(),
     createBaselineCarrierExecutor("args", "prepared", "Args requirements are prepared for Runtime Adapter during Chromium launch."),
     createBaselineCarrierExecutor("proxy", "prepared", "Proxy configuration is prepared for Runtime Adapter; endpoint evidence remains required."),
     createBaselineCarrierExecutor("config-only", "skipped", "Config-only requirement does not require a browser carrier action."),
     createBaselineCarrierExecutor("diagnostic-only", "diagnostic-only", "Diagnostic-only requirement collects evidence without spoofing or enforcement.")
   ]);
+}
+
+export function createPermissionCarrierExecutor(): CarrierExecutor {
+  return {
+    kind: "cdp",
+    async execute(requirement, context) {
+      if (requirement.kind !== "cdp" || requirement.id !== "capabilities.permissions") {
+        return createCarrierResult(requirement, "unsupported", { error: "CDP requirement is unsupported." });
+      }
+      try {
+        const commands = chromiumPermissionCommands(requirement.expectedValue);
+        if (commands.length && !context.runtime) {
+          return createCarrierResult(requirement, "unsupported", { error: "CDP carrier requires Runtime Adapter CDP command integration." });
+        }
+        for (const command of commands) await context.runtime!.setPermission(command);
+        return createCarrierResult(requirement, commands.length ? "applied" : "skipped", {
+          actualValue: { implementation: "native-permission-overrides", commandCount: commands.length,
+            nativeDefaultsRetained: commands.length === 0 }
+        });
+      } catch {
+        return createCarrierResult(requirement, "failed", { error: "Native permission configuration failed." });
+      }
+    }
+  };
 }
 
 export function createBaselineCarrierExecutor(
@@ -224,7 +254,7 @@ export function buildFingerprintRuntimeScriptManifest(): RuntimeScriptManifest {
       runtimeSurface("Capability Bridge", "navigator.mediaDevices.enumerateDevices", ["page", "iframe"], "evidence-required", ["media.mediaDevices"]),
       runtimeSurface("Capability Bridge", "speechSynthesis.getVoices", ["page", "iframe"], "evidence-required", ["media.speechVoices"]),
       runtimeSurface("Capability Bridge", "high-signal API presence", ["page", "iframe", "worker", "capability-only"], "evidence-required", ["media.highSignalApis"]),
-      runtimeSurface("Capability Bridge", "permissions API state", ["page", "iframe", "capability-only"], "evidence-required", ["capabilities.permissions"]),
+      runtimeSurface("Capability Bridge", "permissions API state", ["page", "iframe", "capability-only"], "unsupported", ["capabilities.permissions"]),
       runtimeSurface("Network Identity Bridge", "localhost port probe behavior", ["page", "iframe"], "evidence-required", ["network.portGuard"]),
       runtimeSurface("Context Propagation Bridge", "runtimePropagation", ["worker", "shared-worker", "service-worker", "worklet"], "evidence-required", ["context.propagation"])
     ],
