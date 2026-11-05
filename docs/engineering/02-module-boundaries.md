@@ -76,6 +76,8 @@ Does not own:
 
 Fingerprint Core may define expected diagnostics, but Diagnostics Center owns evidence collection and report interpretation.
 
+Fingerprint Core owns nonmutating restoration of missing media policy and boolean input validation. The shared file/memory repository adapter delegates restoration without rewriting stored records on reads. Execution resource resolution invokes Fingerprint Core validation before Browser Bridge planning; raw stored invalid values are not silently coerced, and owner updates are validated after applying their input. Policy precedence and normalization details belong in `fingerprint-implementation-matrix.md`.
+
 ## Browser Storage
 
 Owns browser storage data attached to a profile.

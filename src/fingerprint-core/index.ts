@@ -317,7 +317,7 @@ export const fingerprintFieldDefinitions: readonly FingerprintFieldDefinition[] 
     type: "string",
     defaultBehavior: "Use real device enumeration for desktop templates.",
     validation: "Must be real, empty, or metadata.",
-    migrationStrategy: "Default old fingerprints from mediaDevicesEnabled and preserve explicit values.",
+    migrationStrategy: "Default missing policy from mediaDevicesEnabled; preserve explicit policy and use real when both fields are absent.",
     coherenceRules: ["media.highSignalApis", "capabilities.permissions"],
     diagnosticExpectations: ["enumerateDevices shape", "permission state"]
   },
@@ -784,18 +784,25 @@ export function findDeviceProfileCatalogEntry(id: FingerprintTemplateId): Device
 }
 
 export function updateFingerprint(fingerprint: Fingerprint, input: UpdateFingerprintInput): Fingerprint {
+  const current = restoreFingerprint(fingerprint);
   const updated: Fingerprint = {
-    ...fingerprint,
-    name: input.name === undefined ? fingerprint.name : input.name.trim(),
-    status: input.status ?? fingerprint.status,
-    templateId: input.templateId ?? fingerprint.templateId,
-    schema: mergeFingerprintSchema(fingerprint.schema, input.schema),
+    ...current,
+    name: input.name === undefined ? current.name : input.name.trim(),
+    status: input.status ?? current.status,
+    templateId: input.templateId ?? current.templateId,
+    schema: mergeFingerprintSchema(current.schema, input.schema),
     updatedAt: input.now ?? new Date()
   };
 
   assertValidFingerprint(updated);
 
   return updated;
+}
+
+export function restoreFingerprint(fingerprint: Fingerprint): Fingerprint {
+  const media = normalizeMediaDevicePolicy(fingerprint.schema?.media, true);
+  if (media === fingerprint.schema?.media) return fingerprint;
+  return { ...fingerprint, schema: { ...fingerprint.schema, media: media as MediaProfile } };
 }
 
 export function markFingerprintReady(fingerprint: Fingerprint, now = new Date()): Fingerprint {
@@ -876,6 +883,9 @@ export function validateFingerprint(fingerprint: Fingerprint): readonly Fingerpr
   requireOneOf(issues, "schema.fontText.clientRects", fingerprint.schema.fontText.clientRects, ["native", "stable-noise", "diagnostic-only"]);
   requireOneOf(issues, "schema.media.plugins", fingerprint.schema.media.plugins, ["real", "hidden"]);
   requireOneOf(issues, "schema.media.pdfViewer", fingerprint.schema.media.pdfViewer, ["real", "hidden"]);
+  if (fingerprint.schema.media.mediaDevicesEnabled !== undefined && typeof fingerprint.schema.media.mediaDevicesEnabled !== "boolean") {
+    issues.push({ path: "schema.media.mediaDevicesEnabled", message: "must be a boolean" });
+  }
   requireOneOf(issues, "schema.media.mediaDevices", fingerprint.schema.media.mediaDevices, ["real", "empty", "metadata"]);
   requireOneOf(issues, "schema.media.speechVoices", fingerprint.schema.media.speechVoices, ["real", "empty", "custom"]);
   requireOneOf(issues, "schema.media.highSignalApis", fingerprint.schema.media.highSignalApis, ["real", "hidden", "diagnostic-only"]);
@@ -935,7 +945,7 @@ function mergeFingerprintSchema(
       ...override.fontText,
       expectedFamilies: override.fontText?.expectedFamilies ?? base.fontText.expectedFamilies
     },
-    media: { ...base.media, ...override.media },
+    media: { ...base.media, ...normalizeMediaDevicePolicy(override.media) },
     network: {
       ...base.network,
       ...override.network,
@@ -947,6 +957,14 @@ function mergeFingerprintSchema(
       permissions: override.capabilities?.permissions ?? base.capabilities.permissions
     }
   };
+}
+
+function normalizeMediaDevicePolicy(media: Partial<MediaProfile> | undefined, defaultWhenMissing = false): Partial<MediaProfile> | undefined {
+  if (!media || typeof media !== "object" || Array.isArray(media) || Object.hasOwn(media, "mediaDevices")) return media;
+  const enabled = media.mediaDevicesEnabled;
+  if (enabled === undefined && !defaultWhenMissing) return media;
+  if (enabled !== undefined && typeof enabled !== "boolean") return media;
+  return { ...media, mediaDevices: enabled === false ? "empty" : "real" };
 }
 
 function stableCatalogSchema(

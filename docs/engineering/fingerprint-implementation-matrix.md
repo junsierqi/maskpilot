@@ -121,10 +121,17 @@ Schema version `1` keeps the original baseline groups and adds optional surface 
 - `fontText.expectedFamilies`: defaults from the selected device profile catalog entry.
 - `fontText.clientRects`: defaults to `native`.
 - `media.plugins`, `media.pdfViewer`, `media.mediaDevices`, `media.speechVoices`, and `media.highSignalApis`: default to conservative real-mode desktop behavior unless a profile overrides them.
+
 - `network.webRtc`: defaults to `default`.
 - `network.portGuard`: defaults to `off`.
 - `network.portAllowlist`: defaults to an empty list.
 - `capabilities.permissions`: defaults to an empty list.
+
+Fingerprint Core normalizes boolean-only mediaDevicesEnabled input to the existing mediaDevices enum: false selects empty and true selects real. An explicit mediaDevices property in the same input always wins, including invalid explicit values which must be rejected rather than replaced. Other partial edits retain the current policy. Provided boolean values must have boolean type; strings, numbers, null, arrays and objects are invalid. The boolean is a compatibility input, not a separate carrier policy; conflicting boolean/enum values do not cause the explicit enum to be guessed or mirrored away.
+
+Stored records with a missing mediaDevices property are restored by Core from a valid boolean; if both are absent, the existing real default applies. Explicit stored enums remain authoritative. Restoration preserves other fields, IDs, state and timestamps, leaves malformed values invalid and never rewrites the persisted dataset during read/list/launch. A normal valid owner update may persist the restored canonical policy. The shared repository adapter delegates to Core for both file and memory backends. Execution resource resolution calls Core validation before Bridge planning, so invalid stored values cannot silently reach native execution; ordinary Core updates can apply valid corrections without requiring migration rules in API or generic persistence.
+
+Media migration evidence distinguishes fixture-only preparation of a stopped task-owned dataset from actual API reads, planned expectations and owned-native launches. Positive native synthetic device inventory tests policy behavior, not physical media capture or a formal Desktop edit workflow.
 
 ## Record Format For New Capabilities
 

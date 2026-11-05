@@ -28,8 +28,10 @@ import {
 import { observationsFromBrowserSnapshot } from "../diagnostics-center/browser-evidence.js";
 import { deserializeDiagnosticReport, serializeDiagnosticReport } from "../diagnostics-center/report-storage.js";
 import {
+  assertValidFingerprint,
   createFingerprint,
   createFingerprintRecord,
+  restoreFingerprint,
   updateFingerprintRecord,
   type Fingerprint,
   type FingerprintRepository
@@ -777,28 +779,6 @@ function createInMemoryProfileRepository(): ProfileRepository {
   } as ProfileRepository & { readonly list: () => Promise<readonly Profile[]> };
 }
 
-function createInMemoryFingerprintRepository(): FingerprintRepository {
-  const fingerprints = new Map<string, Fingerprint>();
-
-  return {
-    async create(fingerprint) {
-      fingerprints.set(fingerprint.id, fingerprint);
-    },
-    async read(id) {
-      return fingerprints.get(id);
-    },
-    async update(fingerprint) {
-      fingerprints.set(fingerprint.id, fingerprint);
-    },
-    async delete(id) {
-      fingerprints.delete(id);
-    },
-    async list() {
-      return Array.from(fingerprints.values());
-    }
-  } as FingerprintRepository & { readonly list: () => Promise<readonly Fingerprint[]> };
-}
-
 function normalizeFingerprintCreate(input: unknown) {
   const record = input && typeof input === "object" && "fingerprint" in input
     ? (input as { readonly fingerprint?: unknown }).fingerprint
@@ -959,6 +939,7 @@ async function requireProfile(repository: ProfileRepository, id: string): Promis
 async function requireFingerprint(repository: FingerprintRepository, id: string): Promise<Fingerprint> {
   const fingerprint = await repository.read(id);
   if (!fingerprint) throw new Error(`Fingerprint not found: ${id}`);
+  assertValidFingerprint(fingerprint);
   return fingerprint;
 }
 
@@ -1037,7 +1018,7 @@ function serializeFingerprint(fingerprint: Fingerprint): Record<string, unknown>
 }
 
 function deserializeFingerprint(data: Record<string, unknown>): Fingerprint {
-  return {
+  return restoreFingerprint({
     id: String(data.id),
     name: String(data.name),
     status: data.status as Fingerprint["status"],
@@ -1046,7 +1027,7 @@ function deserializeFingerprint(data: Record<string, unknown>): Fingerprint {
     schema: data.schema as Fingerprint["schema"],
     createdAt: dateFrom(data.createdAt),
     updatedAt: dateFrom(data.updatedAt)
-  };
+  });
 }
 
 function serializeBrowserStorageReference(reference: BrowserStorageReference): Record<string, unknown> {
