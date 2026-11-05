@@ -1,3 +1,20 @@
+import assert from "node:assert/strict";
+
+export function assertClientRectsHitTest(row) {
+  const evidence = row.hitTestEvidence;
+  const message = JSON.stringify({ tag: row.tag, context: row.context, phase: row.phase, hitTestEvidence: evidence });
+  const inside = evidence.point[0] >= 0 && evidence.point[1] >= 0 &&
+    evidence.point[0] < evidence.viewport[0] && evidence.point[1] < evidence.viewport[1];
+  if (!inside && row.phase === "early") {
+    assert.equal(evidence.hit, null, message);
+    assert.equal(evidence.matched, false, message);
+    return;
+  }
+  assert.ok(inside, message);
+  assert.equal(evidence.matched, true, message);
+  assert.deepEqual(evidence.hit, { tag: "DIV", id: "probe" }, message);
+}
+
 export function clientRectsSnapshot() {
   const rectangle = value => ({ x: value.x, y: value.y, width: value.width, height: value.height,
     top: value.top, right: value.right, bottom: value.bottom, left: value.left });
@@ -46,12 +63,17 @@ export function clientRectsSnapshot() {
     constructed: rectangle(new DOMRect(1, 2, 3, 4)), fromRect: rectangle(DOMRect.fromRect({ x: 1, y: 2, width: 3, height: 4 })) };
   scrollTo(13, 29); const scrolled = collect();
   internal.scrolled = [scrollX, scrollY];
-  internal.hitTest = document.elementFromPoint(element.offsetLeft + element.offsetWidth / 2 - scrollX,
-    element.offsetTop + element.offsetHeight / 2 - scrollY) === element;
+  const hitPoint = [element.offsetLeft + element.offsetWidth / 2 - scrollX,
+    element.offsetTop + element.offsetHeight / 2 - scrollY];
+  const hitElement = document.elementFromPoint(...hitPoint);
+  const hitTestEvidence = { point: hitPoint, scroll: [scrollX, scrollY], viewport: [innerWidth, innerHeight],
+    matched: hitElement === element,
+    hit: hitElement ? { tag: hitElement.tagName, id: hitElement.id } : null, readyState: document.readyState,
+    probe: { offsetLeft: element.offsetLeft, offsetTop: element.offsetTop, offsetWidth: element.offsetWidth, offsetHeight: element.offsetHeight } };
   const beforeZoom = element.style.zoom; element.style.zoom = "1.25";
   const zoomed = collect(); element.style.zoom = beforeZoom;
   scrollTo(...beforeScroll);
-  return { first, repeat, scrolled, zoomed, internal, contracts };
+  return { first, repeat, scrolled, zoomed, internal, contracts, hitTestEvidence };
 }
 
 export function clientRectsPage(snapshot, { tag, context, frames = "" }) {
@@ -67,5 +89,9 @@ export function clientRectsPage(snapshot, { tag, context, frames = "" }) {
     <button id="popup">Open window</button>
     <script>document.getElementById('popup').addEventListener('click',()=>window.open('/popup?tag='+encodeURIComponent(${JSON.stringify(tag)}),'rectangle-popup','width=600,height=500'));
     const snapshot=${snapshot.toString()}; const report=phase=>fetch('/observe',{method:'POST',body:JSON.stringify({tag:${JSON.stringify(tag)},context:${JSON.stringify(context)},phase,...snapshot()})});
-    report('early'); addEventListener('load',()=>setTimeout(()=>report('settled'),100));</script>${frames}`;
+    report('early'); addEventListener('load',()=>setTimeout(async()=>{
+      const deadline=Date.now()+2000;
+      while((innerWidth===0||innerHeight===0)&&Date.now()<deadline)await new Promise(done=>setTimeout(done,20));
+      report('settled');
+    },100));</script>${frames}`;
 }

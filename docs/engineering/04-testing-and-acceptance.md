@@ -488,6 +488,8 @@ Audio policy acceptance requires the same nonzero generated-signal graph under o
 
 Native numeric acceptance must cover supported fractional values, native precision, ordinary values and range boundaries including overflow/underflow. Verify that Core persistence is unchanged, Bridge expected values use the actual target representation, and strict diagnostics still reject genuinely different running values. An integer-only sample cannot establish a floating-point hardware contract; widening global comparison tolerance cannot replace correct mapping.
 
+Geometry hit-test acceptance must distinguish early frames without a usable viewport from settled native hit testing. Preserve early geometry observations and validate the native null result for out-of-viewport points under the CSSOM View contract. Every settled context still requires a usable viewport and a true target hit after bounded readiness. A missing settled viewport, wrong target or absent positive control must fail; early viewport lifecycle differences must not be compared as stable fingerprint geometry.
+
 ## UI Acceptance Standard
 
 Desktop UI work must show:

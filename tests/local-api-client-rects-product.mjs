@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage } from "./helpers/chromium-cdp.mjs";
-import { clientRectsPage, clientRectsSnapshot } from "./helpers/client-rects-observation.mjs";
+import { assertClientRectsHitTest, clientRectsPage, clientRectsSnapshot } from "./helpers/client-rects-observation.mjs";
 
 function scaled(actual, baseline, factors) {
   if (Array.isArray(baseline)) {
@@ -62,7 +62,12 @@ test("native ClientRects stable policy preserves geometry contracts and resource
     while (!reports.some(row => row.tag === tag && row.context === context && row.phase === phase) && Date.now() < deadline) await new Promise(done => setTimeout(done, 50));
     const row = reports.find(row => row.tag === tag && row.context === context && row.phase === phase);
     assert.ok(row, `Missing ${context}/${phase}`); assert.deepEqual(row.first, row.repeat);
-    assert.ok(Object.values(row.contracts).every(Boolean), JSON.stringify(row.contracts)); assert.equal(row.internal.hitTest, true);
+    assert.ok(Object.values(row.contracts).every(Boolean), JSON.stringify(row.contracts));
+    try { assertClientRectsHitTest(row); }
+    catch (error) {
+      await writeFile(`runtime/mp-078-i36-hit-test-failure-${process.pid}.json`, JSON.stringify(reports, null, 2));
+      throw error;
+    }
     return row;
   }
   async function launch(policy, profile = first) {
@@ -144,6 +149,7 @@ test("native ClientRects stable policy preserves geometry contracts and resource
     connection?.close();
     for (const id of running) await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
     await api?.stop(); await new Promise(done => server.close(done)); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    await writeFile(`runtime/mp-078-i36-rectangle-observations-${process.pid}.json`, JSON.stringify(reports, null, 2));
   }
 });
 
