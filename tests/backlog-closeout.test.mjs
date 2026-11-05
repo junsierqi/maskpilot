@@ -480,7 +480,14 @@ function assertStructuredDoneCloseout(task) {
       assert.doesNotMatch(normalizedEvidenceText(validationLine), /\breal product path validation (used|ran) (npm run )?desktop electron (and|with)?\b.*\b(output reviewed|reviewed output)\b/i, `${task.id} ${acceptanceId} real product-path validation evidence must identify concrete product evidence`);
       assert.doesNotMatch(normalizedEvidenceText(validationLine), /\breal product path validation\b.*\b(product executable|runtime adapter|desktop electron|profile core|local api)\b.*\b(output reviewed|reviewed output|browser observation recorded|recorded)\b/i, `${task.id} ${acceptanceId} real product-path validation evidence must identify concrete product evidence`);
       assert.match(validationLine, /\b(packaged|product executable|Local API|Profile Core|Runtime Adapter|MaskPilot Chromium|product runtime)\b/i, `${task.id} ${acceptanceId} real product-path validation evidence must identify concrete product route or runtime evidence`);
-      assert.match(validationLine, /\b(browser observation artifact|user click result|window close result|runtime[- ]status transition|launch evidence|real ready marker value|sidecar metadata field|UI artifact load result|stderr (line|excerpt)|early-exit (code|handling path))\b/i, `${task.id} ${acceptanceId} real product-path validation evidence must identify concrete product observation evidence`);
+      const apiPath = parsedMatrixFields.get("real product-path effects") ?? "";
+      const apiOnlyCriterion = /\bAPI[- ]only\b/i.test(apiPath) && /\bLocal API\b/i.test(apiPath) &&
+        !/\b(browser|chromium|desktop|window|click|keyboard|launch|start|stop|user action|user workflow|formal workflow|runtime adapter|browser bridge|browser carriers)\b/i.test(
+          `${acceptanceText} ${parsedMatrixFields.get("expected path")} ${apiPath}`);
+      const concreteApiResponse = apiOnlyCriterion && /\bAPI response field\s+`?[A-Za-z_][\w.\[\]-]*`?\s*=\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:e[+-]?\d+)?|true|false|null)(?=\s|[,.;)]|$)/i.test(validationLine);
+      if (!concreteApiResponse) {
+        assert.match(validationLine, /\b(browser observation artifact|user click result|window close result|runtime[- ]status transition|launch evidence|real ready marker value|sidecar metadata field|UI artifact load result|stderr (line|excerpt)|early-exit (code|handling path))\b/i, `${task.id} ${acceptanceId} real product-path validation evidence must identify concrete product observation evidence`);
+      }
       assert.doesNotMatch(normalizedEvidenceText(validationLine), /\bruntime[- ]status transition (passed|completed|succeeded|recorded|confirmed|checked|reviewed|validated|observed|finalized)\b/i, `${task.id} ${acceptanceId} real product-path validation evidence must identify the actual runtime status transition or artifact`);
       if (/\bruntime[- ]status transition\b/i.test(validationLine)) {
         assert.match(validationLine, /\bruntime[- ]status transition\b.*\bfrom\b\s+\S+.*\bto\b\s+\S+|\bruntime[- ]status transition\b.*\S+\s*->\s*\S+|\b(browser observation artifact|UI artifact load result|sidecar metadata field|real ready marker value)\b/i, `${task.id} ${acceptanceId} real product-path runtime status transition evidence must name actual states or artifact`);
@@ -977,6 +984,26 @@ Related Commits:
     .replace("real product-path effects: not applicable for governance fixture;", "real product-path effects: Desktop UI product workflow is affected;")
     .replace("- MP-900/A1: Passed. Source-only fixture validation mapped to acceptance evidence.", "- MP-900/A1: Passed. Real product-path validation used Local API and browser observation recorded."));
   assert.throws(() => assertStructuredDoneCloseout(hollowLocalApiBrowserObservationEvidence), /real product-path validation evidence must identify concrete product evidence|real product-path validation evidence must identify concrete product observation evidence/u);
+
+  const apiResponseEvidence = taskFixture(validTask.body
+    .replace("- MP-900/A1: Fixture acceptance is mapped to evidence.", "- MP-900/A1: Local API Proxy check returns the actual endpoint result.")
+    .replace("real product-path effects: not applicable for governance fixture;", "real product-path effects: API-only Local API concrete checker response is affected;")
+    .replace("- MP-900/A1: Passed. Source-only fixture validation mapped to acceptance evidence.", '- MP-900/A1: Passed. Real product-path Local API checked API response field result.status = "passed" and actual endpoint result.exitIp = "8.8.8.8".'));
+  assert.doesNotThrow(() => assertStructuredDoneCloseout(apiResponseEvidence));
+  for (const evidence of ["API response field passed", "API response field result.status", "API response field result.status =", "API response field result.status = checked"]) {
+    const hollowApiResponse = taskFixture(apiResponseEvidence.body.replace('API response field result.status = "passed"', evidence));
+    assert.throws(() => assertStructuredDoneCloseout(hollowApiResponse), /must identify concrete product observation evidence/u);
+  }
+  const browserFromApiResponse = taskFixture(apiResponseEvidence.body
+    .replace("Local API Proxy check returns the actual endpoint result.", "Desktop UI launch uses real product path.")
+    .replace("API-only Local API concrete checker response is affected;", "Desktop UI browser workflow is affected;"));
+  assert.throws(() => assertStructuredDoneCloseout(browserFromApiResponse), /must identify concrete product observation evidence/u);
+  const missingApiPath = taskFixture(apiResponseEvidence.body.replace("API-only Local API concrete checker response is affected;", "Product response behavior is affected;"));
+  assert.throws(() => assertStructuredDoneCloseout(missingApiPath), /must identify concrete product observation evidence/u);
+  const browserExpectedPath = taskFixture(apiResponseEvidence.body.replace("expected path: fixture closeout passes;", "expected path: owned browser launch succeeds;"));
+  assert.throws(() => assertStructuredDoneCloseout(browserExpectedPath), /must identify concrete product observation evidence/u);
+  const undeclaredApiOnlyPath = taskFixture(apiResponseEvidence.body.replace("API-only Local API concrete checker response is affected;", "Local API concrete checker response is affected;"));
+  assert.throws(() => assertStructuredDoneCloseout(undeclaredApiOnlyPath), /must identify concrete product observation evidence/u);
 
   const lowerLevelDemonstratesRealProductPath = taskFixture(validTask.body.replace("- MP-900/A1: Passed. Source-only fixture validation mapped to acceptance evidence.", "- MP-900/A1: Passed. Mock-only validation demonstrates real-product-path behavior with `npm test`."));
   assert.throws(() => assertStructuredDoneCloseout(lowerLevelDemonstratesRealProductPath), /must not claim to prove real product-path behavior/u);
