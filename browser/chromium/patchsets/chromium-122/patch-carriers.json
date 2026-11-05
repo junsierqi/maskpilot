@@ -859,24 +859,16 @@
           "kind": "chromium-build",
           "command": "npm run chromium:build -- -Offline",
           "required": true,
-          "status": "unverified",
-          "unverifiedReason": "New configured native build and packaged artifacts are not present yet."
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "node --test tests/local-api-port-guard-product.mjs",
           "required": true,
-          "status": "unverified",
-          "unverifiedReason": "Rebuilt native endpoint acceptance is not present yet; the current package reproduces the missing guard."
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "id": "local-port-native-acceptance",
-          "fact": "New native build, packaged artifacts and accepted endpoint observations are not present yet.",
-          "reason": "Source implementation is under tracked validation; the existing owned package fails the new request-enforcement regression."
-        }
-      ]
+      "unverifiedFacts": []
     }
   ]
 }

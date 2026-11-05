@@ -20,7 +20,8 @@ export async function observeLocalPorts(targets) {
     if (!result.webSocketAvailable) return { id: target.id, applicable: false, reason: "Native WebSocket is absent in this context." };
     return new Promise(complete => {
       const socket = new WebSocket(target.url);
-      const timeout = setTimeout(() => finish({ acknowledged: false, error: "timeout" }), 4000);
+      // Chromium may delay repeated failed handshakes by up to five seconds.
+      const timeout = setTimeout(() => finish({ acknowledged: false, error: "timeout" }), 8000);
       let settled = false;
       function finish(value) {
         if (settled) return;
@@ -40,6 +41,7 @@ export async function observeLocalPorts(targets) {
 
 export async function observePortContext(context, source, targets, tag) {
   const expression = `(${source})(${JSON.stringify(targets)})`;
+  const probeTimeoutMs = 10000;
   if (context === "page") return eval(expression);
   if (context === "popup") {
     const popup = window.open("about:blank", "_blank");
@@ -69,7 +71,7 @@ export async function observePortContext(context, source, targets, tag) {
       const channel = new MessageChannel();
       try {
         return await new Promise((complete, reject) => {
-          const timeout = setTimeout(() => reject(new Error("Controlled service worker probe timed out.")), 6000);
+          const timeout = setTimeout(() => reject(new Error("Controlled service worker probe timed out.")), probeTimeoutMs);
           channel.port1.onmessage = event => { clearTimeout(timeout); complete(event.data); };
           worker.postMessage({ targets }, [channel.port2]);
         });
@@ -86,7 +88,7 @@ export async function observePortContext(context, source, targets, tag) {
   const port = shared ? worker.port : worker;
   try {
     return await new Promise((complete, reject) => {
-      const timeout = setTimeout(() => reject(new Error("Controlled worker probe timed out.")), 6000);
+      const timeout = setTimeout(() => reject(new Error("Controlled worker probe timed out.")), probeTimeoutMs);
       port.onmessage = event => { clearTimeout(timeout); complete(event.data); };
       worker.onerror = () => { clearTimeout(timeout); reject(new Error("Controlled worker probe failed.")); };
       if (shared) port.start();

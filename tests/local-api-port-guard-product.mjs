@@ -157,8 +157,8 @@ test("Profile local port policy blocks native HTTP and WebSocket traffic with ex
       assert.equal(request.acknowledged, !blocked && !endpointUnavailable, JSON.stringify({ tag, context, observed }));
       if (blocked) {
         const websocket = targets.find(target => target.id === request.id).url.startsWith("ws");
-        if (websocket) assert.ok(["native-error", "closed"].includes(request.error), JSON.stringify(request));
-        else assert.equal(request.error, "TypeError", "Native blocking must reject fetch, rather than rely on the fixture timeout.");
+        if (websocket) assert.ok(["native-error", "closed"].includes(request.error), JSON.stringify({ tag, context, request, before, counters }));
+        else assert.equal(request.error, "TypeError", JSON.stringify({ tag, context, request, reason: "Native blocking must reject fetch, rather than rely on the fixture timeout." }));
       }
       if (endpointUnavailable && request.status !== undefined) assert.equal(request.status, 503);
       if (endpointUnavailable && request.status === undefined) assert.ok(["native-error", "closed"].includes(request.error));
