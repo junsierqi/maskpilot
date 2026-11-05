@@ -65,7 +65,24 @@ test("owned runtime orders initial permission reads preserves native choices and
       import {withChromiumConnection} from "./src/runtime-adapter/chromium-connection.ts";
       const NativeWebSocket=globalThis.WebSocket,nativeKill=ChildProcess.prototype.kill,sockets=[],navigationErrors=[];
       let dropStartup=false,refuseClose=false,refuseKill=false,loseDuringStop=false,failedChild,listenersAtKill;
-      ChildProcess.prototype.kill=function(...args){if(refuseKill){failedChild=this;listenersAtKill=this.listenerCount("exit");if(refuseKill==="false")return false;if(refuseKill==="timeout")return true;throw Error("Controlled termination refusal");}return nativeKill.apply(this,args);};
+      ChildProcess.prototype.kill=function(...args){if(refuseKill){
+        failedChild=this;listenersAtKill=this.listenerCount("exit");
+        if(refuseKill==="exit-race")try{
+          assert.ok(Number.isInteger(this.pid)&&this.pid>0);
+          const nativeErrors=[],observeError=error=>nativeErrors.push(error.code),blocker=new Int32Array(new SharedArrayBuffer(4));
+          this.on("error",observeError);
+          try {
+            assert.equal(nativeKill.apply(this,args),true);
+            const deadline=Date.now()+5000;let accepted=true;
+            // Hold only this test process's callback delivery while the owned native handle exits.
+            while(accepted&&Date.now()<deadline){Atomics.wait(blocker,0,0,10);accepted=nativeKill.apply(this,args);}
+            console.log(JSON.stringify({controlledNativeExitRace:true,accepted,nativeErrors,exitCode:this.exitCode,signalCode:this.signalCode}));
+            assert.deepEqual(nativeErrors,[]);assert.equal(this.exitCode,null);assert.equal(this.signalCode,null);
+            assert.equal(accepted,false,"Already-exited owned process must produce the native false result");return accepted;
+          } finally {this.off("error",observeError);}
+        }catch(error){console.log(JSON.stringify({exitRaceFixtureFailure:true,name:error.name,message:error.message,code:error.code,stderr:error.stderr?.toString()}));throw error;}
+        if(refuseKill==="false")return false;if(refuseKill==="timeout")return true;throw Error("Controlled termination refusal");
+      }return nativeKill.apply(this,args);};
       globalThis.WebSocket=class extends NativeWebSocket {
         constructor(...args){super(...args);sockets.push(this);this.addEventListener("message",event=>{const result=JSON.parse(String(event.data)).result;if(result?.errorText)navigationErrors.push(result.errorText);});}
         send(data){const message=JSON.parse(String(data));
@@ -120,6 +137,12 @@ test("owned runtime orders initial permission reads preserves native choices and
         const listener=createServer();await new Promise(done=>listener.listen(0,"127.0.0.1",done));const port=listener.address().port;await new Promise(done=>listener.close(done));
         const network=await launch(granted,"network-error",{startupUrl:"http://127.0.0.1:"+port});assert.equal(network.session.status,"running");
         assert.ok(navigationErrors.some(error=>error.includes("ERR_CONNECTION_REFUSED")));await stop(network.session.id);
+        if(process.platform==="win32") {
+          const race=await launch(granted,"queued-native-exit");assert.equal(race.session.status,"running");refuseClose=true;refuseKill="exit-race";
+          try {await stop(race.session.id);}finally{refuseClose=false;refuseKill=false;}
+          assert.notEqual(failedChild.exitCode??failedChild.signalCode,null,"Shutdown must observe the queued owned exit before completing");
+          assert.equal((await adapter.status(race.session.id)).status,"stopped");await configsReleased();
+        }
         for(const mode of ["throw","false","timeout"]) {
           const tag="stop-failure-"+mode,retained=await launch(granted,tag);assert.equal(retained.session.status,"running");refuseClose=true;refuseKill=mode;
           await assert.rejects(()=>bridge.shutdown(retained.session.id,new Date()));refuseClose=false;refuseKill=false;
@@ -136,10 +159,14 @@ test("owned runtime orders initial permission reads preserves native choices and
           initialNativeReadConfigured:true,persistentNativeChoiceRetained:true,canonicalDefaultDuplicate:true,globalOriginPolicy:true,
           normalBrowserCloseReconciles:true,networkErrorStartupStillRunning:true,privilegedConnectionLossFailsClosed:true,startupTransportFailureCleanup:true,
           failedStopRetainsNativePermission:true,failedTerminationWaitReleased:true,stopRetry:true,lostConnectionDuringFailedStopClosesBrowser:true,
+          queuedNativeExitRace:process.platform==="win32"?"controlled native kill/exit timing, not normal Stop or user-window-close evidence":"not applicable",
           transportFaultInjection:"Test WebSocket subclass closes owned native connections; not user-window-close or native crash acceptance"}));
       } finally {refuseClose=false;refuseKill=false;loseDuringStop=false;for(const id of running)await bridge.shutdown(id,new Date()).catch(()=>{});globalThis.WebSocket=NativeWebSocket;ChildProcess.prototype.kill=nativeKill;}
     `], { env: { ...process.env, MASKPILOT_PERMISSION_ROOT: root, MASKPILOT_PERMISSION_ORIGIN: fixture.origin,
-      MASKPILOT_PERMISSION_EXECUTABLE: api.connection.productExecutablePath }, encoding: "utf8", windowsHide: true, timeout: 160000 });
+      MASKPILOT_PERMISSION_EXECUTABLE: api.connection.productExecutablePath }, encoding: "utf8", windowsHide: true, timeout: 160000 }).catch(error => {
+      if (error.stdout) console.log(error.stdout.trim());
+      throw error;
+    });
     assert.match(stdout, /"privilegedConnectionLossFailsClosed":true/u); console.log(stdout.trim());
   } finally {
     await api?.stop(); await fixture.close(); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });

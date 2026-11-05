@@ -259,6 +259,8 @@ Concrete Chromium startup includes platform rendering integration. Windows headf
 
 Runtime Adapter owns the retained permission connection, process/session binding and terminal cleanup. When an adapter supports startup completion, the execution bridge defers initial navigation for CDP plans until carriers apply, then completes startup before reporting readiness. Native network-error pages retain normal browser-launch semantics; command/transport failures prevent readiness. Unexpected loss of an active permission connection fails the owned session and closes its process, while normal Stop and browser exit retain their normal lifecycle.
 
+Process termination must reconcile the owned child's exit callback within the bounded shutdown wait. A native kill result of false can precede that callback for an already-exited process; it cannot alone establish termination failure or success. Genuine refusal or a missing exit must retain runtime ownership and recovery state, release temporary wait listeners, and keep terminal resource cleanup conditional on confirmed exit.
+
 Runtime Adapter must treat the MaskPilot-owned Chromium build as the product browser runtime. Automation frameworks and system browsers may be used as development or comparison adapters only; they do not satisfy product fingerprint acceptance.
 
 Does not own:

@@ -8,6 +8,7 @@ import type { ChromiumProxyCredentials } from "../browser-carriers/chromium-prox
 import { chromiumRenderingArgs, chromiumSwitchName } from "./chromium-launch-arguments.js";
 import { resolveRuntimeProfileDirectory, type RuntimeProfileDirectoryBinding } from "./profile-directory.js";
 import { chromiumDisplayConfiguration } from "../browser-carriers/chromium-runtime-config.js";
+import { chromiumWebRtcLaunchArgs } from "../browser-carriers/chromium-network.js";
 import { collectChromiumBrowserSnapshot, type RuntimeBrowserSnapshot } from "./browser-snapshot.js";
 import { executeChromiumCookieOperation, type RuntimeCookieRequest, type RuntimeCookieResult } from "./browser-cookies.js";
 import { openChromiumConnection, withChromiumConnection, type ChromiumConnection } from "./chromium-connection.js";
@@ -491,9 +492,9 @@ async function terminateChromiumProcess(child: ChildProcess): Promise<void> {
     child.once("exit", onExit);
     try {
       if (!child.kill()) {
-        release();
-        if (child.exitCode !== null || child.signalCode !== null) complete();
-        else reject(new RuntimeAdapterError("Chromium termination failed.", ["owned process did not accept termination"]));
+        // Native kill can report an already-dead process before its exit callback arrives.
+        // Keep the bounded listener; a false result alone proves neither success nor failure.
+        if (child.exitCode !== null || child.signalCode !== null) onExit();
       }
     } catch {
       release();
@@ -687,8 +688,12 @@ export function buildChromiumLaunchArgs(input: {
     readonly certificateErrorPolicy?: string;
   } | undefined;
   const display = input.plan ? chromiumDisplayConfiguration(input.plan, "display.viewport") : undefined;
+  const webRtcArgs = chromiumWebRtcLaunchArgs(input.plan);
   for (const argument of input.extraArgs ?? []) {
     const name = chromiumSwitchName(argument);
+    if (webRtcArgs.length && (name === "webrtc-ip-handling-policy" || name === "force-webrtc-ip-handling-policy")) {
+      throw new RuntimeLaunchBindingError(name);
+    }
     if (name === "user-data-dir" || name === "maskpilot-profile-id" || name === "maskpilot-runtime-config" || name === "maskpilot-proxy-auth-config") {
       throw new RuntimeLaunchBindingError(name);
     }
@@ -713,6 +718,7 @@ export function buildChromiumLaunchArgs(input: {
     ...(launchPolicy?.certificateErrorPolicy === "ignore" ? ["--ignore-certificate-errors"] : []),
     ...(display ? [`--window-size=${display.width},${display.height}`, `--force-device-scale-factor=${display.deviceScaleFactor}`] : []),
     ...proxyLaunchArgs(input.plan),
+    ...webRtcArgs,
     ...chromiumRenderingArgs(input.extraArgs ?? [], launchPolicy?.headless === true),
     input.startupUrl
   ];
@@ -991,7 +997,7 @@ export class RuntimeAdapterError extends Error {
 export class RuntimeLaunchBindingError extends RuntimeAdapterError {
   readonly code = "MP_RUNTIME_OWNED_ARGUMENT";
 
-  constructor(name: "user-data-dir" | "maskpilot-profile-id" | "maskpilot-runtime-config" | "maskpilot-proxy-auth-config") {
+  constructor(name: "user-data-dir" | "maskpilot-profile-id" | "maskpilot-runtime-config" | "maskpilot-proxy-auth-config" | "webrtc-ip-handling-policy" | "force-webrtc-ip-handling-policy") {
     super(`Runtime-owned Profile binding --${name} cannot be replaced. Remove this extra launch argument.`, [`${name} is assigned by Runtime Adapter`]);
   }
 }
