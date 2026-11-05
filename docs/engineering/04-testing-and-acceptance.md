@@ -21,6 +21,8 @@ A feature is complete only when it is implemented, verified, and explainable thr
 
 Evidence matters. A browser fingerprint capability is not complete because a field exists. It is complete when the system can show the expected value, the execution plan, the carrier behavior, and the observed browser evidence or a clearly documented limitation.
 
+Progress reports for an ongoing validation run must inspect the complete available output and report observed failures, cancellations and skips separately from passes. A tail excerpt or a passed-case count cannot establish a clean run. Final validation claims require the process exit status and complete result totals, with every failed case reconciled explicitly.
+
 Mock-only validation is not acceptance for real product-path behavior. Mock, fixture, source, and DOM tests can support development, but launch, stop, runtime status, persistence, diagnostics, API routing, Browser Bridge, Browser Carriers, and packaged Chromium behavior require real product-path validation when the local dependency exists.
 
 Every validation record must name the validation type:

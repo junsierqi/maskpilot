@@ -143,7 +143,7 @@ test("native media parser preserves baseline except exact empty and forwards med
       import assert from "node:assert/strict";import {execFileSync} from "node:child_process";import {readFile,writeFile} from "node:fs/promises";import {join} from "node:path";
       import {createServer} from "node:http";import {createFingerprint} from "./src/fingerprint-core/index.ts";
       import {createExecutionPlan} from "./src/browser-bridge/index.ts";import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";
-      import {connectChromiumPage,connectChromiumWebSocket} from "./tests/helpers/chromium-cdp.mjs";
+      import {connectChromiumPage,connectChromiumWebSocket,navigateChromiumFixture} from "./tests/helpers/chromium-cdp.mjs";
       const root=process.env.MASKPILOT_MEDIA_PARSER_ROOT,probe=${JSON.stringify(deviceProbe.toString())};
       const server=createServer((_request,response)=>{response.writeHead(200,{"Content-Type":"text/html"});response.end("<!doctype html><title>Native device parser</title>");});
       await new Promise(done=>server.listen(0,"127.0.0.1",done));
@@ -155,9 +155,9 @@ test("native media parser preserves baseline except exact empty and forwards med
         const id="media-parser-"+index,path=join(root,id+".json");await writeFile(path,JSON.stringify({schemaVersion:1,profileId:id,fingerprint:{media:cases[index]}}));let session,connection;
         try {
           session=await adapter.launch({sessionId:id,adapterKind:"chromium",plan:{...base,id,profileId:id},runtimeConfigPath:path,
-            startupUrl:"http://127.0.0.1:"+server.address().port+"/",launchArgs:["--remote-debugging-port="+port,"--use-fake-device-for-media-stream"],requestedAt:new Date()});assert.equal(session.status,"running");
-          connection=await connectChromiumPage(port);let ready;
-          for(let i=0;i<40;i++){ready=await connection.evaluate("document.title === 'Native device parser'");if(ready)break;await new Promise(done=>setTimeout(done,50));}assert.ok(ready);
+            startupUrl:"about:blank",launchArgs:["--remote-debugging-port="+port,"--use-fake-device-for-media-stream"],requestedAt:new Date()});assert.equal(session.status,"running");
+          connection=await connectChromiumPage(port);await navigateChromiumFixture(connection,"http://127.0.0.1:"+server.address().port+"/");let ready;
+          for(let i=0;i<40;i++){ready=await connection.evaluate("document.title === 'Native device parser'");if(ready)break;await new Promise(done=>setTimeout(done,50));}assert.ok(ready,ready?undefined:JSON.stringify({stage:"controlled-parser-fixture",caseIndex:index,page:await connection.evaluate("({url:location.href,title:document.title,state:document.readyState})")}));
           const actual=await connection.evaluate("("+probe+")()");
           for(const key of ["nativeObjects","nativePromise","freshSequences","consistentConcurrent","callerMutationIsolated","nativeMethod"])assert.equal(actual[key],true,key);
           assert.equal(actual.receiverError,"TypeError");assert.equal(actual.invalidCaptureError,"TypeError");assert.deepEqual(actual.beforePermissions,actual.afterPermissions);

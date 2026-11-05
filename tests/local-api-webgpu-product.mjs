@@ -160,7 +160,7 @@ test("native WebGPU parser enforces only the exact optional disabled policy", { 
       import assert from "node:assert/strict";import {writeFile} from "node:fs/promises";import {join} from "node:path";
       import {createServer} from "node:http";import {createServer as netServer} from "node:net";
       import {createFingerprint} from "./src/fingerprint-core/index.ts";import {createExecutionPlan} from "./src/browser-bridge/index.ts";
-      import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";import {connectChromiumPage} from "./tests/helpers/chromium-cdp.mjs";
+      import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";import {connectChromiumPage,navigateChromiumFixture} from "./tests/helpers/chromium-cdp.mjs";
       const root=process.env.MASKPILOT_PARSER_ROOT;
       const http=createServer((q,r)=>{r.writeHead(200,{"content-type":"text/html"});r.end("<!doctype html><title>Native GPU parser</title>");});await new Promise(done=>http.listen(0,"127.0.0.1",done));
       const adapter=createChromiumProcessRuntimeAdapter({defaultExecutablePath:process.env.MASKPILOT_PARSER_EXECUTABLE,defaultUserDataRoot:root});
@@ -172,8 +172,8 @@ test("native WebGPU parser enforces only the exact optional disabled policy", { 
         let session,connection;
         try {
           session=await adapter.launch({sessionId:id,adapterKind:"chromium",plan:{...base,id,profileId:id},runtimeConfigPath:path,launchArgs:["--remote-debugging-port="+port,...JSON.parse(process.env.MASKPILOT_GPU_BACKEND_ARGS)],requestedAt:new Date()});
-          assert.equal(session.status,"running");connection=await connectChromiumPage(port);await connection.send("Page.navigate",{url:"http://127.0.0.1:"+http.address().port+"/"});
-          for(let attempt=0;attempt<30;attempt++){if(await connection.evaluate("document.title === 'Native GPU parser'"))break;await new Promise(done=>setTimeout(done,50));}
+          assert.equal(session.status,"running");connection=await connectChromiumPage(port);await navigateChromiumFixture(connection,"http://127.0.0.1:"+http.address().port+"/");
+          assert.equal(await connection.evaluate("document.title"),"Native GPU parser");
           const observed=await connection.evaluate('(async()=>!!(await navigator.gpu.requestAdapter({forceFallbackAdapter:true})))()');
           assert.equal(observed,index!==cases.length-1,String(index));
         } finally {connection?.close();if(session)await adapter.shutdown(session.id);}

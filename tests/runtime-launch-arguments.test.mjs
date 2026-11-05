@@ -5,7 +5,7 @@ test("native switch parsing preserves platform case prefixes whitespace and exac
   execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
     import assert from "node:assert/strict";
     import { chromiumSwitchName as name } from "./src/runtime-adapter/chromium-launch-arguments.ts";
-    for (const key of ["user-data-dir", "maskpilot-profile-id", "maskpilot-runtime-config", "force-device-scale-factor"]) {
+    for (const key of ["user-data-dir", "maskpilot-profile-id", "maskpilot-runtime-config", "maskpilot-renderer-config", "force-device-scale-factor"]) {
       for (const platform of ["win32", "linux", "darwin"]) {
         for (const prefix of ["--", "-"]) {
           assert.equal(name(prefix+key+"=value=with=equals", platform), key);
@@ -28,7 +28,7 @@ test("launch bindings reject native overrides without blocking supported extra a
     import assert from "node:assert/strict";
     import { buildChromiumLaunchArgs } from "./src/runtime-adapter/index.ts";
     const input = {profileId:"owned", userDataDir:"owned-directory", runtimeConfigPath:"owned-config.json", cdpPort:1, startupUrl:"about:blank"};
-    for (const key of ["user-data-dir", "maskpilot-profile-id", "maskpilot-runtime-config"]) {
+    for (const key of ["user-data-dir", "maskpilot-profile-id", "maskpilot-runtime-config", "maskpilot-renderer-config"]) {
       const variants = ["--"+key+"=other", "-"+key+"=other", " --"+key+" "];
       if (process.platform === "win32") variants.push("/"+key.toUpperCase()+"=other", String.fromCharCode(0x85)+"--"+key.toUpperCase()+"=other"+String.fromCharCode(0x85));
       for (const flag of variants) {

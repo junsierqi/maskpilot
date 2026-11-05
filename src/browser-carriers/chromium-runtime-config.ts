@@ -40,6 +40,7 @@ export function serializeChromiumRuntimeConfiguration(plan: ExecutionPlan): stri
 export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): ChromiumRuntimeConfiguration {
   const value = (id: string) => plan.requirements.find((requirement) => requirement.id === id)?.expectedValue;
   const media = {
+    ...(value("media.highSignalApis") === "hidden" ? { highSignalApis: "hidden" } : {}),
     ...(value("media.speechVoices") === "empty" ? { speechVoices: "empty" } : {}),
     ...(value("media.pdfViewer") === "hidden" ? { pdfViewer: "hidden" } : {}),
     ...(value("media.mediaDevices") === "empty" ? { mediaDevices: "empty" } : {})

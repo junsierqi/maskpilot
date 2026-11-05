@@ -15,6 +15,46 @@ export async function connectChromiumPage(port) {
   return connectChromiumWebSocket(endpoint);
 }
 
+// Parser fixtures need a loaded controlled document, beyond a live CDP endpoint.
+export async function navigateChromiumFixture(page, url, { timeoutMs = 10000 } = {}) {
+  const expectedUrl = new URL(url).href;
+  if (!/^https?:/u.test(expectedUrl) || !Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    throw new TypeError("Controlled fixture navigation requires HTTP(S) and a positive timeout.");
+  }
+  const loaded = new Set();
+  let navigation, complete, timer, finished = false;
+  const ready = new Promise(resolve => { complete = resolve; });
+  const matches = () => navigation && loaded.has(`${navigation.frameId}:${navigation.loaderId}`);
+  const unsubscribe = page.on("Page.lifecycleEvent", event => {
+    if (event.name !== "DOMContentLoaded" || typeof event.frameId !== "string" || typeof event.loaderId !== "string") return;
+    loaded.add(`${event.frameId}:${event.loaderId}`);
+    if (matches()) complete();
+  });
+  const active = () => { if (finished) throw new Error("Controlled fixture navigation has ended."); };
+  try {
+    return await Promise.race([
+      (async () => {
+        await page.send("Page.enable"); active();
+        await page.send("Page.setLifecycleEventsEnabled", { enabled: true }); active();
+        navigation = await page.send("Page.navigate", { url: expectedUrl }); active();
+        if (navigation.errorText || navigation.isDownload || !navigation.frameId || !navigation.loaderId) {
+          throw new Error(`Controlled fixture navigation failed: ${navigation.errorText ?? "no document loader"}`);
+        }
+        if (matches()) complete();
+        await ready; active();
+        const state = await page.evaluate("({url:location.href,readyState:document.readyState})"); active();
+        if (state.url !== expectedUrl || !["interactive", "complete"].includes(state.readyState)) {
+          throw new Error(`Controlled fixture document mismatch: ${JSON.stringify(state)}`);
+        }
+        return state;
+      })(),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("Controlled fixture navigation timed out before its document loaded.")), timeoutMs); })
+    ]);
+  } finally {
+    finished = true; clearTimeout(timer); unsubscribe();
+  }
+}
+
 export async function connectChromiumWebSocket(endpoint) {
   const socket = new WebSocket(endpoint);
   await new Promise((complete, reject) => {

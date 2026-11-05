@@ -20,3 +20,4 @@
 0020-maskpilot-native-media-devices.patch
 0021-maskpilot-native-client-rects.patch
 0022-maskpilot-native-local-port-guard.patch
+0023-maskpilot-native-optional-hardware-visibility.patch

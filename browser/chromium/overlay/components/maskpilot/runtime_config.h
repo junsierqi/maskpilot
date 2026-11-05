@@ -111,6 +111,7 @@ struct RuntimeConfig {
   bool empty_speech_voices = false;
   bool empty_media_devices = false;
   bool pdf_viewer_hidden = false;
+  bool high_signal_apis_hidden = false;
   absl::optional<uint32_t> audio_noise_seed;
   absl::optional<uint32_t> client_rects_noise_seed;
   CanvasNoiseConfig canvas_noise;
@@ -126,6 +127,7 @@ bool IsWebGpuDisabled();
 bool ShouldHideSpeechVoices();
 bool ShouldHideMediaDevices();
 bool ShouldHidePdfViewer();
+bool ShouldHideHighSignalApis();
 bool HasAudioNoise();
 float PerturbAudioSample(float value, uint32_t sample_index);
 bool HasClientRectsNoise();

@@ -589,7 +589,7 @@ function speechVoicesCarrier(policy: "real" | "empty" | "custom"): CarrierRequir
 }
 
 function highSignalApiCarrier(policy: "real" | "hidden" | "diagnostic-only"): CarrierRequirementKind {
-  return policy === "hidden" ? "hook" : "diagnostic-only";
+  return policy === "hidden" ? "patch" : "diagnostic-only";
 }
 
 function permissionsCarrier(permissions: readonly unknown[]): CarrierRequirementKind {

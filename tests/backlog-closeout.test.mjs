@@ -2534,6 +2534,14 @@ test("governance docs require explicit validation type before completion claims"
   }
 });
 
+test("validation progress cannot hide early failures behind tail output", () => {
+  const acceptance = readProjectFile("docs", "engineering", "04-testing-and-acceptance.md");
+  assert.match(acceptance, /Progress reports.*complete available output/i);
+  assert.match(acceptance, /failures, cancellations and skips separately from passes/i);
+  assert.match(acceptance, /tail excerpt or a passed-case count cannot establish a clean run/i);
+  assert.match(acceptance, /process exit status and complete result totals.*every failed case reconciled/i);
+});
+
 test("governance docs force audit when user feedback contradicts validation", () => {
   for (const pathParts of [
     ["AGENTS.md"],

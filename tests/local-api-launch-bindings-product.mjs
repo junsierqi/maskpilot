@@ -30,8 +30,9 @@ test("Local API rejects native binding overrides before writing supplied paths o
     const bytes = JSON.stringify({ schemaVersion: 1, profileId: "replacement", fingerprint: { userAgent: "Controlled-Alternate/1.0" } });
     await writeFile(replacement, bytes);
     let count = 0;
-    for (const key of ["user-data-dir", "maskpilot-profile-id", "maskpilot-runtime-config"]) {
-      const value = key === "user-data-dir" ? join(root, "must-not-be-used") : key === "maskpilot-runtime-config" ? replacement : "replacement-profile";
+    for (const key of ["user-data-dir", "maskpilot-profile-id", "maskpilot-runtime-config", "maskpilot-renderer-config"]) {
+      const value = key === "user-data-dir" ? join(root, "must-not-be-used") : key === "maskpilot-runtime-config" ? replacement
+        : key === "maskpilot-renderer-config" ? bytes : "replacement-profile";
       const variants = [`--${key}=${value}`, `-${key}=${value}`, ` \t--${key}=${value}\t`, `--${key}`];
       if (process.platform === "win32") variants.push(`/${key.toUpperCase()}=${value}`, `\u0085--${key.toUpperCase()}=${value}\u0085`);
       for (const flag of variants) {

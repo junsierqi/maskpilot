@@ -1,4 +1,5 @@
 import type { ExecutionPlan } from "../browser-bridge/index.js";
+import { HIGH_SIGNAL_API_IDS } from "../fingerprint-core/index.js";
 import { buildBrowserObservationProbes, createBrowserObservation, type BrowserObservation } from "./index.js";
 
 export interface BrowserEvidenceSnapshot {
@@ -31,6 +32,29 @@ export function observationsFromBrowserSnapshot(
 ): readonly BrowserObservation[] {
   const belongsToProfile = snapshot?.profileId === plan.profileId;
   const observations = buildBrowserObservationProbes(plan).map((probe) => {
+    if (probe.requirementId === "media.highSignalApis") {
+      const expectedValue = probe.expectedValue === "hidden"
+        ? Object.fromEntries(HIGH_SIGNAL_API_IDS.map(id => [id, false])) : undefined;
+      const nativeProbe = { ...probe, expectedValue };
+      const source = belongsToProfile && snapshot.world === "isolated-reader"
+        ? `Runtime Adapter native isolated-reader optional hardware API snapshot; session ${snapshot.sessionId}; runtime plan ${snapshot.planId}; collected ${snapshot.collectedAt}`
+        : "Runtime Adapter native optional hardware API observation unavailable";
+      const value = belongsToProfile ? snapshot.values.optionalHardwareApis : undefined;
+      if (!snapshot || !belongsToProfile || snapshot.world !== "isolated-reader" || !value ||
+          typeof value !== "object" || Array.isArray(value) ||
+          !HIGH_SIGNAL_API_IDS.every(id => typeof (value as Record<string, unknown>)[id] === "boolean") ||
+          !["real", "hidden", "diagnostic-only"].includes(String(probe.expectedValue))) {
+        return createBrowserObservation(nativeProbe, { status: "unverified", evidenceSource: source,
+          message: !snapshot ? unavailableReason : !belongsToProfile ? "Browser snapshot belongs to a different Profile."
+            : "Native optional hardware API inventory is unavailable or invalid in this reader context." });
+      }
+      const actualValue = Object.fromEntries(HIGH_SIGNAL_API_IDS.map(id => [id, (value as Record<string, boolean>)[id]]));
+      return createBrowserObservation(nativeProbe, { actualValue, evidenceSource: source,
+        ...(probe.expectedValue === "hidden" ? {} : { status: "partial" }),
+        message: probe.expectedValue === "hidden"
+          ? "Current-page native Bluetooth, HID, Serial and USB presence is compared with the configured hidden catalog."
+          : "Read-only current-page native availability; this policy does not force optional interfaces to exist." });
+    }
     const key = snapshotFields[probe.requirementId];
     const collection = snapshot?.world === "isolated-reader" ? "native isolated-reader page snapshot" : "page snapshot";
     const source = belongsToProfile

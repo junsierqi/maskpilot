@@ -28,6 +28,8 @@ export type MediaDevicesPolicy = "real" | "empty" | "metadata";
 export type SpeechVoicesPolicy = "real" | "empty" | "custom";
 export type PermissionPolicyState = "default" | "granted" | "denied" | "prompt";
 export type HighSignalApiPolicy = "real" | "hidden" | "diagnostic-only";
+export const HIGH_SIGNAL_API_IDS = Object.freeze(["bluetooth", "hid", "serial", "usb"] as const);
+export type HighSignalApiId = typeof HIGH_SIGNAL_API_IDS[number];
 export type ClientRectsPolicy = "native" | "stable-noise" | "diagnostic-only";
 
 export interface BrowserVersionProfile {
@@ -342,11 +344,11 @@ export const fingerprintFieldDefinitions: readonly FingerprintFieldDefinition[] 
   {
     key: "media.highSignalApis",
     type: "string",
-    defaultBehavior: "Use real unless the profile explicitly hides high-signal optional APIs.",
+    defaultBehavior: "Preserve native Bluetooth, HID, Serial and USB availability unless the profile explicitly hides this optional-device catalog.",
     validation: "Must be real, hidden, or diagnostic-only.",
     migrationStrategy: "Default old fingerprints to real and preserve explicit values.",
     coherenceRules: ["media.mediaDevices", "media.plugins", "media.pdfViewer"],
-    diagnosticExpectations: ["API presence", "hidden policy result"]
+    diagnosticExpectations: [...HIGH_SIGNAL_API_IDS.map(id => `navigator.${id}`), "native hidden policy result"]
   },
   {
     key: "network.webRtc",
@@ -448,7 +450,7 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     runtimeImpact: "Runtime Adapter must apply permission and document-start capability controls before page scripts run.",
     diagnosticsExpectations: ["plugins", "mimeTypes", "pdfViewerEnabled", "mediaDevices", "speech voices", "permissions", "high-signal API presence"],
     acceptanceState: "unverified",
-    reopenCondition: "Bounded native speech catalog, plugin/MIME/PDF and empty device enumeration observations are recorded. Controlled camera/microphone permissions additionally govern native requests and decoded video frames under a synthetic single-camera backend. Custom device metadata, custom speech, permission prompts, high-signal APIs, physical media/capture, simultaneous camera sharing, rendered PDF/Desktop workflows and broader capability coherence remain unverified."
+    reopenCondition: "Bounded native speech catalog, plugin/MIME/PDF and empty device enumeration observations are recorded. Controlled camera/microphone permissions additionally govern native requests and decoded video frames under a synthetic single-camera backend. Bluetooth, HID, Serial and USB have bounded native visibility evidence on the configured desktop runtime. Custom device metadata, custom speech, permission prompts, physical media/capture, simultaneous camera sharing, rendered PDF/Desktop workflows, broader optional-device/platform coverage and capability coherence remain unverified."
   }),
   surfaceClosure({
     id: "network.identity",

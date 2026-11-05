@@ -869,6 +869,55 @@
         }
       ],
       "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-122-native-optional-hardware-visibility",
+      "capability": "Bounded native Bluetooth HID Serial and USB visibility",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Capability Bridge",
+      "runtimeAdapterImpact": "Read-only isolated presence inventory; native renderer configuration owns visibility before contexts.",
+      "diagnosticsEvidence": [
+        "isolated current-page presence",
+        "native navigator and constructor exposure across applicable contexts",
+        "default and override controls with Profile lifecycle"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0023-maskpilot-native-optional-hardware-visibility.patch"
+      ],
+      "reopenCondition": "Reopen when the Core catalog, native runtime feature names, renderer initialization order, worker exposure or constructor bindings change.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches -- -Worktree -Reverse",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "node --test tests/local-api-high-signal-product.mjs",
+          "required": true,
+          "status": "passed"
+        }
+      ],
+      "unverifiedFacts": []
     }
   ]
 }

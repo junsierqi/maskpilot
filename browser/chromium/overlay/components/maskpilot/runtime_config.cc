@@ -93,6 +93,9 @@ void LoadMedia(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
   config->empty_media_devices = devices && *devices == "empty";
   const auto* pdf = media ? media->FindString("pdfViewer") : nullptr;
   config->pdf_viewer_hidden = pdf && *pdf == "hidden";
+  const auto* optional_apis =
+      media ? media->FindString("highSignalApis") : nullptr;
+  config->high_signal_apis_hidden = optional_apis && *optional_apis == "hidden";
 }
 
 void LoadWebGpu(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
@@ -389,7 +392,9 @@ RuntimeConfig LoadRuntimeConfig() {
   LoadRendererConfigSwitch(command_line, &config);
   LoadNetworkConfigSwitch(command_line, &config);
 
-  if (config.config_path.empty()) {
+  // A renderer projection is authoritative, even when empty or malformed.
+  if (command_line->HasSwitch(switches::kMaskPilotRendererConfig) ||
+      config.config_path.empty()) {
     return config;
   }
 
@@ -484,6 +489,10 @@ bool ShouldHideMediaDevices() {
 
 bool ShouldHidePdfViewer() {
   return GetRuntimeConfig().pdf_viewer_hidden;
+}
+
+bool ShouldHideHighSignalApis() {
+  return GetRuntimeConfig().high_signal_apis_hidden;
 }
 
 bool HasAudioNoise() {
@@ -645,18 +654,26 @@ std::string GetRendererConfigSwitchValue() {
       config.font_expected_families.empty() && !config.web_rtc_blocked &&
       !config.web_gpu_disabled && !config.audio_noise_seed &&
       !config.empty_speech_voices && !config.empty_media_devices &&
-      !config.client_rects_noise_seed) {
+      !config.client_rects_noise_seed && !config.high_signal_apis_hidden) {
+    // Keep a managed child from falling back to the full browser input file.
+    if (!config.config_path.empty()) {
+      return R"({"fingerprint":{}})";
+    }
     return std::string();
   }
 
   base::Value::Dict fingerprint;
-  if (config.empty_speech_voices || config.empty_media_devices) {
+  if (config.empty_speech_voices || config.empty_media_devices ||
+      config.high_signal_apis_hidden) {
     base::Value::Dict media;
     if (config.empty_speech_voices) {
       media.Set("speechVoices", "empty");
     }
     if (config.empty_media_devices) {
       media.Set("mediaDevices", "empty");
+    }
+    if (config.high_signal_apis_hidden) {
+      media.Set("highSignalApis", "hidden");
     }
     fingerprint.Set("media", std::move(media));
   }

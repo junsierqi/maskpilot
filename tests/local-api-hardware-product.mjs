@@ -163,7 +163,7 @@ test("native hardware parser preserves missing invalid and fractional numeric in
       import {createServer} from "node:http";import {createServer as netServer} from "node:net";
       import {createFingerprint} from "./src/fingerprint-core/index.ts";import {createExecutionPlan} from "./src/browser-bridge/index.ts";
       import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";
-      import {connectChromiumPage} from "./tests/helpers/chromium-cdp.mjs";
+      import {connectChromiumPage,navigateChromiumFixture} from "./tests/helpers/chromium-cdp.mjs";
       const root=process.env.MASKPILOT_PARSER_ROOT;
       const http=createServer((q,r)=>{r.writeHead(200,{"content-type":"text/html"});r.end("<!doctype html><title>Secure numeric parser</title>");});await new Promise(done=>http.listen(0,"127.0.0.1",done));
       const adapter=createChromiumProcessRuntimeAdapter({defaultExecutablePath:process.env.MASKPILOT_PARSER_EXECUTABLE,defaultUserDataRoot:root});
@@ -174,9 +174,9 @@ test("native hardware parser preserves missing invalid and fractional numeric in
         const server=netServer();await new Promise(done=>server.listen(0,"127.0.0.1",done));const port=server.address().port;await new Promise(done=>server.close(done));
         const id="parser-"+index,path=join(root,id+".json");await writeFile(path,JSON.stringify({schemaVersion:1,profileId:id,fingerprint:{hardware:cases[index]}}));let session,connection;
         try {
-          session=await adapter.launch({sessionId:id,adapterKind:"chromium",plan:{...base,id,profileId:id},runtimeConfigPath:path,startupUrl:"http://127.0.0.1:"+http.address().port+"/",launchArgs:["--remote-debugging-port="+port],requestedAt:new Date()});assert.equal(session.status,"running");
-          connection=await connectChromiumPage(port);let ready=false;
-          for(let attempt=0;attempt<30;attempt++){ready=await connection.evaluate("document.title === 'Secure numeric parser'");if(ready)break;await new Promise(done=>setTimeout(done,50));}assert.ok(ready,"Secure numeric page must load before observing hardware");
+          session=await adapter.launch({sessionId:id,adapterKind:"chromium",plan:{...base,id,profileId:id},runtimeConfigPath:path,startupUrl:"about:blank",launchArgs:["--remote-debugging-port="+port],requestedAt:new Date()});assert.equal(session.status,"running");
+          connection=await connectChromiumPage(port);await navigateChromiumFixture(connection,"http://127.0.0.1:"+http.address().port+"/");let ready=false;
+          for(let attempt=0;attempt<30;attempt++){ready=await connection.evaluate("document.title === 'Secure numeric parser'");if(ready)break;await new Promise(done=>setTimeout(done,50));}assert.ok(ready,ready?undefined:JSON.stringify({stage:"controlled-parser-fixture",caseIndex:index,page:await connection.evaluate("({url:location.href,title:document.title,state:document.readyState})")}));
           const values=(await adapter.observe(session)).values,observed={cpu:values.concurrency,memory:values.deviceMemory};
           assert.equal(typeof observed.memory,"number");
           if(index===0)baseline=observed;

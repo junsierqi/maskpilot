@@ -216,6 +216,7 @@ export function createNativeConfigurationCarrierExecutor(): CarrierExecutor {
     "graphics.webgpu",
     "graphics.audioNoise",
     "media.speechVoices",
+    "media.highSignalApis",
     "media.plugins",
     "media.pdfViewer",
     "media.mediaDevices"

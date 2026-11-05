@@ -178,7 +178,7 @@ test("native audio parser preserves absent invalid and disabled policies", { tim
       import {createServer} from "node:http";import {createServer as netServer} from "node:net";
       import {createFingerprint} from "./src/fingerprint-core/index.ts";import {createExecutionPlan} from "./src/browser-bridge/index.ts";
       import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";
-      import {connectChromiumPage} from "./tests/helpers/chromium-cdp.mjs";
+      import {connectChromiumPage,navigateChromiumFixture} from "./tests/helpers/chromium-cdp.mjs";
       const root=process.env.MASKPILOT_AUDIO_PARSER_ROOT,probe=${JSON.stringify(audioProbe.toString())};
       const http=createServer((q,r)=>{r.writeHead(200,{"content-type":"text/html"});r.end("<!doctype html><title>Controlled audio parser</title>");});
       await new Promise(done=>http.listen(0,"127.0.0.1",done));
@@ -193,9 +193,9 @@ test("native audio parser preserves absent invalid and disabled policies", { tim
         const id="audio-parser-"+index,path=join(root,id+".json");await writeFile(path,JSON.stringify({schemaVersion:1,profileId:id,fingerprint:{audio:cases[index]}}));let session,connection;
         try {
           session=await adapter.launch({sessionId:id,adapterKind:"chromium",plan:{...base,id,profileId:id},runtimeConfigPath:path,
-            startupUrl:"http://127.0.0.1:"+http.address().port+"/",launchArgs:["--remote-debugging-port="+port],requestedAt:new Date()});assert.equal(session.status,"running");
-          connection=await connectChromiumPage(port);let ready=false;
-          for(let attempt=0;attempt<40;attempt++){ready=await connection.evaluate("document.title === 'Controlled audio parser'");if(ready)break;await new Promise(done=>setTimeout(done,50));}assert.ok(ready);
+            startupUrl:"about:blank",launchArgs:["--remote-debugging-port="+port],requestedAt:new Date()});assert.equal(session.status,"running");
+          connection=await connectChromiumPage(port);await navigateChromiumFixture(connection,"http://127.0.0.1:"+http.address().port+"/");let ready=false;
+          for(let attempt=0;attempt<40;attempt++){ready=await connection.evaluate("document.title === 'Controlled audio parser'");if(ready)break;await new Promise(done=>setTimeout(done,50));}assert.ok(ready,ready?undefined:JSON.stringify({stage:"controlled-parser-fixture",caseIndex:index,page:await connection.evaluate("({url:location.href,title:document.title,state:document.readyState})")}));
           const observed=await connection.evaluate("("+probe+")()");assert.equal(observed.nonzero,true);
           if(index===0)baseline=observed;else if(index<10)assert.deepEqual(observed,baseline,"Absent, disabled or invalid native audio policy must preserve baseline");
           else {assert.notEqual(observed.pcm,baseline.pcm);assert.notEqual(observed.time,baseline.time);assert.notEqual(observed.frequency,baseline.frequency);hashes.push(observed.pcm);}
