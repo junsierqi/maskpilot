@@ -110,6 +110,7 @@ struct RuntimeConfig {
   bool empty_media_devices = false;
   bool pdf_viewer_hidden = false;
   absl::optional<uint32_t> audio_noise_seed;
+  absl::optional<uint32_t> client_rects_noise_seed;
   CanvasNoiseConfig canvas_noise;
   std::vector<std::string> font_expected_families;
   std::vector<WebGlParameterOverride> webgl_parameter_overrides;
@@ -124,6 +125,8 @@ bool ShouldHideMediaDevices();
 bool ShouldHidePdfViewer();
 bool HasAudioNoise();
 float PerturbAudioSample(float value, uint32_t sample_index);
+bool HasClientRectsNoise();
+double ClientRectsNoiseScale(bool vertical);
 absl::optional<std::string> GetUserAgentOverride();
 absl::optional<UserAgentClientHintsConfig> GetUserAgentClientHintsOverride();
 absl::optional<std::string> GetLocaleLanguageOverride();

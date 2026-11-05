@@ -282,6 +282,13 @@ void LoadFonts(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
     return;
   }
 
+  const auto* rects = fonts->FindDict("clientRects");
+  const auto* policy = rects ? rects->FindString("policy") : nullptr;
+  const auto seed = rects ? rects->FindInt("noiseSeed") : absl::nullopt;
+  if (policy && *policy == "stable-noise" && seed && *seed >= 0) {
+    config->client_rects_noise_seed = static_cast<uint32_t>(*seed);
+  }
+
   const base::Value::List* expected_families =
       fonts->FindList("expectedFamilies");
   if (!expected_families) {
@@ -453,6 +460,26 @@ float PerturbAudioSample(float value, uint32_t sample_index) {
   return std::isfinite(perturbed) ? perturbed : value;
 }
 
+bool HasClientRectsNoise() {
+  return GetRuntimeConfig().client_rects_noise_seed.has_value();
+}
+
+double ClientRectsNoiseScale(bool vertical) {
+  const auto seed = GetRuntimeConfig().client_rects_noise_seed;
+  if (!seed) {
+    return 1;
+  }
+  uint32_t hash = *seed ^ (vertical ? 0x85ebca6bu : 0x9e3779b9u);
+  hash ^= hash >> 16;
+  hash *= 0x7feb352du;
+  hash ^= hash >> 15;
+  hash *= 0x846ca68bu;
+  hash ^= hash >> 16;
+  // Half-step buckets avoid an unchanged axis while bounding relative scale.
+  return 1 +
+         ((static_cast<double>(hash & 0xffffu) + 0.5) / 65536 - 0.5) * 0.000003;
+}
+
 absl::optional<std::string> GetUserAgentOverride() {
   const RuntimeConfig& config = GetRuntimeConfig();
   if (config.user_agent.empty()) {
@@ -570,7 +597,8 @@ std::string GetRendererConfigSwitchValue() {
       !config.client_hints.present && !config.display.present &&
       config.font_expected_families.empty() && !config.web_rtc_blocked &&
       !config.web_gpu_disabled && !config.audio_noise_seed &&
-      !config.empty_speech_voices && !config.empty_media_devices) {
+      !config.empty_speech_voices && !config.empty_media_devices &&
+      !config.client_rects_noise_seed) {
     return std::string();
   }
 
@@ -670,13 +698,20 @@ std::string GetRendererConfigSwitchValue() {
     fingerprint.Set("canvas", std::move(canvas));
   }
 
-  if (!config.font_expected_families.empty()) {
+  if (!config.font_expected_families.empty() ||
+      config.client_rects_noise_seed) {
     base::Value::Dict fonts;
     base::Value::List expected_families;
     for (const std::string& family : config.font_expected_families) {
       expected_families.Append(family);
     }
     fonts.Set("expectedFamilies", std::move(expected_families));
+    if (config.client_rects_noise_seed) {
+      base::Value::Dict rects;
+      rects.Set("policy", "stable-noise");
+      rects.Set("noiseSeed", static_cast<int>(*config.client_rects_noise_seed));
+      fonts.Set("clientRects", std::move(rects));
+    }
     fingerprint.Set("fonts", std::move(fonts));
   }
 

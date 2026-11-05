@@ -78,6 +78,8 @@ Fingerprint Core may define expected diagnostics, but Diagnostics Center owns ev
 
 Fingerprint Core owns shared boolean media input normalization, validation and nonmutating restoration of missing plugin/PDF/device policies. The shared file/memory repository adapter delegates restoration without rewriting stored records on reads. Execution resource resolution invokes Fingerprint Core validation before Browser Bridge planning; raw stored invalid values are not silently coerced, and owner updates are validated after applying their input. Policy precedence and normalization details belong in `fingerprint-implementation-matrix.md`.
 
+Fingerprint Core validates supplied schema roots and known group object shapes before partial merging. Omitted schema/groups retain defaults or current values; explicit null collection fields fail existing type rules instead of being treated as omissions, and permitted empty arrays retain their existing meaning. Complete-record validation checks shapes and safely evaluates text, list, port and permission rules. Automation API may project public fields and adapt envelopes, but it preserves supplied schema values for Core validation. Invalid mutations do not rewrite fingerprint records; read-time restoration remains nonmutating.
+
 ## Browser Storage
 
 Owns browser storage data attached to a profile.

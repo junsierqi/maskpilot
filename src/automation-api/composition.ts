@@ -787,7 +787,7 @@ function normalizeFingerprintCreate(input: unknown) {
   return {
     id: body.id === undefined ? `fingerprint-${randomUUID()}` : String(body.id),
     name: body.name === undefined ? "New Fingerprint" : String(body.name),
-    schema: body.schema && typeof body.schema === "object" ? body.schema as Parameters<typeof createFingerprintRecord>[1]["schema"] : undefined,
+    schema: body.schema as Parameters<typeof createFingerprintRecord>[1]["schema"],
     templateId: body.templateId === undefined ? undefined : String(body.templateId),
     status: "ready" as const
   };
@@ -800,7 +800,7 @@ function normalizeFingerprintUpdate(input: unknown) {
   const body = record && typeof record === "object" ? record as Record<string, unknown> : {};
   return {
     ...(body.name === undefined ? {} : { name: String(body.name) }),
-    ...(body.schema && typeof body.schema === "object" ? { schema: body.schema as Parameters<typeof updateFingerprintRecord>[2]["schema"] } : {}),
+    ...(body.schema === undefined ? {} : { schema: body.schema as Parameters<typeof updateFingerprintRecord>[2]["schema"] }),
     ...(body.templateId === undefined ? {} : { templateId: String(body.templateId) })
   };
 }

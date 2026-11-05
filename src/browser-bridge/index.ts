@@ -186,7 +186,7 @@ export function createExecutionPlan(input: BrowserBridgeInput): ExecutionPlan {
     ...localeTimeRequirements(input.fingerprint.schema),
     ...configRequirements(input.fingerprint.schema),
     ...graphicsRequirements(input.fingerprint.schema, input.fingerprint.id),
-    ...fontTextRequirements(input.fingerprint.schema),
+    ...fontTextRequirements(input.fingerprint.schema, input.fingerprint.id),
     ...capabilityRequirements(input.fingerprint.schema),
     ...networkRequirements(input.fingerprint.schema, input.proxy),
     ...contextPropagationRequirements(input.fingerprint.schema)
@@ -428,7 +428,7 @@ function graphicsRequirements(schema: FingerprintSchema, fingerprintId: string):
   ];
 }
 
-function fontTextRequirements(schema: FingerprintSchema): readonly CarrierRequirement[] {
+function fontTextRequirements(schema: FingerprintSchema, fingerprintId: string): readonly CarrierRequirement[] {
   return [
     requirement("fontText.expectedFamilies", "Font/Text Bridge", "Fingerprint Core", "fingerprint.schema.fontText.expectedFamilies", "patch", {
       expectedValue: schema.fontText.expectedFamilies,
@@ -436,7 +436,7 @@ function fontTextRequirements(schema: FingerprintSchema): readonly CarrierRequir
       evidenceSource: "browser font probe"
     }),
     requirement("fontText.clientRects", "Font/Text Bridge", "Fingerprint Core", "fingerprint.schema.fontText.clientRects", clientRectsCarrier(schema.fontText.clientRects), {
-      expectedValue: schema.fontText.clientRects,
+      expectedValue: { policy: schema.fontText.clientRects, seed: fingerprintId },
       observable: "Element DOMRect and Range DOMRect",
       evidenceSource: "browser layout probe"
     })
@@ -569,7 +569,7 @@ function webGpuCarrier(policy: "disabled" | "report-only"): CarrierRequirementKi
 }
 
 function clientRectsCarrier(policy: "native" | "stable-noise" | "diagnostic-only"): CarrierRequirementKind {
-  if (policy === "stable-noise") return "hook";
+  if (policy === "stable-noise") return "patch";
   if (policy === "diagnostic-only") return "diagnostic-only";
   return "config-only";
 }

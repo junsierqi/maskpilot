@@ -879,6 +879,7 @@ export function validateFingerprint(fingerprint: Fingerprint): readonly Fingerpr
   requireText(issues, "id", fingerprint.id);
   requireText(issues, "name", fingerprint.name);
   requireOneOf(issues, "status", fingerprint.status, ["draft", "ready", "archived"]);
+  if (!validateSchemaShape(issues, fingerprint.schema, false)) return issues;
   requirePositiveInteger(issues, "schema.browser.majorVersion", fingerprint.schema.browser.majorVersion);
   requireText(issues, "schema.browser.userAgent", fingerprint.schema.browser.userAgent);
   requireText(issues, "schema.browser.clientHintsPlatform", fingerprint.schema.browser.clientHintsPlatform);
@@ -911,17 +912,31 @@ export function validateFingerprint(fingerprint: Fingerprint): readonly Fingerpr
   requireOneOf(issues, "schema.media.highSignalApis", fingerprint.schema.media.highSignalApis, ["real", "hidden", "diagnostic-only"]);
   requireOneOf(issues, "schema.network.webRtc", fingerprint.schema.network.webRtc, ["default", "block", "relay-only"]);
   requireOneOf(issues, "schema.network.portGuard", fingerprint.schema.network.portGuard, ["off", "block-localhost"]);
-  for (const port of fingerprint.schema.network.portAllowlist) {
-    if (!Number.isInteger(port) || port <= 0 || port > 65535) {
-      issues.push({ path: "schema.network.portAllowlist", message: "ports must be integers from 1 through 65535" });
-      break;
+  const ports = fingerprint.schema.network.portAllowlist;
+  if (!Array.isArray(ports)) {
+    issues.push({ path: "schema.network.portAllowlist", message: "must be an array of ports" });
+  } else {
+    for (const port of ports) {
+      if (!Number.isInteger(port) || port <= 0 || port > 65535) {
+        issues.push({ path: "schema.network.portAllowlist", message: "ports must be integers from 1 through 65535" });
+        break;
+      }
     }
   }
-  for (const permission of fingerprint.schema.capabilities.permissions) {
-    requireText(issues, "schema.capabilities.permissions.name", permission.name);
-    requireOneOf(issues, "schema.capabilities.permissions.state", permission.state, ["default", "granted", "denied", "prompt"]);
-    if (permission.origin !== undefined && !permission.origin.trim()) {
-      issues.push({ path: "schema.capabilities.permissions.origin", message: "origin must be non-empty when provided" });
+  const permissions = fingerprint.schema.capabilities.permissions;
+  if (!Array.isArray(permissions)) {
+    issues.push({ path: "schema.capabilities.permissions", message: "must be an array of permission records" });
+  } else {
+    for (const permission of permissions) {
+      if (!isSchemaRecord(permission)) {
+        issues.push({ path: "schema.capabilities.permissions", message: "must contain permission records" });
+        continue;
+      }
+      requireText(issues, "schema.capabilities.permissions.name", permission.name);
+      requireOneOf(issues, "schema.capabilities.permissions.state", permission.state, ["default", "granted", "denied", "prompt"]);
+      if (permission.origin !== undefined && (typeof permission.origin !== "string" || !permission.origin.trim())) {
+        issues.push({ path: "schema.capabilities.permissions.origin", message: "origin must be non-empty when provided" });
+      }
     }
   }
 
@@ -946,37 +961,62 @@ function mergeFingerprintSchema(
   base: FingerprintSchema,
   override: PartialFingerprintSchema | undefined
 ): FingerprintSchema {
-  if (!override) {
+  if (override === undefined) {
     return base;
   }
 
+  const issues: FingerprintValidationIssue[] = [];
+  if (!validateSchemaShape(issues, override, true)) {
+    throw new FingerprintValidationError("Fingerprint is invalid.", issues);
+  }
+
   return {
-    browser: { ...base.browser, ...override.browser },
+    browser: { ...base?.browser, ...override.browser },
     locale: {
-      ...base.locale,
+      ...base?.locale,
       ...override.locale,
-      languages: override.locale?.languages ?? base.locale.languages
+      languages: override.locale?.languages === undefined ? base?.locale?.languages : override.locale.languages
     },
-    display: { ...base.display, ...override.display },
-    hardware: { ...base.hardware, ...override.hardware },
-    graphics: { ...base.graphics, ...override.graphics },
+    display: { ...base?.display, ...override.display },
+    hardware: { ...base?.hardware, ...override.hardware },
+    graphics: { ...base?.graphics, ...override.graphics },
     fontText: {
-      ...base.fontText,
+      ...base?.fontText,
       ...override.fontText,
-      expectedFamilies: override.fontText?.expectedFamilies ?? base.fontText.expectedFamilies
+      expectedFamilies: override.fontText?.expectedFamilies === undefined ? base?.fontText?.expectedFamilies : override.fontText.expectedFamilies
     },
-    media: { ...base.media, ...normalizeMediaPolicies(override.media) },
+    media: { ...base?.media, ...normalizeMediaPolicies(override.media) },
     network: {
-      ...base.network,
+      ...base?.network,
       ...override.network,
-      portAllowlist: override.network?.portAllowlist ?? base.network.portAllowlist
+      portAllowlist: override.network?.portAllowlist === undefined ? base?.network?.portAllowlist : override.network.portAllowlist
     },
     capabilities: {
-      ...base.capabilities,
+      ...base?.capabilities,
       ...override.capabilities,
-      permissions: override.capabilities?.permissions ?? base.capabilities.permissions
+      permissions: override.capabilities?.permissions === undefined ? base?.capabilities?.permissions : override.capabilities.permissions
     }
   };
+}
+
+function isSchemaRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function validateSchemaShape(issues: FingerprintValidationIssue[], schema: unknown, partial: boolean): boolean {
+  if (!isSchemaRecord(schema)) {
+    issues.push({ path: "schema", message: "must be an object" });
+    return false;
+  }
+  let valid = true;
+  for (const group of Object.keys(defaultSchema)) {
+    if (partial && schema[group] === undefined) continue;
+    if (!isSchemaRecord(schema[group])) {
+      issues.push({ path: `schema.${group}`, message: "must be an object" });
+      valid = false;
+    }
+  }
+  return valid;
 }
 
 const mediaBooleanPolicyMappings = [
@@ -1035,14 +1075,14 @@ function hashString(value: string): number {
   return hash >>> 0;
 }
 
-function requireText(issues: FingerprintValidationIssue[], path: string, value: string | undefined): void {
-  if (!value?.trim()) {
+function requireText(issues: FingerprintValidationIssue[], path: string, value: unknown): void {
+  if (typeof value !== "string" || !value.trim()) {
     issues.push({ path, message: "must be a non-empty string" });
   }
 }
 
-function requireStringList(issues: FingerprintValidationIssue[], path: string, value: readonly string[]): void {
-  if (value.length === 0 || value.some((item) => !item.trim())) {
+function requireStringList(issues: FingerprintValidationIssue[], path: string, value: unknown): void {
+  if (!Array.isArray(value) || value.length === 0 || value.some((item) => typeof item !== "string" || !item.trim())) {
     issues.push({ path, message: "must contain non-empty strings" });
   }
 }
@@ -1062,10 +1102,10 @@ function requirePositiveNumber(issues: FingerprintValidationIssue[], path: strin
 function requireOneOf(
   issues: FingerprintValidationIssue[],
   path: string,
-  value: string,
+  value: unknown,
   allowedValues: readonly string[]
 ): void {
-  if (!allowedValues.includes(value)) {
+  if (typeof value !== "string" || !allowedValues.includes(value)) {
     issues.push({ path, message: `must be one of ${allowedValues.join(", ")}` });
   }
 }

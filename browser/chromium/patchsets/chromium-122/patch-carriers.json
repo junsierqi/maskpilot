@@ -769,6 +769,56 @@
         }
       ],
       "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-122-native-client-rects",
+      "capability": "Resource-stable native public ClientRects policy",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Font/Text Bridge",
+      "sourceImplementationLevel": "chromium-source",
+      "runtimeAdapterImpact": "Runtime Adapter consumes the existing plan/configuration; no script replacement or new launch switch. The owned package must include the native public geometry carrier.",
+      "diagnosticsEvidence": [
+        "Nonempty Element/Range bounds and fragment lists against native control",
+        "Early page/same/cross frames, popup, scroll/transform/empty/collapsed geometry",
+        "Resource stability, independent resources, native contracts and immutable running snapshots",
+        "Native layout/hit testing and direct parser/default restoration"
+      ],
+      "patchFiles": [
+        "0021-maskpilot-native-client-rects.patch"
+      ],
+      "reopenCondition": "Reopen when public Element/Range binding entry points, native DOMRect allocation, renderer configuration, coordinate precision or resource-seed propagation change.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "node --test tests/local-api-client-rects-product.mjs",
+          "required": true,
+          "status": "passed"
+        }
+      ],
+      "unverifiedFacts": []
     }
   ]
 }

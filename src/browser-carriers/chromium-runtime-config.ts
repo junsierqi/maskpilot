@@ -46,6 +46,8 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
   const graphics = objectValue(value("graphics.webgl"));
   const canvas = objectValue(value("graphics.canvasNoise"));
   const audio = objectValue(value("graphics.audioNoise"));
+  const clientRects = objectValue(value("fontText.clientRects"));
+  const clientRectsSeed = clientRects.policy === "stable-noise" ? nativeClientRectsSeed(clientRects.seed) : undefined;
   const audioSeed = audio.policy === "stable" ? nativeAudioSeed(audio.seed) : undefined;
   const clientHints = objectValue(value("identity.clientHintsMetadata"));
   const languages = value("locale.languages");
@@ -78,7 +80,10 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
       },
       ...(audioSeed !== undefined ? { audio: { policy: "stable", noiseSeed: audioSeed } } : {}),
       ...(canvas.policy === "stable" ? { canvas: { noiseSeed: seed, noiseAmplitude: 1 } } : {}),
-      fonts: { expectedFamilies: value("fontText.expectedFamilies") },
+      fonts: {
+        expectedFamilies: value("fontText.expectedFamilies"),
+        ...(clientRectsSeed !== undefined ? { clientRects: { policy: "stable-noise", noiseSeed: clientRectsSeed } } : {})
+      },
       webgl: { expectedParameters: { UNMASKED_VENDOR_WEBGL: graphics.vendor, UNMASKED_RENDERER_WEBGL: graphics.renderer } }
     }
   };
@@ -97,6 +102,11 @@ function nativeNoiseSeed(value: string): number {
 function nativeAudioSeed(value: unknown): number {
   if (typeof value !== "string" || !value.trim()) throw new Error("Audio configuration requires a stable Fingerprint seed.");
   return hashNoiseSeed(("audio:" + value).split(""));
+}
+
+function nativeClientRectsSeed(value: unknown): number {
+  if (typeof value !== "string" || !value.trim()) throw new Error("ClientRects configuration requires a stable Fingerprint seed.");
+  return hashNoiseSeed(("client-rects:" + value).split(""));
 }
 
 function hashNoiseSeed(value: Iterable<string>): number {

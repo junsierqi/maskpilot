@@ -1,0 +1,224 @@
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { createServer } from "node:http";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, resolve } from "node:path";
+import test from "node:test";
+import { promisify } from "node:util";
+import { startLocalApi } from "./helpers/local-api-process.mjs";
+import { connectChromiumPage } from "./helpers/chromium-cdp.mjs";
+import { clientRectsPage, clientRectsSnapshot } from "./helpers/client-rects-observation.mjs";
+
+function scaled(actual, baseline, factors) {
+  if (Array.isArray(baseline)) {
+    assert.equal(actual.length, baseline.length); baseline.forEach((value, index) => scaled(actual[index], value, factors)); return;
+  }
+  for (const [key, value] of Object.entries(baseline)) {
+    if (typeof value === "object") scaled(actual[key], value, factors);
+    else {
+      const factor = ["x", "width", "left", "right"].includes(key) ? factors.x : factors.y;
+      assert.ok(Math.abs(actual[key] - value * factor) < 1e-9, `${key} must preserve the native affine geometry`);
+    }
+  }
+}
+
+test("native ClientRects stable policy preserves geometry contracts and resource stability", { timeout: 180000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "maskpilot-client-rects-"));
+  assert.equal(dirname(resolve(root)), resolve(tmpdir())); assert.ok(basename(root).startsWith("maskpilot-client-rects-"));
+  const reports = [];
+  const server = createServer(async (request, response) => {
+    const url = new URL(request.url, "http://127.0.0.1");
+    if (url.pathname === "/observe") {
+      let body = ""; for await (const part of request) { body += part; if (body.length > 40000) { response.writeHead(413); response.end(); return; } }
+      reports.push(JSON.parse(body)); response.end("ok"); return;
+    }
+    const tag = url.searchParams.get("tag"), context = url.pathname.slice(1) || "page", query = `?tag=${encodeURIComponent(tag)}`;
+    const frames = context === "page" ? `<iframe src='/same${query}'></iframe><iframe src='http://localhost:${server.address().port}/cross${query}'></iframe>` : "";
+    response.writeHead(200, { "Content-Type": "text/html" }); response.end(clientRectsPage(clientRectsSnapshot, { tag, context, frames }));
+  });
+  let api, connection, counter = 0;
+  const listener = createServer(); await new Promise(done => listener.listen(0, "127.0.0.1", done));
+  const port = listener.address().port; await new Promise(done => listener.close(done));
+  const first = { id: "profile-1", fp: "fingerprint-1", settings: "runtime-settings-1" }, running = new Set();
+  async function patch(policy, profile = first) {
+    const result = await api.request(`/v1/fingerprints/${profile.fp}`, { method: "PATCH", body: { fingerprint: { schema: { fontText: { clientRects: policy } } } } });
+    assert.equal(result.status, 200);
+  }
+  async function action(body, profile = first) {
+    const result = await api.request(`/v1/profiles/${profile.id}/browser-control`, { method: "POST", body });
+    assert.equal(result.status, 200, JSON.stringify(result.body)); return result.body;
+  }
+  async function create(id, sharedFingerprint) {
+    const profile = { id, fp: sharedFingerprint ?? `${id}-fp`, settings: `${id}-settings` };
+    assert.equal((await api.request("/v1/profiles", { method: "POST", body: { profile: {
+      id, name: "Native rectangles", fingerprintId: profile.fp, browserStorageId: `${id}-storage`, proxyId: `${id}-proxy`, runtimeSettingsId: profile.settings
+    } } })).status, 201);
+    assert.equal((await api.request(`/v1/runtime-settings/${profile.settings}`, { method: "PATCH", body: { runtimeSettings: { mode: "headless" } } })).status, 200);
+    return profile;
+  }
+  async function observed(tag, context, phase = "settled") {
+    const deadline = Date.now() + 10000;
+    while (!reports.some(row => row.tag === tag && row.context === context && row.phase === phase) && Date.now() < deadline) await new Promise(done => setTimeout(done, 50));
+    const row = reports.find(row => row.tag === tag && row.context === context && row.phase === phase);
+    assert.ok(row, `Missing ${context}/${phase}`); assert.deepEqual(row.first, row.repeat);
+    assert.ok(Object.values(row.contracts).every(Boolean), JSON.stringify(row.contracts)); assert.equal(row.internal.hitTest, true);
+    return row;
+  }
+  async function launch(policy, profile = first) {
+    await patch(policy, profile);
+    const result = await api.request(`/v1/profiles/${profile.id}/launch`, { method: "POST", body: {} });
+    if (result.body.profile?.status === "running") running.add(profile.id);
+    assert.equal(result.status, 202, JSON.stringify(result.body));
+    if (profile.id === first.id) connection = await connectChromiumPage(port);
+    const tag = `layout-${counter++}`;
+    await action({ action: "navigate", url: `http://127.0.0.1:${server.address().port}/?tag=${tag}` }, profile);
+    const values = {};
+    for (const context of ["page", "same", "cross"]) for (const phase of ["early", "settled"]) values[`${context}/${phase}`] = await observed(tag, context, phase);
+    return { tag, values };
+  }
+  async function stop(profile = first) {
+    if (profile.id === first.id) { connection?.close(); connection = undefined; }
+    assert.equal((await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} })).status, 202); running.delete(profile.id);
+  }
+  try {
+    await new Promise(done => server.listen(0, "0.0.0.0", done)); api = await startLocalApi(root);
+    assert.equal((await api.request("/v1/runtime-settings/runtime-settings-1", { method: "PATCH", body: { runtimeSettings: { mode: "headless", launchArgs: {
+      allowlist: ["--remote-debugging-port=*"], extraArgs: [`--remote-debugging-port=${port}`]
+    } } } })).status, 200);
+    const baseline = await launch("native");
+    await action({ action: "click", selector: "#popup" }); const nativePopup = await observed(baseline.tag, "popup"); await stop();
+    const noisy = await launch("stable-noise");
+    const nativeRect = baseline.values["page/settled"].first.probe.element, noisyRect = noisy.values["page/settled"].first.probe.element;
+    const factors = { x: noisyRect.width / nativeRect.width, y: noisyRect.height / nativeRect.height };
+    for (const factor of Object.values(factors)) { assert.notEqual(factor, 1, "Explicit stable policy must actually perturb native geometry"); assert.ok(Math.abs(factor - 1) <= 0.0000015); }
+    for (const [key, value] of Object.entries(noisy.values)) {
+      scaled(value.first, baseline.values[key].first, factors); scaled(value.scrolled, baseline.values[key].scrolled, factors);
+      scaled(value.zoomed, baseline.values[key].zoomed, factors);
+      assert.deepEqual(value.internal, baseline.values[key].internal, "Internal layout, native constructors and SVG local geometry must remain unchanged");
+    }
+    const saved = await api.request("/v1/fingerprints"); assert.equal(saved.status, 200);
+    assert.equal((await api.request(`/v1/fingerprints/${first.fp}`, { method: "PATCH", body: { fingerprint: { schema: { fontText: { clientRects: "invalid-policy" } } } } })).status, 400);
+    assert.deepEqual((await api.request("/v1/fingerprints")).body, saved.body);
+    await patch("native");
+    assert.deepEqual(await connection.evaluate(`(${clientRectsSnapshot.toString()})().first`),
+      noisy.values["page/settled"].first, "A running resource edit must not change launched native geometry");
+    await patch("stable-noise");
+    await connection.evaluate("(()=>{document.cookie='rectangle-state=kept; Path=/; Max-Age=3600'; localStorage.setItem('rectangle-state','kept'); return true;})()");
+    const independent = await create("independent-rectangles"), shared = await create("shared-rectangles", first.fp);
+    const other = await launch("stable-noise", independent), sameResource = await launch("stable-noise", shared);
+    assert.notDeepEqual(other.values["page/settled"].first.probe.element, noisy.values["page/settled"].first.probe.element);
+    assert.deepEqual(sameResource.values["page/settled"].first, noisy.values["page/settled"].first);
+    await stop(independent); await stop(shared);
+    await action({ action: "click", selector: "#popup" });
+    const popup = await observed(noisy.tag, "popup");
+    scaled(popup.first, nativePopup.first, factors); scaled(popup.zoomed, nativePopup.zoomed, factors);
+    await stop();
+    const repeated = await launch("stable-noise"); assert.deepEqual(repeated.values["page/settled"].first, noisy.values["page/settled"].first); await stop();
+    assert.equal((await api.request(`/v1/runtime-settings/${first.settings}`, { method: "PATCH", body: { runtimeSettings: { mode: "headful" } } })).status, 200);
+    const headful = await launch("stable-noise");
+    for (const [key, value] of Object.entries(headful.values)) assert.deepEqual(value.first, noisy.values[key].first);
+    await stop(); await api.stop(); api = await startLocalApi(root);
+    const persisted = await launch("stable-noise"); assert.deepEqual(persisted.values["page/settled"].first, noisy.values["page/settled"].first);
+    const state = await connection.evaluate("({cookie:document.cookie,storage:localStorage.getItem('rectangle-state')})");
+    assert.match(state.cookie, /rectangle-state=kept/u); assert.equal(state.storage, "kept"); await stop();
+    const restored = await launch("diagnostic-only"); assert.deepEqual(restored.values["page/settled"].first, baseline.values["page/settled"].first); await stop();
+    const native = await launch("native"); assert.deepEqual(native.values["page/settled"].first, baseline.values["page/settled"].first); await stop();
+    assert.equal((await api.request(`/v1/fingerprints/${first.fp}`, { method: "PATCH", body: { fingerprint: { schema: { display: { deviceScaleFactor: 1.25 } } } } })).status, 200);
+    const fractionalNative = await launch("native"); assert.equal(fractionalNative.values["page/settled"].internal.deviceScaleFactor, 1.25);
+    await action({ action: "click", selector: "#popup" }); const fractionalNativePopup = await observed(fractionalNative.tag, "popup"); await stop();
+    const fractionalNoisy = await launch("stable-noise");
+    for (const [key, value] of Object.entries(fractionalNoisy.values)) {
+      scaled(value.first, fractionalNative.values[key].first, factors); scaled(value.scrolled, fractionalNative.values[key].scrolled, factors);
+      scaled(value.zoomed, fractionalNative.values[key].zoomed, factors); assert.deepEqual(value.internal, fractionalNative.values[key].internal);
+    }
+    await action({ action: "click", selector: "#popup" }); const fractionalPopup = await observed(fractionalNoisy.tag, "popup");
+    scaled(fractionalPopup.first, fractionalNativePopup.first, factors); scaled(fractionalPopup.zoomed, fractionalNativePopup.zoomed, factors);
+    await stop();
+    console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API native geometry", repeatedReads: true,
+      affineCoherence: true, nativeContractsAndLayout: true, earlyFramesAndPopup: true, stableRelaunch: true, diagnosticOnlyRestored: true,
+      resourceIsolationAndSharedIdentity: true, runningSnapshot: true, invalidPolicyRollback: true, headfulAndApiRestart: true, persistentBrowserState: true,
+      cssZoomAndFractionalDpr: true,
+      fixtureSupport: "CDP for controlled site state and running reads, not Browser Control query acceptance", physicalFontsOrFormalDesktopProven: false }));
+  } finally {
+    connection?.close();
+    for (const id of running) await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
+    await api?.stop(); await new Promise(done => server.close(done)); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  }
+});
+
+test("native ClientRects parser preserves default geometry and forwards policy-only configuration", { timeout: 150000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "maskpilot-client-rects-parser-"));
+  assert.equal(dirname(resolve(root)), resolve(tmpdir())); assert.ok(basename(root).startsWith("maskpilot-client-rects-parser-"));
+  const server = createServer((request, response) => {
+    response.writeHead(200, { "Content-Type": "text/html" });
+    response.end(request.url.startsWith("/observe") ? "ok" : clientRectsPage(clientRectsSnapshot, { tag: "parser", context: "page" }));
+  });
+  let api;
+  try {
+    await new Promise(done => server.listen(0, "127.0.0.1", done)); api = await startLocalApi(root);
+    const { stdout: output } = await promisify(execFile)(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+      import assert from "node:assert/strict";
+      import {execFileSync} from "node:child_process";
+      import {createServer} from "node:http";
+      import {readFile,writeFile} from "node:fs/promises";
+      import {join} from "node:path";
+      import {createFingerprint} from "./src/fingerprint-core/index.ts";
+      import {createExecutionPlan} from "./src/browser-bridge/index.ts";
+      import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";
+      import {connectChromiumPage,connectChromiumWebSocket} from "./tests/helpers/chromium-cdp.mjs";
+      const root=process.env.MASKPILOT_RECTS_PARSER_ROOT;
+      const adapter=createChromiumProcessRuntimeAdapter({defaultExecutablePath:process.env.MASKPILOT_RECTS_PARSER_EXECUTABLE,defaultUserDataRoot:root});
+      const base=createExecutionPlan({profileId:"parser",fingerprint:createFingerprint({id:"fp",name:"Parser"}),runtimeSettings:{id:"settings",target:"chromium",headless:true}});
+      const plan={...base,requirements:base.requirements.filter(row=>!row.id.startsWith("fontText."))};
+      const compare=${scaled.toString()}; const snapshot=${clientRectsSnapshot.toString()};
+      const cases=[undefined,{},null,false,"stable-noise",{policy:"native",noiseSeed:0},{policy:" stable-noise",noiseSeed:0},
+        {policy:"stable-noise"},{policy:"stable-noise",noiseSeed:-1},{policy:"stable-noise",noiseSeed:2147483648},
+        {policy:"stable-noise",noiseSeed:0.5},{policy:"stable-noise",noiseSeed:"0"},{policy:"stable-noise",noiseSeed:false},
+        {policy:"stable-noise",noiseSeed:null},{policy:"stable-noise",noiseSeed:0},{policy:"stable-noise",noiseSeed:2147483647}];
+      let baseline;
+      for(const [index,rects]of cases.entries()) {
+        const listener=createServer();await new Promise(done=>listener.listen(0,"127.0.0.1",done));const port=listener.address().port;await new Promise(done=>listener.close(done));
+        const id="rects-parser-"+index,path=join(root,id+".json");
+        await writeFile(path,JSON.stringify({schemaVersion:1,profileId:id,fingerprint:{fonts:{clientRects:rects}}}));
+        let session,connection;
+        try {
+          session=await adapter.launch({sessionId:id,adapterKind:"chromium",plan:{...plan,id,profileId:id},runtimeConfigPath:path,launchArgs:["--remote-debugging-port="+port],requestedAt:new Date()});
+          assert.equal(session.status,"running");connection=await connectChromiumPage(port);
+          await connection.send("Page.navigate",{url:process.env.MASKPILOT_RECTS_PARSER_ORIGIN});
+          for(let attempt=0;attempt<50&&!(await connection.evaluate("document.readyState==='complete'&&document.querySelector('#probe')!==null"));attempt++)await new Promise(done=>setTimeout(done,50));
+          assert.equal(await connection.evaluate("document.title"),"Native rectangle policy");
+          const actual=await connection.evaluate("("+snapshot.toString()+")()");
+          assert.ok(Object.values(actual.contracts).every(Boolean));assert.deepEqual(actual.first,actual.repeat);
+          if(index===0)baseline=actual;
+          if(index<cases.length-2)assert.deepEqual(actual,baseline,"Absent/malformed/native policy must preserve native geometry");
+          else {
+            const a=actual.first.probe.element,b=baseline.first.probe.element;
+            const factors={x:a.width/b.width,y:a.height/b.height};
+            for(const factor of Object.values(factors)){assert.notEqual(factor,1);assert.ok(Math.abs(factor-1)<=0.0000015);}
+            compare(actual.first,baseline.first,factors);compare(actual.scrolled,baseline.scrolled,factors);compare(actual.zoomed,baseline.zoomed,factors);assert.deepEqual(actual.internal,baseline.internal);
+            if(index===cases.length-1) {
+              const version=await(await fetch("http://127.0.0.1:"+port+"/json/version")).json();const browser=await connectChromiumWebSocket(version.webSocketDebuggerUrl);
+              try {
+                const processes=await browser.send("SystemInfo.getProcessInfo"),renderers=processes.processInfo.filter(info=>info.type==="renderer");assert.ok(renderers.length>0);
+                const lines=[];
+                for(const info of renderers){assert.ok(Number.isInteger(info.id)&&info.id>0);
+                  if(process.platform==="win32")lines.push(execFileSync("powershell",["-NoProfile","-Command","(Get-CimInstance Win32_Process -Filter 'ProcessId="+info.id+"').CommandLine"],{encoding:"utf8",windowsHide:true,timeout:10000}));
+                  else if(process.platform==="linux")lines.push(await readFile("/proc/"+info.id+"/cmdline","utf8"));
+                  else lines.push(execFileSync("ps",["-p",String(info.id),"-o","command="],{encoding:"utf8",timeout:10000}));
+                }
+                assert.ok(lines.some(line=>line.includes("--maskpilot-renderer-config=")&&line.includes("clientRects")&&line.includes("stable-noise")),"Rectangle-only native policy must reach real renderer arguments");
+              } finally {browser.close();}
+            }
+          }
+        } finally {connection?.close();if(session)await adapter.shutdown(session.id);}
+      }
+      console.log(JSON.stringify({validationType:"real product-path",entry:"Runtime Adapter native parser",provesLocalApiWorkflow:false,
+        nativeInputs:cases.length,onlyExactStableSeedApplies:true,zeroAndMaximumSeed:true,nativeGeometryPreserved:true,actualRectangleOnlyRendererArguments:true}));
+    `], { env: { ...process.env, MASKPILOT_RECTS_PARSER_ROOT: root, MASKPILOT_RECTS_PARSER_EXECUTABLE: api.connection.productExecutablePath,
+      MASKPILOT_RECTS_PARSER_ORIGIN: `http://127.0.0.1:${server.address().port}/` }, encoding: "utf8", windowsHide: true, timeout: 140000 });
+    assert.match(output, /"onlyExactStableSeedApplies":true/u); console.log(output.trim());
+  } finally {
+    await api?.stop(); await new Promise(done => server.close(done)); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  }
+});
