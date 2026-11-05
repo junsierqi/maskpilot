@@ -1,4 +1,5 @@
 import { createChromiumReaderContext, withChromiumConnection } from "./chromium-connection.js";
+import { chromiumAutomationFlagNames } from "./chromium-launch-arguments.js";
 import type { RuntimeSession } from "./index.js";
 
 export interface RuntimeBrowserSnapshot {
@@ -28,6 +29,7 @@ const snapshotExpression = `(async () => {
   read("timezone", () => Intl.DateTimeFormat().resolvedOptions().timeZone);
   read("concurrency", () => navigator.hardwareConcurrency);
   read("deviceMemory", () => navigator.deviceMemory);
+  read("webdriver", () => navigator.webdriver);
   read("screen", () => ({ width: screen.width, height: screen.height, deviceScaleFactor: devicePixelRatio }));
   read("clientHintsPlatform", () => navigator.userAgentData?.platform);
   let hintsTimeout;
@@ -58,7 +60,18 @@ export async function collectChromiumBrowserSnapshot(session: RuntimeSession): P
         Object.values(snapshot.unavailable).some((value) => typeof value !== "string")) {
       throw new Error("Product browser returned an invalid snapshot.");
     }
+    const values = snapshot.values as Record<string, unknown>;
+    const unavailable = snapshot.unavailable as Record<string, string>;
+    try {
+      const command = await withChromiumConnection(session, "browser", browser =>
+        browser.send<{ arguments?: unknown }>("Browser.getBrowserCommandLine"));
+      const names = chromiumAutomationFlagNames(command.arguments);
+      if (names === undefined) unavailable.automationCommandLine = "Native browser command-line observation returned invalid data.";
+      else values.automationCommandLine = names;
+    } catch {
+      unavailable.automationCommandLine = "Native browser command-line observation is unavailable; launch flags were not changed.";
+    }
     return { profileId: session.profileId, sessionId: session.id, planId: session.planId, collectedAt: new Date().toISOString(), world: "isolated-reader",
-      values: snapshot.values as Record<string, unknown>, unavailable: snapshot.unavailable as Record<string, string> };
+      values, unavailable };
   });
 }

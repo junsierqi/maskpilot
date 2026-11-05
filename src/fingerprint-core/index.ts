@@ -484,7 +484,7 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     runtimeImpact: "Runtime Adapter and Automation API must keep Browser Control attached to running MaskPilot profiles only.",
     diagnosticsExpectations: ["navigator.webdriver", "automation-related command line", "browser control audit", "runtime control events"],
     acceptanceState: "unverified",
-    reopenCondition: "Requires product-runtime automation side-channel observations, including webdriver and automation-related command-line evidence."
+    reopenCondition: "Current-page native webdriver and conditionally readable command-line flag names are observed without new fingerprint expectations. Broader automation side-channel and controlled-browser evidence still requires acceptance."
   })
 ];
 

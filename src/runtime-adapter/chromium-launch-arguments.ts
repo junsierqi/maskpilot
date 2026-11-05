@@ -8,6 +8,22 @@ export function chromiumSwitchName(argument: string, platform: NodeJS.Platform =
   return platform === "win32" ? match[1]!.replace(/[A-Z]/gu, character => character.toLowerCase()) : match[1];
 }
 
+const automationFlagNames = new Set([
+  "enable-automation", "headless", "remote-debugging-port", "remote-debugging-pipe", "disable-blink-features", "test-type"
+]);
+
+/** Project native command data without exposing paths, values or arbitrary switches. */
+export function chromiumAutomationFlagNames(arguments_: unknown, platform: NodeJS.Platform = process.platform): readonly string[] | undefined {
+  if (!Array.isArray(arguments_)) return undefined;
+  const names = new Set<string>();
+  for (const argument of arguments_ as readonly unknown[]) {
+    if (typeof argument !== "string") return undefined;
+    const name = chromiumSwitchName(argument, platform);
+    if (name && automationFlagNames.has(name)) names.add(name);
+  }
+  return [...names].sort();
+}
+
 /** Keep covered Windows browser windows rendering, preserving explicit feature choices. */
 export function chromiumRenderingArgs(
   arguments_: readonly string[],

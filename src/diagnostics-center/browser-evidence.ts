@@ -30,7 +30,7 @@ export function observationsFromBrowserSnapshot(
   unavailableReason = "No running product browser session is available."
 ): readonly BrowserObservation[] {
   const belongsToProfile = snapshot?.profileId === plan.profileId;
-  return buildBrowserObservationProbes(plan).map((probe) => {
+  const observations = buildBrowserObservationProbes(plan).map((probe) => {
     const key = snapshotFields[probe.requirementId];
     const collection = snapshot?.world === "isolated-reader" ? "native isolated-reader page snapshot" : "page snapshot";
     const source = belongsToProfile
@@ -47,6 +47,38 @@ export function observationsFromBrowserSnapshot(
     const actualValue = key === "clientHints" ? normalizeClientHints(snapshot.values[key]) : snapshot.values[key];
     return createBrowserObservation(probe, { actualValue, evidenceSource: source });
   });
+  return [...observations, ...automationObservations(plan, snapshot, unavailableReason)];
+}
+
+function automationObservations(
+  plan: ExecutionPlan,
+  snapshot: BrowserEvidenceSnapshot | undefined,
+  unavailableReason: string
+): readonly BrowserObservation[] {
+  const belongsToProfile = snapshot?.profileId === plan.profileId;
+  const pageSource = snapshot?.world === "isolated-reader" ? "native isolated-reader page snapshot" : "page snapshot";
+  const commandSource = snapshot?.world === "isolated-reader" ? "native Browser.getBrowserCommandLine flag projection" : "browser-command flag snapshot";
+  const observe = (observable: string, field: string, valid: (value: unknown) => boolean, collection: string): BrowserObservation => {
+    const value = belongsToProfile ? snapshot.values[field] : undefined;
+    const available = value !== undefined && valid(value);
+    return {
+      bridgeGroup: "Capability Bridge", category: "automation", observable,
+      evidenceSource: belongsToProfile
+        ? `Runtime Adapter ${collection}; session ${snapshot.sessionId}; runtime plan ${snapshot.planId}; collected ${snapshot.collectedAt}`
+        : "Runtime Adapter automation observation unavailable",
+      actualValue: available ? (Array.isArray(value) ? [...value] : value) : undefined,
+      status: available ? "partial" : "unverified",
+      comparison: available ? "diagnostic-only" : "missing",
+      message: available ? "Read-only automation observation; no configured fingerprint expectation or automation-resistance result is assigned."
+        : !snapshot ? unavailableReason : !belongsToProfile ? "Browser snapshot belongs to a different Profile."
+        : snapshot.unavailable[field] ?? "Browser did not return a valid automation observable."
+    };
+  };
+  return [
+    observe("navigator.webdriver", "webdriver", value => typeof value === "boolean", pageSource),
+    observe("automation command-line flags", "automationCommandLine",
+      value => Array.isArray(value) && Array.from(value).every(name => typeof name === "string"), commandSource)
+  ];
 }
 
 function normalizeClientHints(value: unknown): unknown {

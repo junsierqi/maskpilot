@@ -14,7 +14,7 @@ async function availablePort() {
   const port = server.address().port; await new Promise(done => server.close(done)); return port;
 }
 
-async function speechProbe(expectCatalogUpdate = true) {
+async function speechProbe(expectCatalogUpdate = true, expectNonempty = false) {
   const synthesis = window.speechSynthesis;
   let events = 0;
   const eventCounts = [];
@@ -23,7 +23,10 @@ async function speechProbe(expectCatalogUpdate = true) {
   try {
     synthesis.getVoices();
     const deadline = Date.now() + 4000;
-    while (expectCatalogUpdate && events === 0 && Date.now() < deadline) await new Promise(done => setTimeout(done, 50));
+    // A native update may contain an interim empty list; positive controls need voices.
+    while (((expectCatalogUpdate && events === 0) || (expectNonempty && synthesis.getVoices().length === 0)) && Date.now() < deadline) {
+      await new Promise(done => setTimeout(done, 50));
+    }
     const voices = synthesis.getVoices(), again = synthesis.getVoices();
     const details = voices.map(voice => ({
       nativePrototype: Object.getPrototypeOf(voice) === SpeechSynthesisVoice.prototype,
@@ -47,16 +50,16 @@ async function speechProbe(expectCatalogUpdate = true) {
   } finally { synthesis.removeEventListener("voiceschanged", listener); }
 }
 
-async function speechContexts(probeSource, mainIsFresh) {
+async function speechContexts(probeSource, mainIsFresh, expectNonempty) {
   const popup = window.open("about:blank", "_blank");
   if (!popup) throw new Error("Controlled native speech popup is unavailable.");
   const frame = document.createElement("iframe");
   const loaded = new Promise(done => { frame.onload = done; }); frame.src = "/speech-frame"; document.body.append(frame);
   try {
     await loaded;
-    const main = await (0, eval)(`(${probeSource})(${mainIsFresh})`);
-    const iframe = await frame.contentWindow.eval(`(${probeSource})(true)`);
-    const opened = await popup.eval(`(${probeSource})(true)`);
+    const main = await (0, eval)(`(${probeSource})(${mainIsFresh},${expectNonempty})`);
+    const iframe = await frame.contentWindow.eval(`(${probeSource})(true,${expectNonempty})`);
+    const opened = await popup.eval(`(${probeSource})(true,${expectNonempty})`);
     const worker = await new Promise((done, reject) => {
       const url = URL.createObjectURL(new Blob(['postMessage({synthesis:typeof speechSynthesis,constructor:typeof SpeechSynthesis,voice:typeof SpeechSynthesisVoice})'], { type: "application/javascript" }));
       const worker = new Worker(url);
@@ -96,7 +99,7 @@ test("Profile speech empty filters the native catalog and preserves native objec
   }
   async function observe(profile, expectedPolicy, fresh = true) {
     const result = await connections.get(profile.id).send("Runtime.evaluate", {
-      expression: `(${speechContexts.toString()})(${JSON.stringify(speechProbe.toString())},${fresh})`, awaitPromise: true, returnByValue: true, userGesture: true
+      expression: `(${speechContexts.toString()})(${JSON.stringify(speechProbe.toString())},${fresh},${expectedPolicy === "real"})`, awaitPromise: true, returnByValue: true, userGesture: true
     });
     assert.equal(result.exceptionDetails, undefined, JSON.stringify(result.exceptionDetails));
     const observed = result.result.value;
@@ -171,7 +174,7 @@ test("native speech parser preserves default catalog for absent malformed and no
             startupUrl:"http://127.0.0.1:"+server.address().port+"/",launchArgs:["--remote-debugging-port="+port],requestedAt:new Date()});assert.equal(session.status,"running");
           connection=await connectChromiumPage(port);let ready;
           for(let i=0;i<40;i++){ready=await connection.evaluate("document.title === 'Native speech parser'");if(ready)break;await new Promise(done=>setTimeout(done,50));}assert.ok(ready);
-          const actual=await connection.evaluate("("+probe+")(true)");assert.ok(actual.events>0,"Native catalog update required before checking parser outcome");
+          const actual=await connection.evaluate("("+probe+")(true,"+(index!==cases.length-1)+")");assert.ok(actual.events>0,JSON.stringify({index,input:cases[index],actual,reason:"Native catalog update required before checking parser outcome"}));
           assert.equal(actual.nativeGetter,true);assert.equal(actual.receiverError,"TypeError");assert.equal(actual.freshSequence,true);assert.equal(actual.mutationIsolated,true);
           if(index===cases.length-1) {
             assert.equal(actual.count,0,"Only exact empty policy applies");
@@ -187,7 +190,7 @@ test("native speech parser preserves default catalog for absent malformed and no
               }
               assert.ok(lines.some(line=>line.includes("--maskpilot-renderer-config=")&&line.includes("speechVoices")&&line.includes("empty")),"Media-only configuration must actually be forwarded in renderer arguments");
             } finally {browser.close();}
-          } else assert.ok(actual.count>0,"Absent or malformed native policy must preserve installed voices");
+          } else assert.ok(actual.count>0,JSON.stringify({index,input:cases[index],actual,reason:"Absent or malformed native policy must preserve installed voices"}));
         } finally {connection?.close();if(session)await adapter.shutdown(session.id);}
       }} finally {await new Promise(done=>server.close(done));}
       console.log(JSON.stringify({validationType:"real product-path",entry:"Runtime Adapter native parser",provesLocalApiWorkflow:false,
