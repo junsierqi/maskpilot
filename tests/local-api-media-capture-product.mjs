@@ -210,3 +210,203 @@ test("native camera and microphone permissions govern synthetic capture across c
     await writeFile(`runtime/mp-078-i37-capture-observations-${process.pid}.json`, JSON.stringify(observations, null, 2));
   }
 });
+
+const syntheticInputProcessor = `class NativeInputMeter extends AudioWorkletProcessor {
+  constructor(){super();this.epoch=0;this.reset();this.port.onmessage=event=>{
+    this.epoch=event.data.epoch;this.reset();this.port.postMessage({reset:this.epoch});};}
+  reset(){this.blocks=0;this.frames=0;this.nonzero=0;this.peak=0;this.finite=true;this.native=true;}
+  process(inputs){const channel=inputs[0]?.[0];
+    if(channel){this.native&&=channel instanceof Float32Array;this.frames+=channel.length;
+      for(const value of channel){this.finite&&=Number.isFinite(value);if(value!==0)this.nonzero++;this.peak=Math.max(this.peak,Math.abs(value));}}
+    if(++this.blocks===16){this.port.postMessage({epoch:this.epoch,frames:this.frames,nonzero:this.nonzero,peak:this.peak,finite:this.finite,native:this.native});this.reset();}
+    return true;
+  }
+}registerProcessor('native-input-meter',NativeInputMeter);`;
+
+async function probeSyntheticAudioInput(options = {}) {
+  const context = new AudioContext();
+  const resumed = context.resume();
+  let stream, source, meter, output, retained = false;
+  const stages = [];
+  const release = async () => {
+    stream?.getTracks().forEach(track => track.stop());
+    source?.disconnect(); meter?.disconnect(); meter?.port.close(); output?.disconnect(); await context.close();
+  };
+  try {
+    window.syntheticAudioStage = "permission";
+    const permission = (await navigator.permissions.query({ name: "microphone" })).state;
+    await resumed;
+    let invalidError;
+    try {
+      const unexpected = await navigator.mediaDevices.getUserMedia({ audio: false, video: false });
+      unexpected.getTracks().forEach(track => track.stop());
+    }
+    catch (error) { invalidError = error.name; }
+    try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false }, video: false }); }
+    catch (error) { return { status: "rejected", error: error.name, permission, invalidError, contextState: context.state }; }
+    window.syntheticAudioStage = "worklet";
+    await context.audioWorklet.addModule("/meter.js");
+    source = context.createMediaStreamSource(stream);
+    meter = new AudioWorkletNode(context, "native-input-meter"); output = context.createGain(); output.gain.value = 0;
+    source.connect(meter); meter.connect(output); output.connect(context.destination);
+    let epoch = 0, stats = { messages: 0, frames: 0, nonzero: 0, peak: 0, finite: true, native: true }, reset;
+    meter.port.onmessage = event => {
+      if (event.data.reset === epoch) { reset?.(); return; }
+      const value = event.data; if (value.epoch !== epoch) return;
+      stats.messages++; stats.frames += value.frames; stats.nonzero += value.nonzero;
+      stats.peak = Math.max(stats.peak, value.peak); stats.finite &&= value.finite; stats.native &&= value.native;
+    };
+    async function sample(stage, positive) {
+      window.syntheticAudioStage = stage;
+      await new Promise(done => setTimeout(done, 200));
+      stats = { messages: 0, frames: 0, nonzero: 0, peak: 0, finite: true, native: true };
+      epoch++;
+      await new Promise((done, reject) => {
+        const timer = setTimeout(() => reject(new Error("Native input meter reset timed out.")), 1000);
+        reset = () => { clearTimeout(timer); reset = undefined; done(); };
+        meter.port.postMessage({ epoch });
+      });
+      const deadline = Date.now() + (positive ? 2500 : 500);
+      while (Date.now() < deadline && (!positive || !stats.nonzero)) await new Promise(done => setTimeout(done, 20));
+      const result = { stage, ...stats, enabled: stream.getAudioTracks()[0].enabled,
+        readyState: stream.getAudioTracks()[0].readyState, active: stream.active };
+      stages.push(result); return result;
+    }
+    await sample("capturing", true);
+    if (!options.holdOpen) {
+      stream.getAudioTracks()[0].enabled = false; await sample("disabled", false);
+      stream.getAudioTracks()[0].enabled = true; await sample("reenabled", true);
+      stream.getTracks().forEach(track => track.stop()); await sample("stopped", false);
+    }
+    const result = { status: "sampled", permission, invalidError, contextState: context.state, stages,
+      nativeTrack: stream.getAudioTracks()[0] instanceof MediaStreamTrack,
+      trackLabel: stream.getAudioTracks()[0].label,
+      nativeSource: source instanceof MediaStreamAudioSourceNode, nativeMeter: meter instanceof AudioWorkletNode,
+      devices: (await navigator.mediaDevices.enumerateDevices()).map(device => ({ kind: device.kind, label: device.label })),
+      optional: Object.fromEntries(["bluetooth", "hid", "serial", "usb"].map(id => [id, id in navigator])) };
+    if (options.holdOpen) {
+      window.syntheticAudioLive = { context, stream, stats: () => ({ ...stats }), close: release };
+      retained = true;
+    }
+    return result;
+  } finally {
+    if (!retained) await release();
+  }
+}
+
+test("native synthetic audio delivers PCM across media policies and owned lifecycle", { timeout: 180000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "maskpilot-synthetic-audio-"));
+  assert.equal(dirname(resolve(root)), resolve(tmpdir())); assert.ok(basename(root).startsWith("maskpilot-synthetic-audio-"));
+  const server = createServer((request, response) => {
+    if (request.url === "/meter.js") {
+      response.writeHead(200, { "content-type": "application/javascript" }); response.end(syntheticInputProcessor); return;
+    }
+    response.writeHead(200, { "content-type": "text/html" });
+    response.end(`<!doctype html><title>Synthetic input PCM fixture</title><button id="run">Read synthetic input</button><script>
+      const probe=${probeSyntheticAudioInput.toString()};document.getElementById('run').onclick=()=>{window.syntheticAudioPromise=probe(window.syntheticAudioOptions);};</script>`);
+  });
+  const observations = [];
+  let api, page, running = false, errors, origin, port;
+  async function configure(permission, devices, optional) {
+    const result = await api.request("/v1/fingerprints/fingerprint-1", { method: "PATCH", body: { fingerprint: { schema: {
+      capabilities: { permissions: [{ name: "microphone", state: permission, origin }] },
+      media: { mediaDevices: devices, highSignalApis: optional }
+    } } } });
+    assert.equal(result.status, 200, JSON.stringify(result.body));
+  }
+  async function launch() {
+    const result = await api.request("/v1/profiles/profile-1/launch", { method: "POST", body: {} });
+    running = result.body.profile?.status === "running"; assert.equal(result.status, 202, JSON.stringify(result.body));
+    page = await connectChromiumPage(port); errors = [];
+    page.on("Runtime.exceptionThrown", event => errors.push(event.exceptionDetails.text)); await page.send("Runtime.enable");
+    const navigate = await api.request("/v1/profiles/profile-1/browser-control", { method: "POST", body: { action: "navigate", url: origin + "/" } });
+    assert.equal(navigate.status, 200, JSON.stringify(navigate.body));
+  }
+  async function stop() {
+    page?.close(); page = undefined;
+    const result = await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} });
+    assert.equal(result.status, 202); assert.equal(result.body.profile.status, "stopped"); running = false;
+  }
+  async function observe(tag, permission, devices, optional, holdOpen = false) {
+    await page.evaluate(`window.syntheticAudioOptions=${JSON.stringify({ holdOpen })}`);
+    const clicked = await api.request("/v1/profiles/profile-1/browser-control", { method: "POST", body: { action: "click", selector: "#run" } });
+    assert.equal(clicked.status, 200, JSON.stringify(clicked.body));
+    let actual;
+    try { actual = await page.evaluate("syntheticAudioPromise"); }
+    catch (error) { console.error(JSON.stringify({ tag, stage: await page.evaluate("window.syntheticAudioStage") })); throw error; }
+    observations.push({ tag, permission, devices, optional, actual });
+    assert.deepEqual(errors, [], JSON.stringify({ tag, errors }));
+    assert.equal(actual.permission, permission); assert.equal(actual.invalidError, "TypeError");
+    if (permission === "denied") {
+      assert.equal(actual.status, "rejected"); assert.equal(actual.error, "NotAllowedError"); return actual;
+    }
+    assert.equal(actual.status, "sampled"); assert.equal(actual.contextState, "running");
+    assert.ok(actual.nativeTrack && actual.nativeSource && actual.nativeMeter); assert.match(actual.trackLabel, /Fake/u);
+    assert.equal(actual.stages.length, holdOpen ? 1 : 4);
+    for (const stage of actual.stages) {
+      assert.ok(stage.messages > 0 && stage.finite && stage.native, JSON.stringify({ tag, stage }));
+      if (["capturing", "reenabled"].includes(stage.stage)) {
+        assert.ok(stage.frames > 0 && stage.nonzero > 0 && Number.isFinite(stage.peak) && stage.peak > 0, JSON.stringify({ tag, stage }));
+        assert.equal(stage.enabled, true); assert.equal(stage.readyState, "live"); assert.equal(stage.active, true);
+      } else {
+        assert.equal(stage.nonzero, 0); assert.equal(stage.peak, 0);
+        if (stage.stage === "disabled") {
+          assert.ok(stage.frames > 0); assert.equal(stage.enabled, false); assert.equal(stage.readyState, "live"); assert.equal(stage.active, true);
+        } else { assert.equal(stage.readyState, "ended"); assert.equal(stage.active, false); }
+      }
+    }
+    if (devices === "empty") assert.equal(actual.devices.length, 0);
+    else assert.ok(actual.devices.some(device => device.kind === "audioinput" && /Fake/u.test(device.label)));
+    assert.ok(Object.values(actual.optional).every(value => value === (optional === "real")));
+    return actual;
+  }
+  try {
+    await new Promise(done => server.listen(0, "127.0.0.1", done)); origin = `http://127.0.0.1:${server.address().port}`;
+    const listener = portServer(); await new Promise(done => listener.listen(0, "127.0.0.1", done));
+    port = listener.address().port; await new Promise(done => listener.close(done));
+    api = await startLocalApi(root);
+    assert.equal((await api.request("/v1/runtime-settings/runtime-settings-1", { method: "PATCH", body: { runtimeSettings: {
+      mode: "headless", launchArgs: { allowlist: ["--remote-debugging-port=*", "--use-fake-device-for-media-stream"],
+        extraArgs: [`--remote-debugging-port=${port}`, "--use-fake-device-for-media-stream"] }
+    } } })).status, 200);
+    let sequence = 0;
+    for (const [permission, devices, optional] of [["granted", "real", "real"], ["granted", "empty", "real"],
+      ["granted", "real", "hidden"], ["granted", "empty", "hidden"], ["denied", "real", "real"], ["denied", "empty", "hidden"]]) {
+      await configure(permission, devices, optional); await launch();
+      if (sequence === 0) await page.evaluate("document.cookie='synthetic-audio-state=kept;path=/;max-age=3600';localStorage.setItem('synthetic-audio-state','kept')");
+      await observe(`policy-${sequence++}`, permission, devices, optional); await stop();
+    }
+    await configure("granted", "empty", "hidden"); await launch();
+    await observe("held-active-capture", "granted", "empty", "hidden", true);
+    await configure("denied", "empty", "hidden");
+    const before = await page.evaluate("syntheticAudioLive.stats()");
+    const live = await page.evaluate(`(async()=>{const deadline=Date.now()+2500;
+      while(syntheticAudioLive.stats().nonzero<=${before.nonzero}&&Date.now()<deadline)await new Promise(done=>setTimeout(done,30));
+      return {permission:(await navigator.permissions.query({name:'microphone'})).state,stats:syntheticAudioLive.stats(),
+        active:syntheticAudioLive.stream.active,readyState:syntheticAudioLive.stream.getAudioTracks()[0].readyState};})()`);
+    assert.equal(live.permission, "granted"); assert.equal(live.active, true); assert.equal(live.readyState, "live");
+    assert.ok(live.stats.frames > before.frames && live.stats.nonzero > before.nonzero); assert.deepEqual(errors, []);
+    observations.push({ tag: "immutable-live-permission-pcm", before, live });
+    await stop();
+    await assert.rejects(fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1000) }), error => error.cause?.code === "ECONNREFUSED");
+    assert.equal((await api.request("/v1/profiles/profile-1/browser-control", { method: "POST", body: { action: "pageState" } })).status, 503);
+    await api.stop(); api = await startLocalApi(root);
+    const persisted = (await api.request("/v1/fingerprints")).body.fingerprints.find(value => value.id === "fingerprint-1");
+    assert.equal(persisted.schema.capabilities.permissions[0].state, "denied");
+    await launch(); await observe("persisted-denial", "denied", "empty", "hidden");
+    const stored = await page.evaluate("({cookie:document.cookie,value:localStorage.getItem('synthetic-audio-state')})");
+    assert.match(stored.cookie, /synthetic-audio-state=kept/u); assert.equal(stored.value, "kept"); await stop();
+    await configure("granted", "real", "real"); await launch(); await observe("recaptured-native-pcm", "granted", "real", "real"); await stop();
+    console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API Profile/native permission/Browser Control click/AudioWorklet",
+      backendEvidence: "fixture-only native synthetic audio source", syntheticPcmDelivered: true, fakeTrackLabels: true,
+      nativeInvalidAndDeniedRejected: true, zeroInputWhileDisabledOrStopped: true, restoredInputOnReenable: true,
+      enumerationAndOptionalDevicePoliciesRemainIndependent: true, immutableLivePermissionPcm: true,
+      stopClosesActivePcmProcess: true, persistedPermissionAndBrowserState: true, nativeRecapture: true,
+      physicalMicrophoneSamplesOrReleaseOrPromptOrFormalDesktopProven: false }));
+  } finally {
+    page?.close(); if (running) await api?.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }).catch(() => {});
+    await api?.stop(); await new Promise(done => server.close(done));
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    await writeFile(`runtime/mp-078-i39-synthetic-audio-observations-${process.pid}.json`, JSON.stringify(observations, null, 2));
+  }
+});
