@@ -1992,6 +1992,11 @@ tr:hover td {
 .cookie-context-actions .button {
   white-space: nowrap;
 }
+.cookie-workflow-fields,
+.editor-fields {
+  display: contents;
+}
+
 .cookie-runtime {
   border-color: rgba(180, 83, 9, 0.24);
   background: #fffaf0;

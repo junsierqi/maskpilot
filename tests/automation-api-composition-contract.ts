@@ -28,5 +28,5 @@ const stopped = await app.profiles.stop(seeded.profile.id, now);
 launched.status satisfies string;
 diagnostics[0]?.status satisfies string | undefined;
 stopped.status satisfies string;
-app.operations.profile satisfies readonly unknown[];
-app.operations.proxy satisfies readonly unknown[];
+(await app.operationalEvidence.launchLogs()) satisfies readonly unknown[];
+(await app.operationalEvidence.auditEvents()) satisfies readonly unknown[];

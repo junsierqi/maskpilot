@@ -2540,6 +2540,14 @@ test("validation progress cannot hide early failures behind tail output", () => 
   assert.match(acceptance, /failures, cancellations and skips separately from passes/i);
   assert.match(acceptance, /tail excerpt or a passed-case count cannot establish a clean run/i);
   assert.match(acceptance, /process exit status and complete result totals.*every failed case reconciled/i);
+  assert.match(acceptance, /complete staged submission, including previously untracked new files/i);
+  assert.match(acceptance, /git diff --cached --check.*staged file list and index contents/i);
+  assert.match(acceptance, /attempt-specific snapshot with content hashes/i);
+  assert.match(acceptance, /copied test source as non-discoverable text.*\.source\.txt/i);
+  assert.match(acceptance, /successful run must not silently replace evidence for an earlier claim/i);
+  assert.match(acceptance, /original artifact is already lost.*historical fact as unverified/i);
+  assert.match(acceptance, /Shared request or command-feedback changes require an inventory of every affected caller/i);
+  assert.match(acceptance, /actual post-commit lost-response checks.*preserve drafts and context/i);
 });
 
 test("governance docs force audit when user feedback contradicts validation", () => {

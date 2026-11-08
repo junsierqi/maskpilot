@@ -2,13 +2,32 @@ import { lstat, mkdir, opendir } from "node:fs/promises";
 import { join } from "node:path";
 import { assertBrowserControlExecutionPlan, type BrowserControlExecutionPlan } from "../browser-bridge/index.js";
 import { ChromiumCommandError, createChromiumReaderContext, listChromiumPages, withChromiumConnection, type ChromiumConnection } from "./chromium-connection.js";
-import type { RuntimeSession } from "./index.js";
+import type { RuntimeSession, RuntimeControlResult } from "./model.js";
 
 export class ChromiumBrowserControlError extends Error {
-  constructor(message: string, readonly code = "MP_BROWSER_ACTION_FAILED") {
+  constructor(message: string, readonly code = "MP_BROWSER_ACTION_FAILED", readonly data?: Record<string, unknown>) {
     super(message);
     this.name = "ChromiumBrowserControlError";
   }
+}
+
+export interface RuntimeNavigationOutcome {
+  readonly url: string;
+  readonly status: "completed" | "download" | "error-page";
+  readonly errorCode?: string;
+}
+
+export function runtimeNavigationOutcome(result: RuntimeControlResult): RuntimeNavigationOutcome | undefined {
+  if (result.action !== "navigate") return undefined;
+  const value = result.data?.navigation;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const navigation = value as Record<string, unknown>;
+  if (typeof navigation.url !== "string") return undefined;
+  if (result.status === "completed" && (navigation.status === "completed" || navigation.status === "download")) return { url: navigation.url, status: navigation.status };
+  if (result.status === "failed" && result.code === "MP_BROWSER_NAVIGATION_FAILED" && navigation.status === "error-page" && typeof navigation.errorCode === "string" && /^net::ERR_[A-Z0-9_]+$/u.test(navigation.errorCode)) {
+    return { url: navigation.url, status: "error-page", errorCode: navigation.errorCode };
+  }
+  return undefined;
 }
 
 export async function executeChromiumBrowserControl(session: RuntimeSession, plan: BrowserControlExecutionPlan, browser: ChromiumConnection): Promise<Record<string, unknown>> {
@@ -25,21 +44,7 @@ export async function executeChromiumBrowserControl(session: RuntimeSession, pla
     switch (action.action) {
       case "pageState": return { pageState: await readPage(connection, "({ url: location.href, title: document.title, readyState: document.readyState })") };
       case "screenshot": return screenshot(connection, action.fullPage);
-      case "navigate": {
-        const navigation = await connection.send<{ errorText?: string; loaderId?: string; isDownload?: boolean }>("Page.navigate", { url: action.url });
-        if (navigation.errorText) throw new ChromiumBrowserControlError("Browser navigation failed.", "MP_BROWSER_NAVIGATION_FAILED");
-        if (navigation.isDownload) return { navigation: { url: action.url, status: "download" } };
-        const deadline = Date.now() + 10000;
-        while (Date.now() < deadline) {
-          const tree = await connection.send<{ frameTree?: { frame?: { loaderId?: string } } }>("Page.getFrameTree");
-          const ready = await readPage<string>(connection, "document.readyState");
-          if ((!navigation.loaderId || tree.frameTree?.frame?.loaderId === navigation.loaderId) && ready === "complete") {
-            return { navigation: { url: await readPage<string>(connection, "location.href"), status: "completed" } };
-          }
-          await pause(50);
-        }
-        throw new ChromiumBrowserControlError("Browser navigation timed out.", "MP_BROWSER_ACTION_TIMEOUT");
-      }
+      case "navigate": return navigatePage(connection, browser, action.url);
       case "waitForSelector": {
         const deadline = Date.now() + action.timeoutMs;
         do {
@@ -132,10 +137,51 @@ async function screenshot(connection: ChromiumConnection, fullPage: boolean): Pr
   return { screenshot: { mimeType: "image/png", encoding: "base64", data: image.data } };
 }
 
+async function navigatePage(connection: ChromiumConnection, browser: ChromiumConnection, url: string): Promise<Record<string, unknown>> {
+  const before = await connection.send<{ frameTree?: { frame?: { id?: string } } }>("Page.getFrameTree");
+  const frameId = before.frameTree?.frame?.id;
+  let download: { url: string } | undefined;
+  const unsubscribe = browser.on?.("Browser.downloadWillBegin", event => {
+    if (frameId && event.frameId === frameId && typeof event.guid === "string" && event.guid.length <= 128 && typeof event.url === "string" && event.url.length <= 8192) download = { url: event.url };
+  });
+  try {
+    const navigation = await connection.send<{ errorText?: string; loaderId?: string; frameId?: string; isDownload?: boolean }>("Page.navigate", { url });
+    if (navigation.isDownload) return { navigation: { url: download?.url ?? url, status: "download" } };
+    if (navigation.errorText === "net::ERR_ABORTED") {
+      const deadline = Date.now() + 1000;
+      while (!download && Date.now() < deadline) await pause(25);
+      if (download) return { navigation: { url: download.url, status: "download" } };
+    }
+    if (navigation.errorText) {
+      let nativePage = false;
+      if (navigation.errorText !== "net::ERR_ABORTED" && /^net::ERR_[A-Z0-9_]+$/u.test(navigation.errorText)) {
+        const deadline = Date.now() + 1000;
+        do {
+          const tree = await connection.send<{ frameTree?: { frame?: { id?: string; url?: string; unreachableUrl?: string } } }>("Page.getFrameTree");
+          const frame = tree.frameTree?.frame;
+          nativePage = Boolean(frame?.unreachableUrl && frame.url?.startsWith("chrome-error:") && frame.id === (navigation.frameId ?? frameId));
+          if (nativePage) break;
+          await pause(25);
+        } while (Date.now() < deadline);
+      }
+      throw new ChromiumBrowserControlError("Browser navigation failed.", "MP_BROWSER_NAVIGATION_FAILED",
+        nativePage ? { navigation: { url, status: "error-page", errorCode: navigation.errorText } } : undefined);
+    }
+    const deadline = Date.now() + 10000;
+    while (Date.now() < deadline) {
+      const tree = await connection.send<{ frameTree?: { frame?: { loaderId?: string } } }>("Page.getFrameTree");
+      const ready = await readPage<string>(connection, "document.readyState");
+      if ((!navigation.loaderId || tree.frameTree?.frame?.loaderId === navigation.loaderId) && ready === "complete") return { navigation: { url: await readPage<string>(connection, "location.href"), status: "completed" } };
+      await pause(50);
+    }
+    throw new ChromiumBrowserControlError("Browser navigation timed out.", "MP_BROWSER_ACTION_TIMEOUT");
+  } finally { unsubscribe?.(); }
+}
+
 async function prepareDownloads(session: RuntimeSession, browser: ChromiumConnection): Promise<void> {
   if (!session.downloadDirectory) throw new ChromiumBrowserControlError("The owned Profile download directory is unavailable.", "MP_BROWSER_DOWNLOADS_UNAVAILABLE");
   await mkdir(session.downloadDirectory, { recursive: true });
-  await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: session.downloadDirectory });
+  await browser.send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: session.downloadDirectory, eventsEnabled: true });
 }
 
 async function listDownloads(session: RuntimeSession): Promise<readonly { name: string; size: number }[]> {

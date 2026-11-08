@@ -1,3 +1,4 @@
+import { renderArtifactScripts } from "./artifact-scripts.mjs";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
@@ -213,9 +214,7 @@ function renderHarnessHtml() {
   </head>
   <body>
     <main id="app" data-module="Desktop UI" data-source="automation-api-projections"></main>
-    <script src="${artifactRoot}/model.js"></script>
-    <script src="${artifactRoot}/locales.js"></script>
-    <script src="${artifactRoot}/app.js"></script>
+    ${renderArtifactScripts(artifactRoot)}
   </body>
 </html>`;
 }

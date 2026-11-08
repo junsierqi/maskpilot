@@ -1,9 +1,8 @@
+import { readModuleSource } from "./helpers/module-sources.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import test from "node:test";
 
-const source = readFileSync(join(process.cwd(), "src", "runtime-adapter", "index.ts"), "utf8");
+const source = readModuleSource("runtime-adapter");
 
 test("runtime adapter consumes bridge and carrier contracts only", () => {
   assert.equal(source.includes("../browser-bridge/"), true, "Runtime Adapter must consume Browser Bridge plans");

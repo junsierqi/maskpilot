@@ -1,3 +1,7 @@
+import { ProfileValidationError, ProfileRuntimeUnavailableError } from "./errors.js";
+import { mergeProfileAnnotations, parseProfileAnnotationPatch, type ProfileAnnotations } from "./annotations.js";
+export { ProfileValidationError, ProfileRuntimeUnavailableError } from "./errors.js";
+export { PROFILE_ANNOTATION_LIMITS, PROFILE_ANNOTATION_REDACTION_PATHS, parseProfileAnnotationPatch, mergeProfileAnnotations, type ProfileAnnotations } from "./annotations.js";
 import { parseProfileBrowserAction, ProfileBrowserActionError, type ProfileBrowserActionIntent, type ProfileBrowserActionResult } from "./browser-actions.js";
 export { parseProfileBrowserAction, ProfileBrowserActionError, PROFILE_BROWSER_ACTION_LIMITS } from "./browser-actions.js";
 export type { ProfileBrowserAction, ProfileBrowserActionIntent, ProfileBrowserActionResult } from "./browser-actions.js";
@@ -32,8 +36,10 @@ export type ProfileWorkflowModule =
   | "Runtime Adapter"
   | "Diagnostics Center";
 export type ProfileRuntimeAction = "launch" | "stop";
+export const PROFILE_RUNTIME_AVAILABILITIES = ["owned", "unowned", "unavailable", "inactive", "unknown"] as const;
+export type ProfileRuntimeAvailability = typeof PROFILE_RUNTIME_AVAILABILITIES[number];
 
-export type ProfileOperationKind = "create" | "launch" | "stop" | "failure";
+export type ProfileOperationKind = "create" | "launch" | "stop" | "failure" | "recovery";
 
 export interface ProfileReferences {
   readonly workspaceId?: WorkspaceId;
@@ -46,6 +52,7 @@ export interface ProfileReferences {
 export interface Profile {
   readonly id: ProfileId;
   readonly name: string;
+  readonly annotations?: ProfileAnnotations;
   readonly status: ProfileLifecycleStatus;
   readonly references: ProfileReferences;
   readonly createdAt: Date;
@@ -53,6 +60,7 @@ export interface Profile {
 }
 
 export interface CreateProfileInput {
+  readonly annotations?: unknown;
   readonly id: ProfileId;
   readonly name: string;
   readonly references: ProfileReferences;
@@ -61,6 +69,7 @@ export interface CreateProfileInput {
 }
 
 export interface UpdateProfileInput {
+  readonly annotations?: unknown;
   readonly name?: string;
   readonly references?: Partial<ProfileReferences>;
   readonly status?: ProfileLifecycleStatus;
@@ -80,6 +89,12 @@ export interface ProfileStopIntent {
   readonly route: readonly ProfileWorkflowModule[];
 }
 
+export interface ProfileOperationContext {
+  readonly binding?: string;
+  readonly reason?: string;
+  readonly notice?: "existing-directory-not-adopted";
+}
+
 export interface ProfileOperationRecord {
   readonly id: string;
   readonly profileId: ProfileId;
@@ -88,11 +103,13 @@ export interface ProfileOperationRecord {
   readonly createdAt: Date;
   readonly message?: string;
   readonly errorCode?: string;
+  readonly context?: ProfileOperationContext;
   readonly redactedFields: readonly string[];
   readonly route: readonly ProfileWorkflowModule[];
 }
 
 export interface ProfileRepository {
+  readonly list?: () => Promise<readonly Profile[]>;
   readonly create: (profile: Profile) => Promise<void>;
   readonly read: (id: ProfileId) => Promise<Profile | undefined>;
   readonly update: (profile: Profile) => Promise<void>;
@@ -104,17 +121,23 @@ export interface ProfileOperationSink {
 }
 
 export interface ProfileRuntimePort {
+  readonly inspectUntracked?: (profile: Profile) => Promise<{ readonly state: "absent" | "unowned" | "unavailable" }>;
   readonly control?: (intent: ProfileBrowserActionIntent) => Promise<ProfileBrowserActionResult>;
-  readonly launch: (intent: ProfileLaunchIntent) => Promise<{ readonly status: "running" | "failed"; readonly message?: string; readonly errorCode?: string }>;
-  readonly stop: (intent: ProfileStopIntent) => Promise<{ readonly status: "stopped" | "failed"; readonly message?: string; readonly errorCode?: string }>;
+  readonly launch: (intent: ProfileLaunchIntent) => Promise<{ readonly status: "running" | "failed"; readonly message?: string; readonly errorCode?: string; readonly context?: ProfileOperationContext }>;
+  readonly stop: (intent: ProfileStopIntent) => Promise<{ readonly status: "stopped" | "failed"; readonly message?: string; readonly errorCode?: string; readonly context?: ProfileOperationContext }>;
   readonly status: (profileId: ProfileId) => Promise<ProfileLifecycleStatus | undefined>;
 }
 
 export interface ProfileApplicationService {
+  readonly runtimeAvailability: (profile: Pick<Profile, "id" | "status">) => ProfileRuntimeAvailability;
+  readonly runtimeActions: (profile: Pick<Profile, "id" | "status">) => readonly ProfileRuntimeAction[];
   readonly controlBrowser: (id: ProfileId, input: unknown, requestedAt?: Date) => Promise<ProfileBrowserActionResult>;
-  readonly create: (input: CreateProfileInput) => Promise<Profile>;
+  readonly create: (input: CreateProfileInput, preparation?: ProfileResourcePreparation) => Promise<Profile>;
+  readonly list: () => Promise<readonly Profile[]>;
   readonly read: (id: ProfileId) => Promise<Profile | undefined>;
-  readonly update: (id: ProfileId, input: UpdateProfileInput) => Promise<Profile>;
+  readonly update: (id: ProfileId, input: UpdateProfileInput, preparation?: ProfileResourcePreparation) => Promise<Profile>;
+  readonly withUnboundResource: <T>(field: keyof ProfileReferences, resourceId: string, operation: () => Promise<T>) => Promise<T>;
+  readonly configurationActions: (profile: Pick<Profile, "id" | "status">) => ProfileConfigurationActions;
   readonly delete: (id: ProfileId) => Promise<void>;
   readonly launch: (id: ProfileId, requestedAt?: Date) => Promise<Profile>;
   readonly stop: (id: ProfileId, requestedAt?: Date) => Promise<Profile>;
@@ -126,23 +149,30 @@ export interface ProfileApplicationServiceOptions {
   readonly runtime?: ProfileRuntimePort;
   readonly operations?: ProfileOperationSink;
   readonly operationId?: (kind: ProfileOperationKind, profileId: ProfileId, now: Date) => string;
+  readonly coordination?: { readonly run: <T>(scope: string, operation: () => Promise<T>) => Promise<T> };
+  readonly resources?: {
+    readonly validate: (profileId: ProfileId, references: ProfileReferences) => Promise<void>;
+    readonly committed?: (profile: Profile) => Promise<void>;
+    readonly removed?: (profile: Profile) => Promise<void>;
+  };
 }
 
-export class ProfileValidationError extends Error {
-  constructor(
-    message: string,
-    readonly issues: readonly string[]
-  ) {
-    super(message);
-    this.name = "ProfileValidationError";
-  }
+export interface ProfileResourcePreparation {
+  readonly requiresInactiveRuntime?: boolean;
+  /** Read-only resource planning runs inside coordination, before owner writes and inactive-runtime binding checks. */
+  readonly resolveReferences?: (current: Profile | undefined, next: Profile) => Promise<Partial<ProfileReferences> | undefined>;
+  readonly apply: (current: Profile | undefined, next: Profile) => Promise<void>;
 }
 
-export class ProfileRuntimeUnavailableError extends Error {
-  constructor() {
-    super("Profile runtime status is unavailable; launch was not attempted.");
-    this.name = "ProfileRuntimeUnavailableError";
-  }
+export interface ProfileConfigurationActions {
+  readonly edit: boolean;
+  readonly bindResources: boolean;
+  readonly initializeCookies: boolean;
+}
+
+export function profileConfigurationActions(profile: Pick<Profile, "status">): ProfileConfigurationActions {
+  const inactive = ["created", "ready", "stopped", "failed", "crashed", "archived"].includes(profile.status);
+  return { edit: inactive || profile.status === "running", bindResources: inactive, initializeCookies: inactive };
 }
 
 export function profileRuntimeActions(profile: Pick<Profile, "status">): readonly ProfileRuntimeAction[] {
@@ -162,7 +192,9 @@ export function profileRuntimeActions(profile: Pick<Profile, "status">): readonl
 
 export function createProfile(input: CreateProfileInput): Profile {
   const now = input.now ?? new Date();
+  const annotations = mergeProfileAnnotations(undefined, input.annotations);
   const profile: Profile = {
+    ...(annotations ? { annotations } : {}),
     id: input.id,
     name: input.name.trim(),
     status: input.status ?? "created",
@@ -177,8 +209,11 @@ export function createProfile(input: CreateProfileInput): Profile {
 }
 
 export function updateProfile(profile: Profile, input: UpdateProfileInput): Profile {
+  const annotations = mergeProfileAnnotations(profile.annotations, input.annotations);
+  const { annotations: previousAnnotations, ...unchanged } = profile;
   const updated: Profile = {
-    ...profile,
+    ...unchanged,
+    ...(annotations ? { annotations } : {}),
     name: input.name === undefined ? profile.name : input.name.trim(),
     status: input.status ?? profile.status,
     references: {
@@ -256,6 +291,7 @@ export function createProfileOperationRecord(input: {
   readonly kind: ProfileOperationKind;
   readonly message?: string;
   readonly errorCode?: string;
+  readonly context?: ProfileOperationContext;
   readonly now?: Date;
 }): ProfileOperationRecord {
   return {
@@ -266,6 +302,7 @@ export function createProfileOperationRecord(input: {
     createdAt: input.now ?? new Date(),
     message: input.message,
     errorCode: input.errorCode,
+    ...(input.context ? { context: { ...input.context } } : {}),
     redactedFields: ["references.proxyId", "message"],
     route: operationRoute(input.kind)
   };
@@ -301,14 +338,22 @@ export async function deleteProfileRecord(repository: ProfileRepository, profile
 export function createProfileApplicationService(options: ProfileApplicationServiceOptions): ProfileApplicationService {
   const operationId = options.operationId ?? ((kind, profileId, now) => `${profileId}:${kind}:${now.toISOString()}`);
   const pendingRuntimeOperations = new Set<ProfileId>();
+  const runtimeOperationVersions = new Map<ProfileId, number>();
+  const runtimeAvailability = new Map<ProfileId, ProfileRuntimeAvailability>();
+  const activeState = (profile: Pick<Profile, "status">) => ["starting", "running", "stopping"].includes(profile.status);
+
+  function withBindings<T>(operation: () => Promise<T>): Promise<T> {
+    return options.coordination?.run("profile-bindings", operation) ?? operation();
+  }
 
   async function exclusiveRuntimeOperation<T>(id: ProfileId, operation: () => Promise<T>): Promise<T> {
     if (pendingRuntimeOperations.has(id)) {
       throw new ProfileValidationError("A Profile runtime operation is already in progress.", ["wait for the current operation"]);
     }
     pendingRuntimeOperations.add(id);
+    runtimeOperationVersions.set(id, (runtimeOperationVersions.get(id) ?? 0) + 1);
     try {
-      return await operation();
+      return await (options.coordination?.run(`profile-command:${id}`, operation) ?? operation());
     } finally {
       pendingRuntimeOperations.delete(id);
     }
@@ -323,20 +368,25 @@ export function createProfileApplicationService(options: ProfileApplicationServi
       throw new ProfileRuntimeUnavailableError();
     }
     if (status === "starting" || status === "running" || status === "stopping") {
-      throw new ProfileValidationError("Profile already has an active runtime.", ["stop the active runtime before launch"]);
+      throw new ProfileValidationError("Profile already has an active runtime.", ["stop the active runtime before launch"], "runtime-active");
     }
     if (status !== undefined && status !== "stopped" && status !== "failed" && status !== "crashed") {
       throw new ProfileRuntimeUnavailableError();
     }
+    if (status === undefined && options.runtime.inspectUntracked) {
+      const current = await options.profiles.read(id);
+      if (current && activeState(current)) throw new ProfileRuntimeUnavailableError("Runtime ownership is unavailable; refresh the Profile before management.");
+    }
   }
 
-  async function record(profile: Profile, kind: ProfileOperationKind, now: Date, message?: string, errorCode?: string): Promise<void> {
+  async function record(profile: Profile, kind: ProfileOperationKind, now: Date, message?: string, errorCode?: string, context?: ProfileOperationContext): Promise<void> {
     await options.operations?.record(createProfileOperationRecord({
       id: operationId(kind, profile.id, now),
       profile,
       kind,
       message,
       errorCode,
+      context,
       now
     }));
   }
@@ -351,7 +401,58 @@ export function createProfileApplicationService(options: ProfileApplicationServi
     return profile;
   }
 
+  async function acknowledgeResources(profile: Profile): Promise<void> {
+    try { await options.resources?.committed?.(profile); }
+    catch { throw new ProfileRuntimeUnavailableError("Profile changes were saved but resource acknowledgement is unavailable; refresh before retrying."); }
+  }
+
+  async function reconcileUntracked(id: ProfileId, checkedAt: Date): Promise<Profile | undefined> {
+    if (pendingRuntimeOperations.has(id)) return options.profiles.read(id);
+    return exclusiveRuntimeOperation(id, async () => {
+      const current = await options.profiles.read(id);
+      if (!current || !activeState(current)) { runtimeAvailability.delete(id); return current; }
+      const tracked = await options.runtime?.status(id);
+      if (tracked) {
+        runtimeAvailability.set(id, ["running", "starting", "stopping"].includes(tracked) ? "owned" : "inactive");
+        if (current.status === tracked) return current;
+        return withBindings(async () => {
+          const latest = await options.profiles.read(id);
+          if (!latest || JSON.stringify(latest) !== JSON.stringify(current)) return latest;
+          const updated = updateProfile(latest, { status: tracked, now: checkedAt });
+          await options.profiles.update(updated); return updated;
+        });
+      }
+      let state: "absent" | "unowned" | "unavailable" = "unavailable";
+      try { state = (await options.runtime?.inspectUntracked?.(current))?.state ?? "unavailable"; } catch { /* Unavailable evidence cannot establish absence. */ }
+      if (state !== "absent") {
+        runtimeAvailability.set(id, state === "unowned" ? "unowned" : "unavailable");
+        return options.profiles.read(id);
+      }
+      return withBindings(async () => {
+        const latest = await options.profiles.read(id);
+        if (!latest || JSON.stringify(latest) !== JSON.stringify(current)) return latest;
+        const recovered = markProfileCrashed(latest, checkedAt);
+        await options.profiles.update(recovered);
+        runtimeAvailability.delete(id);
+        await record(recovered, "recovery", checkedAt, "The previous manager session has no matching native product process. Profile resources and browser data were retained for a new Start.", "MP_PROFILE_MANAGER_SESSION_LOST");
+        return recovered;
+      });
+    });
+  }
+
   return {
+    runtimeAvailability(profile) {
+      return activeState(profile) ? runtimeAvailability.get(profile.id) ?? "unknown" : "inactive";
+    },
+    configurationActions(profile) {
+      return pendingRuntimeOperations.has(profile.id)
+        ? { edit: false, bindResources: false, initializeCookies: false }
+        : profileConfigurationActions(profile);
+    },
+    runtimeActions(profile) {
+      const blocked = activeState(profile) && options.runtime?.inspectUntracked && runtimeAvailability.get(profile.id) !== "owned";
+      return pendingRuntimeOperations.has(profile.id) || blocked ? [] : profileRuntimeActions(profile);
+    },
     async controlBrowser(id, input, requestedAt = new Date()) {
       const action = parseProfileBrowserAction(input);
       const profile = await requireProfile(id);
@@ -361,28 +462,78 @@ export function createProfileApplicationService(options: ProfileApplicationServi
       }
       return options.runtime.control({ profileId: id, action, requestedAt });
     },
-    async create(input) {
-      const profile = await createProfileRecord(options.profiles, input);
-      await record(profile, "create", input.now ?? profile.createdAt);
-      return profile;
+    async list() {
+      if (!options.profiles.list) throw new ProfileRuntimeUnavailableError("Profile binding inventory is unavailable.");
+      return options.profiles.list();
+    },
+    async withUnboundResource(field, resourceId, operation) {
+      return withBindings(async () => {
+        if (!options.profiles.list) throw new ProfileRuntimeUnavailableError("Profile binding inventory is unavailable.");
+        const profiles = await options.profiles.list();
+        for (const profile of profiles) {
+          assertValidProfile(profile);
+          if (profile.references[field] === resourceId) throw new ProfileValidationError("Resource is bound to a Profile; select another resource before deletion.", [`references.${field} is in use`], "resource-in-use");
+        }
+        return operation();
+      });
+    },
+    async create(input, preparation) {
+      return exclusiveRuntimeOperation(input.id, () => withBindings(async () => {
+        let profile = createProfile(input);
+        if (await options.profiles.read(profile.id)) throw new ProfileValidationError("Profile already exists.", ["profile id must be unique"]);
+        const references = await preparation?.resolveReferences?.(undefined, profile);
+        if (references) profile = updateProfile(profile, { references, now: profile.updatedAt });
+        await preparation?.apply(undefined, profile);
+        await options.resources?.validate(profile.id, profile.references);
+        await options.profiles.create(profile);
+        await acknowledgeResources(profile);
+        await record(profile, "create", input.now ?? profile.createdAt);
+        return profile;
+      }));
     },
     async read(id) {
       return options.profiles.read(id);
     },
-    async update(id, input) {
-      return updateProfileRecord(options.profiles, id, input);
+    async update(id, input, preparation) {
+      return exclusiveRuntimeOperation(id, () => withBindings(async () => {
+        const current = await requireProfile(id);
+        let updated = updateProfile(current, input);
+        if (["starting", "stopping"].includes(current.status)) throw new ProfileValidationError("Profile configuration is busy.", ["wait for the current runtime operation"], "configuration-busy");
+        const references = await preparation?.resolveReferences?.(current, updated);
+        if (references) updated = updateProfile(updated, { references, now: updated.updatedAt });
+        const bindingsChanged = (Object.keys(updated.references) as (keyof ProfileReferences)[]).some(field => updated.references[field] !== current.references[field]);
+        if (bindingsChanged || preparation?.requiresInactiveRuntime) {
+          if (!profileConfigurationActions(current).bindResources) throw new ProfileValidationError("Stop the Profile before changing bound resources or initial Cookies.", ["references require an inactive Profile"], "runtime-active");
+          if (options.runtime) await requireInactiveRuntime(id);
+        }
+        await preparation?.apply(current, updated);
+        await options.resources?.validate(id, updated.references);
+        await options.profiles.update(updated);
+        await acknowledgeResources(updated);
+        return updated;
+      }));
     },
     async delete(id) {
-      await deleteProfileRecord(options.profiles, id);
+      return exclusiveRuntimeOperation(id, () => withBindings(async () => {
+        const profile = await options.profiles.read(id);
+        if (!profile) return;
+        if (!profileConfigurationActions(profile).bindResources) throw new ProfileValidationError("Stop the Profile before deletion.", ["Profile must be inactive"]);
+        if (options.runtime) await requireInactiveRuntime(id);
+        await options.profiles.delete(id);
+        await options.resources?.removed?.(profile);
+      }));
     },
     async launch(id, requestedAt = new Date()) {
       return exclusiveRuntimeOperation(id, async () => {
-        const profile = await requireProfile(id);
-        const intent = createProfileLaunchIntent(profile, requestedAt);
-        await requireInactiveRuntime(id);
-        const starting = markProfileStarting(profile, requestedAt);
-        await options.profiles.update(starting);
-        await record(starting, "launch", requestedAt, "Profile launch requested.");
+        const { intent, starting } = await withBindings(async () => {
+          const profile = await requireProfile(id);
+          const intent = createProfileLaunchIntent(profile, requestedAt);
+          await requireInactiveRuntime(id);
+          const starting = markProfileStarting(profile, requestedAt);
+          await record(starting, "launch", requestedAt, "Profile launch requested.");
+          await options.profiles.update(starting);
+          return { intent, starting };
+        });
         let result: Awaited<ReturnType<ProfileRuntimePort["launch"]>>;
         try {
           if (!options.runtime) throw new Error("Runtime port is not configured.");
@@ -394,60 +545,77 @@ export function createProfileApplicationService(options: ProfileApplicationServi
         if (result?.status === "failed") {
           const failed = markProfileFailed(starting, requestedAt);
           await options.profiles.update(failed);
-          await record(failed, "failure", requestedAt, result.message, result.errorCode);
+          await record(failed, "failure", requestedAt, result.message, result.errorCode, result.context);
           return failed;
         }
 
         const running = markProfileRunning(starting, requestedAt);
         await options.profiles.update(running);
-        await record(running, "launch", requestedAt, result?.message);
+        runtimeAvailability.set(id, "owned");
+        await record(running, "launch", requestedAt, result?.message, undefined, result?.context);
         return running;
       });
     },
     async stop(id, requestedAt = new Date()) {
       return exclusiveRuntimeOperation(id, async () => {
         const profile = await requireProfile(id);
+        if (options.runtime?.inspectUntracked && await options.runtime.status(id) === undefined) throw new ProfileRuntimeUnavailableError("Stop requires a session owned by this manager. Refresh the Profile to inspect recovery availability.");
         const intent = createProfileStopIntent(profile, requestedAt);
         const stopping = markProfileStopping(profile, requestedAt);
-        await options.profiles.update(stopping);
         await record(stopping, "stop", requestedAt, "Profile stop requested.");
+        await options.profiles.update(stopping);
         let result: Awaited<ReturnType<ProfileRuntimePort["stop"]>>;
         try {
           if (!options.runtime) throw new Error("Runtime port is not configured.");
           result = await options.runtime.stop(intent);
-        } catch {
+        } catch (error) {
+          if (error instanceof ProfileRuntimeUnavailableError) {
+            await options.profiles.update(profile);
+            throw error;
+          }
           result = { status: "failed", message: "Profile runtime stop was unavailable or failed.", errorCode: "MP_PROFILE_RUNTIME_STOP_FAILED" };
         }
 
         if (result?.status === "failed") {
           const failed = markProfileFailed(stopping, requestedAt);
           await options.profiles.update(failed);
-          await record(failed, "failure", requestedAt, result.message, result.errorCode);
+          await record(failed, "failure", requestedAt, result.message, result.errorCode, result.context);
           return failed;
         }
 
         const stopped = markProfileStopped(stopping, requestedAt);
         await options.profiles.update(stopped);
+        runtimeAvailability.delete(id);
         await record(stopped, "stop", requestedAt, result?.message);
         return stopped;
       });
     },
     async reconcileStatus(id, checkedAt = new Date()) {
+      const operationVersion = runtimeOperationVersions.get(id);
       const profile = await options.profiles.read(id);
+      if (!profile || pendingRuntimeOperations.has(id)) return profile;
       const status = await options.runtime?.status(id);
-
-      if (!profile || !status || profile.status === status) {
-        return profile;
+      const latest = await options.profiles.read(id);
+      if (!latest || pendingRuntimeOperations.has(id) || runtimeOperationVersions.get(id) !== operationVersion || JSON.stringify(latest) !== JSON.stringify(profile)) return latest;
+      if (!status) {
+        if (activeState(latest) && options.runtime?.inspectUntracked) return reconcileUntracked(id, checkedAt);
+        runtimeAvailability.delete(id); return latest;
       }
-
-      const updated = updateProfile(profile, { status, now: checkedAt });
-      await options.profiles.update(updated);
-      return updated;
+      runtimeAvailability.set(id, ["running", "starting", "stopping"].includes(status) ? "owned" : "inactive");
+      if (latest.status === status) return latest;
+      return withBindings(async () => {
+        const current = await options.profiles.read(id);
+        if (!current || pendingRuntimeOperations.has(id) || runtimeOperationVersions.get(id) !== operationVersion || !status || current.status === status || JSON.stringify(current) !== JSON.stringify(profile)) return current;
+        const updated = updateProfile(current, { status, now: checkedAt });
+        await options.profiles.update(updated);
+        return updated;
+      });
     }
   };
 }
 
 export function assertValidProfile(profile: Profile): void {
+  parseProfileAnnotationPatch(profile.annotations);
   const issues = [
     required("id", profile.id),
     required("name", profile.name),
@@ -505,7 +673,7 @@ function operationRoute(kind: ProfileOperationKind): readonly ProfileWorkflowMod
     return ["Profile Core", "Fingerprint Core", "Browser Storage", "Proxy Core", "Runtime Settings"];
   }
 
-  if (kind === "stop" || kind === "failure") {
+  if (kind === "stop" || kind === "failure" || kind === "recovery") {
     return stopWorkflowRoute();
   }
 

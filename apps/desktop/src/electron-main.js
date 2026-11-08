@@ -1,24 +1,56 @@
 import { app, BrowserWindow } from "electron";
 import { spawn } from "node:child_process";
-import { once } from "node:events";
 import { mkdir, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
+import { configureDesktopRendering } from "./window-policy.js";
+import { createSidecarShutdown } from "./sidecar-lifecycle.js";
+import { waitForLocalApiConnection } from "./sidecar-startup.js";
+
+configureDesktopRendering(app.commandLine, process.platform);
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 let localApiProcess;
 let localApiConnection;
+let quitComplete = false;
+let quitExitCode = 0;
+const stopSidecar = createSidecarShutdown({
+  timeoutMs: Number(process.env.MASKPILOT_DESKTOP_SHUTDOWN_TIMEOUT_MS ?? 60000),
+  onState(status) {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.webContents.isDestroyed()) window.webContents.send("maskpilot.desktop.shutdown-state", status);
+    }
+  }
+});
 
 const electronUserData = process.env.MASKPILOT_ELECTRON_USER_DATA;
 if (electronUserData) {
   app.setPath("userData", resolve(electronUserData));
 }
 
-app.on("before-quit", () => {
-  if (localApiProcess && !localApiProcess.killed) {
-    localApiProcess.kill();
-  }
+app.on("before-quit", event => {
+  if (quitComplete) return;
+  event.preventDefault();
+  requestQuit();
 });
+
+function requestQuit() {
+  if (quitComplete) return;
+  if (!localApiConnection) {
+    // Startup has not admitted product commands; this is startup-only child cleanup.
+    if (localApiProcess && localApiProcess.exitCode === null) localApiProcess.kill();
+    finishQuit(); return;
+  }
+  void stopSidecar(localApiProcess).then(finishQuit).catch(() => {
+    // Retain the window and service ownership for inspection and another Quit attempt.
+  });
+}
+
+function finishQuit() {
+  quitComplete = true;
+  if (quitExitCode) app.exit(quitExitCode);
+  else app.quit();
+}
 
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") {
@@ -40,6 +72,7 @@ async function bootstrap() {
     });
     await createWindow(localApiConnection);
   } catch (error) {
+    quitExitCode = 1;
     await writeDesktopPhase("startup-failed", {
       message: error instanceof Error ? error.message : "Desktop startup failed."
     });
@@ -61,6 +94,10 @@ async function createWindow(connection) {
       nodeIntegration: false,
       additionalArguments: [`--maskpilot-local-api=${encodeURIComponent(JSON.stringify(connection))}`]
     }
+  });
+
+  window.on("close", event => {
+    if (!quitComplete && process.platform !== "darwin") { event.preventDefault(); requestQuit(); }
   });
 
   await window.loadFile(resolve("src/desktop-ui/artifact/index.html"));
@@ -122,7 +159,7 @@ async function startLocalApiSidecar() {
       ...process.env,
       MASKPILOT_APP_DATA: process.env.MASKPILOT_APP_DATA || resolve("runtime/desktop")
     },
-    stdio: ["ignore", "pipe", "pipe"],
+    stdio: ["ignore", "pipe", "pipe", "ipc"],
     windowsHide: true
   });
 
@@ -131,28 +168,4 @@ async function startLocalApiSidecar() {
   });
 
   return waitForLocalApiConnection(localApiProcess);
-}
-
-async function waitForLocalApiConnection(child) {
-  let output = "";
-  const timeout = setTimeout(() => {
-    child.kill();
-  }, 15000);
-
-  try {
-    for await (const chunk of child.stdout) {
-      output += String(chunk);
-      const line = output.split(/\r?\n/u).find((entry) => entry.startsWith("MASKPILOT_LOCAL_API "));
-      if (line) {
-        return JSON.parse(line.slice("MASKPILOT_LOCAL_API ".length));
-      }
-
-      if (child.exitCode !== null) break;
-    }
-
-    await once(child, "exit");
-    throw new Error("Local API sidecar exited before it was ready.");
-  } finally {
-    clearTimeout(timeout);
-  }
 }

@@ -1,9 +1,10 @@
+import { readModuleSource } from "./helpers/module-sources.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 
-const source = readFileSync(join(process.cwd(), "src", "persistence", "index.ts"), "utf8");
+const source = readModuleSource("persistence");
 
 test("persistence infrastructure does not import product modules", () => {
   const forbiddenImports = [

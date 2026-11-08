@@ -7,15 +7,19 @@ import { platform } from "node:os";
 import {
   AUTOMATION_API_NAMESPACE,
   createLocalAutomationService,
+  createRequestLifecycle,
+  createAutomationErrorResponse,
+  AutomationRouteUnavailableError,
   type AutomationApiScope,
   type LocalAutomationRequest
 } from "../../src/automation-api/index.js";
-import { createMaskPilotApplication } from "../../src/automation-api/composition.js";
-import { toAuditEventProjection, toProfileProjection, toLaunchLogProjection, toRuntimeSettingsProjection } from "../../src/automation-api/projections.js";
-import { createCookieSnapshot, type BrowserCookie } from "../../src/browser-storage/index.js";
+import { createMaskPilotApplication, adaptBrowserStorageApiPort, createProfileProjectionReader } from "../../src/automation-api/composition.js";
+import { toRuntimeSettingsProjection, toRuntimeSettingsManagementProjection } from "../../src/automation-api/projections.js";
+import { createCookieSnapshot, parseCookieSnapshotRenameInput, parseCookiePayload } from "../../src/browser-storage/index.js";
 import { createChromiumProcessRuntimeAdapter } from "../../src/runtime-adapter/index.js";
 import { parseProxyCheckKind, parseProxyCredentials, parseProxyType } from "../../src/proxy-core/index.js";
 import { createNodeProxyChecker } from "../../src/proxy-core/node-proxy-checker.js";
+import { installDesktopControl } from "./desktop-control.js";
 
 const allScopes: readonly AutomationApiScope[] = [
   "discovery:read",
@@ -58,6 +62,8 @@ const app = createMaskPilotApplication({
   }
 });
 
+const profileProjections = createProfileProjectionReader(app);
+
 if (!await app.profiles.read("profile-1")) {
   await app.seedProfileResources({
     profileId: "profile-1",
@@ -71,7 +77,7 @@ if (!await app.profiles.read("profile-1")) {
 
 const service = createLocalAutomationService({
   profilePort: {
-    listProfiles: () => listProfilesWithRuntimeReconciliation(),
+    listProfiles: profileProjections.list,
     createProfile: async (input) => {
       const seeded = await app.seedProfileResources({
         profileId: input.id,
@@ -79,16 +85,25 @@ const service = createLocalAutomationService({
         fingerprintId: input.fingerprintId,
         browserStorageId: input.browserStorageId,
         proxyId: input.proxyId,
-        runtimeSettingsId: input.runtimeSettingsId
+        runtimeSettingsId: input.runtimeSettingsId,
+        annotations: input.annotations,
+        startupUrl: input.startupUrl,
+        initialCookies: input.initialCookies,
+        quickProxy: input.quickProxy
       });
-      return toProfileProjection(seeded.profile);
+      return profileProjections.command(seeded.profile);
     },
-    updateProfile: (profileId, input) => app.profiles.update(profileId, {
+    updateProfile: (profileId, input) => app.updateProfile(profileId, {
       name: input.name,
-      references: profileReferencePatch(input)
-    }).then(toProfileProjection),
-    launchProfile: (profileId) => app.profiles.launch(profileId).then(toProfileProjection),
-    stopProfile: (profileId) => app.profiles.stop(profileId).then(toProfileProjection)
+      annotations: input.annotations,
+      startupUrl: input.startupUrl,
+      references: profileReferencePatch(input),
+      initialCookies: input.initialCookies,
+      quickProxy: input.quickProxy,
+      proxyMode: input.proxyMode
+    }).then(profileProjections.command),
+    launchProfile: (profileId) => app.profiles.launch(profileId).then(profileProjections.command),
+    stopProfile: (profileId) => app.profiles.stop(profileId).then(profileProjections.command)
   },
   fingerprintPort: {
     list: () => app.fingerprints.list(),
@@ -99,25 +114,22 @@ const service = createLocalAutomationService({
     list: () => app.proxies.list(),
     create: (input) => app.proxies.create(normalizeProxyInput(input, `proxy-${randomUUID()}`)),
     update: (proxyId, input) => app.proxies.update(proxyId, normalizeProxyUpdate(input)),
-    delete: async (proxyId) => {
-      await app.proxies.delete(proxyId);
-      return { id: proxyId, status: "deleted" };
-    },
+    delete: (proxyId) => app.deleteProxy(proxyId),
     check: (proxyId, input) => app.proxies.check({
       proxyId,
       kind: normalizeProxyCheckKind(input),
       targetUrl: proxyCheckTarget(input),
       timeoutMs: normalizeProxyCheckTimeout(input)
     }),
-    bindProfile: (profileId, proxyId) => app.proxies.bindProfile({ profileId, proxyId })
+    bindProfile: (profileId, proxyId) => app.bindProxyForProfile(profileId, proxyId)
   },
-  browserStoragePort: {
+  browserStoragePort: adaptBrowserStorageApiPort({
     list: () => listBrowserStorageProjection(),
     read: async (browserStorageId) => {
       const reference = await app.browserStorage.readReference(browserStorageId);
       if (!reference) throw new Error(`Browser Storage not found: ${browserStorageId}`);
       const snapshots = await app.browserStorage.listSnapshots(reference.profileId, { includeSecrets: true, browserStorageId: reference.id });
-      return { reference, snapshots };
+      return { reference, snapshots, initialization: await app.browserStorage.initialization.describe(reference) };
     },
     saveSnapshot: async (browserStorageId, input) => {
       const reference = await app.browserStorage.readReference(browserStorageId);
@@ -128,8 +140,8 @@ const service = createLocalAutomationService({
         id: snapshotBody.id === undefined ? `${reference.profileId}-snapshot-${randomUUID()}` : String(snapshotBody.id),
         browserStorageId: reference.id,
         profileId: reference.profileId,
-        name: snapshotBody.name === undefined ? "Profile Cookie Snapshot" : String(snapshotBody.name),
-        cookies: normalizeCookieRows(snapshotBody.cookies),
+        name: snapshotBody.name === undefined ? "Profile Cookie Snapshot" : snapshotBody.name,
+        cookies: parseCookiePayload({ ...(snapshotBody.cookies === undefined ? {} : { cookies: snapshotBody.cookies }), ...(snapshotBody.transfer === undefined ? {} : { transfer: snapshotBody.transfer }) }),
         now: new Date()
       }));
     },
@@ -139,13 +151,29 @@ const service = createLocalAutomationService({
       await app.browserStorage.deleteSnapshot({ snapshotId, reference });
       return { browserStorageId, snapshotId, status: "deleted" };
     },
-    importCookies: (browserStorageId, input) => app.importCookiesForStorage(browserStorageId, bodyRecord(input).cookies),
-    exportCookies: (browserStorageId) => app.exportCookiesForStorage(browserStorageId),
+    renameSnapshot: async (browserStorageId, snapshotId, input) => {
+      const reference = await app.browserStorage.readReference(browserStorageId);
+      if (!reference) throw new Error("Browser Storage was not found.");
+      return app.browserStorage.renameSnapshot({ reference, snapshotId, ...parseCookieSnapshotRenameInput(bodyRecord(input).snapshot) });
+    },
+    convertTransfer: async (browserStorageId, input) => {
+      const reference = await app.browserStorage.readReference(browserStorageId);
+      if (!reference) throw new Error("Browser Storage was not found.");
+      return app.browserStorage.convertTransfer({ reference, input });
+    },
+    importCookies: (browserStorageId, input) => {
+      const body = bodyRecord(input);
+      return app.importCookiesForStorage(browserStorageId, parseCookiePayload({ ...(body.cookies === undefined ? {} : { cookies: body.cookies }), ...(body.transfer === undefined ? {} : { transfer: body.transfer }) }));
+    },
+    exportCookies: (browserStorageId, input) => {
+      const body = bodyRecord(input);
+      return app.exportCookiesForStorage(browserStorageId, body.format === undefined ? undefined : { format: body.format, origin: body.origin });
+    },
     clear: (browserStorageId, input) => app.clearCookiesForStorage(browserStorageId, bodyRecord(input).areas)
-  },
+  }),
   runtimeSettingsPort: {
-    list: async () => (await app.runtimeSettings.list()).map(toRuntimeSettingsProjection),
-    update: (runtimeSettingsId, input) => app.runtimeSettings.update(runtimeSettingsId, input)
+    list: async () => (await app.runtimeSettings.listForManagement()).map(toRuntimeSettingsManagementProjection),
+    update: async (runtimeSettingsId, input) => toRuntimeSettingsProjection(await app.runtimeSettings.update(runtimeSettingsId, input))
   },
   diagnosticsPort: {
     list: async () => (await Promise.all((await app.listProfiles()).map((profile) => app.diagnosticsForProfile(profile.id)))).flat(),
@@ -161,21 +189,15 @@ const service = createLocalAutomationService({
     control: (profileId, input, context) => app.controlBrowserForProfile(profileId, input, context?.requestId)
   },
   operationalEvidencePort: {
-    listAllLaunchLogs: async () => app.operations.profile.filter((operation) => operation.kind !== "create").map(toLaunchLogProjection),
-    listAllAuditEvents: async () => [...app.operations.profile.map(toAuditEventProjection), ...await app.browserControlAuditEvents()],
-    listLaunchLogs: async (profileId) => app.operations.profile.filter((operation) => operation.profileId === profileId && operation.kind !== "create").map(toLaunchLogProjection),
-    listAuditEvents: async (profileId) => [...app.operations.profile.filter((operation) => operation.profileId === profileId).map(toAuditEventProjection), ...await app.browserControlAuditEvents(profileId)]
+    listAllLaunchLogs: () => app.operationalEvidence.launchLogs(),
+    listAllAuditEvents: () => app.operationalEvidence.auditEvents(),
+    listLaunchLogs: profileId => app.operationalEvidence.launchLogs(profileId),
+    listAuditEvents: profileId => app.operationalEvidence.auditEvents(profileId)
   },
   tokenScopes: {
     [token]: allScopes
   }
 });
-
-async function listProfilesWithRuntimeReconciliation() {
-  const profiles = await app.listProfiles();
-  await Promise.all(profiles.map((profile) => app.profiles.reconcileStatus(profile.id)));
-  return (await app.listProfiles()).map(toProfileProjection);
-}
 
 async function listBrowserStorageProjection() {
   const references = await app.browserStorage.listReferences();
@@ -194,7 +216,24 @@ async function listBrowserStorageProjection() {
   }));
 }
 
-const server = createServer(async (request, response) => {
+const lifecycle = createRequestLifecycle({ drainTimeoutMs: Number(process.env.MASKPILOT_LOCAL_API_DRAIN_TIMEOUT_MS ?? 15000), shutdown: async () => {
+  await app.shutdown();
+  if (!server.listening) return;
+  await new Promise<void>((resolve, reject) => {
+    server.close(error => error ? reject(error) : resolve());
+    server.closeIdleConnections();
+  });
+} });
+
+const server = createServer((request, response) => {
+  void lifecycle.run(() => handleRequest(request, response)).catch(error => {
+    const requestId = randomUUID();
+    const status = error instanceof AutomationRouteUnavailableError ? 503 : 500;
+    writeJson(response, status, createAutomationErrorResponse({ code: "MP_AUTOMATION_UNAVAILABLE", status, requestId, message: error instanceof AutomationRouteUnavailableError ? "Local API is shutting down; new requests are unavailable." : "Local API request failed." }), { "x-maskpilot-request-id": requestId });
+  });
+});
+
+async function handleRequest(request: IncomingMessage, response: ServerResponse): Promise<void> {
   try {
     if (request.method === "OPTIONS") {
       writeJson(response, 204, {});
@@ -221,7 +260,9 @@ const server = createServer(async (request, response) => {
       error: error instanceof Error ? error.message : "Local API request failed."
     });
   }
-});
+}
+
+installDesktopControl({ shutdown: () => lifecycle.shutdown() });
 
 server.listen(port, "127.0.0.1", () => {
   const address = server.address();
@@ -315,31 +356,6 @@ function normalizeProxyCheckTimeout(input: unknown): number | undefined {
   return value === undefined ? undefined : typeof value === "number" || typeof value === "string" ? Number(value) : NaN;
 }
 
-function normalizeCookieRows(value: unknown): readonly BrowserCookie[] {
-  if (!Array.isArray(value)) {
-    throw new Error("Browser Storage snapshot requires a cookies array.");
-  }
-
-  return value.map((entry, index) => {
-    if (!entry || typeof entry !== "object") {
-      throw new Error(`Cookie row ${index + 1} must be an object.`);
-    }
-
-    const record = entry as Record<string, unknown>;
-    const sameSite = String(record.sameSite ?? "").trim();
-    return {
-      name: String(record.name ?? "").trim(),
-      value: String(record.value ?? ""),
-      domain: optionalString(record.domain),
-      path: optionalString(record.path) ?? "/",
-      url: optionalString(record.url),
-      expires: optionalNumber(record.expires),
-      httpOnly: booleanLike(record.httpOnly) || String(record.flags ?? "").toLowerCase().includes("httponly"),
-      secure: booleanLike(record.secure) || String(record.flags ?? "").toLowerCase().includes("secure"),
-      sameSite: sameSite === "Strict" || sameSite === "Lax" || sameSite === "None" ? sameSite : undefined
-    };
-  });
-}
 
 function optionalString(value: unknown): string | undefined {
   const text = String(value ?? "").trim();
@@ -372,6 +388,7 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
 }
 
 function writeJson(response: ServerResponse, status: number, body: unknown, headers: Readonly<Record<string, string>> = {}): void {
+  if (response.destroyed || response.writableEnded) return;
   response.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "access-control-allow-origin": "*",

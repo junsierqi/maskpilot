@@ -1,4 +1,4 @@
-const { contextBridge } = require("electron");
+const { contextBridge, ipcRenderer } = require("electron");
 
 function readConnection() {
   const arg = process.argv.find((entry) => entry.startsWith("--maskpilot-local-api="));
@@ -16,5 +16,13 @@ const connection = readConnection();
 contextBridge.exposeInMainWorld("maskPilotDesktop", {
   getConnection() {
     return connection;
+  },
+  onShutdownState(callback) {
+    if (typeof callback !== "function") return () => {};
+    const listener = (_event, status) => {
+      if (status === "pending" || status === "failed") callback(status);
+    };
+    ipcRenderer.on("maskpilot.desktop.shutdown-state", listener);
+    return () => ipcRenderer.removeListener("maskpilot.desktop.shutdown-state", listener);
   }
 });

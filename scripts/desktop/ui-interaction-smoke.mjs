@@ -1,3 +1,4 @@
+import { renderArtifactScripts } from "./artifact-scripts.mjs";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
@@ -46,6 +47,7 @@ if (run.status !== 0) {
 
 const result = JSON.parse(readFileSync(resultPath, "utf8"));
 const failures = [];
+expect(result.rendererErrors?.length === 0, "supporting renderer must not leave unhandled script errors");
 
 expect(result.runningStartExists === false, "running profile must not render Start");
 expect(result.runningStopExists === true, "running profile must render Stop");
@@ -90,7 +92,7 @@ expect(result.allButtonAudit.proxyDeleteVisible === true, "proxy rows must expos
 expect(result.allButtonAudit.storageImportDisabled === false, "storage Import must use the selected Profile runtime route");
 expect(result.allButtonAudit.storageExportDisabled === false, "storage Export must use the selected Profile runtime route");
 expect(result.allButtonAudit.storageClearDisabled === false, "storage Clear must use the selected Profile runtime route");
-expect(result.allButtonAudit.settingsSaveDisabled === false, "settings Save must be enabled because runtime settings edit support exists");
+expect(result.allButtonAudit.settingsSaveDisabled === true, "settings Save must stay disabled until a real draft change exists");
 expect(result.allButtonAudit.diagnosticsExportDisabled === false, "diagnostics Export must be enabled as a UI-only projection export");
 expect(result.allButtonAudit.diagnosticsCompareDisabledBeforeSelection === true, "diagnostics Compare must stay disabled until two reports are selected");
 expect(result.allButtonAudit.diagnosticsCompareDisabledAfterSelection === false, "diagnostics Compare must enable after selecting two reports");
@@ -144,7 +146,8 @@ expect(result.proxyCreateInputStillFocused === true, "proxy Create input must re
 expectRequest("POST", "http://maskpilot.test/v1/profiles");
 expectRequest("POST", "http://maskpilot.test/v1/proxies");
 expectRequest("POST", "http://maskpilot.test/v1/proxies/proxy-1/check");
-expectRequest("DELETE", "http://maskpilot.test/v1/proxies/proxy-created");
+expect(typeof result.createdProxyId === "string" && result.createdProxyId.startsWith("proxy-"), "proxy create must retain the stable client identifier");
+expectRequest("DELETE", "http://maskpilot.test/v1/proxies/" + result.createdProxyId);
 expectRequest("POST", "http://maskpilot.test/v1/browser-storage/browser-storage-1/import-cookies");
 expectRequest("POST", "http://maskpilot.test/v1/browser-storage/browser-storage-1/export-cookies");
 expectRequest("POST", "http://maskpilot.test/v1/browser-storage/browser-storage-1/clear");
@@ -206,6 +209,9 @@ function renderHarnessHtml() {
     <link rel="stylesheet" href="${artifactRoot}/styles.css">
     <script>
       window.__maskPilotRequests = [];
+      window.__maskPilotRendererErrors = [];
+      window.addEventListener("error", event => window.__maskPilotRendererErrors.push(event.message));
+      window.addEventListener("unhandledrejection", event => window.__maskPilotRendererErrors.push(String(event.reason?.message || event.reason)));
       window.__maskPilotFingerprints = [
         { id: "fingerprint-1", name: "Windows Chrome 126", status: "ready", updatedAt: "2026-06-19 07:00" }
       ];
@@ -218,9 +224,15 @@ function renderHarnessHtml() {
           return { url: "http://maskpilot.test", token: "interaction-token" };
         }
       };
+      window.__maskPilotCookieSnapshots = [{ id: "profile-1-snapshot-1", name: "Profile Cookies", cookies: [{ name: "session", value: "masked", domain: "example.test", path: "/", httpOnly: true }] }];
         window.fetch = async function fetch(url, options) {
         const method = options?.method || "GET";
         window.__maskPilotRequests.push({ url: String(url), method, body: options?.body ? String(options.body) : "" });
+        if (method === "POST" && String(url).endsWith("/cookie-transfer")) {
+          const body = JSON.parse(options.body);
+          const cookies = body.transfer ? JSON.parse(body.transfer.text) : body.cookies;
+          return { ok: true, status: 200, json: async () => ({ transfer: { cookies, format: "json", text: JSON.stringify(cookies, null, 2) } }) };
+        }
         if (method === "POST" && String(url).endsWith("/export-cookies")) {
           return { ok: true, status: 200, json: async () => ({ result: { id: "fixture-live-export", name: "Browser Export", cookies: [] } }) };
         }
@@ -369,50 +381,40 @@ function renderHarnessHtml() {
             json: async () => ({
               browserStorage: {
                 reference: { id: "browser-storage-1", profileId: "profile-1" },
-                snapshots: [
-                  {
-                    id: "profile-1-snapshot-1",
-                    name: "Profile Cookies",
-                    cookies: [{ name: "session", value: "masked", domain: "example.test", path: "/", httpOnly: true }]
-                  }
-                ]
+                snapshots: window.__maskPilotCookieSnapshots
               }
             })
           };
         }
         if (method === "POST" && String(url).endsWith("/v1/browser-storage/browser-storage-1/snapshots")) {
-          return { ok: true, status: 200, json: async () => ({ snapshot: JSON.parse(String(options?.body || "{}")).snapshot }) };
+          const submitted = JSON.parse(String(options?.body || "{}")).snapshot;
+          const snapshot = { ...submitted, cookies: submitted.transfer ? JSON.parse(submitted.transfer.text) : submitted.cookies };
+          delete snapshot.transfer;
+          window.__maskPilotCookieSnapshots = [...window.__maskPilotCookieSnapshots.filter(row => row.id !== snapshot.id), snapshot];
+          return { ok: true, status: 200, json: async () => ({ snapshot }) };
+        }
+        if (method === "PATCH" && String(url).includes("/v1/browser-storage/browser-storage-1/snapshots/")) {
+          const id = decodeURIComponent(String(url).split("/").pop());
+          const snapshot = window.__maskPilotCookieSnapshots.find(row => row.id === id);
+          snapshot.name = JSON.parse(String(options?.body || "{}")).snapshot.name;
+          return { ok: true, status: 200, json: async () => ({ snapshot }) };
         }
         if (method === "DELETE" && String(url).includes("/v1/browser-storage/browser-storage-1/snapshots/")) {
+          const id = decodeURIComponent(String(url).split("/").pop());
+          window.__maskPilotCookieSnapshots = window.__maskPilotCookieSnapshots.filter(row => row.id !== id);
           return { ok: true, status: 200, json: async () => ({ result: { status: "deleted" } }) };
         }
         if (method === "GET" && String(url).endsWith("/v1/runtime-settings")) {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({
-              items: [
-                {
-                  id: "runtime-settings-1",
-                  name: "Packaged MaskPilot Chromium",
-                  status: "ready",
-                  mode: "headful",
-                  browserUiLocale: "en-US",
-                  certificateErrorPolicy: "default",
-                  paths: {
-                    userDataRoot: "runtime/profiles",
-                    downloadRoot: "runtime/downloads",
-                    productExecutablePath: "runtime/chromium/maskpilot.exe"
-                  },
-                  launchArgs: { extraArgs: [] },
-                  updatedAt: "2026-06-19 07:00"
-                }
-              ]
-            })
-          };
+          window.__maskPilotSettings ??= { id: "runtime-settings-1", name: "Packaged MaskPilot Chromium", status: "ready",
+            validation: { status: "valid", canEdit: true, issues: [] }, mode: "headful", browserUiLocale: "en-US", certificateErrorPolicy: "default",
+            paths: { userDataRoot: "runtime/profiles", downloadRoot: "runtime/downloads", productExecutablePath: "runtime/chromium/maskpilot.exe" },
+            launchArgs: { extraArgs: [] }, updatedAt: "2026-06-19 07:00" };
+          return { ok: true, status: 200, json: async () => ({ items: [window.__maskPilotSettings] }) };
         }
         if (method === "PATCH" && String(url).endsWith("/v1/runtime-settings/runtime-settings-1")) {
-          return { ok: true, status: 200, json: async () => ({ runtimeSettings: JSON.parse(String(options?.body || "{}")).runtimeSettings }) };
+          const patch = JSON.parse(String(options?.body || "{}")).runtimeSettings;
+          window.__maskPilotSettings = { ...window.__maskPilotSettings, ...patch, paths: { ...window.__maskPilotSettings.paths, ...patch.paths }, launchArgs: { ...window.__maskPilotSettings.launchArgs, ...patch.launchArgs } };
+          return { ok: true, status: 200, json: async () => ({ runtimeSettings: window.__maskPilotSettings }) };
         }
         if (method === "POST" && String(url).endsWith("/v1/profiles/profile-2/diagnostics")) {
           return {
@@ -450,9 +452,7 @@ function renderHarnessHtml() {
   </head>
   <body>
     <main id="app" data-module="Desktop UI" data-source="automation-api-projections"></main>
-    <script src="${artifactRoot}/model.js"></script>
-    <script src="${artifactRoot}/locales.js"></script>
-    <script src="${artifactRoot}/app.js"></script>
+    ${renderArtifactScripts(artifactRoot)}
   </body>
 </html>`;
 }
@@ -688,9 +688,9 @@ async function bootstrap() {
         const fingerprintNameInput = query('#asset-drawer.open [name="name"]');
         fingerprintNameInput.value = "Created Fingerprint";
         fingerprintNameInput.dispatchEvent(new Event("input", { bubbles: true }));
-        const fingerprintAssetNameInput = query('#asset-drawer.open [name="assetName"]');
-        fingerprintAssetNameInput.value = "Created Fingerprint";
-        fingerprintAssetNameInput.dispatchEvent(new Event("input", { bubbles: true }));
+        if (query('#asset-drawer.open [name="assetName"]') || document.querySelectorAll('#asset-drawer.open [name="name"]').length !== 1) {
+          throw new Error("Fingerprint metadata requires one canonical name control.");
+        }
         query('#asset-drawer.open [data-editor-save]').click();
         await delay(450);
         const fingerprintPostsAfterCreate = window.__maskPilotRequests.filter((request) => request.method === "POST" && request.url === "http://maskpilot.test/v1/fingerprints").length;
@@ -717,9 +717,11 @@ async function bootstrap() {
         await delay(300);
         const proxyCheckRequestsAfterBatch = window.__maskPilotRequests.filter((request) => request.method === "POST" && request.url === "http://maskpilot.test/v1/proxies/proxy-1/check").length;
         const proxyBatchCheckWorked = proxyCheckRequestsAfterBatch === proxyCheckRequestsBeforeBatch + 1;
-        await click('[data-inline-row="proxy-created"][data-inline-action="proxy.delete"]');
+        const createdProxyRequest = window.__maskPilotRequests.filter(request => request.method === "POST" && request.url === "http://maskpilot.test/v1/proxies").at(-1);
+        const createdProxyId = JSON.parse(createdProxyRequest.body).proxy.id;
+        await click('[data-inline-row="' + createdProxyId + '"][data-inline-action="proxy.delete"]');
         await delay(300);
-        const proxyDeleteWorked = !Boolean(query('[data-row-id="proxy-created"]'));
+        const proxyDeleteWorked = !Boolean(query('[data-row-id="' + createdProxyId + '"]'));
         await click('[data-row-id="proxy-1"]');
         await click('[data-inline-row="proxy-1"][data-inline-action="proxy.check"]');
         await delay(300);
@@ -752,7 +754,7 @@ async function bootstrap() {
         await delay(150);
         const storageCookieDeleteWorked = (query('#cookie-set-select')?.options.length ?? 0) === snapshotCountBeforeNew && query('#cookie-set-select option:checked')?.textContent.includes("Renamed Snapshot");
         const cookieBuffer = query('#cookie-buffer');
-        cookieBuffer.value = JSON.stringify([{ name: "raw-saved", value: "masked", domain: "example.test", path: "/", expires: "session", flags: "HttpOnly" }]);
+        cookieBuffer.value = JSON.stringify([{ name: "raw-saved", value: "masked", domain: "example.test", path: "/", httpOnly: true }]);
         cookieBuffer.dispatchEvent(new Event("input", { bubbles: true }));
         await click('[data-cookie-action="save"]');
         await delay(150);
@@ -786,6 +788,8 @@ async function bootstrap() {
         await click('[data-view-target="settings"]');
         await delay(150);
         const settingsLanguageVisible = Boolean(query('[data-view="settings"] [data-locale-select]'));
+        const runtimeLocale = query('[data-settings-form] [name="browserUiLocale"]');
+        runtimeLocale.value = "zh-CN"; runtimeLocale.dispatchEvent(new Event("input", { bubbles: true }));
         const settingsPatchRequestsBefore = window.__maskPilotRequests.filter((request) => request.method === "PATCH" && request.url === "http://maskpilot.test/v1/runtime-settings/runtime-settings-1").length;
         await click('[data-settings-save]');
         await delay(300);
@@ -899,11 +903,13 @@ async function bootstrap() {
           proxyBatchCheckWorked,
           proxyCheckStatusUpdated,
           proxyDeleteWorked,
+          createdProxyId,
           proxyCreateOpened,
           proxyCreateTypedName,
           proxyCreateInputStillFocused,
           allButtonAudit,
-          requests: window.__maskPilotRequests
+          requests: window.__maskPilotRequests,
+          rendererErrors: window.__maskPilotRendererErrors
         };
       })()
     \`);

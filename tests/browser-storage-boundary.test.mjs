@@ -1,9 +1,8 @@
+import { readModuleSource } from "./helpers/module-sources.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import test from "node:test";
 
-const source = readFileSync(join(process.cwd(), "src", "browser-storage", "index.ts"), "utf8");
+const source = readModuleSource("browser-storage");
 
 test("browser storage does not import fingerprint or execution modules", () => {
   const forbiddenImports = [

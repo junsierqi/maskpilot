@@ -158,7 +158,10 @@ test("CONNECT rejection stall and active response deadlines close all owned sock
     for (const mode of ["connect-reject", "connect-stall", "tls-stall", "dribble"]) {
       state.mode = mode; const started = Date.now(), count = origins.length;
       const response = await check({ timeoutMs: 500 });
-      assert.equal(response.body.result.status, "failed"); assert.ok(Date.now() - started < 3000);
+      const observation = { mode, elapsedMs: Date.now() - started, networkLatencyMs: response.body.result.latencyMs,
+        status: response.body.result.status, message: response.body.result.message };
+      console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API Proxy deadline", ...observation }));
+      assert.equal(response.body.result.status, "failed"); assert.ok(observation.elapsedMs < 3000, JSON.stringify(observation));
       if (mode !== "connect-reject") assert.match(response.body.result.message, /timed out/u);
       if (mode !== "dribble") assert.equal(origins.length, count);
       assert.equal(JSON.stringify(response).includes(secret), false); await drained();

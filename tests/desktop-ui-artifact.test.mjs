@@ -1,3 +1,4 @@
+import { readRendererSource } from "./helpers/module-sources.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -7,7 +8,7 @@ import test from "node:test";
 const artifactDir = join(process.cwd(), "src", "desktop-ui", "artifact");
 const html = readFileSync(join(artifactDir, "index.html"), "utf8");
 const css = readFileSync(join(artifactDir, "styles.css"), "utf8");
-const appSource = readFileSync(join(artifactDir, "app.js"), "utf8");
+const appSource = readRendererSource();
 const modelSource = readFileSync(join(artifactDir, "model.js"), "utf8");
 const localesSource = readFileSync(join(artifactDir, "locales.js"), "utf8");
 
@@ -248,14 +249,14 @@ test("desktop ui covers complete edit and management workflows", () => {
     "template-card-actions",
     "renderDrawerCloseButton",
     "renderStorageView",
-    "ensureCookieStore",
+    "receiveCookieProjections",
     "activeCookieSnapshot",
-    "persistActiveCookieRows",
+    "createCookieEditorState",
     "filterCookieRows",
     "syncCookieRowsFromDom",
     "storageActionBody",
-    "maybeCreateQuickProxy",
-    "maybeImportInitialCookies",
+    "quickProxyFromForm",
+    "initialCookiesFromForm",
     "fingerprintSchemaFromForm",
     "validateAllWizardSteps",
     "renderSettingsCard",
@@ -414,13 +415,9 @@ test("desktop ui scopes topbar utilities and separates logs from audit", () => {
 
 test("desktop cookie manager has persistent snapshot controls", () => {
   for (const requiredTerm of [
-    "cookieSnapshotsByProfile",
-    "activeCookieSnapshotId",
-    "cookieDirty",
-    "cookieBufferDirty",
     "cookieSearch",
-    "ensureCookieStore",
-    "persistActiveCookieRows",
+    "receiveCookieProjections",
+    "createCookieEditorState",
     "saveActiveCookieSnapshot",
     "deleteActiveCookieSnapshot",
     "enrichProjectionRows",
@@ -436,10 +433,8 @@ test("desktop cookie manager has persistent snapshot controls", () => {
     assert.equal(appSource.includes(requiredTerm) || localesSource.includes(requiredTerm), true, `Cookie manager must include ${requiredTerm}`);
   }
 
-  assert.equal(appSource.includes('if (state.cookieBufferDirty && buffer)'), true, "Cookie Save must not let a stale raw buffer overwrite row edits");
   assert.equal(appSource.includes("/v1/browser-storage/${encodeURIComponent(activeStorage.id)}/snapshots"), true, "Cookie Save must persist the active snapshot through Browser Storage");
   assert.equal(appSource.includes("/v1/browser-storage/${encodeURIComponent(activeStorage.id)}/snapshots/${encodeURIComponent(snapshot.id)}"), true, "Cookie Delete Snapshot must delete through Browser Storage");
-  assert.equal(appSource.includes('snapshot.cookies = cloneCookieRows(state.cookieRows)'), true, "Cookie Save must update rows before sending the active snapshot to Browser Storage");
   assert.equal(appSource.includes("cookie-runtime-actions"), true, "Live Browser Storage runtime actions must be separated from local snapshot actions");
   assert.equal(css.includes(".cookie-runtime-actions"), true, "Cookie runtime action group styling must exist");
   assert.equal(css.includes(".cookie-manager-header"), true, "Cookie manager must have a clear workflow header");
@@ -452,7 +447,7 @@ test("desktop settings view saves runtime settings through automation api", () =
   for (const requiredTerm of [
     "data-settings-save",
     "saveRuntimeSettings",
-    "/v1/runtime-settings/${encodeURIComponent(selected.id)}",
+    "/v1/runtime-settings/${encodeURIComponent(token.id)}",
     "browserUiLocale",
     "certificateErrorPolicy",
     "productExecutablePath",
@@ -481,7 +476,8 @@ test("desktop profile rows carry bound resource projections", () => {
 });
 
 test("desktop profile diagnose shows generated diagnostics reports", () => {
-  assert.equal(appSource.includes('action.id === "profile.diagnose" || action.id === "profile.batchDiagnose"'), true, "Profile Diagnose must have a visible post-run UI path");
+  assert.equal(appSource.includes("runProfileRuntimeAction(action, selectedRow)"), true, "Profile commands must enter the captured execution path");
+  assert.equal(appSource.includes("selection() === originalSelection"), true, "Diagnose completion must preserve newer user selection");
   assert.equal(appSource.includes("showDiagnosticsRunResults"), true, "Profile Diagnose must surface returned diagnostics reports");
   assert.equal(appSource.includes('state.activeView = "diagnostics"'), true, "Profile Diagnose must navigate to Diagnostics after a successful run");
   assert.equal(appSource.includes("payload?.reports ?? payload?.report"), true, "Diagnostics response normalization must accept returned report payloads");
@@ -503,7 +499,9 @@ test("desktop profile workspace refreshes live status and exposes resource entry
   for (const requiredTerm of [
     "syncStatusPolling",
     "window.setInterval",
-    "loadActiveView({ force: true, silent: true })",
+    "loadActiveView({ force: true, silent: true, automatic: true })",
+    "options.automatic && pendingViewReads.has(viewId)",
+    "pendingViewReads.delete(viewId)",
     "data-resource-view",
     "data-resource-id",
     "ui.actions.resource.fingerprint",
@@ -573,7 +571,7 @@ test("desktop ui artifact includes responsive layout and inspection targets", ()
   assert.equal(appSource.includes("data-row-id"), true);
 });
 
-test("desktop ui artifact supports live loading error and offline fallback states", () => {
+test("desktop ui artifact supports honest live loading, empty and unavailable states", () => {
   const requiredTerms = [
     "loadActiveView",
     "readProjectionRows",
@@ -584,12 +582,14 @@ test("desktop ui artifact supports live loading error and offline fallback state
     "ui.state.loading",
     "ui.state.error",
     "ui.state.offline",
-    "model.sampleRows"
+    "projectionState.received",
+    "projectionState.failed"
   ];
 
   for (const requiredTerm of requiredTerms) {
     assert.equal(appSource.includes(requiredTerm) || modelSource.includes(requiredTerm) || localesSource.includes(requiredTerm), true, `Desktop UI artifact must include ${requiredTerm}`);
   }
+  assert.equal(appSource.includes("model.sampleRows"), false, "Production views cannot substitute sample resource records");
 });
 
 test("desktop ui artifact keeps live adapter bounded to automation api projections", () => {

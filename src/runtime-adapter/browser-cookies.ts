@@ -1,4 +1,4 @@
-import type { RuntimeSession } from "./index.js";
+import type { RuntimeSession } from "./model.js";
 import { withChromiumConnection } from "./chromium-connection.js";
 
 export interface RuntimeCookie {

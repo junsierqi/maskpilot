@@ -1,9 +1,8 @@
+import { readModuleSource } from "./helpers/module-sources.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import test from "node:test";
 
-const source = readFileSync(join(process.cwd(), "src", "automation-api", "index.ts"), "utf8");
+const source = readModuleSource("automation-api");
 
 test("local management api covers durable product resources", () => {
   const resources = [

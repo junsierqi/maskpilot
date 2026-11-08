@@ -1,6 +1,20 @@
 export const proxyCoreModule = "Proxy Core";
 export const PROXY_CORE_SCHEMA_VERSION = 1 as const;
 
+export function proxyFromConnectionUrl(input: unknown, id: string, now = new Date()): ProxyConfig {
+  const value = input && typeof input === "object" ? input as Record<string, unknown> : {};
+  if (typeof value.name !== "string" || !value.name.trim() || typeof value.url !== "string" || !value.url.trim()) throw new Error("Quick Proxy requires a name and connection URL.");
+  let url: URL;
+  try { url = new URL(value.url); } catch { throw new Error("Quick Proxy connection URL is invalid."); }
+  const type = url.protocol.slice(0, -1);
+  if (!["http", "https", "socks5"].includes(type) || !url.hostname || url.pathname && url.pathname !== "/" || url.search || url.hash) throw new Error("Quick Proxy connection URL is invalid.");
+  let parsed: ProxyConfig;
+  try { parsed = parseProxyUrl(id, url.href, now); }
+  catch { throw new Error("Quick Proxy connection or credentials are invalid."); }
+  return { ...parsed, name: value.name.trim(),
+    geoHint: typeof value.country === "string" || typeof value.city === "string" ? { country: typeof value.country === "string" ? value.country : undefined, city: typeof value.city === "string" ? value.city : undefined } : undefined };
+}
+
 export type ProxyId = string;
 export type ProxyProfileId = string;
 export const PROXY_TYPES = ["direct", "http", "https", "socks5"] as const;
@@ -117,7 +131,7 @@ export interface ProxyDiagnosticExpectation {
 }
 
 export interface ProxyRepository {
-  readonly save: (proxy: ProxyConfig) => Promise<void>;
+  readonly save: (proxy: ProxyConfig, options?: { readonly ifAbsent?: boolean }) => Promise<void>;
   readonly read: (id: ProxyId) => Promise<ProxyConfig | undefined>;
   readonly list: () => Promise<readonly ProxyConfig[]>;
   readonly delete: (id: ProxyId) => Promise<void>;
@@ -305,7 +319,8 @@ export function createInMemoryProxyRepository(): ProxyRepository {
   const checks = new Map<ProxyId, ProxyCheckResult>();
 
   return {
-    async save(proxy) {
+    async save(proxy, options) {
+      if (options?.ifAbsent && proxies.has(proxy.id)) throw new Error("Proxy already exists.");
       proxies.set(proxy.id, proxy);
     },
     async read(id) {
@@ -354,7 +369,8 @@ export function createProxyManagementService(input: {
   return {
     async create(request) {
       const proxy = createProxyConfig(request);
-      await input.repository.save(proxy);
+      if (await input.repository.read(proxy.id)) throw new Error("Proxy already exists.");
+      await input.repository.save(proxy, { ifAbsent: true });
       await recordOperation(input, "proxy.create", proxy.id, undefined, request.now, "completed", toPublicProxyConfig(proxy));
       return toPublicProxyConfig(proxy);
     },
@@ -543,7 +559,7 @@ export function buildUnavailableExternalFacts(proxyId: ProxyId, checkedAt = new 
   };
 }
 
-function assertValidProxy(proxy: ProxyConfig): void {
+export function assertValidProxy(proxy: ProxyConfig): void {
   const issues = [
     proxy.id.trim() ? undefined : "id is required",
     allowedType(proxy.type),

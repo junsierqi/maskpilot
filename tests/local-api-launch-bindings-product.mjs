@@ -15,9 +15,12 @@ async function temporaryRoot() {
 }
 
 async function createProfile(api, id) {
-  assert.equal((await api.request("/v1/profiles", { method: "POST", body: { profile: {
+  let response;
+  try { response = await api.request("/v1/profiles", { method: "POST", body: { profile: {
     id, name: id, fingerprintId: `${id}-fp`, browserStorageId: `${id}-bs`, proxyId: `${id}-proxy`, runtimeSettingsId: `${id}-settings`
-  } } })).status, 201);
+  } } }); }
+  catch (error) { throw new Error(`Actual Profile creation transport failed for ${id}.`, { cause: error }); }
+  assert.equal(response.status, 201, JSON.stringify({ profileId: id, response: response.body }));
 }
 
 test("Local API rejects native binding overrides before writing supplied paths or leaking configurations", { timeout: 60000 }, async () => {

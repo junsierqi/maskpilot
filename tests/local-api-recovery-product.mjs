@@ -79,8 +79,10 @@ test("Local API retries a failed Profile with current resources and retained bro
     assert.equal((await profile()).status, "failed"); assert.deepEqual((await profile()).availableActions, ["launch"]);
     assert.deepEqual((await api.request("/v1/browser-storage/browser-storage-1")).body, storage);
     assert.equal((await post(launchPath)).status, 503);
-    const retainedFailures = (await api.request("/v1/profiles/profile-1/launch-logs")).body.launchLogs.filter(row => row.status === "failed");
-    assert.equal(retainedFailures.length, 1);
+    const retainedLogs = (await api.request("/v1/profiles/profile-1/launch-logs")).body.launchLogs;
+    const retainedFailures = retainedLogs.filter(row => row.status === "failed");
+    assert.equal(retainedFailures.length, failureLogs.filter(row => row.status === "failed").length + 1, "Restart retains earlier acknowledged failures plus the new failure");
+    for (const prior of failureLogs) assert.deepEqual(retainedLogs.find(row => row.id === prior.id), prior);
     assert.equal((await patch("/v1/fingerprints/fingerprint-1", { fingerprint: { schema: { hardware: { concurrency: 6 } } } })).status, 200);
     const responses = await Promise.all([post(launchPath), post(launchPath)]);
     const accepted = responses.filter(response => response.status === 202);

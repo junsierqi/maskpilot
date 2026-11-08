@@ -207,7 +207,11 @@ test("Local API Profile execution observes native values and preserves live diag
       const failedStore = await api.request(`/v1/profiles/${failedStoreId}/launch`, { method: "POST", body: {} });
       if (failedStore.body.profile?.status === "running") extraRunningProfiles.push(failedStoreId);
       assert.equal(failedStore.status, 503);
-      assert.equal(failedStore.body.profile.status, "failed");
+      assert.equal(failedStore.body.profile?.status, "failed", JSON.stringify(failedStore.body));
+      assert.equal(failedStore.body.status, "failed");
+      assert.equal(failedStore.body.error.details.commandResult, "known");
+      assert.deepEqual(failedStore.body.error.details.unavailableFields, ["diagnostics"]);
+      assert.equal(failedStore.body.profile.diagnostics, undefined, "Unavailable report storage cannot become a fabricated summary");
       assert.deepEqual(await readdir(join(root, "runtime-configs")), [], "Report-save failure must release the launched browser's native configuration");
       assert.equal(await readFile(reportsPath, "utf8"), "{broken", "A corrupt diagnostics dataset must be preserved");
     } finally {

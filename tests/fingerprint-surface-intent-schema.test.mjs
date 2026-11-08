@@ -1,9 +1,8 @@
+import { readModuleSource } from "./helpers/module-sources.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import test from "node:test";
 
-const source = readFileSync(join(process.cwd(), "src", "fingerprint-core", "index.ts"), "utf8");
+const source = readModuleSource("fingerprint-core");
 const schemaBlock = source.slice(source.indexOf("export interface FingerprintSchema"), source.indexOf("export interface DeviceProfileCatalogEntry"));
 
 test("fingerprint schema includes current desktop surface intent groups", () => {

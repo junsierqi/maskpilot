@@ -131,7 +131,17 @@ test("real Local API concurrent Profile creates preserve resources across sideca
       runtimeSettingsId: `concurrent-settings-${index}`
     }));
     const created = await Promise.all(profiles.map((profile) => api.request("/v1/profiles", { method: "POST", body: { profile } })));
-    for (const response of created) assert.equal(response.status, 201, JSON.stringify(response.body));
+    for (const [index, response] of created.entries()) {
+      if (response.status === 201) continue;
+      assert.equal(response.status, 503, JSON.stringify(response.body));
+      assert.equal(response.body.error.code, "MP_AUTOMATION_UNAVAILABLE");
+      assert.equal(response.body.error.message, "Profile management is busy or unavailable.", "Uncertain writes and other failures are not safe acquisition retries");
+      const beforeRetry = await api.request("/v1/profiles");
+      assert.equal(beforeRetry.status, 200);
+      assert.equal(beforeRetry.body.profiles.some(row => row.id === profiles[index].id), false, "Rejected acquisition cannot create a partial Profile");
+      const retried = await api.request("/v1/profiles", { method: "POST", body: { profile: profiles[index] } });
+      assert.equal(retried.status, 201, JSON.stringify(retried.body));
+    }
     await api.stop();
     api = await startLocalApi(root);
     const listed = await api.request("/v1/profiles");

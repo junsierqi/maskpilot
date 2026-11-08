@@ -1,3 +1,4 @@
+import type { RequirementPayloads } from "./requirement-values.js";
 import { resolveClientHints, type FingerprintSchema } from "../fingerprint-core/index.js";
 import { parseProfileBrowserAction, type ProfileBrowserAction, type ProfileBrowserActionIntent } from "../profile-core/index.js";
 import { isPositiveChromiumUint32, positiveChromiumFloat32 } from "./chromium-numbers.js";
@@ -80,6 +81,7 @@ export interface RuntimeSettingsBridgeInput {
   readonly browserUiLocale?: string;
   readonly certificateErrorPolicy?: "default" | "ignore";
   readonly allowedCarriers?: readonly CarrierRequirementKind[];
+  readonly startupUrl?: string;
 }
 
 export interface BrowserBridgePolicy {
@@ -99,6 +101,7 @@ export interface BrowserControlExecutionPlan extends ExecutionPlan {
     readonly sessionId: string;
     readonly launchPlanId: string;
     readonly action: ProfileBrowserAction;
+    readonly purpose?: "startup";
   };
 }
 
@@ -108,19 +111,23 @@ export function createBrowserControlExecutionPlan(input: {
   readonly actionId: string;
   readonly sessionId: string;
   readonly launchPlanId: string;
+  readonly purpose?: "startup";
 }): BrowserControlExecutionPlan {
   const action = parseProfileBrowserAction(input.intent.action);
   if (input.intent.profileId !== input.configuration.profileId) {
     throw new BrowserBridgeValidationError("Browser action does not match the Profile configuration.", []);
+  }
+  if (input.purpose === "startup" && (action.action !== "navigate" || action.url !== input.configuration.runtimeSettings.startupUrl)) {
+    throw new BrowserBridgeValidationError("Startup navigation must match Runtime Settings.", []);
   }
   const plan: BrowserControlExecutionPlan = {
     id: `${input.intent.profileId}:control:${input.actionId}`,
     profileId: input.intent.profileId,
     target: input.configuration.runtimeSettings.target,
     createdAt: input.intent.requestedAt,
-    control: { sessionId: input.sessionId, launchPlanId: input.launchPlanId, action },
-    requirements: [requirement("runtime.browser-control", "Config Bridge", "Profile Core", "profile.browserAction", "cdp", {
-      expectedValue: { action: action.action },
+    control: { sessionId: input.sessionId, launchPlanId: input.launchPlanId, action, ...(input.purpose ? { purpose: input.purpose } : {}) },
+    requirements: [requirement("runtime.browser-control", "Config Bridge", input.purpose === "startup" ? "Runtime Settings" : "Profile Core", input.purpose === "startup" ? "runtimeSettings.startupUrl" : "profile.browserAction", "cdp", {
+      expectedValue: { action: action.action, ...(input.purpose ? { purpose: input.purpose } : {}) },
       observable: `Browser Control ${action.action}`,
       evidenceSource: "Runtime Adapter owned browser action"
     })]
@@ -131,16 +138,35 @@ export function createBrowserControlExecutionPlan(input: {
   return plan;
 }
 
+export function createStartupNavigationExecutionPlan(input: {
+  readonly configuration: BrowserBridgeInput;
+  readonly actionId: string;
+  readonly sessionId: string;
+  readonly launchPlanId: string;
+  readonly requestedAt?: Date;
+}): BrowserControlExecutionPlan | undefined {
+  const url = input.configuration.runtimeSettings.startupUrl;
+  if (!url) return undefined;
+  return createBrowserControlExecutionPlan({ ...input, purpose: "startup", intent: {
+    profileId: input.configuration.profileId, action: { action: "navigate", url },
+    requestedAt: input.requestedAt ?? input.configuration.requestedAt ?? new Date()
+  } });
+}
+
 export function assertBrowserControlExecutionPlan(plan: BrowserControlExecutionPlan): void {
   const control = plan.control;
   const requirement = plan.requirements[0];
+  const sourceMatches = control?.purpose === "startup"
+    ? requirement?.owner === "Runtime Settings" && requirement.sourcePath === "runtimeSettings.startupUrl"
+    : control?.purpose === undefined && requirement?.owner === "Profile Core" && requirement.sourcePath === "profile.browserAction";
   if (!plan.id || !plan.profileId || plan.target !== "chromium" || !control?.sessionId || !control.launchPlanId ||
       plan.requirements.length !== 1 || requirement.id !== "runtime.browser-control" || requirement.kind !== "cdp" ||
-      requirement.bridgeGroup !== "Config Bridge" || requirement.owner !== "Profile Core" || requirement.sourcePath !== "profile.browserAction") {
+      requirement.bridgeGroup !== "Config Bridge" || !sourceMatches) {
     throw new BrowserBridgeValidationError("Browser control requires an owned bounded execution plan.", []);
   }
   const action = parseProfileBrowserAction(control.action);
-  if ((requirement.expectedValue as { action?: unknown })?.action !== action.action) {
+  const expected = requirement.expectedValue as { action?: unknown; purpose?: unknown };
+  if (expected?.action !== action.action || expected.purpose !== control.purpose || control.purpose === "startup" && action.action !== "navigate") {
     throw new BrowserBridgeValidationError("Browser control action differs from its execution requirement.", []);
   }
 }
@@ -538,13 +564,13 @@ function contextPropagationRequirements(schema: FingerprintSchema): readonly Car
   ];
 }
 
-function requirement(
-  id: string,
+function requirement<K extends keyof RequirementPayloads>(
+  id: K,
   bridgeGroup: BridgeGroup,
   owner: ProductInputOwner,
   sourcePath: string,
   kind: CarrierRequirementKind,
-  diagnostic: DiagnosticExpectation & { readonly expectedValue: unknown }
+  diagnostic: DiagnosticExpectation & { readonly expectedValue: NoInfer<RequirementPayloads[K]> }
 ): CarrierRequirement {
   return {
     id,

@@ -1,3 +1,5 @@
+import type { RequirementPayloads } from "../browser-bridge/requirement-values.js";
+import type { ChromiumPortGuardConfiguration } from "./chromium-port-guard.js";
 import type { ExecutionPlan } from "../browser-bridge/index.js";
 import { isPositiveChromiumUint32, positiveChromiumFloat32 } from "../browser-bridge/chromium-numbers.js";
 import { chromiumPortGuardConfiguration } from "./chromium-port-guard.js";
@@ -7,7 +9,23 @@ export const MAX_CHROMIUM_RUNTIME_CONFIGURATION_BYTES = 1024 * 1024;
 export interface ChromiumRuntimeConfiguration {
   readonly schemaVersion: 1;
   readonly profileId: string;
-  readonly fingerprint: Readonly<Record<string, unknown>>;
+  readonly fingerprint: ChromiumFingerprintConfiguration;
+}
+
+/** Native wire format owned by Browser Carriers; optional values preserve existing omission rules. */
+export interface ChromiumFingerprintConfiguration {
+  readonly userAgent?: string;
+  readonly media?: { readonly highSignalApis?: "hidden"; readonly speechVoices?: "empty"; readonly pdfViewer?: "hidden"; readonly mediaDevices?: "empty" };
+  readonly network?: { readonly webRtc?: "block"; readonly portGuard?: ChromiumPortGuardConfiguration };
+  readonly webgpu?: { readonly policy: "disabled" };
+  readonly display?: ChromiumDisplayConfiguration;
+  readonly clientHints?: Partial<RequirementPayloads["identity.clientHintsMetadata"]>;
+  readonly locale: { readonly language?: string; readonly languages?: readonly string[]; readonly timezone?: string };
+  readonly hardware: { readonly cpuCores?: number; readonly memoryGb?: number };
+  readonly audio?: { readonly policy: "stable"; readonly noiseSeed: number };
+  readonly canvas?: { readonly noiseSeed: number; readonly noiseAmplitude: number };
+  readonly fonts: { readonly expectedFamilies?: readonly string[]; readonly clientRects?: { readonly policy: "stable-noise"; readonly noiseSeed: number } };
+  readonly webgl: { readonly expectedParameters: { readonly UNMASKED_VENDOR_WEBGL?: string; readonly UNMASKED_RENDERER_WEBGL?: string } };
 }
 
 export interface ChromiumDisplayConfiguration {
@@ -38,8 +56,8 @@ export function serializeChromiumRuntimeConfiguration(plan: ExecutionPlan): stri
 }
 
 export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): ChromiumRuntimeConfiguration {
-  const value = (id: string) => plan.requirements.find((requirement) => requirement.id === id)?.expectedValue;
-  const media = {
+  const value = <K extends keyof RequirementPayloads>(id: K) => plan.requirements.find((requirement) => requirement.id === id)?.expectedValue as RequirementPayloads[K] | undefined;
+  const media: NonNullable<ChromiumFingerprintConfiguration["media"]> = {
     ...(value("media.highSignalApis") === "hidden" ? { highSignalApis: "hidden" } : {}),
     ...(value("media.speechVoices") === "empty" ? { speechVoices: "empty" } : {}),
     ...(value("media.pdfViewer") === "hidden" ? { pdfViewer: "hidden" } : {}),
@@ -56,7 +74,7 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
   const seed = canvas.seed === undefined ? 1 : nativeNoiseSeed(String(canvas.seed));
   const display = chromiumDisplayConfiguration(plan);
   const portGuard = chromiumPortGuardConfiguration(plan);
-  const network = {
+  const network: NonNullable<ChromiumFingerprintConfiguration["network"]> = {
     ...(value("network.webRtc") === "block" ? { webRtc: "block" } : {}),
     ...(portGuard ? { portGuard } : {})
   };
@@ -96,6 +114,8 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
   };
 }
 
+function objectValue<T extends object>(value: T | undefined): Partial<T>;
+function objectValue(value: unknown): Readonly<Record<string, unknown>>;
 function objectValue(value: unknown): Readonly<Record<string, unknown>> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }

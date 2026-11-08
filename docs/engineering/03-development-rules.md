@@ -38,6 +38,12 @@ Build and validation wrappers must propagate native-command failures and stop de
 
 Default TypeScript validation must include production entry points and scripts that start or compose the product, in addition to source modules and test contracts. A passing check limited to library code must not be described as production-entry type safety. HTTP transport scripts should compose module services and typed API projections rather than maintain a second routing, authorization, fingerprint-mapping, or record-interpretation implementation.
 
+Module dependency enforcement must inspect every source file, including internal subdirectories, reexports and statically named dynamic imports. Keep application composition dependencies explicit and separate from public Automation API implementation dependencies. Internal refactors must retain stable public exports, avoid cross-module dependency cycles and preserve existing acceptance assertions when source files move. Tests that inspect implementation text must discover the relevant implementation files rather than assume every implementation remains in index.ts.
+
+Cross-module imports must use the module entry or an explicitly documented shared execution/evidence contract. Application composition may connect module ports but must not use that role to reach arbitrary private implementation files. Sibling implementation files should import their local dependencies directly instead of re-entering their public barrel.
+
+Resource metadata editors must expose one canonical name control. Name-only changes preserve existing schemas and unmodified resource data; they must not regenerate defaults from unrelated form fields.
+
 - Treat `AGENTS.md`, `CONTRIBUTING.md`, and engineering docs `00` through `04` as mandatory policy, not optional reference material.
 - Do not treat `roadmap-and-backlog.md` as behavior policy. It is a task ledger only.
 - No UI business logic.
@@ -162,6 +168,22 @@ Desktop UI work must start from the user's task model before layout, styling, or
 Interactive Desktop UI work must prove the interaction, not only the DOM structure. If a task changes buttons, row actions, batch selection, forms, navigation, or mode controls, validation must include click-level interaction validation evidence that the control can be clicked and dispatches the expected bounded Automation API request or state transition.
 
 Detailed Desktop UI acceptance mechanics, including realistic field interaction, browser-level input, workflow matrices, reference UI parity, component consistency, formal entry-point validation, and lower-level shortcut limits, are owned by `04-testing-and-acceptance.md`.
+
+Aggregate operational status must account for all owner-projected non-ready results, including failed, partial, pending and unavailable data. A ready banner cannot be inferred solely from the absence of unverified rows. Initial loading, failed reads and an empty workspace cannot establish successful readiness.
+
+Critical operational context must use bounded owner-issued notice/error codes and validated parameters. Privacy filtering must exclude raw paths, values, credentials and free-form payloads while preserving meaningful safe ownership, binding and failure notices.
+
+An acknowledged owner command and a subsequent display read have distinct outcomes. A projection failure must preserve a known command result in the bounded API error response, identify unavailable fields safely and retain the original failure status when applicable. Read-only lists must still report unavailable; missing evidence cannot be replaced with a fabricated summary. Validate both command effects and projection availability before changing their shared composition path.
+
+Desktop command feedback must interpret known owner results independently of HTTP failure caused by unavailable details. A known completed Stop is a completed command with unavailable detail feedback, and its runtime state may advance without replacing unread diagnostic history. Keep runtime actions gated until a fresh complete projection is available; an unknown or mismatched receipt cannot advance the row.
+
+Operational log and audit views must never substitute sample history for loading, empty or failed live evidence reads. Empty persisted evidence remains empty. A failed refresh may retain previously read records only with explicit unavailable feedback; retained records do not establish a current successful read. Demonstration data cannot masquerade as product evidence.
+
+All live resource views follow the same receipt policy: initial rows are empty, a successful empty list remains empty, and failed reads retain only previously read rows with explicit unavailable status. Reject malformed list or row identities instead of inventing resource IDs. Fixture data must be supplied by explicit fixture APIs and cannot be a production fallback.
+
+Settings editor state is keyed by the owner record. Keep saved projection, draft, pending submission and acknowledgement distinct. Submit only changed fields and preserve each complete argument string. Captured responses cannot navigate or overwrite another record, a newer editor or a focused input. Invalid and uncertain results retain the draft; Revert restores the latest known projection locally. Historical invalid settings require explicit owner-validated repair, never selected default values that hide the invalid record.
+
+The shared Desktop request helper must bound both response-header and body collection, release deadline timers and caller-cancellation listeners after settlement, and preserve explicit caller cancellation. A local response timeout does not cancel or roll back an admitted server operation; write feedback must retain that uncertainty and the local draft until the saved state is checked.
 
 Desktop UI may own:
 

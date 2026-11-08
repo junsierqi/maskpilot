@@ -1,108 +1,13 @@
 import { randomUUID } from "node:crypto";
+import type { PersistenceRecordMutation } from "./model.js";
 import { mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 
-export const persistenceModule = "Persistence Infrastructure";
-export const PERSISTENCE_SCHEMA_VERSION = 1 as const;
+export * from "./model.js";
+export { createPersistenceCoordinator, PersistenceCoordinationError, type PersistenceCoordinator } from "./coordination.js";
+import { persistenceModule, PERSISTENCE_SCHEMA_VERSION, PersistenceRecordConflictError, type PersistenceDataset, type PersistenceBackendKind, type PersistenceSecretPolicy, type MigrationDirection, type IntegrityCheckStatus, type PersistenceRecord, type PersistenceQuery, type PersistenceQueryResult, type PersistenceRepository, type PersistenceRepositoryFactoryInput, type PersistenceMigrationStep, type PersistenceMigrationPlan, type SensitiveFieldRule, type PersistenceIntegrityCheck, type PersistenceBaseline } from "./model.js";
 
 const fileStoreWriteQueues = new Map<string, Promise<void>>();
-
-export type PersistenceDataset =
-  | "profiles"
-  | "fingerprints"
-  | "browserStorage"
-  | "proxies"
-  | "runtimeSettings"
-  | "diagnosticReports"
-  | "launchLogs"
-  | "auditEvents"
-  | "idempotencyRecords";
-
-export type PersistenceBackendKind = "sqlite" | "file-store" | "memory";
-export type PersistenceSecretPolicy = "plain" | "redacted" | "encrypted";
-export type MigrationDirection = "up" | "down";
-export type IntegrityCheckStatus = "passed" | "failed" | "unverified";
-
-export interface PersistenceRecord<TData extends Record<string, unknown> = Record<string, unknown>> {
-  readonly dataset: PersistenceDataset;
-  readonly id: string;
-  readonly version: number;
-  readonly data: TData;
-  readonly createdAt: Date;
-  readonly updatedAt: Date;
-}
-
-export interface PersistenceQuery {
-  readonly dataset: PersistenceDataset;
-  readonly profileId?: string;
-  readonly limit?: number;
-  readonly cursor?: string;
-}
-
-export interface PersistenceQueryResult<TData extends Record<string, unknown> = Record<string, unknown>> {
-  readonly records: readonly PersistenceRecord<TData>[];
-  readonly nextCursor?: string;
-}
-
-/** Synchronous callback; throwing rejects the record change. */
-export type PersistenceRecordMutation<TData extends Record<string, unknown>> =
-  (current: PersistenceRecord<TData> | undefined) => PersistenceRecord<TData> | undefined;
-
-export interface PersistenceRepository<TData extends Record<string, unknown> = Record<string, unknown>> {
-  readonly dataset: PersistenceDataset;
-  readonly put: (record: PersistenceRecord<TData>, options?: { readonly ifAbsent?: boolean }) => Promise<void>;
-  readonly mutate: (id: string, transform: PersistenceRecordMutation<TData>) => Promise<PersistenceRecord<TData> | undefined>;
-  readonly get: (id: string) => Promise<PersistenceRecord<TData> | undefined>;
-  readonly getRedacted: (id: string) => Promise<PersistenceRecord<Record<string, unknown>> | undefined>;
-  readonly delete: (id: string) => Promise<void>;
-  readonly list: (query?: Omit<PersistenceQuery, "dataset">) => Promise<PersistenceQueryResult<TData>>;
-  readonly listRedacted: (query?: Omit<PersistenceQuery, "dataset">) => Promise<PersistenceQueryResult<Record<string, unknown>>>;
-}
-
-export interface PersistenceRepositoryFactoryInput {
-  readonly backend: PersistenceBackendKind;
-  readonly fileStoreRoot?: string;
-  readonly rules?: readonly SensitiveFieldRule[];
-}
-
-export interface PersistenceMigrationStep {
-  readonly id: string;
-  readonly fromVersion: number;
-  readonly toVersion: number;
-  readonly direction: MigrationDirection;
-  readonly datasets: readonly PersistenceDataset[];
-  readonly description: string;
-}
-
-export interface PersistenceMigrationPlan {
-  readonly backend: PersistenceBackendKind;
-  readonly currentVersion: number;
-  readonly targetVersion: number;
-  readonly steps: readonly PersistenceMigrationStep[];
-}
-
-export interface SensitiveFieldRule {
-  readonly dataset: PersistenceDataset;
-  readonly path: string;
-  readonly policy: PersistenceSecretPolicy;
-  readonly reason: string;
-}
-
-export interface PersistenceIntegrityCheck {
-  readonly id: string;
-  readonly dataset: PersistenceDataset;
-  readonly status: IntegrityCheckStatus;
-  readonly message?: string;
-}
-
-export interface PersistenceBaseline {
-  readonly schemaVersion: typeof PERSISTENCE_SCHEMA_VERSION;
-  readonly datasets: readonly PersistenceDataset[];
-  readonly backends: readonly PersistenceBackendKind[];
-  readonly migrationPlan: PersistenceMigrationPlan;
-  readonly sensitiveFields: readonly SensitiveFieldRule[];
-  readonly integrityChecks: readonly PersistenceIntegrityCheck[];
-}
 
 export function buildPersistenceBaseline(): PersistenceBaseline {
   const datasets = allPersistenceDatasets();
@@ -247,7 +152,7 @@ export function createInMemoryPersistenceRepository<TData extends Record<string,
         throw new Error(`Repository ${dataset} cannot store ${record.dataset}.`);
       }
 
-      if (options.ifAbsent && records.has(record.id)) throw new Error(`Record already exists in ${dataset}.`);
+      if (options.ifAbsent && records.has(record.id)) throw new PersistenceRecordConflictError(dataset);
       records.set(record.id, record);
     },
     async mutate(id, transform) {
@@ -299,7 +204,7 @@ export function createFileStorePersistenceRepository<TData extends Record<string
 
       await withFileStoreWriteLock(filePath, async () => {
         const records = await readFileStoreRecords<TData>(filePath);
-        if (options.ifAbsent && records.has(record.id)) throw new Error(`Record already exists in ${dataset}.`);
+        if (options.ifAbsent && records.has(record.id)) throw new PersistenceRecordConflictError(dataset);
         records.set(record.id, record);
         await writeFileStoreRecords(filePath, records);
       });
@@ -442,7 +347,9 @@ async function readFileStoreRecords<TData extends Record<string, unknown>>(
 ): Promise<Map<string, PersistenceRecord<TData>>> {
   try {
     const raw = await readFile(filePath, "utf8");
-    const records = JSON.parse(raw) as readonly SerializedPersistenceRecord<TData>[];
+    let records: readonly SerializedPersistenceRecord<TData>[];
+    try { records = JSON.parse(raw) as readonly SerializedPersistenceRecord<TData>[]; }
+    catch (error) { throw new SyntaxError("Stored persistence JSON is invalid.", { cause: error }); }
 
     return new Map(records.map((record) => [record.id, deserializePersistenceRecord(record)]));
   } catch (error) {

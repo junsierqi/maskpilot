@@ -320,7 +320,9 @@ test("native renderer snapshots are authoritative and never append the full file
         `--user-data-dir=${join(root, "raw-" + index)}`, `--remote-debugging-port=${port}`,
         `--maskpilot-runtime-config=${path}`, "--maskpilot-profile-id=snapshot-parser",
         ...(projection === undefined ? [] : [`--maskpilot-renderer-config=${projection}`]),
-        "about:blank"], { windowsHide: true, stdio: "ignore" });
+        "about:blank"], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+      let nativeStderr = "";
+      child.stderr.on("data", chunk => { nativeStderr = (nativeStderr + chunk.toString()).slice(-4096); });
       const exited = new Promise((done, reject) => { child.once("exit", done); child.once("error", reject); });
       let page, browser;
       try {
@@ -354,9 +356,12 @@ test("native renderer snapshots are authoritative and never append the full file
           if (child.exitCode === null && child.signalCode === null) {
             const version = await (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1000) })).json();
             browser = await connectChromiumWebSocket(version.webSocketDebuggerUrl);
-            await browser.send("Browser.close").catch(() => {});
+            const closeStarted = Date.now();
+            let closeErrorName;
+            await browser.send("Browser.close").catch(error => { closeErrorName = error?.name ?? "unknown"; });
+            const closeCommandMs = Date.now() - closeStarted;
             let timer;
-            try { await Promise.race([exited, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("Owned parser browser did not exit normally.")), 10000); })]); }
+            try { await Promise.race([exited, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Owned parser browser case ${index} did not exit normally: ${JSON.stringify({ pid: child.pid, exitCode: child.exitCode, signal: child.signalCode, closeCommandMs, closeErrorName, stderrTail: nativeStderr })}`)), 10000); })]); }
             finally { clearTimeout(timer); }
           } else await exited;
           assert.equal(await exited, 0, "The direct native parser browser must exit successfully.");

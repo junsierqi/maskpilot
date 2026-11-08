@@ -1,3 +1,5 @@
+import { summarizeDiagnosticReports, type DiagnosticSummary } from "./report-summary.js";
+export { type DiagnosticSummary } from "./report-summary.js";
 import { randomUUID } from "node:crypto";
 import type { CarrierRequirement, ExecutionPlan } from "../browser-bridge/index.js";
 import type { CarrierExecutionResult } from "../browser-carriers/index.js";
@@ -54,6 +56,7 @@ export interface DiagnosticRunRequest extends DiagnosticReportInput {
 }
 
 export interface DiagnosticReportRepository {
+  readonly list?: () => Promise<readonly DiagnosticReport[]>;
   readonly save: (report: DiagnosticReport) => Promise<void>;
   readonly read: (id: string) => Promise<DiagnosticReport | undefined>;
   readonly listByProfile: (profileId: string) => Promise<readonly DiagnosticReport[]>;
@@ -64,6 +67,7 @@ export interface DiagnosticsEvidenceProvider {
 }
 
 export interface DiagnosticsRunner {
+  readonly summariesByProfile: (profileIds: readonly string[]) => Promise<ReadonlyMap<string, DiagnosticSummary>>;
   readonly run: (request: DiagnosticRunRequest) => Promise<DiagnosticReport>;
   readonly read: (id: string) => Promise<DiagnosticApiProjection | undefined>;
   readonly listByProfile: (profileId: string) => Promise<readonly DiagnosticApiProjection[]>;
@@ -265,6 +269,16 @@ export function createDiagnosticsRunner(input: {
   readonly evidenceProvider?: DiagnosticsEvidenceProvider;
 }): DiagnosticsRunner {
   return {
+    async summariesByProfile(profileIds) {
+      if (!profileIds.length) return new Map();
+      if (input.repository.list) return summarizeDiagnosticReports(await input.repository.list(), profileIds);
+      const reports = await Promise.all([...new Set(profileIds)].map(async id => {
+        const rows = await input.repository.listByProfile(id);
+        if (rows.some(report => report.profileId !== id)) throw new Error("Diagnostic repository returned a foreign Profile report.");
+        return rows;
+      }));
+      return summarizeDiagnosticReports(reports.flat(), profileIds);
+    },
     async run(request) {
       const collected = await input.evidenceProvider?.collect(request);
       const report = buildDiagnosticReport({
@@ -800,3 +814,5 @@ function overallStatus(summary: Omit<DiagnosticAcceptance, "status">): Diagnosti
   if (summary.pending > 0) return "pending";
   return "passed";
 }
+
+export { createOperationalAudit, serializeOperationalAudit, parseOperationalAudit, operationalAuditProjection, operationalLaunchLogProjection, type OperationalAuditRecord } from "./operational-audit.js";

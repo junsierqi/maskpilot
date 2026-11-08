@@ -1,3 +1,4 @@
+import { readModuleSource } from "./helpers/module-sources.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
@@ -123,7 +124,7 @@ test("native translation and local file delivery stay in their owning modules", 
   const carrier = readFileSync("src/browser-carriers/chromium-runtime-config.ts", "utf8");
   const adapter = readFileSync("src/runtime-adapter/chromium-runtime-config.ts", "utf8");
   const sidecar = readFileSync("scripts/local-api/start-local-api.ts", "utf8");
-  const composition = readFileSync("src/automation-api/composition.ts", "utf8");
+  const composition = readModuleSource("automation-api", { composition: true });
   for (const source of [carrier, adapter]) {
     assert.equal(source.includes("fingerprint-core"), false);
     assert.equal(source.includes("profile-core"), false);

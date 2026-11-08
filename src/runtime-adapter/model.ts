@@ -1,0 +1,172 @@
+import { type ProfileBrowserAction, type ExecutionPlan, type BrowserControlExecutionPlan } from "../browser-bridge/index.js";
+import { type RuntimeProfileDirectoryBinding } from "./profile-directory.js";
+import { type ChromiumProxyCredentials } from "../browser-carriers/chromium-proxy-auth.js";
+import { type CarrierExecutionResult, type BrowserCarrierRuntimePort } from "../browser-carriers/index.js";
+import { type RuntimeBrowserSnapshot } from "./browser-snapshot.js";
+import { type RuntimeCookieRequest, type RuntimeCookieResult } from "./browser-cookies.js";
+
+export const runtimeAdapterModule = "Runtime Adapter";
+
+export const RUNTIME_ADAPTER_SCHEMA_VERSION = 1 as const;
+
+export type RuntimeSessionId = string;
+
+export type RuntimeSessionStatus = "starting" | "running" | "stopping" | "stopped" | "failed" | "crashed" | "timeout";
+
+export type RuntimeStopReason = "normal-stop" | "failed-start" | "carrier-failure" | "crash" | "timeout";
+
+export type RuntimeAdapterKind = "chromium" | "playwright" | "puppeteer" | "desktop";
+
+export type RuntimeEventKind = "launch-started" | "launch-failed" | "launch-ready" | "carrier-results" | "control-action" | "stopped" | "crashed" | "timeout";
+
+export type RuntimeControlActionKind = ProfileBrowserAction["action"];
+
+export interface RuntimeLaunchRequest {
+  readonly sessionId: RuntimeSessionId;
+  readonly plan: ExecutionPlan;
+  readonly adapterKind: RuntimeAdapterKind;
+  readonly executablePath?: string;
+  readonly userDataDir?: string;
+  readonly userDataRoot?: string;
+  readonly profileDirectoryBindings?: readonly RuntimeProfileDirectoryBinding[];
+  readonly downloadDirectory?: string;
+  readonly runtimeConfigPath?: string;
+  readonly proxyCredentials?: ChromiumProxyCredentials;
+  readonly launchArgs?: readonly string[];
+  readonly startupUrl?: string;
+  readonly deferStartupUntilCarriers?: boolean;
+  readonly cdpPort?: number;
+  readonly requestedAt: Date;
+}
+
+export interface RuntimeSession {
+  readonly id: RuntimeSessionId;
+  readonly schemaVersion: typeof RUNTIME_ADAPTER_SCHEMA_VERSION;
+  readonly profileId: string;
+  readonly planId: string;
+  readonly adapterKind: RuntimeAdapterKind;
+  readonly targetBrowser: ExecutionPlan["target"];
+  readonly status: RuntimeSessionStatus;
+  readonly processId?: number;
+  readonly cdpEndpoint?: string;
+  readonly cdpPort?: number;
+  readonly startedAt: Date;
+  readonly downloadDirectory?: string;
+  readonly updatedAt: Date;
+  readonly directoryNotice?: string;
+  readonly directoryNoticeCode?: "existing-directory-not-adopted";
+  readonly endedAt?: Date;
+  readonly failure?: RuntimeFailure;
+}
+
+export interface RuntimeFailure {
+  readonly reason: RuntimeStopReason;
+  readonly message: string;
+  readonly code?: string;
+}
+
+export interface RuntimeLaunchResult {
+  readonly session: RuntimeSession;
+  readonly carrierResults: readonly CarrierExecutionResult[];
+  readonly events: readonly RuntimeEvent[];
+}
+
+export interface RuntimeEvent {
+  readonly id: string;
+  readonly sessionId: RuntimeSessionId;
+  readonly profileId: string;
+  readonly planId: string;
+  readonly kind: RuntimeEventKind;
+  readonly createdAt: Date;
+  readonly severity: "info" | "warning" | "error";
+  readonly message: string;
+  readonly data?: Record<string, unknown>;
+}
+
+export interface RuntimeSessionRepository {
+  readonly save: (session: RuntimeSession) => Promise<void>;
+  readonly read: (sessionId: RuntimeSessionId) => Promise<RuntimeSession | undefined>;
+  readonly listByProfile: (profileId: string) => Promise<readonly RuntimeSession[]>;
+}
+
+export interface RuntimeEventSink {
+  readonly record: (event: RuntimeEvent) => Promise<void>;
+}
+
+export interface RuntimeControlRequest {
+  readonly plan: BrowserControlExecutionPlan;
+}
+
+export interface RuntimeControlResult {
+  readonly sessionId: RuntimeSessionId;
+  readonly profileId: string;
+  readonly action: RuntimeControlActionKind;
+  readonly status: "completed" | "failed";
+  readonly data?: Record<string, unknown>;
+  readonly redactedFields: readonly string[];
+  readonly message?: string;
+  readonly code?: string;
+  readonly actionPlanId?: string;
+  readonly launchPlanId?: string;
+  readonly carrierResult?: CarrierExecutionResult;
+}
+
+export interface RuntimeControlPort {
+  readonly execute: (session: RuntimeSession, request: RuntimeControlRequest) => Promise<RuntimeControlResult>;
+}
+
+export interface RuntimeCdpAttachment {
+  readonly sessionId: RuntimeSessionId;
+  readonly cdpEndpoint: string;
+  readonly attachedAt: Date;
+  readonly status: "attached" | "failed";
+  readonly message?: string;
+}
+
+export interface RuntimeAdapter {
+  readonly inspectProfile?: (input: { readonly profileId: string; readonly executablePath?: string; readonly userDataRoot: string }) => Promise<RuntimeProfileInspection>;
+  readonly kind: RuntimeAdapterKind;
+  readonly launch: (request: RuntimeLaunchRequest) => Promise<RuntimeSession>;
+  readonly shutdown: (sessionId: RuntimeSessionId, requestedAt: Date) => Promise<RuntimeSession>;
+  readonly status: (sessionId: RuntimeSessionId) => Promise<RuntimeSession | undefined>;
+  readonly attachCdp: (session: RuntimeSession, requestedAt: Date) => Promise<RuntimeCdpAttachment>;
+  readonly carrierRuntime?: (session: RuntimeSession) => BrowserCarrierRuntimePort;
+  readonly completeLaunch?: (session: RuntimeSession) => Promise<void>;
+  readonly observe?: (session: RuntimeSession) => Promise<RuntimeBrowserSnapshot>;
+  readonly cookies?: (session: RuntimeSession, request: RuntimeCookieRequest) => Promise<RuntimeCookieResult>;
+  readonly control?: (session: RuntimeSession, plan: BrowserControlExecutionPlan) => Promise<Record<string, unknown>>;
+}
+
+export interface RuntimeProfileInspection {
+  readonly state: "absent" | "active" | "unavailable";
+  readonly source: "native-process-list";
+  readonly reason?: "unsupported-platform" | "directory-unavailable" | "process-unavailable" | "ambiguous-binding";
+}
+
+export interface RuntimeExecutionBridge {
+  readonly launch: (request: RuntimeLaunchRequest) => Promise<RuntimeLaunchResult>;
+  readonly shutdown: (sessionId: RuntimeSessionId, requestedAt: Date) => Promise<RuntimeSession>;
+  readonly status: (sessionId: RuntimeSessionId) => Promise<RuntimeSession | undefined>;
+  readonly control: (request: RuntimeControlRequest) => Promise<RuntimeControlResult>;
+  readonly listByProfile: (profileId: string) => Promise<readonly RuntimeSession[]>;
+  readonly observe: (sessionId: RuntimeSessionId) => Promise<RuntimeBrowserSnapshot>;
+  readonly cookies: (request: RuntimeCookieRequest) => Promise<RuntimeCookieResult>;
+}
+
+export class RuntimeAdapterError extends Error {
+  constructor(
+    message: string,
+    readonly issues: readonly string[]
+  ) {
+    super(message);
+    this.name = "RuntimeAdapterError";
+  }
+}
+
+export class RuntimeLaunchBindingError extends RuntimeAdapterError {
+  readonly code = "MP_RUNTIME_OWNED_ARGUMENT";
+
+  constructor(readonly bindingName: "user-data-dir" | "maskpilot-profile-id" | "maskpilot-runtime-config" | "maskpilot-renderer-config" | "maskpilot-proxy-auth-config" | "maskpilot-network-config" | "webrtc-ip-handling-policy" | "force-webrtc-ip-handling-policy") {
+    super(`Runtime-owned Profile binding --${bindingName} cannot be replaced. Remove this extra launch argument.`, [`${bindingName} is assigned by Runtime Adapter`]);
+  }
+}

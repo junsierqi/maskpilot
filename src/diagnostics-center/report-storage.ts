@@ -1,4 +1,4 @@
-import type { DiagnosticReport } from "./index.js";
+import { summarizeAcceptance, type DiagnosticReport } from "./index.js";
 
 export function serializeDiagnosticReport(report: DiagnosticReport): Record<string, unknown> {
   return { ...report, createdAt: report.createdAt.toISOString() };
@@ -7,7 +7,7 @@ export function serializeDiagnosticReport(report: DiagnosticReport): Record<stri
 export function deserializeDiagnosticReport(data: Record<string, unknown>): DiagnosticReport {
   const createdAt = new Date(String(data.createdAt));
   if (typeof data.id !== "string" || typeof data.profileId !== "string" || typeof data.planId !== "string" ||
-      !Number.isFinite(createdAt.getTime()) || !Array.isArray(data.plannedConfiguration) || !Array.isArray(data.carrierEvidence) ||
+      (!Number.isFinite(createdAt.getTime()) || createdAt.toISOString() !== data.createdAt) || !Array.isArray(data.plannedConfiguration) || !Array.isArray(data.carrierEvidence) ||
       !Array.isArray(data.observedEvidence) || !Array.isArray(data.operationalEvidence) ||
       !data.acceptance || typeof data.acceptance !== "object") {
     throw new Error("Stored diagnostic report is corrupt or has an unsupported shape.");
@@ -34,5 +34,8 @@ export function deserializeDiagnosticReport(data: Record<string, unknown>): Diag
       throw new Error("Stored diagnostic report evidence is corrupt or unsupported.");
     }
   }
-  return { ...data, createdAt } as unknown as DiagnosticReport;
+  const report = { ...data, createdAt } as unknown as DiagnosticReport;
+  const actual = summarizeAcceptance(report.plannedConfiguration, report.carrierEvidence, report.observedEvidence, report.operationalEvidence);
+  if (Object.entries(actual).some(([key, value]) => acceptance[key] !== value)) throw new Error("Stored diagnostic report acceptance contradicts its evidence.");
+  return report;
 }

@@ -1,4 +1,4 @@
-import type { RuntimeSession } from "./index.js";
+import type { RuntimeSession } from "./model.js";
 
 export class ChromiumCommandError extends Error {
   constructor(readonly reason: "rejected" | "execution-terminated" | "context-unavailable") {
@@ -21,6 +21,7 @@ export interface ChromiumConnection {
   readonly close: () => void;
   readonly isClosed: () => boolean;
   readonly onClose: (listener: () => void) => () => void;
+  readonly on?: (method: string, listener: (params: Record<string, unknown>) => void) => () => void;
 }
 
 export async function createChromiumReaderContext(connection: ChromiumConnection): Promise<number> {
@@ -104,6 +105,7 @@ export async function openChromiumConnection(
   let nextId = 0;
   const pending = new Map<number, { complete: (value: unknown) => void; reject: (error: Error) => void; timeout: ReturnType<typeof setTimeout> }>();
   const closeListeners = new Set<() => void>();
+  const eventListeners = new Map<string, Set<(params: Record<string, unknown>) => void>>();
   const rejectPending = (message: string) => {
     for (const request of pending.values()) {
       clearTimeout(request.timeout);
@@ -120,6 +122,11 @@ export async function openChromiumConnection(
       const text = String(event.data);
       if (Buffer.byteLength(text, "utf8") > maxResponseBytes) throw new Error();
       const message = JSON.parse(text);
+      if (typeof message.method === "string") {
+        const params = message.params && typeof message.params === "object" && !Array.isArray(message.params) ? message.params : {};
+        for (const listener of [...(eventListeners.get(message.method) ?? [])]) listener(params);
+        return;
+      }
       const request = pending.get(message.id);
       if (!request) return;
       clearTimeout(request.timeout);
@@ -137,6 +144,7 @@ export async function openChromiumConnection(
   });
   socket.addEventListener("close", () => {
     rejectPending("Product browser closed the runtime connection.");
+    eventListeners.clear();
     for (const listener of [...closeListeners]) { closeListeners.delete(listener); listener(); }
   });
   socket.addEventListener("error", () => rejectPending("Product browser runtime connection failed."));
@@ -162,6 +170,11 @@ export async function openChromiumConnection(
       send,
       close,
       isClosed: () => socket.readyState !== WebSocket.OPEN,
+      on(method, listener) {
+        const listeners = eventListeners.get(method) ?? new Set();
+        listeners.add(listener);eventListeners.set(method, listeners);
+        return () => { listeners.delete(listener);if (!listeners.size) eventListeners.delete(method); };
+      },
       onClose(listener) {
         if (socket.readyState !== WebSocket.OPEN) { queueMicrotask(listener); return () => {}; }
         closeListeners.add(listener);

@@ -1,6 +1,6 @@
 import { createChromiumReaderContext, withChromiumConnection } from "./chromium-connection.js";
 import { chromiumAutomationFlagNames } from "./chromium-launch-arguments.js";
-import type { RuntimeSession } from "./index.js";
+import type { RuntimeSession } from "./model.js";
 
 export interface RuntimeBrowserSnapshot {
   readonly profileId: string;

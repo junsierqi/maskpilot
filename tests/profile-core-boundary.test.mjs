@@ -1,10 +1,9 @@
+import { readModuleSource } from "./helpers/module-sources.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import test from "node:test";
 
 test("profile core does not import execution or diagnostics modules", () => {
-  const source = readFileSync(join(process.cwd(), "src", "profile-core", "index.ts"), "utf8");
+  const source = readModuleSource("profile-core");
   const forbiddenImports = [
     "@maskpilot/browser-bridge",
     "@maskpilot/browser-carriers",
@@ -22,7 +21,7 @@ test("profile core does not import execution or diagnostics modules", () => {
 });
 
 test("profile launch intent stays a product request, not an execution plan", () => {
-  const source = readFileSync(join(process.cwd(), "src", "profile-core", "index.ts"), "utf8");
+  const source = readModuleSource("profile-core");
 
   assert.equal(source.includes("ExecutionPlan"), false, "Profile Core must not own ExecutionPlan");
   assert.equal(source.includes("carrier"), false, "Profile Core must not model carrier details");

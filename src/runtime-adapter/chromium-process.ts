@@ -1,0 +1,398 @@
+import { requireRunningRuntimeSession } from "./execution.js";
+import { buildChromiumLaunchArgs } from "./launch-arguments.js";
+import { type RuntimeAdapter, RuntimeAdapterError, type RuntimeSession, type RuntimeSessionId, type RuntimeSessionRepository } from "./model.js";
+import { attachRuntimeCdp, createRuntimeSession, failRuntimeSession, markRuntimeSessionRunning, stopRuntimeSession } from "./sessions.js";
+import { type ChildProcess, spawn } from "node:child_process";
+import { type ChromiumConnection, openChromiumConnection, withChromiumConnection } from "./chromium-connection.js";
+import { rm, access, mkdir } from "node:fs/promises";
+import { collectChromiumBrowserSnapshot } from "./browser-snapshot.js";
+import { executeChromiumCookieOperation } from "./browser-cookies.js";
+import { assertBrowserControlExecutionPlan } from "../browser-bridge/index.js";
+import { executeChromiumBrowserControl } from "./browser-control.js";
+import { resolve, join, dirname } from "node:path";
+import { resolveRuntimeProfileDirectory } from "./profile-directory.js";
+import { writeChromiumRuntimeConfiguration } from "./chromium-runtime-config.js";
+import { writeChromiumProxyAuthentication } from "./chromium-proxy-auth.js";
+import { createServer } from "node:net";
+import { inspectChromiumProfile } from "./profile-inspection.js";
+
+export function createChromiumProcessRuntimeAdapter(input: {
+  readonly sessions?: RuntimeSessionRepository;
+  readonly defaultExecutablePath?: string;
+  readonly defaultUserDataRoot?: string;
+  readonly defaultRuntimeConfigRoot?: string;
+  readonly defaultStartupUrl?: string;
+  readonly extraLaunchArgs?: readonly string[];
+}): RuntimeAdapter {
+  const processes = new Map<RuntimeSessionId, ChildProcess>();
+  const knownSessions = new Map<RuntimeSessionId, RuntimeSession>();
+  const managedConfigurations = new Map<RuntimeSessionId, string>();
+  const managedProxyAuthentication = new Map<RuntimeSessionId, string>();
+  const controlConnections = new Map<RuntimeSessionId, Promise<ChromiumConnection>>();
+  const deferredStartup = new Map<RuntimeSessionId, string>();
+  const permissionBindings = new Map<RuntimeSessionId, { readonly connection: ChromiumConnection; readonly release: () => void }>();
+  const permissionConnectionFailures = new Map<RuntimeSessionId, Promise<void>>();
+  const stoppingSessions = new Set<RuntimeSessionId>();
+
+  function releasePermissionBinding(sessionId: string) {
+    permissionBindings.get(sessionId)?.release();
+    permissionBindings.delete(sessionId);
+  }
+
+  async function handlePermissionConnectionLoss(session: RuntimeSession, connection: ChromiumConnection) {
+    if (permissionBindings.get(session.id)?.connection !== connection) return;
+    releasePermissionBinding(session.id);
+    const child = processes.get(session.id);
+    if (!child || await waitForChromiumExit(child)) return;
+    await terminateChromiumProcess(child);
+    const current = knownSessions.get(session.id);
+    if (current && current.status !== "stopped" && !stoppingSessions.has(session.id)) knownSessions.set(session.id, failRuntimeSession(current, {
+      reason: "carrier-failure", code: "MP_RUNTIME_PERMISSION_CONNECTION_LOST", message: "Native permission connection was lost."
+    }));
+    await cleanupConfiguration(session.id);
+  }
+
+  function bindPermissionConnection(session: RuntimeSession, connection: ChromiumConnection) {
+    if (permissionBindings.has(session.id)) return;
+    const release = connection.onClose(() => {
+      if (!stoppingSessions.has(session.id)) startPermissionConnectionFailure(session, connection);
+    });
+    permissionBindings.set(session.id, { connection, release });
+  }
+
+  function startPermissionConnectionFailure(session: RuntimeSession, connection: ChromiumConnection) {
+    if (permissionConnectionFailures.has(session.id)) return;
+    const failure = handlePermissionConnectionLoss(session, connection);
+    permissionConnectionFailures.set(session.id, failure);
+    void failure.then(() => {
+      if (permissionConnectionFailures.get(session.id) === failure) permissionConnectionFailures.delete(session.id);
+    }).catch(() => { /* Retain failed cleanup so status cannot authorize another launch. */ });
+  }
+
+  async function releaseControlConnection(sessionId: string): Promise<void> {
+    releasePermissionBinding(sessionId);
+    const pending = controlConnections.get(sessionId);
+    controlConnections.delete(sessionId);
+    try { (await pending)?.close(); }
+    catch { /* Failed openings have no active connection to release. */ }
+  }
+
+  async function controlConnection(session: RuntimeSession): Promise<ChromiumConnection> {
+    if (permissionConnectionFailures.has(session.id)) throw new Error("Native permission connection is unavailable.");
+    const current = controlConnections.get(session.id);
+    if (current) {
+      const connection = await current;
+      if (!connection.isClosed()) return connection;
+      if (permissionBindings.has(session.id)) throw new Error("Native permission connection is unavailable.");
+      if (controlConnections.get(session.id) !== current) return controlConnection(session);
+      controlConnections.delete(session.id);
+    }
+    const opening = openChromiumConnection(session, "browser");
+    controlConnections.set(session.id, opening);
+    try {
+      const connection = await opening;
+      if (!processes.has(session.id)) {
+        connection.close();
+        throw new Error("The owned product process stopped during connection setup.");
+      }
+      return connection;
+    } catch (error) {
+      if (controlConnections.get(session.id) === opening) controlConnections.delete(session.id);
+      throw error;
+    }
+  }
+
+  async function cleanupConfiguration(sessionId: string) {
+    deferredStartup.delete(sessionId);
+    const authenticationPath = managedProxyAuthentication.get(sessionId);
+    if (authenticationPath) {
+      await rm(authenticationPath, { force: true });
+      managedProxyAuthentication.delete(sessionId);
+    }
+    const path = managedConfigurations.get(sessionId);
+    if (!path) return;
+    await rm(path, { force: true });
+    managedConfigurations.delete(sessionId);
+  }
+
+  return {
+    kind: "chromium",
+    carrierRuntime(session) {
+      return {
+        async setPermission(command) {
+          const owned = knownSessions.get(session.id);
+          if (!owned || owned.status !== "running" || owned.profileId !== session.profileId || owned.planId !== session.planId ||
+              owned.processId !== session.processId || !processes.has(owned.id)) {
+            throw new RuntimeAdapterError("Permission configuration requires an owned running browser.", ["owned runtime is unavailable"]);
+          }
+          const connection = await controlConnection(owned);
+          bindPermissionConnection(owned, connection);
+          await connection.send("Browser.setPermission", { ...command });
+        }
+      };
+    },
+    async completeLaunch(session) {
+      const url = deferredStartup.get(session.id);
+      if (url === undefined) return;
+      const owned = knownSessions.get(session.id);
+      if (!owned || owned.status !== "running" || owned.profileId !== session.profileId || owned.planId !== session.planId || !processes.has(owned.id)) {
+        throw new RuntimeAdapterError("Startup navigation requires an owned running browser.", ["owned runtime is unavailable"]);
+      }
+      await withChromiumConnection(owned, "page", connection => connection.send("Page.navigate", { url }));
+      deferredStartup.delete(session.id);
+    },
+    observe: collectChromiumBrowserSnapshot,
+    inspectProfile: request => inspectChromiumProfile({ ...request, executablePath: request.executablePath ?? input.defaultExecutablePath }),
+    cookies: executeChromiumCookieOperation,
+    async control(session, plan) {
+      assertBrowserControlExecutionPlan(plan);
+      const owned = requireRunningRuntimeSession(knownSessions.get(session.id), plan);
+      if (!processes.has(owned.id)) throw new RuntimeAdapterError("Browser control requires an owned active process.", ["owned process is unavailable"]);
+      return executeChromiumBrowserControl(owned, plan, await controlConnection(owned));
+    },
+    async launch(request) {
+      let child: ChildProcess | undefined;
+      try {
+        const executablePath = resolveRequiredPath(request.executablePath ?? input.defaultExecutablePath, "executablePath");
+        if (request.userDataDir !== undefined && request.userDataRoot !== undefined) {
+          throw new RuntimeAdapterError("Specify either an explicit user data directory or a Profile directory root.", ["userDataDir and userDataRoot are mutually exclusive"]);
+        }
+        const directory: { readonly path: string; readonly notice?: string } = request.userDataDir !== undefined
+          ? { path: resolve(request.userDataDir) }
+          : await resolveRuntimeProfileDirectory({ profileId: request.plan.profileId,
+            userDataRoot: request.userDataRoot ?? input.defaultUserDataRoot ?? "runtime/profiles", bindings: request.profileDirectoryBindings });
+        const userDataDir = directory.path;
+        const launchArgs = [...(input.extraLaunchArgs ?? []), ...(request.launchArgs ?? [])];
+        const requestedPort = [...launchArgs].reverse().find((arg) => arg.startsWith("--remote-debugging-port="))?.split("=")[1];
+        if (requestedPort !== undefined && (!/^\d+$/u.test(requestedPort) || Number(requestedPort) > 65535)) {
+          throw new RuntimeAdapterError("Remote debugging port is invalid.", ["port must be an integer between 0 and 65535"]);
+        }
+        const port = request.cdpPort ?? Number(requestedPort ?? 0);
+        if (!Number.isInteger(port) || port < 0 || port > 65535) {
+          throw new RuntimeAdapterError("Remote debugging port is invalid.", ["port must be an integer between 0 and 65535"]);
+        }
+        const cdpPort = await getAvailablePort(port);
+        await access(executablePath);
+        await mkdir(userDataDir, { recursive: true });
+        const runtimeConfigPath = request.runtimeConfigPath
+          ? resolve(request.runtimeConfigPath)
+          : await writeChromiumRuntimeConfiguration(request.plan, input.defaultRuntimeConfigRoot ?? join(userDataDir, "maskpilot-config"));
+        if (!request.runtimeConfigPath) managedConfigurations.set(request.sessionId, runtimeConfigPath);
+        if (runtimeConfigPath) {
+          await mkdir(dirname(runtimeConfigPath), { recursive: true });
+          await access(runtimeConfigPath);
+        }
+
+        const proxyAuthenticationPath = await writeChromiumProxyAuthentication(request.plan, request.proxyCredentials, join(userDataDir, "maskpilot-auth"));
+        if (proxyAuthenticationPath) managedProxyAuthentication.set(request.sessionId, proxyAuthenticationPath);
+        const startupUrl = request.startupUrl ?? input.defaultStartupUrl ?? "about:blank";
+        const args = buildChromiumLaunchArgs({
+          plan: request.plan,
+          profileId: request.plan.profileId,
+          userDataDir,
+          cdpPort,
+          runtimeConfigPath,
+          proxyAuthenticationPath,
+          startupUrl: request.deferStartupUntilCarriers ? "about:blank" : startupUrl,
+          extraArgs: launchArgs.filter((arg) => !arg.startsWith("--remote-debugging-port="))
+        });
+        child = spawn(executablePath, args, {
+          detached: false,
+          stdio: ["ignore", "ignore", "pipe"],
+          windowsHide: false
+        });
+        const launchedProcess = child;
+        await new Promise<void>((complete, reject) => {
+          launchedProcess.once("spawn", complete);
+          launchedProcess.once("error", reject);
+        });
+        await waitForChromiumReady(launchedProcess, cdpPort);
+
+        const session = markRuntimeSessionRunning({
+          ...createRuntimeSession({
+            request: {
+              ...request,
+              cdpPort,
+              runtimeConfigPath,
+              downloadDirectory: resolve(request.downloadDirectory ?? join(userDataDir, "Downloads"))
+            },
+            processId: child.pid,
+            cdpEndpoint: `http://127.0.0.1:${cdpPort}`
+          }),
+          ...(directory.notice ? { directoryNotice: directory.notice, directoryNoticeCode: "existing-directory-not-adopted" as const } : {})
+        });
+
+        knownSessions.set(request.sessionId, session);
+        processes.set(request.sessionId, child);
+        if (request.deferStartupUntilCarriers && startupUrl !== "about:blank") deferredStartup.set(request.sessionId, startupUrl);
+        child.once("exit", () => {
+          processes.delete(request.sessionId);
+          void releaseControlConnection(request.sessionId);
+          void cleanupConfiguration(request.sessionId).catch(() => {
+            // Retain the path for a subsequent status/Stop cleanup attempt.
+          });
+        });
+
+        return session;
+      } catch (error) {
+        try {
+          if (child) await terminateChromiumProcess(child);
+        } finally {
+          await cleanupConfiguration(request.sessionId);
+        }
+        throw error;
+      }
+    },
+    async shutdown(sessionId, requestedAt) {
+      const session = await input.sessions?.read(sessionId) ?? knownSessions.get(sessionId);
+      if (!session) {
+        throw new RuntimeAdapterError("Runtime session was not found.", [`session not found: ${sessionId}`]);
+      }
+      const child = processes.get(sessionId);
+      stoppingSessions.add(sessionId);
+      try {
+        if (child) await closeChromiumProcess(child, session);
+        processes.delete(sessionId);
+        await releaseControlConnection(sessionId);
+        await cleanupConfiguration(sessionId);
+        permissionConnectionFailures.delete(sessionId);
+        const stopped = stopRuntimeSession(session, requestedAt);
+        knownSessions.set(sessionId, stopped);
+        return stopped;
+      } catch (error) {
+        const binding = permissionBindings.get(sessionId);
+        if (binding?.connection.isClosed()) startPermissionConnectionFailure(session, binding.connection);
+        else if (!binding) await releaseControlConnection(sessionId);
+        throw error;
+      } finally { stoppingSessions.delete(sessionId); }
+    },
+    async status(sessionId) {
+      await permissionConnectionFailures.get(sessionId);
+      const known = knownSessions.get(sessionId);
+      const session = known?.failure?.code === "MP_RUNTIME_PERMISSION_CONNECTION_LOST" ? known : await input.sessions?.read(sessionId) ?? known;
+      if (!session) return undefined;
+
+      if (session.status !== "running" && session.status !== "starting") {
+        return session;
+      }
+
+      const child = processes.get(sessionId);
+      if (child && child.exitCode === null && child.signalCode === null) {
+        knownSessions.set(sessionId, session);
+        return session;
+      }
+
+      const stopped = stopRuntimeSession(session);
+      await cleanupConfiguration(sessionId);
+      knownSessions.set(sessionId, stopped);
+      return stopped;
+    },
+    async attachCdp(session, requestedAt) {
+      return attachRuntimeCdp(session, requestedAt);
+    }
+  };
+}
+
+export async function waitForChromiumReady(child: ChildProcess, port: number): Promise<void> {
+  const deadline = Date.now() + 10000;
+  let output = "";
+  let ownedEndpoint: string | undefined;
+  const capture = (chunk: Buffer) => {
+    output = `${output}${String(chunk)}`.slice(-8192);
+    ownedEndpoint = output.match(/DevTools listening on (ws:\/\/[^\s]+\/devtools\/browser\/[^\s]+)/u)?.[1] ?? ownedEndpoint;
+  };
+  child.stderr?.on("data", capture);
+  try {
+    while (Date.now() < deadline) {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        throw new RuntimeAdapterError("Chromium exited before runtime readiness.", ["product process exited before its debugging listener became ready"]);
+      }
+      if (ownedEndpoint && new URL(ownedEndpoint).port === String(port)) {
+        try {
+          const response = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(500) });
+          if (response.ok && (await response.json() as { webSocketDebuggerUrl?: unknown }).webSocketDebuggerUrl === ownedEndpoint) return;
+        } catch {
+          // The product listener can still be starting after emitting its endpoint.
+        }
+      }
+      await new Promise((complete) => setTimeout(complete, 50));
+    }
+  } finally {
+    child.stderr?.off("data", capture);
+  }
+  throw new RuntimeAdapterError("Chromium runtime readiness timed out.", ["debugging listener did not become ready within 10 seconds"]);
+}
+
+export async function terminateChromiumProcess(child: ChildProcess): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
+  await new Promise<void>((complete, reject) => {
+    const release = () => { clearTimeout(timeout); child.off("exit", onExit); };
+    const onExit = () => { release(); complete(); };
+    const timeout = setTimeout(() => {
+      release();
+      reject(new RuntimeAdapterError("Chromium shutdown timed out.", ["product process did not exit within 5 seconds"]));
+    }, 5000);
+    child.once("exit", onExit);
+    try {
+      if (!child.kill()) {
+        // Native kill can report an already-dead process before its exit callback arrives.
+        // Keep the bounded listener; a false result alone proves neither success nor failure.
+        if (child.exitCode !== null || child.signalCode !== null) onExit();
+      }
+    } catch {
+      release();
+      reject(new RuntimeAdapterError("Chromium termination failed.", ["owned process did not accept termination"]));
+    }
+  });
+}
+
+export async function closeChromiumProcess(child: ChildProcess, session: RuntimeSession): Promise<void> {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  try {
+    await withChromiumConnection(session, "browser", (connection) => connection.send("Browser.close"));
+  } catch {
+    // Browser.close can close its own connection before acknowledging the command.
+  }
+  if (!await waitForChromiumExit(child)) await terminateChromiumProcess(child);
+}
+
+export async function waitForChromiumExit(child: ChildProcess): Promise<boolean> {
+  if (child.exitCode !== null || child.signalCode !== null) return true;
+  return new Promise<boolean>((complete) => {
+    const onExit = () => { clearTimeout(timeout); complete(true); };
+    const timeout = setTimeout(() => { child.off("exit", onExit); complete(false); }, 3000);
+    child.once("exit", onExit);
+  });
+}
+
+export function resolveRequiredPath(value: string | undefined, field: string): string {
+  if (!value?.trim()) {
+    throw new RuntimeAdapterError("Runtime Adapter cannot launch without a required local path.", [`${field} is required`]);
+  }
+
+  return resolve(value);
+}
+
+export async function getAvailablePort(requestedPort = 0): Promise<number> {
+  return new Promise((resolvePort, rejectPort) => {
+    const server = createServer();
+    server.on("error", rejectPort);
+    server.listen(requestedPort, "127.0.0.1", () => {
+      const address = server.address();
+      const port = typeof address === "object" && address ? address.port : undefined;
+      server.close((error) => {
+        if (error) {
+          rejectPort(error);
+          return;
+        }
+
+        if (!port) {
+          rejectPort(new RuntimeAdapterError("Runtime Adapter could not allocate a CDP port.", ["cdpPort allocation failed"]));
+          return;
+        }
+
+        resolvePort(port);
+      });
+    });
+  });
+}

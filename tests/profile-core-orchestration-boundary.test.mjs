@@ -1,9 +1,8 @@
+import { readModuleSource } from "./helpers/module-sources.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import test from "node:test";
 
-const source = readFileSync(join(process.cwd(), "src", "profile-core", "index.ts"), "utf8");
+const source = readModuleSource("profile-core");
 
 test("profile orchestration supports the required lifecycle states", () => {
   const requiredStatuses = ["created", "ready", "starting", "running", "stopping", "stopped", "failed", "crashed"];

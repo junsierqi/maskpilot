@@ -23,6 +23,12 @@ Evidence matters. A browser fingerprint capability is not complete because a fie
 
 Progress reports for an ongoing validation run must inspect the complete available output and report observed failures, cancellations and skips separately from passes. A tail excerpt or a passed-case count cannot establish a clean run. Final validation claims require the process exit status and complete result totals, with every failed case reconciled explicitly.
 
+Pre-commit whitespace validation must cover the complete staged submission, including previously untracked new files. An unstaged `git diff --check` alone does not inspect untracked file contents. Verify `git diff --cached --check`, the intended staged file list and index contents against the reviewed submission before committing.
+
+Cited validation artifacts must be bound to a specific attempt and source inputs. Before rerunning a command that reuses an artifact path, retain the cited files in an attempt-specific snapshot with content hashes and keep the ledger citation aligned with that snapshot. Preserve copied test source as non-discoverable text (for example `.source.txt`) so evidence artifacts cannot be picked up as executable tests. Preserve failed trials separately. A later successful run must not silently replace evidence for an earlier claim. If the original artifact is already lost, name that historical fact as unverified and reconcile current acceptance to retained evidence; do not reconstruct the old observation from a newer run.
+
+Shared request or command-feedback changes require an inventory of every affected caller. Uncertainty acceptance for one editor cannot establish other writer behavior. Each writer class must distinguish local validation, a definitive rejection and an unconfirmed remote result; actual post-commit lost-response checks must independently observe server or browser effects, preserve drafts and context, and show uncertainty before fresh inspection. Include metadata editors, resource mutations, archive create/save/rename/delete and live import/export/clear when they share the changed helper. Read-only conversion failure must not imply that a later mutation started.
+
 Mock-only validation is not acceptance for real product-path behavior. Mock, fixture, source, and DOM tests can support development, but launch, stop, runtime status, persistence, diagnostics, API routing, Browser Bridge, Browser Carriers, and packaged Chromium behavior require real product-path validation when the local dependency exists.
 
 Every validation record must name the validation type:
@@ -187,6 +193,13 @@ Validate:
 - Binding rules.
 - Import and export.
 - Launch entry behavior.
+- Bounded Profile annotations, Unicode limits, partial updates, empty clearing, owner field errors, earlier-record restoration and durable native editor reopen.
+
+For shared Profile command projections, validate auxiliary read failures after create/update/launch/Stop, including committed identity/metadata/references, known terminal states, safe correlated error details and strict list failure. The owned-native diagnostic-storage failure case must retain the failed Profile result and release native resources. Native Desktop Stop and failed Start under unavailable diagnostics must prove actual command effects, explicit unavailable feedback, restored reads and normal reopen; an exception caused by missing response fields is a regression, not accepted unavailability.
+
+The native UI must also display the known runtime state and matching command outcome: completed Stop must not show Failed or retain Running, and failed Start must not retain Stopped. Verify the visible state, outcome item, preserved last-known report ID, unavailable banner and disabled next runtime action; API-body assertions and boolean evidence flags alone do not prove these user-visible facts.
+
+Bound-resource Desktop acceptance must hold an actual resource read while native navigation establishes a newer editor or view. Release the real response and verify the newer input, focus and selection survive; failed or missing reads must not open editable defaults. Include successive resource reads, exact live-data positive control, declined/confirmed discard, no-write checks and normal reopen. Corrupt Proxy reads return safe correlated unavailable errors; storage-write refusal retains explicit uncertainty and duplicate insertion remains a validation conflict.
 
 ### Fingerprint Core
 
@@ -207,6 +220,10 @@ Validate:
 - Storage isolation.
 - Storage migration.
 - Session persistence.
+- Snapshot metadata-only Rename: owner name/Unicode limits, exact parent/identity, creation time and Cookie preservation, atomic concurrent content writes, idempotent same-name updates, explicit invalid/unavailable errors and historical-record correction.
+- Actual native Rename with dirty raw text, delayed success/server rejection, duplicate pointer input, newer name/row/raw edits and focus, Profile/snapshot/view changes, pending controls, explicit Revert and normal reopen. A metadata acknowledgement cannot prove a Cookie-content save.
+
+Cookie transfer acceptance covers JSON/Netscape/separate Set-Cookie round trips, host-only/domain scope, origin/default path, expiry/session/Max-Age precedence, flags/prefixes, empty/invalid/oversized/unsupported input and explicit representational-loss refusal. Assert no archive writes for pure conversion, invalid Save or refused formatted export; complete-batch invalid import must not partially alter native Cookies. Formal Desktop checks must cover per-snapshot format/origin/raw preservation, explicit preview refresh, Save/import acknowledgement, invalid-field focus, delayed/stale/context changes and metadata-only Rename. Real owned-browser header/HttpOnly/isolation and Stop/relaunch evidence remain separate from parser fixtures or API metadata checks.
 
 ### Proxy Core
 
@@ -236,6 +253,10 @@ Validate:
 - Launch args allowlist and denylist.
 - Extension policy.
 - Headless and headful settings.
+- Strict raw input types, enums, finite safe versions, bounded arrays/text, unknown fields and immutable metadata; rejected input leaves persisted bytes unchanged. Omitted values and explicit clearing are distinct. Complete argument strings retain commas, ordering and duplicates through persistence and native execution.
+- Supported historical invalid records remain visibly invalid and block product reads/launch until explicit complete repair. Inspection is read-only, incomplete repair does not write, and repair preserves ownership, creation metadata, unrelated concurrent fields and existing native browser data. Unsupported envelopes/versions/identities stay unavailable. Validate actual API restart, concurrent disjoint updates, unauthorized access, storage failure and owned Chromium launch/Stop; API evidence alone cannot accept the Desktop Settings editor.
+- Startup URL ownership, input rejection, empty/default behavior, shared-default isolation and atomic partial updates.
+- Actual first configured request with applicable initial Cookies, redirect/download and native error-page outcomes, separate transport/command and diagnostic-storage failure, acknowledgement/retry state and native cleanup. Fault injection is supporting setup, not user Close/Stop acceptance.
 
 ### Browser Bridge
 
@@ -294,6 +315,14 @@ Validate:
 
 ### Diagnostics Center
 
+Profile summary acceptance must also check aggregate banners against actual failed, partial, pending, unverified and unavailable results, including loading/empty/error and a positive-ready control. A correct row hidden below the viewport does not excuse a contradictory ready banner; screenshots used for review must expose the asserted row state.
+
+Latest-summary acceptance must compare actual Profile projection/report ID/status/plan/time with independently read saved reports through native Diagnose, launch, replacement and normal reopen. Include no-report, foreign Profile, out-of-order/equal-time/large-year selection, bulk read, corrupt envelope/version/acceptance and unavailable-read feedback. A runtime running state or planned configuration cannot establish diagnostic success. Profile runtime labels must preserve the complete Core vocabulary, with actual native crashed/running/stopped and localized fixture coverage; action eligibility remains Core-owned.
+
+Changes to operational codecs or projections must inventory existing user-observable notices and error details, and run the relevant existing real product-path regressions before closeout. Directory non-adoption/ownership, protected binding names, startup and proxy-authentication notices must survive safe structured projection without supplied values. New-flow smoke alone cannot establish that compatibility. Tests for an intentionally changed retention contract must assert exact acknowledged-record survival, not preserve an expectation that records disappear.
+
+Operational evidence durability acceptance must restart the real service/Desktop before opening log or audit views, verify acknowledged action facts and independent concurrent writes survive, and distinguish intent rejection from uncertain terminal recording failure. Test corrupt/unknown versions, permissions, safe metadata, existing Browser Control compatibility and state preservation. Native first-loading, successful-empty and failed-refresh log/audit cases must reject fabricated sample history; failed reads retain known records only with explicit unavailable feedback. Derived log and audit views must agree with the same canonical records.
+
 Validate:
 
 - Profile health.
@@ -317,6 +346,12 @@ Planned configuration is not proof by itself. It may keep a report pending when 
 ### Desktop UI
 
 Desktop validation automation must bound connection and command waits, release pending work when a connection closes, and report the current workflow step on failure. A stalled run with no final result is not acceptance evidence.
+
+Native interaction automation must wait for the actual UI transition after a dialog or command before using the next control. A confirmation RPC acknowledgement alone does not prove that a drawer has closed; backend persistence alone does not prove that its response body reached the renderer. Record the exact control phase and preserve reachable failure screenshots, focus and error context before teardown. Missing failure evidence must be reported explicitly rather than reconstructed.
+
+Settings acceptance must use the default Desktop entry and checked native field/select/button input. Cover pristine/dirty/reverted drafts, field errors and focus, optional clears, complete comma/newline arguments, record switching, duplicate pending Save, actual delayed/lost responses, unavailable storage, explicit supported-invalid repair, unsupported metadata, normal reopen and saved owned-native launch effects. A late acknowledgement must preserve newer record/view/editor input and focus. Validate initial/loading/empty/failed/known-row resource receipts through the shared list policy; at least the affected formal resource path must demonstrate actual empty and unavailable reads without fixture substitution.
+
+Also validate default Desktop bootstrap with supported-invalid stored Settings: Profile reads fail explicitly without rewriting records, Settings remains reachable through native navigation, and explicit repair restores the saved native launch path. Shared request acceptance covers stalled headers and success/error bodies, normal/error responses, caller cancellation and released timers through an actual HTTP fixture. A native held write response must reach the actual product deadline, retain the draft with uncertain feedback, and preserve the independently observed committed value; a short fixture deadline cannot establish the formal Desktop deadline.
 
 Validate:
 
@@ -364,6 +399,10 @@ Formal pointer and keyboard acceptance requires a visible rendering Desktop wind
 
 For browser lifecycle workflows, user-window close must be validated with the closest real user action available. Forced process termination is not equivalent to a user closing the browser window and cannot be used as the acceptance proof for runtime status reconciliation.
 
+Desktop application Quit acceptance must cover one/multiple running owned Profiles, no owned sessions, duplicate close, admitted command draining, rejected new requests, actual unavailable storage/control and successful retry. Verify normal host/service exit, owned browser termination, terminal Profile persistence and resource/browser-data survival with valid actions on normal reopen. A stopped-Profile close cannot prove running-Profile shutdown. Private control receipts, request drain fixtures and forced-manager-loss recovery are supporting or separately targeted paths; they cannot replace native normal window-close evidence. Shutdown timeout or failed confirmation must not be reported as graceful success.
+
+Lost-manager recovery acceptance must separately prove other-manager exclusion, confirmed native absence, retained bindings/browser data and valid actions after distinct normal Desktop reopen. Use native Refresh/Start/Stop for the affected Desktop workflow. Include Unicode Profile IDs, spaced paths, exact owner/executable/argument matching, unavailable or ambiguous inspection, unsupported platforms, no read-time directory mutation and newer-snapshot protection. Deliberate manager termination is fault injection, not normal Quit evidence. Establish Cookie durability through a graceful browser restart before fault injection; do not claim the last unflushed writes survive arbitrary process loss.
+
 Electron desktop startup validation must not pass on process liveness alone. A valid desktop startup smoke must prove:
 
 - Electron binary preflight passed.
@@ -371,6 +410,8 @@ Electron desktop startup validation must not pass on process liveness alone. A v
 - Electron loaded the Desktop UI artifact.
 - The main process emitted the deterministic desktop-ready marker.
 - The smoke failed on early exit, stderr output, or timeout.
+
+Startup-failure acceptance must also invoke the root launcher against a genuinely unavailable startup dependency and observe nonzero exit, startup-failed phase, no ready marker and preserved stored bytes. Fragmented readiness lines, child spawn/error/early exit, invalid connection data, output limits and deadlines require supporting observer tests. A forced cleanup cannot establish normal exit or successful launch.
 
 ### Persistence Infrastructure
 

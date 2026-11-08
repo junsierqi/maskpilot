@@ -15,7 +15,7 @@ export interface RuntimeProfileDirectoryBinding {
 export class RuntimeProfileDirectoryError extends Error {
   readonly code = "MP_RUNTIME_PROFILE_DIRECTORY";
 
-  constructor(reason: "ownership" | "linked" | "unavailable") {
+  constructor(readonly reason: "ownership" | "linked" | "unavailable") {
     super(reason === "ownership"
       ? "Profile directory ownership is conflicting or unknown. Preserve the existing data and resolve its ownership before launching."
       : reason === "linked"
@@ -27,6 +27,26 @@ export class RuntimeProfileDirectoryError extends Error {
 
 export function profileDirectoryKey(profileId: string): string {
   return createHash("sha256").update(profileId, "utf16le").digest("hex");
+}
+
+/** Recovery reads existing ownership only; it never creates or adopts a directory. */
+export async function inspectRuntimeProfileDirectory(input: { readonly profileId: string; readonly userDataRoot: string }): Promise<string> {
+  try {
+    const root = await realpath(resolve(input.userDataRoot));
+    const container = join(root, namespace);
+    if (await plainDirectory(root, container)) {
+      const layout = await readMarker(join(container, layoutMarker));
+      if (!layout || layout.schemaVersion !== 1 || layout.kind !== "profile-directories") throw new RuntimeProfileDirectoryError("ownership");
+      const target = join(container, profileDirectoryKey(input.profileId));
+      if (await plainDirectory(root, target)) { await requireOwner(target, input.profileId); return target; }
+    }
+    const existing = existingCandidate(root, input.profileId);
+    if (existing && await plainDirectory(root, existing)) { await requireOwner(existing, input.profileId); return existing; }
+    throw new RuntimeProfileDirectoryError("ownership");
+  } catch (error) {
+    if (error instanceof RuntimeProfileDirectoryError) throw error;
+    throw new RuntimeProfileDirectoryError("unavailable");
+  }
 }
 
 export async function resolveRuntimeProfileDirectory(input: {

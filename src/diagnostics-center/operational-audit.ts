@@ -1,0 +1,95 @@
+const profileActions = ["create", "launch", "stop", "failure", "recovery"] as const;
+const profileStatuses = ["created", "ready", "starting", "running", "stopping", "stopped", "failed", "crashed", "archived"];
+const proxyActions = ["proxy.create", "proxy.update", "proxy.delete", "proxy.check", "profile.proxy.bind", "profile.proxy.unbind"];
+
+export interface OperationalAuditRecord {
+  readonly schemaVersion: 1;
+  readonly kind: "profile-operation" | "proxy-operation";
+  readonly id: string;
+  readonly profileId?: string;
+  readonly proxyId?: string;
+  readonly action: string;
+  readonly status: string;
+  readonly occurredAt: Date;
+  readonly errorCode?: string;
+  readonly context?: { readonly binding?: string; readonly reason?: string; readonly notice?: "existing-directory-not-adopted" };
+}
+
+/** Persist metadata only. Free-form errors, resource snapshots and action input never enter this format. */
+export function createOperationalAudit(input: Omit<OperationalAuditRecord, "schemaVersion">): OperationalAuditRecord {
+  return parseOperationalAudit({ ...input, schemaVersion: 1, occurredAt: input.occurredAt.toISOString() });
+}
+
+export function serializeOperationalAudit(record: OperationalAuditRecord): Record<string, unknown> {
+  const safe = createOperationalAudit(record);
+  return { ...safe, occurredAt: safe.occurredAt.toISOString() };
+}
+
+export function parseOperationalAudit(data: Record<string, unknown>): OperationalAuditRecord {
+  const occurredAt = typeof data.occurredAt === "string" ? new Date(data.occurredAt) : new Date(NaN);
+  if (data.schemaVersion !== 1 || !member(data.kind, ["profile-operation", "proxy-operation"]) || !identifier(data.id)
+      || (!Number.isFinite(occurredAt.getTime()) || occurredAt.toISOString() !== data.occurredAt) || (data.profileId !== undefined && !identifier(data.profileId))
+      || (data.proxyId !== undefined && !identifier(data.proxyId))
+      || (data.errorCode !== undefined && (typeof data.errorCode !== "string" || !/^[A-Z0-9_]{1,128}$/u.test(data.errorCode)))) invalid();
+  const profile = data.kind === "profile-operation";
+  if (profile) {
+    if (!identifier(data.profileId) || data.proxyId !== undefined || !member(data.action, profileActions) || !member(data.status, profileStatuses)) invalid();
+  } else if (!member(data.action, proxyActions) || !member(data.status, ["completed", "failed"]) || (!identifier(data.profileId) && !identifier(data.proxyId))) invalid();
+  const context = parseContext(data);
+  return { schemaVersion: 1, kind: data.kind as OperationalAuditRecord["kind"], id: data.id as string,
+    ...(data.profileId === undefined ? {} : { profileId: data.profileId as string }),
+    ...(data.proxyId === undefined ? {} : { proxyId: data.proxyId as string }), action: data.action as string, status: data.status as string, occurredAt,
+    ...(data.errorCode === undefined ? {} : { errorCode: data.errorCode as string }), ...(context ? { context } : {}) };
+}
+
+export function operationalAuditProjection(record: OperationalAuditRecord): Record<string, unknown> {
+  const event = createOperationalAudit(record), profile = event.kind === "profile-operation";
+  return { id: event.id, ...(event.profileId === undefined ? {} : { profileId: event.profileId }),
+    ...(event.proxyId === undefined ? {} : { proxyId: event.proxyId }), actor: "system", category: event.kind,
+    action: event.action, scope: event.profileId ? `profile:${event.profileId}` : `proxy:${event.proxyId}`,
+    status: event.status, detail: operationalMessage(event), errorCode: event.errorCode, ...(event.context ? { context: event.context } : {}), updatedAt: event.occurredAt.toISOString() };
+}
+
+export function operationalLaunchLogProjection(record: OperationalAuditRecord): Record<string, unknown> | undefined {
+  const event = createOperationalAudit(record);
+  if (event.kind !== "profile-operation" || event.action === "create") return undefined;
+  return { id: `launch-${event.id}`, profileId: event.profileId, name: `Profile ${event.profileId}`, operation: event.action,
+    status: event.status, detail: operationalMessage(event), errorCode: event.errorCode, ...(event.context ? { context: event.context } : {}), updatedAt: event.occurredAt.toISOString() };
+}
+
+const ownedBindings = ["user-data-dir", "maskpilot-profile-id", "maskpilot-runtime-config", "maskpilot-renderer-config", "maskpilot-proxy-auth-config", "maskpilot-network-config", "webrtc-ip-handling-policy", "force-webrtc-ip-handling-policy"];
+function parseContext(data: Record<string, unknown>): OperationalAuditRecord["context"] {
+  if (data.context === undefined) return undefined;
+  if (data.kind !== "profile-operation" || !data.context || typeof data.context !== "object" || Array.isArray(data.context)) invalid();
+  const context = data.context as Record<string, unknown>;
+  if (Object.keys(context).some(key => !["binding", "reason", "notice"].includes(key))) invalid();
+  if (context.binding !== undefined && (data.errorCode !== "MP_RUNTIME_OWNED_ARGUMENT" || !member(context.binding, ownedBindings))) invalid();
+  if (context.reason !== undefined && (data.errorCode !== "MP_RUNTIME_PROFILE_DIRECTORY" || !member(context.reason, ["ownership", "linked", "unavailable"]))) invalid();
+  if (context.notice !== undefined && (context.notice !== "existing-directory-not-adopted" || data.action !== "launch" || data.status !== "running")) invalid();
+  return { ...(context.binding === undefined ? {} : { binding: context.binding as string }), ...(context.reason === undefined ? {} : { reason: context.reason as string }),
+    ...(context.notice === undefined ? {} : { notice: "existing-directory-not-adopted" }) };
+}
+function operationalMessage(event: OperationalAuditRecord): string {
+  if (event.errorCode === "MP_RUNTIME_OWNED_ARGUMENT") return `Runtime-owned Profile binding${event.context?.binding ? ` --${event.context.binding}` : ""} cannot be replaced. Remove this extra launch argument.`;
+  if (event.errorCode === "MP_RUNTIME_PROFILE_DIRECTORY") {
+    if (event.context?.reason === "ownership") return "Profile directory ownership is conflicting or unknown. Preserve the existing data and resolve its ownership before launching.";
+    if (event.context?.reason === "linked") return "Profile directory contains a linked or invalid child. Restore an ordinary owned directory before launching.";
+    return "Profile directory is unavailable. Check the configured root and filesystem permissions before launching.";
+  }
+  const messages: Readonly<Record<string, string>> = {
+    MP_RUNTIME_PROXY_AUTH_UNAVAILABLE: "Configured proxy authentication cannot be applied to this launch. Check the supported proxy mechanism and credential binding.",
+    MP_PROFILE_STARTUP_NAVIGATION_FAILED: "Configured startup navigation failed; check the URL and network before retrying.",
+    MP_PROFILE_RUNTIME_LAUNCH_FAILED: "Profile runtime launch was unavailable or failed.",
+    MP_PROFILE_RUNTIME_STOP_FAILED: "Profile runtime stop was unavailable or failed.",
+    MP_RUNTIME_CARRIER_FAILED: "Browser Carrier execution failed.",
+    MP_RUNTIME_STARTUP_FAILED: "Product startup navigation failed.",
+    MP_RUNTIME_PERMISSION_CONNECTION_LOST: "Native permission connection was lost.",
+    MP_PROFILE_MANAGER_SESSION_LOST: "The previous manager session has no matching native product process. Profile resources and browser data were retained for a new Start."
+  };
+  const message = messages[event.errorCode ?? ""] ?? `${event.kind === "profile-operation" ? "Profile" : "Proxy"} operation recorded: ${event.status}.`;
+  return event.context?.notice === "existing-directory-not-adopted" ? `${message} Existing directory was not adopted. Existing data requires explicit ownership resolution and remains untouched.` : message;
+}
+
+function member(value: unknown, values: readonly string[]): value is string { return typeof value === "string" && values.includes(value); }
+function identifier(value: unknown): value is string { return typeof value === "string" && value.trim().length > 0; }
+function invalid(): never { throw new Error("Stored operational evidence is corrupt or unsupported."); }

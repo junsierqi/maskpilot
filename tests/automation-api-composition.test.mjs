@@ -1,12 +1,12 @@
+import { readModuleSource } from "./helpers/module-sources.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-const source = readFileSync(join(process.cwd(), "src", "automation-api", "composition.ts"), "utf8");
+const source = readModuleSource("automation-api", { composition: true });
 
 test("application composition root wires approved services", () => {
   const requiredTerms = [

@@ -1,13 +1,18 @@
-import { profileRuntimeActions, type Profile, type ProfileRuntimeAction, type ProfileOperationRecord } from "../profile-core/index.js";
-import type { RuntimeSettings } from "../runtime-settings/index.js";
+import { profileRuntimeActions, profileConfigurationActions, type ProfileConfigurationActions, type Profile, type ProfileRuntimeAvailability } from "../profile-core/index.js";
+import type { PublicProxyConfig } from "../proxy-core/index.js";
+import type { RuntimeSettings, RuntimeSettingsInspection } from "../runtime-settings/index.js";
 
 export function toRuntimeSettingsProjection(settings: RuntimeSettings): Record<string, unknown> {
   return {
+    validation: { status: "valid", canEdit: true, issues: [] },
     id: settings.id,
+    schemaVersion: settings.schemaVersion,
+    createdAt: settings.createdAt.toISOString(),
     name: settings.paths.productExecutablePath ? "Packaged MaskPilot Chromium" : "MaskPilot Chromium",
     profileId: settings.profileId,
     status: settings.paths.productExecutablePath ? "ready" : "unverified",
     mode: settings.mode,
+    startupUrl: settings.startupUrl ?? "",
     browserUiLocale: settings.browserUiLocale,
     certificateErrorPolicy: settings.certificateErrorPolicy,
     paths: settings.paths,
@@ -18,31 +23,22 @@ export function toRuntimeSettingsProjection(settings: RuntimeSettings): Record<s
   };
 }
 
-export function toLaunchLogProjection(operation: ProfileOperationRecord): Record<string, unknown> {
-  return {
-    id: `launch-${operation.id}`,
-    profileId: operation.profileId,
-    name: `Profile ${operation.profileId}`,
-    operation: operation.kind,
-    status: operation.status,
-    detail: operation.message ?? "Runtime operation evidence from Profile Core and Runtime Adapter.",
-    updatedAt: operation.createdAt.toISOString()
-  };
+export function toRuntimeSettingsManagementProjection(inspection: RuntimeSettingsInspection): Record<string, unknown> {
+  if (inspection.status === "valid") return toRuntimeSettingsProjection(inspection.settings);
+  return { id: inspection.id, name: inspection.id, profileId: inspection.profileId, status: "failed",
+    validation: { status: inspection.canRepair ? "invalid" : "unavailable", canEdit: inspection.canRepair, issues: inspection.issues },
+    ...(inspection.canRepair ? { repairDraft: inspection.editable } : {}) };
 }
 
-export function toAuditEventProjection(operation: ProfileOperationRecord): Record<string, unknown> {
-  return {
-    id: `audit-${operation.id}`,
-    profileId: operation.profileId,
-    actor: "Desktop UI / Local API",
-    action: operation.kind,
-    scope: `profile:${operation.profileId}`,
-    status: operation.status,
-    detail: operation.message ?? "Controlled profile action recorded by the Local API projection.",
-    updatedAt: operation.createdAt.toISOString()
-  };
-}
-
-export function toProfileProjection(profile: Profile): Profile & { readonly availableActions: readonly ProfileRuntimeAction[] } {
-  return { ...profile, availableActions: profileRuntimeActions(profile) };
+export function toProfileProjection(profile: Profile, availableActions = profileRuntimeActions(profile), options: {
+  readonly diagnostics?: { readonly status: "pending" | "passed" | "failed" | "partial" | "unverified"; readonly reportId?: string; readonly planId?: string; readonly createdAt?: string };
+  readonly runtimeAvailability?: ProfileRuntimeAvailability;
+  readonly configurationActions?: ProfileConfigurationActions;
+  readonly startupUrl?: string;
+  readonly proxy?: Pick<PublicProxyConfig, "name" | "type"> | null;
+} = {}) {
+  return { ...profile, ...(options.startupUrl === undefined ? {} : { startupUrl: options.startupUrl }), availableActions, configurationActions: options.configurationActions ?? profileConfigurationActions(profile),
+    ...(options.diagnostics === undefined ? {} : { diagnostics: options.diagnostics, diagnosticsStatus: options.diagnostics.status }),
+    ...(options.runtimeAvailability === undefined ? {} : { runtimeAvailability: options.runtimeAvailability }),
+    ...(options.proxy !== undefined ? { proxyName: options.proxy?.name ?? profile.references.proxyId, proxyType: options.proxy?.type ?? "unavailable" } : {}) };
 }

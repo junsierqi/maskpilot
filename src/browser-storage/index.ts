@@ -1,162 +1,16 @@
-export const browserStorageModule = "Browser Storage";
-export const BROWSER_STORAGE_SCHEMA_VERSION = 1 as const;
+import { parseLiveCookies } from "./cookie-validation.js";
+import { convertCookieTransfer } from "./cookie-transfer.js";
+export { parseLiveCookies } from "./cookie-validation.js";
+export { parseCookieTransfer, convertCookieTransfer, parseCookiePayload, type CookieTransferFormat } from "./cookie-transfer.js";
+import { createCookieInitializationService, mergeCookieInitialization, acknowledgeCookieInitialization, type CookieInitialization } from "./initial-cookies.js";
+import { BrowserStorageError, BrowserStorageUnavailableError } from "./errors.js";
+import { parseCookieSnapshotName, assertCookieSnapshotOwner, mergeCookieSnapshot, renameCookieSnapshot } from "./cookie-snapshots.js";
+export { BrowserStorageError, BrowserStorageUnavailableError } from "./errors.js";
+export { MAX_COOKIE_SNAPSHOT_NAME_LENGTH, parseCookieSnapshotName, parseCookieSnapshotRenameInput, assertCookieSnapshotOwner, mergeCookieSnapshot, renameCookieSnapshot } from "./cookie-snapshots.js";
+export { mergeCookieInitialization, acknowledgeCookieInitialization, type CookieInitialization, type CookieInitializationRepository } from "./initial-cookies.js";
 
-export type BrowserStorageId = string;
-export type BrowserStorageProfileId = string;
-export type CookieSameSite = "Strict" | "Lax" | "None";
-export type BrowserStorageArea = "cookies" | "localStorage" | "indexedDB" | "cache" | "serviceWorkers" | "sessionData";
-export type BrowserStorageOperation = "import" | "export" | "clear" | "backup" | "restore";
-export type BrowserStorageProtection = "plain" | "redact" | "encrypt";
-
-export interface BrowserStorageReference {
-  readonly id: BrowserStorageId;
-  readonly profileId: BrowserStorageProfileId;
-  readonly schemaVersion: typeof BROWSER_STORAGE_SCHEMA_VERSION;
-  readonly isolationKey: string;
-  readonly createdAt: Date;
-  readonly updatedAt: Date;
-}
-
-export interface BrowserCookie {
-  readonly name: string;
-  readonly value: string;
-  readonly domain?: string;
-  readonly path?: string;
-  readonly url?: string;
-  readonly secure?: boolean;
-  readonly httpOnly?: boolean;
-  readonly sameSite?: CookieSameSite;
-  readonly expires?: number | string;
-}
-
-export interface CookieSnapshot {
-  readonly id: string;
-  readonly browserStorageId: BrowserStorageId;
-  readonly profileId: BrowserStorageProfileId;
-  readonly name: string;
-  readonly cookies: readonly BrowserCookie[];
-  readonly createdAt: Date;
-  readonly updatedAt: Date;
-}
-
-export interface LocalStorageEntry {
-  readonly origin: string;
-  readonly key: string;
-  readonly value: string;
-}
-
-export interface IndexedDbDatabase {
-  readonly origin: string;
-  readonly name: string;
-  readonly objectStores: readonly string[];
-}
-
-export interface CacheEntry {
-  readonly origin: string;
-  readonly cacheName: string;
-  readonly requestUrl: string;
-  readonly metadata?: Record<string, unknown>;
-}
-
-export interface ServiceWorkerRegistration {
-  readonly origin: string;
-  readonly scope: string;
-  readonly scriptUrl: string;
-}
-
-export interface BrowserSessionData {
-  readonly key: string;
-  readonly value: unknown;
-  readonly protection: BrowserStorageProtection;
-}
-
-export interface SiteStorageBundle {
-  readonly browserStorageId: BrowserStorageId;
-  readonly profileId: BrowserStorageProfileId;
-  readonly localStorage: readonly LocalStorageEntry[];
-  readonly indexedDB: readonly IndexedDbDatabase[];
-  readonly cache: readonly CacheEntry[];
-  readonly serviceWorkers: readonly ServiceWorkerRegistration[];
-  readonly sessionData: readonly BrowserSessionData[];
-}
-
-export interface BrowserStorageActionRequest {
-  readonly operation: BrowserStorageOperation;
-  readonly profileId: BrowserStorageProfileId;
-  readonly browserStorageId: BrowserStorageId;
-  readonly areas: readonly BrowserStorageArea[];
-  readonly requestedAt: Date;
-}
-
-export interface BrowserStorageActionPlan {
-  readonly id: string;
-  readonly operation: BrowserStorageOperation;
-  readonly profileId: BrowserStorageProfileId;
-  readonly browserStorageId: BrowserStorageId;
-  readonly areas: readonly BrowserStorageArea[];
-  readonly requiresRuntimeAdapter: boolean;
-  readonly sensitiveFields: readonly BrowserStorageSensitiveField[];
-  readonly diagnosticLabels: readonly string[];
-}
-
-export interface BrowserStorageSensitiveField {
-  readonly area: BrowserStorageArea;
-  readonly path: string;
-  readonly protection: BrowserStorageProtection;
-  readonly reason: string;
-}
-
-export interface BrowserStorageRepository {
-  readonly saveReference: (reference: BrowserStorageReference) => Promise<void>;
-  readonly readReference: (id: BrowserStorageId) => Promise<BrowserStorageReference | undefined>;
-  readonly listReferences: () => Promise<readonly BrowserStorageReference[]>;
-  readonly saveCookieSnapshot: (snapshot: CookieSnapshot) => Promise<CookieSnapshot>;
-  readonly listCookieSnapshots: (profileId: BrowserStorageProfileId) => Promise<readonly CookieSnapshot[]>;
-  readonly deleteCookieSnapshot: (id: string, reference: BrowserStorageReference) => Promise<void>;
-  readonly deleteByProfile: (profileId: BrowserStorageProfileId) => Promise<void>;
-}
-
-export interface BrowserStorageRuntimePort {
-  readonly importCookies: (profileId: BrowserStorageProfileId, cookies: readonly BrowserCookie[]) => Promise<void>;
-  readonly exportCookies: (profileId: BrowserStorageProfileId) => Promise<readonly BrowserCookie[]>;
-  readonly clear: (request: BrowserStorageActionPlan) => Promise<BrowserStorageActionResult>;
-}
-
-export interface BrowserStorageActionResult {
-  readonly planId: string;
-  readonly profileId: BrowserStorageProfileId;
-  readonly operation: BrowserStorageOperation;
-  readonly areas: readonly BrowserStorageArea[];
-  readonly status: "completed" | "failed";
-  readonly message?: string;
-}
-
-export interface BrowserStorageService {
-  readonly saveReference: (reference: BrowserStorageReference) => Promise<void>;
-  readonly readReference: (id: BrowserStorageId) => Promise<BrowserStorageReference | undefined>;
-  readonly listReferences: () => Promise<readonly BrowserStorageReference[]>;
-  readonly saveSnapshot: (snapshot: CookieSnapshot) => Promise<CookieSnapshot>;
-  readonly listSnapshots: (profileId: BrowserStorageProfileId, options?: { readonly includeSecrets?: boolean; readonly browserStorageId?: BrowserStorageId }) => Promise<readonly CookieSnapshot[]>;
-  readonly deleteSnapshot: (request: { readonly snapshotId: string; readonly reference: BrowserStorageReference }) => Promise<void>;
-  readonly importCookies: (input: {
-    readonly reference: BrowserStorageReference;
-    readonly cookies: readonly BrowserCookie[];
-    readonly snapshotId?: string;
-    readonly snapshotName?: string;
-    readonly requestedAt?: Date;
-  }) => Promise<BrowserStorageActionResult>;
-  readonly exportCookies: (input: {
-    readonly reference: BrowserStorageReference;
-    readonly snapshotId: string;
-    readonly snapshotName: string;
-    readonly requestedAt?: Date;
-  }) => Promise<CookieSnapshot>;
-  readonly clear: (input: {
-    readonly reference: BrowserStorageReference;
-    readonly areas: readonly BrowserStorageArea[];
-    readonly requestedAt?: Date;
-  }) => Promise<BrowserStorageActionResult>;
-}
+export * from "./model.js";
+import { BROWSER_STORAGE_SCHEMA_VERSION, type BrowserStorageId, type BrowserStorageProfileId, type CookieSameSite, type BrowserStorageArea, type BrowserStorageOperation, type BrowserStorageProtection, type BrowserStorageReference, type BrowserCookie, type CookieSnapshot, type LocalStorageEntry, type IndexedDbDatabase, type CacheEntry, type ServiceWorkerRegistration, type BrowserSessionData, type SiteStorageBundle, type BrowserStorageActionRequest, type BrowserStorageActionPlan, type BrowserStorageSensitiveField, type BrowserStorageRepository, type BrowserStorageRuntimePort, type BrowserStorageActionResult, type BrowserStorageService } from "./model.js";
 
 export function createBrowserStorageReference(input: {
   readonly id: BrowserStorageId;
@@ -179,7 +33,7 @@ export function createCookieSnapshot(input: {
   readonly id: string;
   readonly browserStorageId: BrowserStorageId;
   readonly profileId: BrowserStorageProfileId;
-  readonly name: string;
+  readonly name: unknown;
   readonly cookies: readonly BrowserCookie[];
   readonly now?: Date;
 }): CookieSnapshot {
@@ -189,7 +43,7 @@ export function createCookieSnapshot(input: {
     id: input.id,
     browserStorageId: input.browserStorageId,
     profileId: input.profileId,
-    name: input.name.trim(),
+    name: parseCookieSnapshotName(input.name),
     cookies: input.cookies.map(normalizeCookie),
     createdAt: now,
     updatedAt: now
@@ -271,8 +125,18 @@ export function redactSiteStorageBundle(bundle: SiteStorageBundle): SiteStorageB
 export function createInMemoryBrowserStorageRepository(): BrowserStorageRepository {
   const references = new Map<BrowserStorageId, BrowserStorageReference>();
   const snapshots = new Map<string, CookieSnapshot>();
+  const initializations = new Map<string, CookieInitialization>();
 
   return {
+    initialization: {
+      async read(id) { return structuredClone(initializations.get(id)); },
+      async save(record) { initializations.set(record.browserStorageId, structuredClone(mergeCookieInitialization(initializations.get(record.browserStorageId), record))); },
+      async acknowledge(reference, generation, now) {
+        const result = acknowledgeCookieInitialization(initializations.get(reference.id), reference, generation, now);
+        if (!result) throw new Error("Cookie initialization disappeared before acknowledgement.");
+        initializations.set(reference.id, result);
+      }
+    },
     async saveReference(reference) {
       references.set(reference.id, reference);
     },
@@ -287,6 +151,11 @@ export function createInMemoryBrowserStorageRepository(): BrowserStorageReposito
       snapshots.set(snapshot.id, saved);
       return saved;
     },
+    async renameCookieSnapshot(id, reference, name, now) {
+      const saved = renameCookieSnapshot(snapshots.get(id), id, reference, name, now);
+      snapshots.set(id, saved);
+      return saved;
+    },
     async listCookieSnapshots(profileId) {
       return Array.from(snapshots.values()).filter((snapshot) => snapshot.profileId === profileId);
     },
@@ -296,6 +165,7 @@ export function createInMemoryBrowserStorageRepository(): BrowserStorageReposito
       snapshots.delete(id);
     },
     async deleteByProfile(profileId) {
+      for (const [id, record] of initializations) if (record.profileId === profileId) initializations.delete(id);
       for (const [id, snapshot] of snapshots.entries()) {
         if (snapshot.profileId === profileId) {
           snapshots.delete(id);
@@ -315,36 +185,64 @@ export function createBrowserStorageService(input: {
   readonly repository: BrowserStorageRepository;
   readonly runtime?: BrowserStorageRuntimePort;
 }): BrowserStorageService {
+  async function storageCall<T>(operation: () => Promise<T>, message: string): Promise<T> {
+    try { return await operation(); }
+    catch (error) {
+      if (error instanceof BrowserStorageError || error instanceof BrowserStorageUnavailableError) throw error;
+      throw new BrowserStorageUnavailableError(message, { cause: error });
+    }
+  }
+  async function readStoredReference(id: BrowserStorageId): Promise<BrowserStorageReference | undefined> {
+    return storageCall(() => input.repository.readReference(id), "Browser Storage reference data is unavailable; refresh before retrying.");
+  }
   async function assertOwnedReference(reference: BrowserStorageReference): Promise<void> {
-    const stored = await input.repository.readReference(reference.id);
+    const stored = await readStoredReference(reference.id);
     if (!stored) throw new BrowserStorageError("Browser Storage reference was not found.", ["reference must exist before storage operations"]);
     assertBrowserStorageIsolation(stored, reference.profileId);
     if (stored.isolationKey !== reference.isolationKey) throw new BrowserStorageError("Browser Storage isolation key does not match.", ["reference must match stored ownership"]);
   }
-  return {
+  const service: BrowserStorageService = {
+    async convertTransfer(request) {
+      await assertOwnedReference(request.reference);
+      return convertCookieTransfer(request.input);
+    },
+    initialization: createCookieInitializationService({ repository: input.repository.initialization, assertReference: assertOwnedReference,
+      parseCookies: parseLiveCookies, importCookies: (reference, cookies, requestedAt) => service.importCookies({ reference, cookies, requestedAt }) }),
     async saveReference(reference) {
       await input.repository.saveReference(reference);
     },
     async readReference(id) {
-      return input.repository.readReference(id);
+      return readStoredReference(id);
     },
     async listReferences() {
-      return input.repository.listReferences();
+      return storageCall(() => input.repository.listReferences(), "Browser Storage metadata is unavailable; refresh before retrying.");
     },
     async saveSnapshot(snapshot) {
-      const reference = await input.repository.readReference(snapshot.browserStorageId);
+      parseCookieSnapshotName(snapshot.name);
+      const reference = await readStoredReference(snapshot.browserStorageId);
       if (!reference) throw new BrowserStorageError("Browser Storage reference was not found.", ["snapshot reference must exist"]);
       assertBrowserStorageIsolation(reference, snapshot.profileId);
-      return input.repository.saveCookieSnapshot(snapshot);
+      return storageCall(() => input.repository.saveCookieSnapshot(snapshot), "Cookie snapshot Save could not be confirmed; refresh before retrying.");
+    },
+    async renameSnapshot(request) {
+      const name = parseCookieSnapshotName(request.name);
+      try {
+        await assertOwnedReference(request.reference);
+        if (!input.repository.renameCookieSnapshot) throw new BrowserStorageUnavailableError("Cookie snapshot metadata updates are unavailable for this repository.");
+        return await input.repository.renameCookieSnapshot(request.snapshotId, request.reference, name, request.requestedAt ?? new Date());
+      } catch (error) {
+        if (error instanceof BrowserStorageError || error instanceof BrowserStorageUnavailableError) throw error;
+        throw new BrowserStorageUnavailableError("Cookie snapshot rename could not be confirmed; refresh before retrying.", { cause: error });
+      }
     },
     async listSnapshots(profileId, options = {}) {
-      const snapshots = (await input.repository.listCookieSnapshots(profileId))
+      const snapshots = (await storageCall(() => input.repository.listCookieSnapshots(profileId), "Cookie snapshot data is unavailable; refresh before retrying."))
         .filter(snapshot => options.browserStorageId === undefined || snapshot.browserStorageId === options.browserStorageId);
       return options.includeSecrets ? snapshots : snapshots.map(redactCookieSnapshot);
     },
     async deleteSnapshot(request) {
       await assertOwnedReference(request.reference);
-      await input.repository.deleteCookieSnapshot(request.snapshotId, request.reference);
+      await storageCall(() => input.repository.deleteCookieSnapshot(request.snapshotId, request.reference), "Cookie snapshot deletion could not be confirmed; refresh before retrying.");
     },
     async importCookies(request) {
       await assertOwnedReference(request.reference);
@@ -375,8 +273,10 @@ export function createBrowserStorageService(input: {
     },
     async exportCookies(request) {
       await assertOwnedReference(request.reference);
+      if (request.transfer) convertCookieTransfer({ cookies: [], ...request.transfer });
       const runtime = requireRuntime(input.runtime, "export");
       const cookies = await runtime.exportCookies(request.reference.profileId);
+      const transfer = request.transfer ? convertCookieTransfer({ cookies, ...request.transfer }) : undefined;
       const snapshot = createCookieSnapshot({
         id: request.snapshotId,
         browserStorageId: request.reference.id,
@@ -385,7 +285,8 @@ export function createBrowserStorageService(input: {
         cookies,
         now: request.requestedAt
       });
-      return input.repository.saveCookieSnapshot(snapshot);
+      const saved = await storageCall(() => input.repository.saveCookieSnapshot(snapshot), "Exported Cookie snapshot Save could not be confirmed; refresh before retrying.");
+      return transfer ? { ...saved, transfer } : saved;
     },
     async clear(request) {
       await assertOwnedReference(request.reference);
@@ -402,6 +303,7 @@ export function createBrowserStorageService(input: {
       return runtime.clear(plan);
     }
   };
+  return service;
 }
 
 export function assertBrowserStorageIsolation(reference: BrowserStorageReference, profileId: BrowserStorageProfileId): void {
@@ -412,27 +314,17 @@ export function assertBrowserStorageIsolation(reference: BrowserStorageReference
   }
 }
 
-export function assertCookieSnapshotOwner(snapshot: CookieSnapshot, reference: Pick<BrowserStorageReference, "id" | "profileId">): void {
-  if (snapshot.browserStorageId !== reference.id || snapshot.profileId !== reference.profileId) {
-    throw new BrowserStorageError("Cookie snapshot belongs to a different Browser Storage reference.", ["snapshot ownership cannot change"]);
+export function parseCookieInitialization(input: Record<string, unknown>): CookieInitialization {
+  if (![input.browserStorageId, input.profileId, input.generation].every(value => typeof value === "string" && value.length > 0)
+    || !["pending", "applied"].includes(String(input.status))
+    || !Number.isInteger(input.cookieCount) || Number(input.cookieCount) < 0 || Number(input.cookieCount) > 500
+    || ![input.createdAt, input.updatedAt].every(value => value instanceof Date && Number.isFinite(value.getTime()))) {
+    throw new BrowserStorageError("Stored Cookie initialization is invalid.", ["initialization metadata must be valid"]);
   }
-}
-
-export function mergeCookieSnapshot(current: CookieSnapshot | undefined, incoming: CookieSnapshot): CookieSnapshot {
-  if (!current) return incoming;
-  assertCookieSnapshotOwner(current, { id: incoming.browserStorageId, profileId: incoming.profileId });
-  if (current.id !== incoming.id) throw new BrowserStorageError("Cookie snapshot identifier cannot change.", ["snapshot id must match the stored record"]);
-  return { ...incoming, createdAt: current.createdAt };
-}
-
-export class BrowserStorageError extends Error {
-  constructor(
-    message: string,
-    readonly issues: readonly string[]
-  ) {
-    super(message);
-    this.name = "BrowserStorageError";
-  }
+  const cookies = parseLiveCookies(input.cookies);
+  if (cookies.length !== (input.status === "pending" ? input.cookieCount : 0)) throw new BrowserStorageError("Stored Cookie initialization is invalid.", ["initialization Cookie count must match its state"]);
+  return { browserStorageId: input.browserStorageId as string, profileId: input.profileId as string, generation: input.generation as string,
+    status: input.status as CookieInitialization["status"], cookies, cookieCount: Number(input.cookieCount), createdAt: input.createdAt as Date, updatedAt: input.updatedAt as Date };
 }
 
 export function parseCookieClearAreas(input: unknown): readonly BrowserStorageArea[] {
@@ -442,53 +334,13 @@ export function parseCookieClearAreas(input: unknown): readonly BrowserStorageAr
   return ["cookies"];
 }
 
-export function parseLiveCookies(input: unknown): readonly BrowserCookie[] {
-  if (!Array.isArray(input) || input.length > 500) {
-    throw new BrowserStorageError("Cookie import requires an array with at most 500 entries.", ["cookies must be a bounded array"]);
-  }
-  return input.map((entry, index) => {
-    const fail = (field: string): never => { throw new BrowserStorageError(`Cookie row ${index + 1} has an invalid ${field}.`, [`cookies[${index}].${field}`]); };
-    if (!entry || typeof entry !== "object" || Array.isArray(entry)) fail("object");
-    const cookie = entry as Record<string, unknown>;
-    if (cookie.partitionKey !== undefined) fail("partitionKey");
-    if (typeof cookie.name !== "string" || !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u.test(cookie.name) || cookie.name.length > 256) fail("name");
-    if (typeof cookie.value !== "string" || /[\x00-\x1f\x7f;]/u.test(cookie.value) || new TextEncoder().encode(cookie.value).byteLength > 4096) fail("value");
-    for (const key of ["secure", "httpOnly"]) if (cookie[key] !== undefined && typeof cookie[key] !== "boolean") fail(key);
-    if (cookie.sameSite !== undefined && !["Strict", "Lax", "None"].includes(String(cookie.sameSite))) fail("sameSite");
-    if (cookie.sameSite === "None" && cookie.secure !== true) fail("sameSite");
-    let url: string | undefined;
-    if (cookie.url !== undefined) {
-      if (typeof cookie.url !== "string") fail("url");
-      try {
-        const parsed = new URL(cookie.url as string);
-        if (!["http:", "https:"].includes(parsed.protocol) || parsed.username || parsed.password || !parsed.hostname) fail("url");
-        url = parsed.href;
-      } catch { fail("url"); }
-    }
-    const domain = cookie.domain === undefined ? undefined : typeof cookie.domain === "string" ? cookie.domain.trim().toLowerCase() : fail("domain");
-    if (domain !== undefined && (!/^\.?[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/u.test(domain) || domain.length > 253 || domain.includes(".."))) fail("domain");
-    if (!url && !domain) fail("domain or url");
-    if (url && domain && new URL(url).hostname !== domain.replace(/^\./u, "") && !new URL(url).hostname.endsWith(`.${domain.replace(/^\./u, "")}`)) fail("domain");
-    const path = cookie.path ?? "/";
-    if (typeof path !== "string" || !path.startsWith("/") || /[\x00-\x1f\x7f;]/u.test(path) || path.length > 1024) fail("path");
-    let expires: number | undefined;
-    if (cookie.expires !== undefined && cookie.expires !== "" && cookie.expires !== "session" && cookie.expires !== -1) {
-      expires = typeof cookie.expires === "number" ? cookie.expires : typeof cookie.expires === "string" ? (/^\d+(?:\.\d+)?$/u.test(cookie.expires) ? Number(cookie.expires) : Date.parse(cookie.expires) / 1000) : NaN;
-      if (!Number.isFinite(expires) || expires < 0 || expires > 253402300799) fail("expires");
-    }
-    if ((cookie.name as string).startsWith("__Secure-") && cookie.secure !== true) fail("secure");
-    if ((cookie.name as string).startsWith("__Host-") && (cookie.secure !== true || domain || path !== "/" || !url?.startsWith("https:"))) fail("host prefix");
-    return { name: cookie.name as string, value: cookie.value as string, domain, url, path: path as string, expires,
-      secure: cookie.secure as boolean | undefined, httpOnly: cookie.httpOnly as boolean | undefined, sameSite: cookie.sameSite as CookieSameSite | undefined };
-  });
-}
 
 function normalizeCookie(cookie: BrowserCookie): BrowserCookie {
   return {
     ...cookie,
     name: cookie.name.trim(),
     domain: cookie.domain?.trim(),
-    path: cookie.path?.trim(),
+    path: cookie.path,
     url: cookie.url?.trim()
   };
 }
