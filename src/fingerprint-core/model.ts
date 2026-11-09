@@ -71,6 +71,13 @@ export interface LocaleProfile {
   readonly timezone: string;
 }
 
+export interface LocationProfile {
+  readonly mode: "native" | "override";
+  readonly latitude?: number;
+  readonly longitude?: number;
+  readonly accuracy?: number;
+}
+
 export interface DisplayProfile {
   // Logical screen dimensions in CSS pixels; content viewport remains native.
   readonly width: number;
@@ -129,6 +136,7 @@ export interface CapabilityProfile {
 export interface FingerprintSchema {
   readonly browser: BrowserVersionProfile;
   readonly locale: LocaleProfile;
+  readonly location: LocationProfile;
   readonly display: DisplayProfile;
   readonly hardware: HardwareProfile;
   readonly graphics: GraphicsProfile;
@@ -165,6 +173,8 @@ export interface CreateFingerprintInput {
   readonly id: FingerprintId;
   readonly name: string;
   readonly schema?: PartialFingerprintSchema;
+  /** Apply edits to a copied schema using the same Core merge rules as updates. */
+  readonly schemaPatch?: PartialFingerprintSchema;
   readonly templateId?: FingerprintTemplateId;
   readonly status?: FingerprintStatus;
   readonly now?: Date;
@@ -191,7 +201,8 @@ export interface UpdateFingerprintInput {
 export interface FingerprintRepository {
   readonly create: (fingerprint: Fingerprint) => Promise<void>;
   readonly read: (id: FingerprintId) => Promise<Fingerprint | undefined>;
-  readonly update: (fingerprint: Fingerprint) => Promise<void>;
+  /** Apply the owner's synchronous merge/validation against the latest record atomically. */
+  readonly mutate: (id: FingerprintId, transform: (current: Fingerprint | undefined) => Fingerprint) => Promise<Fingerprint>;
   readonly delete: (id: FingerprintId) => Promise<void>;
 }
 

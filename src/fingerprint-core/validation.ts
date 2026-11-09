@@ -1,4 +1,5 @@
 import { defaultSchema } from "./defaults.js";
+import { mergeLocation, validateLocation } from "./location.js";
 import { type BrowserVersionProfile, type Fingerprint, type FingerprintSchema, FingerprintValidationError, type FingerprintValidationIssue, type MediaProfile, type PartialFingerprintSchema } from "./model.js";
 
 export function assertValidFingerprint(fingerprint: Fingerprint): void {
@@ -14,8 +15,11 @@ export function validateFingerprint(fingerprint: Fingerprint): readonly Fingerpr
 
   requireText(issues, "id", fingerprint.id);
   requireText(issues, "name", fingerprint.name);
+  if (fingerprint.schemaVersion !== 1) issues.push({ path: "schemaVersion", message: "must be supported schema version 1" });
+  if (fingerprint.templateId !== undefined && typeof fingerprint.templateId !== "string") issues.push({ path: "templateId", message: "must be a string when provided" });
   requireOneOf(issues, "status", fingerprint.status, ["draft", "ready", "archived"]);
   if (!validateSchemaShape(issues, fingerprint.schema, false)) return issues;
+  requireOneOf(issues, "schema.browser.browserFamily", fingerprint.schema.browser.browserFamily, ["chromium"]);
   requirePositiveInteger(issues, "schema.browser.majorVersion", fingerprint.schema.browser.majorVersion);
   requireText(issues, "schema.browser.userAgent", fingerprint.schema.browser.userAgent);
   requireText(issues, "schema.browser.clientHintsPlatform", fingerprint.schema.browser.clientHintsPlatform);
@@ -23,7 +27,15 @@ export function validateFingerprint(fingerprint: Fingerprint): readonly Fingerpr
   requireText(issues, "schema.locale.locale", fingerprint.schema.locale.locale);
   requireStringList(issues, "schema.locale.languages", fingerprint.schema.locale.languages);
   requireText(issues, "schema.locale.timezone", fingerprint.schema.locale.timezone);
+  if (typeof fingerprint.schema.locale.timezone === "string" && fingerprint.schema.locale.timezone.trim()) {
+    try { resolveTimezone(fingerprint.schema.locale.timezone); }
+    catch (error) {
+      if (!(error instanceof FingerprintValidationError)) throw error;
+      issues.push(...error.issues);
+    }
+  }
   requirePositiveInteger(issues, "schema.display.width", fingerprint.schema.display.width);
+  validateLocation(issues, fingerprint.schema.location);
   requirePositiveInteger(issues, "schema.display.height", fingerprint.schema.display.height);
   requirePositiveNumber(issues, "schema.display.deviceScaleFactor", fingerprint.schema.display.deviceScaleFactor);
   requirePositiveInteger(issues, "schema.hardware.concurrency", fingerprint.schema.hardware.concurrency);
@@ -31,6 +43,9 @@ export function validateFingerprint(fingerprint: Fingerprint): readonly Fingerpr
   requireText(issues, "schema.hardware.platform", fingerprint.schema.hardware.platform);
   requireText(issues, "schema.graphics.webglVendor", fingerprint.schema.graphics.webglVendor);
   requireText(issues, "schema.graphics.webglRenderer", fingerprint.schema.graphics.webglRenderer);
+  if (fingerprint.schema.graphics.canvasNoiseSeed !== undefined && typeof fingerprint.schema.graphics.canvasNoiseSeed !== "string") {
+    issues.push({ path: "schema.graphics.canvasNoiseSeed", message: "must be a string when provided" });
+  }
   requireOneOf(issues, "schema.graphics.canvasNoise", fingerprint.schema.graphics.canvasNoise, ["off", "stable"]);
   requireOneOf(issues, "schema.graphics.audioNoise", fingerprint.schema.graphics.audioNoise, ["off", "stable"]);
   requireOneOf(issues, "schema.graphics.webgpu", fingerprint.schema.graphics.webgpu, ["disabled", "report-only"]);
@@ -79,6 +94,21 @@ export function validateFingerprint(fingerprint: Fingerprint): readonly Fingerpr
   return issues;
 }
 
+export function resolveTimezone(timezone: string): string {
+  try {
+    if (typeof timezone !== "string" || !timezone.trim()) throw new Error("Timezone is required.");
+    const canonical = new Intl.DateTimeFormat("en", { timeZone: timezone }).resolvedOptions().timeZone;
+    // Newer Intl versions also accept numeric offsets; the product contract is named IANA zones.
+    if (/^[+-]/u.test(canonical)) throw new Error("A named timezone is required.");
+    return canonical;
+  }
+  catch {
+    throw new FingerprintValidationError("Fingerprint timezone is invalid.", [
+      { path: "schema.locale.timezone", message: "must be a supported IANA timezone identifier" }
+    ]);
+  }
+}
+
 export function validateClientHints(issues: FingerprintValidationIssue[], browser: BrowserVersionProfile): void {
   if (browser.clientHintsPlatformVersion !== undefined && (typeof browser.clientHintsPlatformVersion !== "string" || !/^(?:\d+(?:\.\d+){0,2})?$/u.test(browser.clientHintsPlatformVersion))) {
     issues.push({ path: "schema.browser.clientHintsPlatformVersion", message: "must be an empty string or a numeric platform version" });
@@ -114,6 +144,7 @@ export function mergeFingerprintSchema(
       languages: override.locale?.languages === undefined ? base?.locale?.languages : override.locale.languages
     },
     display: { ...base?.display, ...override.display },
+    location: mergeLocation(base?.location, override.location),
     hardware: { ...base?.hardware, ...override.hardware },
     graphics: { ...base?.graphics, ...override.graphics },
     fontText: {
@@ -145,6 +176,10 @@ export function validateSchemaShape(issues: FingerprintValidationIssue[], schema
     return false;
   }
   let valid = true;
+  if (Object.keys(schema).some(group => !Object.hasOwn(defaultSchema, group))) {
+    issues.push({ path: "schema", message: "contains an unsupported schema group" });
+    valid = false;
+  }
   for (const group of Object.keys(defaultSchema)) {
     if (partial && schema[group] === undefined) continue;
     if (!isSchemaRecord(schema[group])) {
@@ -187,8 +222,8 @@ export function requireStringList(issues: FingerprintValidationIssue[], path: st
 }
 
 export function requirePositiveInteger(issues: FingerprintValidationIssue[], path: string, value: number): void {
-  if (!Number.isInteger(value) || value <= 0) {
-    issues.push({ path, message: "must be a positive integer" });
+  if (!Number.isSafeInteger(value) || value <= 0) {
+    issues.push({ path, message: "must be a positive safe integer" });
   }
 }
 

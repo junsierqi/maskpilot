@@ -39,17 +39,22 @@ export function createPersistentFingerprintRepository(repository: PersistenceRep
     },
     async read(id) {
       const record = await repository.get(id);
-      return record ? deserializeFingerprint(record.data) : undefined;
+      return record ? deserializeFingerprint(record.data, record.id) : undefined;
     },
-    async update(fingerprint) {
-      await repository.put(persistenceRecord("fingerprints", fingerprint.id, serializeFingerprint(fingerprint), fingerprint.createdAt, fingerprint.updatedAt));
+    async mutate(id, transform) {
+      const saved = await repository.mutate(id, current => {
+        const updated = transform(current ? deserializeFingerprint(current.data, current.id) : undefined);
+        return persistenceRecord("fingerprints", updated.id, serializeFingerprint(updated), updated.createdAt, updated.updatedAt);
+      });
+      if (!saved) throw new Error("Fingerprint update was not acknowledged.");
+      return deserializeFingerprint(saved.data, saved.id);
     },
     async delete(id) {
       await repository.delete(id);
     },
     async list() {
       const result = await repository.list();
-      return result.records.map((record) => deserializeFingerprint(record.data));
+      return result.records.map((record) => deserializeFingerprint(record.data, record.id));
     }
   };
 }

@@ -15,7 +15,7 @@ async function pdfPolicy(f, profile, hidden, checkPlan = true) {
 
 async function voices(f, profile, empty) {
   const value = await f.getConnection(profile).evaluate(`(async()=>{const synthesis=speechSynthesis;let events=0;const listener=()=>events++;
-    synthesis.addEventListener('voiceschanged',listener);try{synthesis.getVoices();const deadline=Date.now()+4000;while(!events&&Date.now()<deadline)await new Promise(done=>setTimeout(done,50));
+    synthesis.addEventListener('voiceschanged',listener);try{synthesis.getVoices();const deadline=Date.now()+4000;while((!events||(${!empty}&&!synthesis.getVoices().length))&&Date.now()<deadline)await new Promise(done=>setTimeout(done,50));
     return {events,count:synthesis.getVoices().length}}finally{synthesis.removeEventListener('voiceschanged',listener)}})()`);
   assert.ok(value.events > 0); if (empty) assert.equal(value.count, 0); else assert.ok(value.count > 0);
 }
@@ -25,7 +25,7 @@ test("API plugin and PDF booleans normalize through Core and retain explicit pol
     const candidate = await f.create("capability-boolean", { pluginsEnabled: false });
     assert.equal((await f.fingerprint(candidate)).schema.media.plugins, "hidden");
     const control = await f.create("capability-control", {});
-    await f.launch(control); await pdfPolicy(f, control, false); await voices(f, control, false);
+    await f.launch(control); await voices(f, control, false); await pdfPolicy(f, control, false);
     await f.launch(candidate); await pdfPolicy(f, candidate, true);
     assert.equal((await f.patch(candidate, { pluginsEnabled: true, pdfViewerEnabled: true })).status, 200);
     await pdfPolicy(f, candidate, true, false); await pdfPolicy(f, control, false); await f.stop(candidate);
@@ -53,8 +53,8 @@ test("API plugin and PDF booleans normalize through Core and retain explicit pol
       assert.deepEqual(await f.fingerprint(candidate), before); assert.deepEqual(await readFile(f.fingerprintPath), bytes);
     }
     assert.equal((await f.patch(candidate, { pluginsEnabled: false, pdfViewerEnabled: false, mediaDevicesEnabled: false, speechVoices: "empty" })).status, 200);
-    await f.launch(candidate); await pdfPolicy(f, candidate, true); await f.observe(candidate, "empty"); await voices(f, candidate, true); await f.stop(candidate);
-    await f.stop(control); await f.restart(); await f.launch(candidate); await pdfPolicy(f, candidate, true); await f.observe(candidate, "empty"); await voices(f, candidate, true); await f.stop(candidate);
+    await f.launch(candidate); await voices(f, candidate, true); await pdfPolicy(f, candidate, true); await f.observe(candidate, "empty"); await f.stop(candidate);
+    await f.stop(control); await f.restart(); await f.launch(candidate); await voices(f, candidate, true); await pdfPolicy(f, candidate, true); await f.observe(candidate, "empty"); await f.stop(candidate);
     console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API/Core/Profile -> owned Chromium", nativePdfPositiveControl: true,
       syntheticDeviceBackendOnly: true, separateJointBooleanInputs: true, explicitPrecedenceAndSnapshots: true, invalidInputByteRollback: true,
       independentProfile: true, combinedSpeechDevicesAndPdf: true, persistedRelaunch: true, physicalMediaOrFormalDesktopProven: false }));

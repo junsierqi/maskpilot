@@ -1,5 +1,7 @@
 import type { CarrierRequirement, CarrierRequirementKind } from "../browser-bridge/index.js";
 import { chromiumPermissionCommands, type ChromiumPermissionCommand } from "./chromium-permissions.js";
+export { chromiumPermissionCommands } from "./chromium-permissions.js";
+export { chromiumCanvasSeed, chromiumAudioSeed, chromiumClientRectsSeed } from "./chromium-noise-seeds.js";
 
 export const browserCarriersModule = "Browser Carriers";
 

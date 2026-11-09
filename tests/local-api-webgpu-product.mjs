@@ -161,6 +161,7 @@ test("native WebGPU parser enforces only the exact optional disabled policy", { 
       import {createServer} from "node:http";import {createServer as netServer} from "node:net";
       import {createFingerprint} from "./src/fingerprint-core/index.ts";import {createExecutionPlan} from "./src/browser-bridge/index.ts";
       import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";import {connectChromiumPage,navigateChromiumFixture} from "./tests/helpers/chromium-cdp.mjs";
+      import {nativeGpuFailure} from "./tests/helpers/native-gpu-failure.mjs";
       const root=process.env.MASKPILOT_PARSER_ROOT;
       const http=createServer((q,r)=>{r.writeHead(200,{"content-type":"text/html"});r.end("<!doctype html><title>Native GPU parser</title>");});await new Promise(done=>http.listen(0,"127.0.0.1",done));
       const adapter=createChromiumProcessRuntimeAdapter({defaultExecutablePath:process.env.MASKPILOT_PARSER_EXECUTABLE,defaultUserDataRoot:root});
@@ -175,6 +176,7 @@ test("native WebGPU parser enforces only the exact optional disabled policy", { 
           assert.equal(session.status,"running");connection=await connectChromiumPage(port);await navigateChromiumFixture(connection,"http://127.0.0.1:"+http.address().port+"/");
           assert.equal(await connection.evaluate("document.title"),"Native GPU parser");
           const observed=await connection.evaluate('(async()=>!!(await navigator.gpu.requestAdapter({forceFallbackAdapter:true})))()');
+          if(observed!==(index!==cases.length-1))console.log(JSON.stringify({nativeGpuParserFailure:{index,configuration:cases[index],observed,expected:index!==cases.length-1,diagnostic:await nativeGpuFailure(port,connection)}}));
           assert.equal(observed,index!==cases.length-1,String(index));
         } finally {connection?.close();if(session)await adapter.shutdown(session.id);}
       }} finally {await new Promise(done=>http.close(done));}

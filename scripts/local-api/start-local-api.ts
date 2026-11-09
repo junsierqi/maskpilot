@@ -108,7 +108,7 @@ const service = createLocalAutomationService({
   fingerprintPort: {
     list: () => app.fingerprints.list(),
     create: (input) => app.fingerprints.create(input),
-    update: (fingerprintId, input) => app.fingerprints.update(fingerprintId, projectFingerprintUpdate(input))
+    update: (fingerprintId, input) => app.fingerprints.update(fingerprintId, input)
   },
   proxyPort: {
     list: () => app.proxies.list(),
@@ -276,17 +276,6 @@ server.listen(port, "127.0.0.1", () => {
     productExecutablePath
   })}`);
 });
-
-// Select public fields; composition adapts transport and Fingerprint Core validates schema data.
-function projectFingerprintUpdate(input: unknown): { readonly name?: unknown; readonly schema?: unknown } {
-  const record = bodyRecord(input && typeof input === "object" && "fingerprint" in input
-    ? (input as { readonly fingerprint?: unknown }).fingerprint
-    : input);
-  return {
-    ...(record.name === undefined ? {} : { name: record.name }),
-    ...(record.schema === undefined ? {} : { schema: record.schema })
-  };
-}
 
 function profileReferencePatch(input: {
   readonly fingerprintId?: string;

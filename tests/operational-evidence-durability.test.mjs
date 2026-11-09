@@ -22,6 +22,11 @@ test("Diagnostics operational facts have strict safe encoding and share one log/
     for(const context of [{binding:'secret-value'},{binding:{toString:()=> 'maskpilot-runtime-config'}},{binding:'maskpilot-runtime-config',password:'secret'}])assert.throws(()=>createOperationalAudit({...binding,context}));
     const notice=createOperationalAudit({...event,id:'notice',context:{notice:'existing-directory-not-adopted'}});assert.match(operationalLaunchLogProjection(notice).detail,/Existing directory was not adopted/);
     const directory=createOperationalAudit({...binding,errorCode:'MP_RUNTIME_PROFILE_DIRECTORY',context:{reason:'ownership'}});assert.match(operationalLaunchLogProjection(directory).detail,/ownership is conflicting or unknown/);
+    for(const [code,pattern] of [['UNSUPPORTED',/does not support the configured timezone/],['MISMATCH',/timezone was not applied/],['UNAVAILABLE',/timezone readiness could not be verified/]]) {
+      const timezone=createOperationalAudit({...event,id:'timezone-'+code,status:'failed',errorCode:'MP_RUNTIME_TIMEZONE_'+code,message:'secret-timezone-input'});
+      const projected=operationalLaunchLogProjection(timezone);assert.match(projected.detail,pattern);assert.equal(JSON.stringify(projected).includes('secret-'),false);
+      assert.equal(JSON.stringify(serializeOperationalAudit(timezone)).includes('secret-'),false);
+    }
     assert.throws(()=>createOperationalAudit({...proxy,context:{notice:'existing-directory-not-adopted'}}));
     assert.throws(()=>createOperationalAudit({...proxy,proxyId:undefined}));assert.throws(()=>createOperationalAudit({...proxy,action:'profile.launch'}));
     console.log(JSON.stringify({validationType:'fixture-only',safeAllowlist:true,invalidShapesRejected:true,singleFactTwoProjections:true}));
@@ -52,7 +57,8 @@ test("actual independent APIs persist acknowledged facts before viewing, preserv
     first = await startLocalApi(root); second = await startLocalApi(root);
     const ids = Array.from({ length: 12 }, (_, index) => `evidence-profile-${index}`);
     const created = await Promise.all(ids.map((id, index) => (index % 2 ? first : second).request("/v1/profiles", { method: "POST", body: { profile: { id, name: id, fingerprintId: "fingerprint-1", proxyId: "proxy-1", browserStorageId: `${id}-storage`, runtimeSettingsId: `${id}-settings` } } })));
-    assert.equal(created.every(result => result.status === 201), true);
+    assert.equal(created.every(result => result.status === 201), true,
+      JSON.stringify(created.map(({ status, body }) => ({ status, error: body.error }))));
     assert.equal((await first.request("/v1/proxies", { method: "POST", body: { proxy: { id: "secret-proxy", name: "Private proxy", type: "http", host: "127.0.0.1", port: 18081, credentials: { username: "private-user", password: "private-password" } } } })).status, 201);
     // No audit/log API has been read. The owning action has already acknowledged the durable writes.
     const file = join(root, "persistence", "auditEvents.json"), durable = await readFile(file), records = JSON.parse(durable.toString("utf8"));

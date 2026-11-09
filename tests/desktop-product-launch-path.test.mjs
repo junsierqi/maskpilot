@@ -90,7 +90,7 @@ test("desktop real profile actions smoke uses the product path", () => {
 
 test("formal Desktop input goes through shared live target and focus checks", () => {
   const disabledPointerEntries = ["ui-real-profile-actions-smoke.mjs", "ui-real-profile-batch-smoke.mjs", "cookie-snapshot-acceptance.mjs", "cookie-transfer-acceptance.mjs", "manager-recovery-acceptance.mjs", "diagnostic-summary-acceptance.mjs", "runtime-settings-acceptance.mjs"];
-  for (const file of [...disabledPointerEntries, "ui-real-desktop-shutdown-smoke.mjs", "operation-evidence-acceptance.mjs", "resource-navigation-acceptance.mjs", "write-receipt-acceptance.mjs"]) {
+  for (const file of [...disabledPointerEntries, "ui-real-desktop-shutdown-smoke.mjs", "operation-evidence-acceptance.mjs", "resource-navigation-acceptance.mjs", "write-receipt-acceptance.mjs", "fingerprint-editor-acceptance.mjs"]) {
     const entry = readFileSync(join(process.cwd(), "scripts", "desktop", file), "utf8");
     assert.doesNotMatch(entry, /Input\.dispatch(?:Mouse|Key)Event/u, `${file} must not reuse unchecked input coordinates or bypass shared focus checks`);
     assert.doesNotMatch(entry, /\.click\s*\(|\.value\s*=(?!=)|dispatchEvent\s*\(/u, `${file} must use native checked interaction rather than DOM event/value substitution`);

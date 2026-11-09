@@ -18,6 +18,7 @@ export const desktopMacosChromeUsSchema: FingerprintSchema = {
     languages: ["en-US", "en"],
     timezone: "America/Los_Angeles"
   },
+  location: { mode: "native" },
   display: {
     width: 1512,
     height: 982,
@@ -72,6 +73,7 @@ export const desktopLinuxChromeUsSchema: FingerprintSchema = {
     languages: ["en-US", "en"],
     timezone: "America/Chicago"
   },
+  location: { mode: "native" },
   display: {
     width: 1920,
     height: 1080,

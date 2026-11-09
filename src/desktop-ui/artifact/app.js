@@ -40,6 +40,8 @@
   const profileActions = window.MaskPilotProfileActionState.createProfileActionState();
   const viewReadSequences = new Map();
   const pendingViewReads = new Map();
+  const viewRefresh = window.MaskPilotViewRefreshState.createViewRefreshState();
+  let deferredViewRenderTimer;
   let resourceNavigationSequence = 0;
   let shutdownFocus;
 
@@ -82,6 +84,7 @@
   }
 
   function render() {
+    viewRefresh.clearDeferred();
     const root = document.getElementById("app");
     const activeView = getActiveView();
     const viewState = getViewState(activeView.id);
@@ -571,14 +574,10 @@
       button.addEventListener("click", (event) => {
         event.stopPropagation();
         const row = getViewState("fingerprints").rows.find((entry) => entry.id === button.getAttribute("data-template-duplicate"));
-        openDrawer("fingerprint", { ...(row || {}), id: "", name: `${row?.name || "Template"} Copy` });
-      });
-    });
-
-    document.querySelectorAll("[data-fingerprint-target]").forEach((button) => {
-      button.addEventListener("click", () => {
-        document.querySelectorAll("[data-fingerprint-target]").forEach((entry) => entry.classList.toggle("active", entry === button));
-        document.getElementById(button.getAttribute("data-fingerprint-target"))?.scrollIntoView({ block: "start" });
+        if (!window.MaskPilotFingerprintEditor.hasSavedSchema(row?.schema)) {
+          state.actionState = { status: "failed", messageKey: "ui.editor.resourcesUnavailable" }; renderActionStatus(); return;
+        }
+        openDrawer("fingerprint", { ...row, id: "", name: `${row.name} Copy` });
       });
     });
 
@@ -604,6 +603,14 @@
       event.target.classList.remove("attention");
       event.target.setAttribute("aria-invalid", "false");
       document.getElementById(`profile-${name}-error`)?.remove();
+      document.getElementById(`editor-${name}-error`)?.remove();
+    });
+
+    document.querySelector('[data-editor-kind="profile"] [name="fingerprintId"]')?.addEventListener("change", event => {
+      syncDrawerFieldsFromDom();
+      const selected = getViewState("fingerprints").rows.find(row => row.id === event.target.value);
+      const summary = document.querySelector("[data-fingerprint-bound-schema]");
+      if (summary) summary.textContent = selected?.schema ? JSON.stringify(selected.schema, null, 2) : t("ui.fingerprint.projectionUnavailable");
     });
 
     document.querySelector("[data-profile-randomize]")?.addEventListener("click", () => {
@@ -810,6 +817,10 @@
     const shouldRender = state.activeView === activeView.id && !(options.silent && (state.drawer.status === "open" || isUserEditingControl()));
     const scrollSnapshot = shouldRender && options.silent ? captureActiveViewScroll(activeView.id) : undefined;
     if (shouldRender) {
+      if (options.silent && viewRefresh.isPointerActive()) {
+        viewRefresh.defer(activeView.id);
+        return;
+      }
       render();
       restoreActiveViewScroll(scrollSnapshot);
     }
@@ -841,6 +852,31 @@
     const active = document.activeElement;
     if (!active || active === document.body) return false;
     return Boolean(active.closest("input, select, textarea, [contenteditable='true']"));
+  }
+
+  function scheduleDeferredViewRender() {
+    if (deferredViewRenderTimer !== undefined) return;
+    // Native mouseup/click must finish before replacing their original control.
+    deferredViewRenderTimer = window.setTimeout(() => {
+      deferredViewRenderTimer = undefined;
+      const blocked = state.drawer.status === "open" || isUserEditingControl() || state.desktopShutdown?.status === "pending";
+      if (!viewRefresh.take(state.activeView, blocked)) return;
+      const scroll = captureActiveViewScroll(state.activeView);
+      render(); restoreActiveViewScroll(scroll);
+    }, 0);
+  }
+
+  function trackViewPointerInteractions() {
+    document.addEventListener("pointerdown", event => {
+      if (event.isTrusted && document.getElementById("app").contains(event.target)) viewRefresh.beginPointer(event.pointerId);
+    }, true);
+    for (const type of ["pointerup", "pointercancel"]) document.addEventListener(type, event => {
+      if (!event.isTrusted) return;
+      viewRefresh.endPointer(event.pointerId); scheduleDeferredViewRender();
+    }, true);
+    const cancel = () => { viewRefresh.cancelPointers(); scheduleDeferredViewRender(); };
+    window.addEventListener("blur", cancel);
+    document.addEventListener("visibilitychange", () => { if (document.hidden) cancel(); });
   }
 
   async function readProjectionRows(view) {
@@ -1182,6 +1218,9 @@
 
   function openDrawer(kind, row, sourceProfileId = "") {
     if (!row) row = createDraftRow(kind);
+    if (kind === "fingerprint" && row.id && !window.MaskPilotFingerprintEditor.hasSavedSchema(row.schema)) {
+      state.actionState = { status: "failed", messageKey: "ui.editor.resourcesUnavailable" }; renderActionStatus(); return;
+    }
     if (kind === "profile" && row.configurationActions?.edit === false) return;
     resourceNavigationSequence++;
     state.wizardStep = "account";
@@ -1194,7 +1233,10 @@
       resourceStatus: kind === "profile" ? "loading" : "ready",
       sourceProfileId,
       originalFingerprintSchema: kind === "fingerprint" ? row.schema : undefined,
+      originalFingerprintTemplateId: kind === "fingerprint" ? row.templateId : undefined,
       fields: {
+        ...(kind === "fingerprint" ? window.MaskPilotFingerprintEditor.project(row.schema) : {}),
+        schemaMetadataFields: kind === "fingerprint" ? row.schemaMetadataFields : undefined,
         id: row.id || `${kind}-${window.crypto.randomUUID()}`,
         name: row.name,
         groupLabel: row.groupLabel || "",
@@ -1218,7 +1260,7 @@
     render();
     if (kind === "fingerprint") {
       const form = document.querySelector('#asset-drawer.open [data-editor-form]');
-      if (form) state.drawer.initialFingerprintInputs = Object.fromEntries(new FormData(form).entries());
+      if (form) state.drawer.initialFingerprintInputs = { ...state.drawer.fields, ...Object.fromEntries(new FormData(form).entries()) };
     }
     if (kind === "profile") void loadEditorOptions(state.drawer.sessionId);
   }
@@ -1308,6 +1350,18 @@
         renderActionStatus();
       }
       if (!visible()) return;
+      if (kind === "fingerprint") {
+        const fieldName = window.MaskPilotFingerprintEditor.errorField(error);
+        if (fieldName) {
+          state.validationErrors = { ...state.validationErrors, [fieldName]: "ui.validation.fieldInvalid" };
+          window.setTimeout(() => {
+            if (!visible()) return;
+            const field = document.querySelector(`#asset-drawer.open [name="${cssEscapeValue(fieldName)}"]`);
+            const section = field?.closest("details"); if (section) section.open = true;
+            field?.setAttribute("aria-invalid", "true"); field?.scrollIntoView({ block: "center" }); field?.focus();
+          }, 0);
+        }
+      }
       if (error?.details?.reason === "resource-invalid") state.drawer.resourceStatus = "error";
       if (kind === "profile" && error?.details?.field) {
         const fieldName = { "annotations.groupLabel":"groupLabel", "annotations.platformLabel":"platformLabel", "annotations.loginUsername":"loginUsername", "annotations.notes":"notes", "annotations":"notes", "startupUrl":"startupUrl" }[error.details.field];
@@ -1396,89 +1450,6 @@
     return JSON.parse(String(formData.get("initialCookies") || "[]").trim() || "[]");
   }
 
-  function fingerprintSchemaFromForm(formData) {
-    const screen = String(formData.get("screen") || "1920x1080").toLowerCase().split("x");
-    const width = Number(screen[0] || 1920);
-    const height = Number(screen[1] || 1080);
-    return {
-      browser: {
-        userAgent: stringValue(formData, "userAgent") || "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-        clientHintsPlatform: stringValue(formData, "clientHintsPlatform") || "Windows",
-        clientHintsPlatformVersion: stringValue(formData, "clientHintsPlatformVersion"),
-        clientHintsArchitecture: stringValue(formData, "clientHintsArchitecture"),
-        clientHintsBitness: stringValue(formData, "clientHintsBitness"),
-        clientHintsMobile: stringValue(formData, "clientHintsMobile") === "true",
-        clientHintsBrands: parseJsonArray(formData.get("clientHintsBrands"))
-      },
-      locale: {
-        locale: stringValue(formData, "assetLanguage") || stringValue(formData, "language") || "en-US",
-        languages: splitList(formData.get("assetLanguages") || formData.get("language") || "en-US,en"),
-        timezone: stringValue(formData, "assetTimezone") || stringValue(formData, "timezone") || "America/Denver"
-      },
-      display: {
-        width: Number.isFinite(width) ? width : 1920,
-        height: Number.isFinite(height) ? height : 1080,
-        deviceScaleFactor: Number(formData.get("assetDeviceScale") || 1)
-      },
-      hardware: {
-        concurrency: Number(formData.get("cpuCores") || 8),
-        deviceMemory: Number(formData.get("memoryGb") || 8),
-        platform: stringValue(formData, "clientHintsPlatform") || "Win32"
-      },
-      graphics: {
-        webglVendor: stringValue(formData, "assetWebglVendor") || "Google Inc. (Intel)",
-        webglRenderer: stringValue(formData, "assetWebglRenderer") || "ANGLE (Intel, Intel(R) UHD Graphics, Direct3D11)",
-        canvasNoise: policyValue(formData, "canvasNoise", ["off", "stable"], "stable"),
-        audioNoise: policyValue(formData, "audioNoise", ["off", "stable"], "off"),
-        webgpu: policyValue(formData, "webgpuMode", ["disabled", "report-only"], "disabled")
-      },
-      fontText: {
-        expectedFamilies: splitList(formData.get("fonts") || "Arial, Calibri, Segoe UI"),
-        clientRects: policyValue(formData, "clientRectsNoise", ["native", "stable-noise", "diagnostic-only"], "native")
-      },
-      media: {
-        plugins: policyValue(formData, "pluginsPolicy", ["real", "hidden"], "real"),
-        pdfViewer: policyValue(formData, "pluginsPolicy", ["real", "hidden"], "real"),
-        mediaDevices: policyValue(formData, "mediaDevicesMode", ["real", "empty", "metadata"], "real"),
-        speechVoices: policyValue(formData, "speechOverride", ["real", "empty", "custom"], "real"),
-        highSignalApis: policyValue(formData, "highSignalApisPolicy", ["real", "hidden", "diagnostic-only"], "diagnostic-only")
-      },
-      network: {
-        webRtc: policyValue(formData, "webrtc", ["default", "block", "relay-only"], "default"),
-        portGuard: policyValue(formData, "portGuard", ["off", "block-localhost"], "off"),
-        portAllowlist: splitList(formData.get("portGuardAllowlist")).map(Number).filter(Number.isFinite)
-      },
-      capabilities: {
-        permissions: ["Camera", "Microphone", "Notifications", "ClipboardRead", "ClipboardWrite"].map((name) => ({
-          name: name.toLowerCase(),
-          state: policyValue(formData, `permission${name}`, ["default", "granted", "denied", "prompt"], "default")
-        }))
-      }
-    };
-  }
-
-  function stringValue(formData, key) {
-    return String(formData.get(key) || "").trim();
-  }
-
-  function splitList(value) {
-    return String(value || "").split(",").map((item) => item.trim()).filter(Boolean);
-  }
-
-  function parseJsonArray(value) {
-    try {
-      const parsed = JSON.parse(String(value || "[]"));
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  }
-
-  function policyValue(formData, key, allowed, fallback) {
-    const value = String(formData.get(key) || "");
-    return allowed.includes(value) ? value : fallback;
-  }
-
   function editorEndpoint(kind, id) {
     if (kind === "profile") return id ? `/v1/profiles/${encodeURIComponent(id)}` : "/v1/profiles";
     if (kind === "fingerprint") return id ? `/v1/fingerprints/${encodeURIComponent(id)}` : "/v1/fingerprints";
@@ -1523,14 +1494,12 @@
     }
 
     if (kind === "fingerprint") {
-      const initial = state.drawer.initialFingerprintInputs;
-      const schemaChanged = !initial || Array.from(formData.entries()).some(([key, value]) => !["name", "fingerprintId"].includes(key) && String(value) !== String(initial[key] ?? ""));
       return {
-        fingerprint: {
-          ...(!state.drawer.rowId ? { id: String(formData.get("fingerprintId") || "").trim() || state.drawer.fields.id } : {}),
-          name: formData.get("name"),
-          ...(!state.drawer.rowId || schemaChanged ? { schema: !schemaChanged && state.drawer.originalFingerprintSchema ? state.drawer.originalFingerprintSchema : fingerprintSchemaFromForm(formData) } : {})
-        }
+        fingerprint: window.MaskPilotFingerprintEditor.submission({
+          id: state.drawer.fields.id, name: formData.get("name"), sourceSchema: state.drawer.originalFingerprintSchema,
+          sourceTemplateId: state.drawer.originalFingerprintTemplateId,
+          initialInputs: state.drawer.initialFingerprintInputs, formData, existing: Boolean(state.drawer.rowId)
+        })
       };
     }
     if (kind === "proxy") {
@@ -1622,6 +1591,7 @@
     t
   });
 
+  trackViewPointerInteractions();
   render();
   loadActiveView();
   window.maskPilotDesktop?.onShutdownState?.(receiveDesktopShutdown);

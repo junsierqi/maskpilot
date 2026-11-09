@@ -1,6 +1,6 @@
 import { type PersistenceDataset } from "../../persistence/index.js";
 import { type Profile, parseProfileAnnotationPatch } from "../../profile-core/index.js";
-import { type Fingerprint, restoreFingerprint } from "../../fingerprint-core/index.js";
+export { serializeFingerprint, deserializeFingerprint } from "../../fingerprint-core/index.js";
 import { type BrowserStorageReference, type CookieSnapshot, type CookieInitialization, parseCookieInitialization } from "../../browser-storage/index.js";
 import { type ProxyConfig, type ProxyProfileBinding, type ProxyCheckResult } from "../../proxy-core/index.js";
 
@@ -40,27 +40,6 @@ export function deserializeProfile(data: Record<string, unknown>): Profile {
     createdAt: dateFrom(data.createdAt),
     updatedAt: dateFrom(data.updatedAt)
   };
-}
-
-export function serializeFingerprint(fingerprint: Fingerprint): Record<string, unknown> {
-  return {
-    ...fingerprint,
-    createdAt: fingerprint.createdAt.toISOString(),
-    updatedAt: fingerprint.updatedAt.toISOString()
-  };
-}
-
-export function deserializeFingerprint(data: Record<string, unknown>): Fingerprint {
-  return restoreFingerprint({
-    id: String(data.id),
-    name: String(data.name),
-    status: data.status as Fingerprint["status"],
-    templateId: typeof data.templateId === "string" ? data.templateId : undefined,
-    schemaVersion: 1,
-    schema: data.schema as Fingerprint["schema"],
-    createdAt: dateFrom(data.createdAt),
-    updatedAt: dateFrom(data.updatedAt)
-  });
 }
 
 export function serializeBrowserStorageReference(reference: BrowserStorageReference): Record<string, unknown> {

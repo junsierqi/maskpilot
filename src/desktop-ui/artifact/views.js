@@ -26,87 +26,20 @@
       refresh: iconSvg("M20 6v6h-6M4 18v-6h6M18 11a6 6 0 0 0-10-4L4 11m2 2a6 6 0 0 0 10 4l4-4")
     };
 
-    const fingerprintSections = [
-      { id: "identity", index: "01", title: "Identity", hint: "UA, CH", tone: "identity", fields: ["userAgent", "clientHintsPlatform", "clientHintsPlatformVersion", "clientHintsArchitecture", "clientHintsBitness", "clientHintsMobile", "clientHintsBrands"] },
-      { id: "locale", index: "02", title: "Locale", hint: "Language, geo", tone: "locale", fields: ["timezone", "language", "browserUiLocale", "geolocationPermission", "geolocationAccuracy", "geolocationLatitude", "geolocationLongitude", "geolocationOrigins"] },
-      { id: "network", index: "03", title: "Network & WebRTC", hint: "WebRTC, relay", tone: "network", fields: ["webrtc", "webrtcRelayMode", "webrtcRelayUrls", "webrtcRelayUsername", "webrtcRelayCredential", "webrtcRelayTransport", "certificateErrorPolicy", "portGuard", "portGuardAllowlist", "profileStartupArgs"] },
-      { id: "display", index: "04", title: "Display & Hardware", hint: "Screen, fonts", tone: "display", fields: ["screen", "cpuCores", "memoryGb", "fonts", "fontCandidatesCustom", "clientRectsNoise"] },
-      { id: "graphics", index: "05", title: "Graphics & Audio", hint: "Canvas, WebGL", tone: "graphics", fields: ["canvasNoise", "audioNoise", "webglExpectedExtensions", "webgpuMode", "webgpuExpectedFeatures", "webglExpectedParameters", "webglExpectedShaderPrecision", "webgpuExpectedLimits"] },
-      { id: "privacy", index: "06", title: "Media & Privacy", hint: "Devices, APIs", tone: "privacy", fields: ["doNotTrack", "speechOverride", "permissionCamera", "permissionMicrophone", "permissionNotifications", "permissionClipboardRead", "permissionClipboardWrite", "mediaDevicesMode", "highSignalApisPolicy", "pluginsPolicy", "permissionOrigins", "speechVoices", "mediaDevicesDevices"] }
-    ];
-
     const templateSections = [
-      { title: "Overview", fields: ["assetOs", "assetOsVersion", "assetBrowserMajor"] },
-      { title: "Browser & Locale", fields: ["userAgent", "clientHintsPlatform", "clientHintsPlatformVersion", "clientHintsArchitecture", "clientHintsBitness", "clientHintsMobile", "clientHintsBrands", "assetLanguage", "assetLanguages", "assetTimezone"] },
-      { title: "Screen & Hardware", fields: ["screen", "assetDeviceScale", "cpuCores", "memoryGb"] },
-      { title: "Graphics", fields: ["assetWebglVendor", "assetWebglRenderer", "webglExpectedExtensions", "webglExpectedParameters", "webglExpectedShaderPrecision", "canvasNoise", "clientRectsNoise", "webgpuMode", "webgpuExpectedFeatures", "webgpuExpectedLimits"] },
-      { title: "Media & Privacy", fields: ["audioNoise", "fonts", "speechOverride", "speechVoices", "webrtc", "doNotTrack", "portGuard", "assetGeolocation"] }
+      { title: "ui.fingerprint.section.identity", fields: ["assetBrowserMajor", "userAgent", "clientHintsPlatform", "clientHintsPlatformVersion", "clientHintsArchitecture", "clientHintsBitness", "clientHintsMobile", "clientHintsBrands"] },
+      { title: "ui.fingerprint.section.locale", fields: ["assetLanguage", "assetLanguages", "assetTimezone", "geolocationMode", "geolocationLatitude", "geolocationLongitude", "geolocationAccuracy"] },
+      { title: "ui.fingerprint.section.hardware", fields: ["screenWidth", "screenHeight", "assetDeviceScale", "cpuCores", "memoryGb", "hardwarePlatform"] },
+      { title: "ui.fingerprint.section.graphics", fields: ["assetWebglVendor", "assetWebglRenderer", "canvasNoiseSeed", "canvasNoise", "audioNoise", "webgpuMode", "fonts", "clientRectsNoise"] },
+      { title: "ui.fingerprint.section.capabilities", fields: ["pluginsPolicy", "pdfViewerPolicy", "mediaDevicesMode", "speechOverride", "highSignalApisPolicy", "webrtc", "portGuard", "portGuardAllowlist", "permissionsJson"] }
     ];
-
-    const fieldLabels = {
-      assetName: "Name",
-      assetOs: "OS",
-      assetOsVersion: "OS Version",
-      assetBrowserMajor: "Browser Major",
-      assetLanguage: "Language",
-      assetLanguages: "Languages",
-      assetTimezone: "Timezone",
-      assetDeviceScale: "Device Scale",
-      assetWebglVendor: "WebGL Vendor",
-      assetWebglRenderer: "WebGL Renderer",
-      assetGeolocation: "Geolocation",
-      userAgent: "User-Agent",
-      clientHintsPlatform: "CH Platform",
-      clientHintsPlatformVersion: "CH Platform Version",
-      clientHintsArchitecture: "CH Architecture",
-      clientHintsBitness: "CH Bitness",
-      clientHintsMobile: "CH Mobile",
-      clientHintsBrands: "CH Brands JSON",
-      timezone: "Timezone",
-      language: "Language",
-      browserUiLocale: "Browser UI Locale",
-      geolocationPermission: "Geolocation",
-      geolocationAccuracy: "Accuracy",
-      geolocationLatitude: "Latitude",
-      geolocationLongitude: "Longitude",
-      geolocationOrigins: "Permission Origins",
-      webrtc: "WebRTC",
-      webrtcRelayMode: "Relay Mode",
-      webrtcRelayUrls: "TURN / STUN URLs",
-      webrtcRelayUsername: "Relay Username",
-      webrtcRelayCredential: "Relay Credential",
-      webrtcRelayTransport: "Relay Transport",
-      certificateErrorPolicy: "Certificate Errors",
-      profileStartupArgs: "Profile Startup Args",
-      portGuard: "Port Guard",
-      portGuardAllowlist: "Port Guard Allowlist",
-      screen: "Screen",
-      cpuCores: "CPU Cores",
-      memoryGb: "Memory GB",
-      fonts: "Fonts",
-      fontCandidatesCustom: "Custom Fonts",
-      clientRectsNoise: "ClientRects Noise",
-      canvasNoise: "Canvas Noise",
-      audioNoise: "Audio Noise",
-      webglExpectedExtensions: "WebGL Extensions",
-      webglExpectedParameters: "WebGL Parameters JSON",
-      webglExpectedShaderPrecision: "WebGL Shader Precision JSON",
-      webgpuMode: "WebGPU Mode",
-      webgpuExpectedFeatures: "WebGPU Features",
-      webgpuExpectedLimits: "WebGPU Limits JSON",
-      doNotTrack: "DNT",
-      speechOverride: "Speech Override",
-      speechVoices: "Speech Voices JSON",
-      permissionCamera: "Camera",
-      permissionMicrophone: "Microphone",
-      permissionNotifications: "Notifications",
-      permissionClipboardRead: "Clipboard Read",
-      permissionClipboardWrite: "Clipboard Write",
-      permissionOrigins: "Shared Permission Origins",
-      mediaDevicesMode: "Media Devices",
-      mediaDevicesDevices: "Media Devices JSON",
-      highSignalApisPolicy: "High-Signal APIs",
-      pluginsPolicy: "Plugins / PDF"
+    const fingerprintChoices = {
+      geolocationMode: ["native", "override"],
+      clientHintsArchitecture: ["", "x86", "arm"], clientHintsBitness: ["", "32", "64"], clientHintsMobile: ["true", "false"],
+      canvasNoise: ["off", "stable"], audioNoise: ["off", "stable"], webgpuMode: ["disabled", "report-only"],
+      clientRectsNoise: ["native", "stable-noise", "diagnostic-only"], pluginsPolicy: ["real", "hidden"], pdfViewerPolicy: ["real", "hidden"],
+      mediaDevicesMode: ["real", "empty"], speechOverride: ["real", "empty"], highSignalApisPolicy: ["real", "hidden", "diagnostic-only"],
+      webrtc: ["default", "block", "relay-only"], portGuard: ["off", "block-localhost"]
     };
 
     function icon(name) {
@@ -1330,85 +1263,17 @@
       const loaded = getViewState("fingerprints").rows;
       const templates = fields.fingerprintId && !loaded.some(template => template.id === fields.fingerprintId)
         ? [{ id: fields.fingerprintId, name: fields.fingerprintId }, ...loaded] : loaded;
+      const selected = loaded.find(template => template.id === fields.fingerprintId) ?? (!fields.fingerprintId ? loaded[0] : undefined);
       return `
-      <div class="fingerprint-top">
-        <div>
-          <h3>${escapeHtml(t("ui.profileWizard.fingerprint"))}</h3>
-          <p class="cell-sub">${escapeHtml(t("ui.profileWizard.fingerprintHelp"))}</p>
-        </div>
+        <h3>${escapeHtml(t("ui.profileWizard.fingerprint"))}</h3>
+        <p class="cell-sub" data-fingerprint-guidance>${escapeHtml(t("ui.fingerprint.bindingHelp"))}</p>
         <label>${escapeHtml(t("ui.profileWizard.template"))}<select name="fingerprintId" ${fields.configurationActions?.bindResources === false ? "disabled" : ""}>
-          ${templates.map((template) => `<option value="${escapeHtml(template.id)}" ${template.id === fields.fingerprintId ? "selected" : ""}>${escapeHtml(template.name)}</option>`).join("")}
+          ${templates.map(template => `<option value="${escapeHtml(template.id)}" ${template.id === fields.fingerprintId ? "selected" : ""}>${escapeHtml(template.name)}</option>`).join("")}
         </select></label>
-      </div>
-      <div class="fingerprint-guidance" data-fingerprint-guidance>
-        <div><span>${escapeHtml(t("ui.fingerprint.commonFields"))}</span><strong>${escapeHtml(t("ui.fingerprint.commonFieldsHelp"))}</strong></div>
-        <div><span>${escapeHtml(t("ui.fingerprint.advancedFields"))}</span><strong>${escapeHtml(t("ui.fingerprint.advancedFieldsHelp"))}</strong></div>
-        <div><span>${escapeHtml(t("ui.fingerprint.diagnostics"))}</span><strong>${escapeHtml(t("ui.fingerprint.observedEvidenceRequired"))}</strong></div>
-      </div>
-      <div class="fingerprint-layout">
-        <nav class="fingerprint-rail" aria-label="Fingerprint sections">
-          ${fingerprintSections.map((section, index) => `
-            <button class="${index === 0 ? "active" : ""}" type="button" data-fingerprint-target="fingerprint-${section.id}">
-              <span>${section.index}</span><strong>${escapeHtml(section.title)}</strong><small>${escapeHtml(section.hint)}</small>
-            </button>
-          `).join("")}
-        </nav>
-        <div class="fingerprint-sections">
-          ${fingerprintSections.map(renderFingerprintCard).join("")}
-        </div>
-      </div>
-    `;
-    }
-
-    function renderFingerprintCard(section) {
-      const commonFields = section.fields.filter((fieldId) => !isAdvancedFingerprintField(fieldId));
-      const advancedFields = section.fields.filter(isAdvancedFingerprintField);
-      return `
-      <section class="fingerprint-card ${section.tone}" id="fingerprint-${section.id}" data-surface-id="${section.id}">
-        <header>
-          <span class="card-index">${section.index}</span>
-          <div>
-            <h4>${escapeHtml(section.title)}</h4>
-            <p>${escapeHtml(t("ui.fingerprint.cardHelp").replace("{hint}", section.hint))}</p>
-          </div>
-        </header>
-        <div class="surface-summary">
-          <div><span>${escapeHtml(t("ui.fingerprint.surface"))}</span><strong>${escapeHtml(section.id)}</strong></div>
-          <div><span>${escapeHtml(t("ui.fingerprint.carrier"))}</span><strong>${escapeHtml(t("ui.fingerprint.bridgePlanned"))}</strong></div>
-          <div><span>${escapeHtml(t("ui.fingerprint.diagnostics"))}</span><strong>${escapeHtml(t("ui.fingerprint.observedEvidenceRequired"))}</strong></div>
-          <div class="span-2"><span>${escapeHtml(t("ui.fingerprint.currentIntent"))}</span><strong>${escapeHtml(t("ui.fingerprint.currentIntentHelp"))}</strong></div>
-        </div>
-        <div class="form-grid fingerprint-common-fields" data-fingerprint-common>
-          ${commonFields.map((fieldId) => renderFingerprintField(fieldId)).join("")}
-        </div>
-        ${advancedFields.length ? `
-          <details class="advanced-surface" data-fingerprint-advanced>
-            <summary><span>${escapeHtml(t("ui.fingerprint.advancedFields"))}</span><small>${escapeHtml(t("ui.fingerprint.advancedFieldsSummary"))}</small></summary>
-            <div class="form-grid">
-              ${advancedFields.map((fieldId) => renderFingerprintField(fieldId)).join("")}
-            </div>
-          </details>
-        ` : ""}
-      </section>
-    `;
-    }
-
-    function renderFingerprintField(fieldId) {
-      const label = fieldLabels[fieldId] || fieldId;
-      const textarea = isAdvancedFingerprintField(fieldId);
-      return `
-      <label class="${textarea ? "span-2 advanced-field" : ""}">
-        <span>${escapeHtml(label)}</span>
-        ${textarea
-            ? `<textarea name="${escapeHtml(fieldId)}" rows="3" placeholder="${escapeHtml(label)}"></textarea>`
-            : `<input name="${escapeHtml(fieldId)}" placeholder="${escapeHtml(label)}">`}
-      </label>
-    `;
-    }
-
-    function isAdvancedFingerprintField(fieldId) {
-      const label = fieldLabels[fieldId] || fieldId;
-      return /JSON|Origins|Args|Features|Limits|Devices|Voices|Extensions|Allowlist|Candidates/u.test(label);
+        <details><summary>${escapeHtml(t("ui.fingerprint.savedConfiguration"))}</summary>
+          <pre class="report-json" data-fingerprint-bound-schema>${escapeHtml(selected?.schema ? JSON.stringify(selected.schema, null, 2) : t("ui.fingerprint.projectionUnavailable"))}</pre>
+        </details>
+      `;
     }
 
     function renderCookiesPane() {
@@ -1486,11 +1351,13 @@
         <input type="hidden" name="fingerprintId" value="${escapeHtml(fields.id || "")}">
         <label>
           <span>${escapeHtml(t("ui.editor.field.name"))}</span>
-          <input name="name" value="${escapeHtml(fields.name || "")}" placeholder="${escapeHtml(t("ui.editor.field.name"))}">
+          <input name="name" value="${escapeHtml(fields.name || "")}" aria-invalid="${state.validationErrors.name ? "true" : "false"}" ${isEditorSaving() ? "disabled" : ""} placeholder="${escapeHtml(t("ui.editor.field.name"))}">
         </label>
+        <p class="cell-sub">${escapeHtml(t("ui.fingerprint.pendingCapabilities"))}</p>
+        ${Array.isArray(fields.schemaMetadataFields) && fields.schemaMetadataFields.length ? `<p class="cell-sub" data-fingerprint-metadata-notice>${escapeHtml(t("ui.fingerprint.opaqueMetadata"))} <code>${escapeHtml(JSON.stringify(fields.schemaMetadataFields))}</code></p>` : ""}
         ${templateSections.map((section, index) => `
-          <details class="template-editor-card" ${index === 0 ? "open" : ""} data-template-section="${escapeHtml(section.title)}">
-            <summary><span>${escapeHtml(section.title)}</span><small>${escapeHtml(t("ui.fingerprint.templateSurfaceFields"))} · ${escapeHtml(t(index === 0 ? "ui.fingerprint.commonFieldsHelp" : "ui.fingerprint.advancedFieldsSummary"))}</small></summary>
+          <details class="template-editor-card" ${index === 0 ? "open" : ""} data-fingerprint-section="${section.title.split(".").at(-1)}" data-template-section="${escapeHtml(t(section.title))}">
+            <summary><span>${escapeHtml(t(section.title))}</span><small>${escapeHtml(t("ui.fingerprint.templateSurfaceFields"))} · ${escapeHtml(t(index === 0 ? "ui.fingerprint.commonFieldsHelp" : "ui.fingerprint.advancedFieldsSummary"))}</small></summary>
             <div class="form-grid">
               ${section.fields.map((fieldId) => renderTemplateField(fieldId, fields)).join("")}
             </div>
@@ -1501,17 +1368,31 @@
     }
 
     function renderTemplateField(fieldId, fields) {
-      const label = fieldLabels[fieldId] || fieldId;
-      const value = fields[fieldId] || "";
-      const textarea = /JSON|Features|Limits|Extensions|Voices/u.test(label);
-      return `
-      <label class="${textarea ? "span-2" : ""}">
-        <span>${escapeHtml(label)}</span>
-        ${textarea
-            ? `<textarea name="${escapeHtml(fieldId)}" rows="3">${escapeHtml(value)}</textarea>`
-            : `<input name="${escapeHtml(fieldId)}" value="${escapeHtml(value)}" placeholder="${escapeHtml(label)}">`}
-      </label>
-    `;
+      const binding = window.MaskPilotFingerprintEditor.fields.find(field => field.name === fieldId);
+      const label = t(`ui.fingerprint.field.${fieldId}`), value = String(fields[fieldId] ?? "");
+      const invalid = Boolean(state.validationErrors[fieldId]);
+      const placeholder = t(state.drawer.originalFingerprintSchema ? "ui.fingerprint.notSet" : "ui.fingerprint.ownerDefault");
+      const attributes = `name="${escapeHtml(fieldId)}" aria-invalid="${invalid}" ${isEditorSaving() ? "disabled" : ""}`;
+      const choices = fingerprintChoices[fieldId];
+      let control;
+      if (choices) {
+        const values = choices.includes(value) ? choices : [value, ...choices];
+        const options = value === "" && !values.includes("") ? ["", ...values] : values;
+          const optionLabel = option => {
+            if (option === window.MaskPilotFingerprintEditor.unsetValue) return t("ui.fingerprint.notSet");
+            if (option === "" && ["clientHintsArchitecture", "clientHintsBitness"].includes(fieldId)) return t("ui.fingerprint.emptyValue");
+            return option || placeholder;
+          };
+          control = `<select ${attributes}>${options.map(option => `<option value="${escapeHtml(option)}" ${option === value ? "selected" : ""} ${option && !choices.includes(option) ? "disabled" : ""}>${escapeHtml(optionLabel(option))}</option>`).join("")}</select>`;
+      } else if (binding.type === "json") {
+        control = `<textarea ${attributes} rows="3" placeholder="${escapeHtml(placeholder)}">${escapeHtml(value)}</textarea>`;
+      } else {
+        control = `<input ${attributes} type="${binding.type === "number" ? "number" : "text"}" ${binding.type === "number" ? 'step="any"' : ""} value="${escapeHtml(value)}" placeholder="${escapeHtml(placeholder)}">`;
+      }
+      const savedValue = binding.path.split(".").reduce((value, key) => value?.[key], state.drawer.originalFingerprintSchema);
+      const emptyChoice = binding.emptyChoice && savedValue === undefined
+        ? `<label><span>${escapeHtml(label)}: ${escapeHtml(t("ui.fingerprint.unsetBlank"))}</span><select name="${escapeHtml(fieldId)}Empty" ${isEditorSaving() ? "disabled" : ""}><option value="false" ${fields[`${fieldId}Empty`] !== "true" ? "selected" : ""}>${escapeHtml(t("ui.fingerprint.leaveUnset"))}</option><option value="true" ${fields[`${fieldId}Empty`] === "true" ? "selected" : ""}>${escapeHtml(t("ui.fingerprint.saveEmpty"))}</option></select></label>` : "";
+      return `<label class="${binding.type === "json" ? "span-2" : ""}"><span>${escapeHtml(label)}</span>${control}${invalid ? `<span class="field-error" id="editor-${escapeHtml(fieldId)}-error">${escapeHtml(t("ui.validation.fieldInvalid"))}</span>` : ""}</label>${emptyChoice}`;
     }
 
     function renderActionButton(actionId) {

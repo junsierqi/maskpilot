@@ -3,11 +3,20 @@ import { requireText } from "./validation.js";
 
 export const fingerprintFieldDefinitions: readonly FingerprintFieldDefinition[] = [
   {
+    key: "location",
+    type: "object",
+    defaultBehavior: "Preserve native location provider and existing permissions.",
+    validation: "Mode is native or override; override requires finite WGS84 latitude/longitude and nonnegative horizontal accuracy; native has no coordinates.",
+    migrationStrategy: "Restore an omitted supported location group as native without background writes; never promote opaque metadata.",
+    coherenceRules: ["capabilities.permissions", "locale.timezone", "network.proxy"],
+    diagnosticExpectations: ["native fixed-provider safety gate", "actual W3C positions and errors", "permission, context, watch and lifecycle behavior"]
+  },
+  {
     key: "browser.userAgent",
     type: "string",
     defaultBehavior: "Use the template browser family and major version.",
-    validation: "Must be non-empty and coherent with browser major version.",
-    migrationStrategy: "Recompute from the selected browser template when major version changes.",
+    validation: "Must be non-empty; Diagnostics compares the configured major with the observed Chrome/Chromium version token.",
+    migrationStrategy: "Preserve explicit user agents; catalog generation owns coherent new defaults.",
     coherenceRules: ["browser.majorVersion", "browser.clientHintsPlatform", "hardware.platform"],
     diagnosticExpectations: ["JavaScript user agent", "request user agent header", "Client Hints"]
   },

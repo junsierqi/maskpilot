@@ -1,6 +1,7 @@
 import { acceptRuntimeSettings } from "./runtime-settings-acceptance.mjs";
 import { acceptResourceNavigation } from "./resource-navigation-acceptance.mjs";
 import { acceptWriteReceipts } from "./write-receipt-acceptance.mjs";
+import { acceptFingerprintEditor } from "./fingerprint-editor-acceptance.mjs";
 import { acceptDiagnosticSummary } from "./diagnostic-summary-acceptance.mjs";
 import { acceptOperationEvidence } from "./operation-evidence-acceptance.mjs";
 import assert from "node:assert/strict";
@@ -21,10 +22,11 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const settingsMode = process.argv.includes("--settings");
 const resourcesMode = process.argv.includes("--resources");
 const writeReceiptsMode = process.argv.includes("--write-receipts");
+const fingerprintMode = process.argv.includes("--fingerprint-editor");
 const recoveryMode = process.argv.includes("--recovery");
 const diagnosticMode = process.argv.includes("--diagnostics");
 const evidenceMode = process.argv.includes("--evidence");
-const runtimeDir = join(repoRoot, "runtime", writeReceiptsMode ? "desktop-real-write-receipts-smoke" : resourcesMode ? "desktop-real-resource-navigation-smoke" : settingsMode ? "desktop-real-runtime-settings-smoke" : diagnosticMode ? "desktop-real-diagnostic-summary-smoke" : evidenceMode ? "desktop-real-operation-evidence-smoke" : recoveryMode ? "desktop-real-manager-recovery-smoke" : "desktop-real-shutdown-smoke");
+const runtimeDir = join(repoRoot, "runtime", fingerprintMode ? "desktop-real-fingerprint-editor-smoke" : writeReceiptsMode ? "desktop-real-write-receipts-smoke" : resourcesMode ? "desktop-real-resource-navigation-smoke" : settingsMode ? "desktop-real-runtime-settings-smoke" : diagnosticMode ? "desktop-real-diagnostic-summary-smoke" : evidenceMode ? "desktop-real-operation-evidence-smoke" : recoveryMode ? "desktop-real-manager-recovery-smoke" : "desktop-real-shutdown-smoke");
 assert.equal(dirname(runtimeDir), join(repoRoot, "runtime"));
 assert.equal(process.platform, "win32");
 const preflight = spawnSync(process.execPath, ["scripts/desktop/verify-electron.mjs"], { cwd: repoRoot, encoding: "utf8", windowsHide: true });
@@ -39,7 +41,9 @@ const evidence = {}, rendererErrors = [];
 let electron, connection, observer, external, admittedRequest, step = "bootstrap", stdout = "", stderr = "";
 const watchdog = setTimeout(() => { process.stderr.write(`Native shutdown deadline exceeded at ${step}.\n`); teardown(); process.exit(1); }, 600000);
 try {
-  if (writeReceiptsMode) {
+  if (fingerprintMode) {
+    Object.assign(evidence, await acceptFingerprintEditor({ appData, debugPort, controls: createNativeDesktopControls({ waitFor }), startDesktop, request, normalExit, capture, waitFor, getDesktop: () => electron, setStep: value => { step = value; } }));
+  } else if (writeReceiptsMode) {
     Object.assign(evidence, await acceptWriteReceipts({ appData, debugPort, controls: createNativeDesktopControls({ waitFor }), startDesktop, request, normalExit, capture, waitFor, getDesktop: () => electron, setStep: value => { step = value; } }));
   } else if (resourcesMode) {
     Object.assign(evidence, await acceptResourceNavigation({ appData, debugPort, controls: createNativeDesktopControls({ waitFor }), startDesktop, request, normalExit, capture, waitFor, getDesktop: () => electron, setStep: value => { step = value; } }));
@@ -132,8 +136,8 @@ try {
   evidence.noOwnedSessionsNormalClose = true;
   }
   assert.deepEqual(rendererErrors, []);
-  await writeFile(join(runtimeDir, "interaction-evidence.json"), JSON.stringify({ validationType: "real product-path", entry: writeReceiptsMode ? "default visible Electron native writer controls -> actual committed server/browser effects -> dropped real replies -> uncertain drafts -> normal reopen" : resourcesMode ? "default visible Electron native bound-resource navigation/actual delayed reads/explicit discard/normal reopen" : settingsMode ? "default visible Electron native Settings select/type/save/repair/Refresh/normal reopen -> Runtime Settings API/owner -> owned Chromium" : diagnosticMode ? "default visible Electron native Diagnose/Start/Stop/Refresh/normal reopen -> saved Diagnostics Center reports -> Profile summaries with owned Chromium" : evidenceMode ? "default visible Electron native Start/Stop/normal close/reopen before logs -> native log/audit navigation -> canonical Diagnostics Center facts and owned Chromium" : recoveryMode ? "default visible Electron native ownership/Refresh/reopen/Start/Stop -> Local API/Profile Core/Runtime Adapter native inspection -> owned Chromium and durable browser data" : "default visible Electron native batch Start -> normal WM_CLOSE/private service drain -> Profile Core/owned Chromium -> normal reopen", evidence, rendererErrors, normalObservedCloseUsesForcedKill: false, historicalManagerLossRecoveryProven: recoveryMode }, null, 2));
-  console.log(writeReceiptsMode ? "MASKPILOT_DESKTOP_REAL_WRITE_RECEIPTS_SMOKE_OK" : resourcesMode ? "MASKPILOT_DESKTOP_REAL_RESOURCE_NAVIGATION_SMOKE_OK" : settingsMode ? "MASKPILOT_DESKTOP_REAL_RUNTIME_SETTINGS_SMOKE_OK" : diagnosticMode ? "MASKPILOT_DESKTOP_REAL_DIAGNOSTIC_SUMMARY_SMOKE_OK" : evidenceMode ? "MASKPILOT_DESKTOP_REAL_OPERATION_EVIDENCE_SMOKE_OK" : recoveryMode ? "MASKPILOT_DESKTOP_REAL_MANAGER_RECOVERY_SMOKE_OK" : "MASKPILOT_DESKTOP_REAL_SHUTDOWN_SMOKE_OK");
+  await writeFile(join(runtimeDir, "interaction-evidence.json"), JSON.stringify({ validationType: "real product-path", entry: fingerprintMode ? "default visible Electron native Fingerprint fields -> sparse owner updates -> owned Chromium/diagnostics -> normal reopen" : writeReceiptsMode ? "default visible Electron native writer controls -> actual committed server/browser effects -> dropped real replies -> uncertain drafts -> normal reopen" : resourcesMode ? "default visible Electron native bound-resource navigation/actual delayed reads/explicit discard/normal reopen" : settingsMode ? "default visible Electron native Settings select/type/save/repair/Refresh/normal reopen -> Runtime Settings API/owner -> owned Chromium" : diagnosticMode ? "default visible Electron native Diagnose/Start/Stop/Refresh/normal reopen -> saved Diagnostics Center reports -> Profile summaries with owned Chromium" : evidenceMode ? "default visible Electron native Start/Stop/normal close/reopen before logs -> native log/audit navigation -> canonical Diagnostics Center facts and owned Chromium" : recoveryMode ? "default visible Electron native ownership/Refresh/reopen/Start/Stop -> Local API/Profile Core/Runtime Adapter native inspection -> owned Chromium and durable browser data" : "default visible Electron native batch Start -> normal WM_CLOSE/private service drain -> Profile Core/owned Chromium -> normal reopen", evidence, rendererErrors, normalObservedCloseUsesForcedKill: false, historicalManagerLossRecoveryProven: recoveryMode }, null, 2));
+  console.log(fingerprintMode ? "MASKPILOT_DESKTOP_REAL_FINGERPRINT_EDITOR_SMOKE_OK" : writeReceiptsMode ? "MASKPILOT_DESKTOP_REAL_WRITE_RECEIPTS_SMOKE_OK" : resourcesMode ? "MASKPILOT_DESKTOP_REAL_RESOURCE_NAVIGATION_SMOKE_OK" : settingsMode ? "MASKPILOT_DESKTOP_REAL_RUNTIME_SETTINGS_SMOKE_OK" : diagnosticMode ? "MASKPILOT_DESKTOP_REAL_DIAGNOSTIC_SUMMARY_SMOKE_OK" : evidenceMode ? "MASKPILOT_DESKTOP_REAL_OPERATION_EVIDENCE_SMOKE_OK" : recoveryMode ? "MASKPILOT_DESKTOP_REAL_MANAGER_RECOVERY_SMOKE_OK" : "MASKPILOT_DESKTOP_REAL_SHUTDOWN_SMOKE_OK");
 } catch (error) {
   await capture("failure.png").catch(() => {});
   const observed = await evaluateJson(debugPort, "({rows:[...document.querySelectorAll('[data-profile-select]')].map(e=>e.dataset.profileSelect),status:[...document.querySelectorAll('.status-line-inline,.status-strip')].map(e=>e.textContent)})").catch(() => null);

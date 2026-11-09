@@ -32,7 +32,7 @@ export function createLocalAutomationService(options: LocalAutomationServiceOpti
       }
 
       const idempotencyKey = headerValue(request.headers, "idempotency-key");
-      const idempotencyBodyHash = JSON.stringify(request.body ?? null);
+      const idempotencyBodyHash = JSON.stringify([request.body === undefined, request.body]);
       const cacheKey = idempotencyKey && request.method === "POST"
         ? JSON.stringify([token, request.method, request.path, route.operationId, idempotencyKey]) : undefined;
 

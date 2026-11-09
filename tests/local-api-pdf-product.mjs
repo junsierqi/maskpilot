@@ -58,6 +58,7 @@ test("Profile plugin and PDF policies share native capability without persisting
     await cdp.send("Page.navigate", { url: origin });
     for (let i = 0; i < 50 && !(await cdp.evaluate('document.title === "Native PDF policy"')); i++) await new Promise(done => setTimeout(done, 50));
     assert.equal(await cdp.evaluate("document.title"), "Native PDF policy");
+    await observeSpeech(profile);
     const report = await api.request(`/v1/profiles/${profile.id}/diagnostics`, { method: "POST", body: {} });
     assert.equal(report.status, 202);
     const effective = profile.plugins === "hidden" || profile.pdfViewer === "hidden" ? "hidden" : "real";
@@ -82,7 +83,11 @@ test("Profile plugin and PDF policies share native capability without persisting
       assert.equal(value.pluginsError, "TypeError"); assert.equal(value.pdfError, "TypeError");
       for (const key of ["sameObjects", "indexedNamed", "nativeLinks", "misses", "nativeBindings"]) assert.equal(value[key], true, key);
     }
-    const speech = await cdp.evaluate(`(async () => {
+    await observeSpeech(profile);
+    return cdp;
+  }
+  async function observeSpeech(profile) {
+    const speech = await connections.get(profile.id).evaluate(`(async () => {
       let events = 0; const synthesis = speechSynthesis, listener = () => events++;
       synthesis.addEventListener("voiceschanged", listener);
       try {
@@ -93,7 +98,6 @@ test("Profile plugin and PDF policies share native capability without persisting
     })()`);
     if (!profile.speechObserved) assert.ok(speech.events > 0, "Combined media policy requires an actual native catalog callback");
     assert.equal(speech.count, 0, "PDF mapping must retain independent speech policy"); profile.speechObserved = true;
-    return cdp;
   }
   async function pdfNavigation(profile, hidden) {
     const cdp = connections.get(profile.id);

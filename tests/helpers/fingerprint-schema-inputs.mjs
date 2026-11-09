@@ -12,7 +12,14 @@ export const invalidFingerprintSchemaInputs = [
     { capabilities: { permissions: {} } }, { capabilities: { permissions: [null] } },
     { capabilities: { permissions: [{ name: "geolocation", state: "prompt", origin: 42 }] } },
     { browser: { userAgent: 42 } }, { graphics: { webglVendor: 42 } },
-    { locale: { timezone: true } }, { hardware: { platform: [] } },
+    { locale: { timezone: true } }, { locale: { timezone: "Not/A_Timezone" } }, { locale: { timezone: " UTC " } },
+    { locale: { timezone: "+05:00" } }, { locale: { timezone: "-08:00" } },
+    { browser: { browserFamily: "not-chromium" } }, { browser: { browserFamily: null } }, { hardware: { platform: [] } },
+    { unsupportedGroup: { value: "must-not-be-dropped" } },
+    ...[null, false, 3, {}, []].map(canvasNoiseSeed => ({ graphics: { canvasNoiseSeed } })),
+    { browser: { majorVersion: Number.MAX_SAFE_INTEGER + 1 } },
+    { hardware: { concurrency: Number.MAX_SAFE_INTEGER + 1 } },
+    { display: { width: Number.MAX_SAFE_INTEGER + 1 } },
     { locale: { languages: [] } }, { fontText: { expectedFamilies: [] } }
   ].map((schema, index) => ({ tag: `leaf-${index}`, schema }))
 ];

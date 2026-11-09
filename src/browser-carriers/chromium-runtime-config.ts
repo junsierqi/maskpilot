@@ -3,6 +3,7 @@ import type { ChromiumPortGuardConfiguration } from "./chromium-port-guard.js";
 import type { ExecutionPlan } from "../browser-bridge/index.js";
 import { isPositiveChromiumUint32, positiveChromiumFloat32 } from "../browser-bridge/chromium-numbers.js";
 import { chromiumPortGuardConfiguration } from "./chromium-port-guard.js";
+import { chromiumCanvasSeed, chromiumAudioSeed, chromiumClientRectsSeed } from "./chromium-noise-seeds.js";
 
 export const MAX_CHROMIUM_RUNTIME_CONFIGURATION_BYTES = 1024 * 1024;
 
@@ -19,9 +20,10 @@ export interface ChromiumFingerprintConfiguration {
   readonly network?: { readonly webRtc?: "block"; readonly portGuard?: ChromiumPortGuardConfiguration };
   readonly webgpu?: { readonly policy: "disabled" };
   readonly display?: ChromiumDisplayConfiguration;
+  readonly location?: { readonly mode: "override"; readonly latitude: number; readonly longitude: number; readonly accuracy: number };
   readonly clientHints?: Partial<RequirementPayloads["identity.clientHintsMetadata"]>;
   readonly locale: { readonly language?: string; readonly languages?: readonly string[]; readonly timezone?: string };
-  readonly hardware: { readonly cpuCores?: number; readonly memoryGb?: number };
+  readonly hardware: { readonly cpuCores?: number; readonly memoryGb?: number; readonly platform?: string };
   readonly audio?: { readonly policy: "stable"; readonly noiseSeed: number };
   readonly canvas?: { readonly noiseSeed: number; readonly noiseAmplitude: number };
   readonly fonts: { readonly expectedFamilies?: readonly string[]; readonly clientRects?: { readonly policy: "stable-noise"; readonly noiseSeed: number } };
@@ -67,12 +69,13 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
   const canvas = objectValue(value("graphics.canvasNoise"));
   const audio = objectValue(value("graphics.audioNoise"));
   const clientRects = objectValue(value("fontText.clientRects"));
-  const clientRectsSeed = clientRects.policy === "stable-noise" ? nativeClientRectsSeed(clientRects.seed) : undefined;
-  const audioSeed = audio.policy === "stable" ? nativeAudioSeed(audio.seed) : undefined;
+  const clientRectsSeed = clientRects.policy === "stable-noise" ? chromiumClientRectsSeed(clientRects.seed) : undefined;
+  const audioSeed = audio.policy === "stable" ? chromiumAudioSeed(audio.seed) : undefined;
   const clientHints = objectValue(value("identity.clientHintsMetadata"));
   const languages = value("locale.languages");
-  const seed = canvas.seed === undefined ? 1 : nativeNoiseSeed(String(canvas.seed));
+  const seed = chromiumCanvasSeed(canvas.seed === undefined ? undefined : String(canvas.seed));
   const display = chromiumDisplayConfiguration(plan);
+  const location = chromiumFixedLocationConfiguration(plan);
   const portGuard = chromiumPortGuardConfiguration(plan);
   const network: NonNullable<ChromiumFingerprintConfiguration["network"]> = {
     ...(value("network.webRtc") === "block" ? { webRtc: "block" } : {}),
@@ -93,6 +96,7 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
       ...(Object.keys(network).length ? { network } : {}),
       ...(value("graphics.webgpu") === "disabled" ? { webgpu: { policy: "disabled" } } : {}),
       ...(display ? { display } : {}),
+      ...(location ? { location } : {}),
       ...(Object.keys(clientHints).length ? { clientHints } : {}),
       locale: {
         language: value("locale.primary"),
@@ -101,7 +105,8 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
       },
       hardware: {
         cpuCores: concurrency,
-        memoryGb: memory
+        memoryGb: memory,
+        platform: value("identity.platform")
       },
       ...(audioSeed !== undefined ? { audio: { policy: "stable", noiseSeed: audioSeed } } : {}),
       ...(canvas.policy === "stable" ? { canvas: { noiseSeed: seed, noiseAmplitude: 1 } } : {}),
@@ -114,30 +119,20 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
   };
 }
 
+export function chromiumFixedLocationConfiguration(plan: ExecutionPlan): ChromiumFingerprintConfiguration["location"] {
+  const requirement = plan.requirements.find(row => row.id === "locale.geolocation");
+  if (!requirement) return undefined;
+  const location = objectValue(requirement.expectedValue);
+  if (location.mode === "native" && [location.latitude, location.longitude, location.accuracy].every(value => value === undefined)) return undefined;
+  if (location.mode !== "override") throw new Error("Location configuration mode is unsupported.");
+  if (typeof location.latitude !== "number" || !Number.isFinite(location.latitude) || Math.abs(location.latitude) > 90 ||
+      typeof location.longitude !== "number" || !Number.isFinite(location.longitude) || Math.abs(location.longitude) > 180 ||
+      typeof location.accuracy !== "number" || !Number.isFinite(location.accuracy) || location.accuracy < 0) throw new Error("Location configuration exceeds native limits.");
+  return { mode: "override", latitude: location.latitude, longitude: location.longitude, accuracy: location.accuracy };
+}
+
 function objectValue<T extends object>(value: T | undefined): Partial<T>;
 function objectValue(value: unknown): Readonly<Record<string, unknown>>;
 function objectValue(value: unknown): Readonly<Record<string, unknown>> {
   return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
-}
-
-function nativeNoiseSeed(value: string): number {
-  const numeric = Number(value);
-  if (Number.isSafeInteger(numeric) && numeric >= 0 && numeric <= 0x7fffffff) return numeric;
-  return hashNoiseSeed(value);
-}
-
-function nativeAudioSeed(value: unknown): number {
-  if (typeof value !== "string" || !value.trim()) throw new Error("Audio configuration requires a stable Fingerprint seed.");
-  return hashNoiseSeed(("audio:" + value).split(""));
-}
-
-function nativeClientRectsSeed(value: unknown): number {
-  if (typeof value !== "string" || !value.trim()) throw new Error("ClientRects configuration requires a stable Fingerprint seed.");
-  return hashNoiseSeed(("client-rects:" + value).split(""));
-}
-
-function hashNoiseSeed(value: Iterable<string>): number {
-  let hash = 2166136261;
-  for (const character of value) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619);
-  return hash >>> 1;
 }

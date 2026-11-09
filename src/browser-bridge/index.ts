@@ -1,5 +1,5 @@
 import type { RequirementPayloads } from "./requirement-values.js";
-import { resolveClientHints, type FingerprintSchema } from "../fingerprint-core/index.js";
+import { resolveClientHints, resolveTimezone, type FingerprintSchema } from "../fingerprint-core/index.js";
 import { parseProfileBrowserAction, type ProfileBrowserAction, type ProfileBrowserActionIntent } from "../profile-core/index.js";
 import { isPositiveChromiumUint32, positiveChromiumFloat32 } from "./chromium-numbers.js";
 export type { ProfileBrowserAction, ProfileBrowserActionResult } from "../profile-core/index.js";
@@ -335,6 +335,11 @@ function identityRequirements(schema: FingerprintSchema): readonly CarrierRequir
       observable: "navigator.userAgent",
       evidenceSource: "browser script probe"
     }),
+    requirement("identity.browserMajor", "Identity Bridge", "Fingerprint Core", "fingerprint.schema.browser.majorVersion", "diagnostic-only", {
+      expectedValue: schema.browser.majorVersion,
+      observable: "configured major versus observed Chromium user-agent token",
+      evidenceSource: "native user-agent version coherence probe"
+    }),
     requirement(
       "identity.clientHintsPlatform",
       "Identity Bridge",
@@ -357,6 +362,11 @@ function identityRequirements(schema: FingerprintSchema): readonly CarrierRequir
 
 function localeTimeRequirements(schema: FingerprintSchema): readonly CarrierRequirement[] {
   return [
+    requirement("locale.geolocation", "Locale/Time Bridge", "Fingerprint Core", "fingerprint.schema.location", "patch", {
+      expectedValue: schema.location,
+      observable: "permission-preserving native W3C geolocation coordinates and errors",
+      evidenceSource: "native fixed-provider gate and independently observed position callbacks"
+    }),
     requirement("locale.primary", "Locale/Time Bridge", "Fingerprint Core", "fingerprint.schema.locale.locale", "patch", {
       expectedValue: schema.locale.locale,
       observable: "navigator.language",
@@ -368,7 +378,7 @@ function localeTimeRequirements(schema: FingerprintSchema): readonly CarrierRequ
       evidenceSource: "browser script probe"
     }),
     requirement("locale.timezone", "Locale/Time Bridge", "Fingerprint Core", "fingerprint.schema.locale.timezone", "patch", {
-      expectedValue: schema.locale.timezone,
+      expectedValue: resolveTimezone(schema.locale.timezone),
       observable: "Intl.DateTimeFormat().resolvedOptions().timeZone",
       evidenceSource: "browser script probe"
     })

@@ -1,6 +1,13 @@
 import { type ProfileRepository, type Profile } from "../../profile-core/index.js";
 import { type RuntimeSettingsRepository, type RuntimeSettings } from "../../runtime-settings/index.js";
-import { type FingerprintRepository, type Fingerprint, assertValidFingerprint } from "../../fingerprint-core/index.js";
+import { type FingerprintRepository, type Fingerprint, assertValidFingerprint, fingerprintSchemaMetadataFields } from "../../fingerprint-core/index.js";
+
+export type FingerprintManagementProjection = Fingerprint & { readonly schemaMetadataFields?: readonly string[] };
+
+export function toFingerprintProjection(fingerprint: Fingerprint): FingerprintManagementProjection {
+  const fields = fingerprintSchemaMetadataFields(fingerprint.schema);
+  return { ...fingerprint, ...(fields.length ? { schemaMetadataFields: fields } : {}) };
+}
 
 export async function listProfiles(repository: ProfileRepository): Promise<readonly Profile[]> {
   const typedRepository = repository as ProfileRepository & { readonly list?: () => Promise<readonly Profile[]> };

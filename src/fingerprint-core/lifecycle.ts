@@ -1,8 +1,9 @@
 import { defaultSchema } from "./defaults.js";
-import { type CreateFingerprintInput, type Fingerprint, type FingerprintId, type FingerprintRepository, FingerprintValidationError, type MediaProfile, type UpdateFingerprintInput } from "./model.js";
-import { assertValidFingerprint, mergeFingerprintSchema, normalizeMediaPolicies } from "./validation.js";
+import { type CreateFingerprintInput, type Fingerprint, type FingerprintId, type FingerprintRepository, FingerprintValidationError, type FingerprintValidationIssue, type MediaProfile, type UpdateFingerprintInput } from "./model.js";
+import { assertValidFingerprint, isSchemaRecord, mergeFingerprintSchema, normalizeMediaPolicies, requireText } from "./validation.js";
 
 export function createFingerprint(input: CreateFingerprintInput): Fingerprint {
+  validateMetadata(input, true);
   const now = input.now ?? new Date();
   const fingerprint: Fingerprint = {
     id: input.id,
@@ -10,7 +11,7 @@ export function createFingerprint(input: CreateFingerprintInput): Fingerprint {
     status: input.status ?? "draft",
     templateId: input.templateId,
     schemaVersion: 1,
-    schema: mergeFingerprintSchema(defaultSchema, input.schema),
+    schema: mergeFingerprintSchema(mergeFingerprintSchema(defaultSchema, input.schema), input.schemaPatch),
     createdAt: now,
     updatedAt: now
   };
@@ -21,6 +22,7 @@ export function createFingerprint(input: CreateFingerprintInput): Fingerprint {
 }
 
 export function updateFingerprint(fingerprint: Fingerprint, input: UpdateFingerprintInput): Fingerprint {
+  validateMetadata(input);
   const current = restoreFingerprint(fingerprint);
   const updated: Fingerprint = {
     ...current,
@@ -36,10 +38,19 @@ export function updateFingerprint(fingerprint: Fingerprint, input: UpdateFingerp
   return updated;
 }
 
+function validateMetadata(input: { readonly id?: string; readonly name?: string; readonly templateId?: string }, creating = false): void {
+  const issues: FingerprintValidationIssue[] = [];
+  for (const path of ["id", "name"] as const) if (creating || input[path] !== undefined) requireText(issues, path, input[path]);
+  if (input.templateId !== undefined && typeof input.templateId !== "string") issues.push({ path: "templateId", message: "must be a string when provided" });
+  if (issues.length) throw new FingerprintValidationError("Fingerprint metadata is invalid.", issues);
+}
+
 export function restoreFingerprint(fingerprint: Fingerprint): Fingerprint {
   const media = normalizeMediaPolicies(fingerprint.schema?.media, true);
-  if (media === fingerprint.schema?.media) return fingerprint;
-  return { ...fingerprint, schema: { ...fingerprint.schema, media: media as MediaProfile } };
+  const missingLocation = isSchemaRecord(fingerprint.schema) && !Object.hasOwn(fingerprint.schema, "location");
+  if (media === fingerprint.schema?.media && !missingLocation) return fingerprint;
+  return { ...fingerprint, schema: { ...fingerprint.schema, media: media as MediaProfile,
+    ...(missingLocation ? { location: { mode: "native" as const } } : {}) } };
 }
 
 export function markFingerprintReady(fingerprint: Fingerprint, now = new Date()): Fingerprint {
@@ -64,17 +75,14 @@ export async function updateFingerprintRecord(
   fingerprintId: FingerprintId,
   input: UpdateFingerprintInput
 ): Promise<Fingerprint> {
-  const existing = await repository.read(fingerprintId);
-
-  if (!existing) {
-    throw new FingerprintValidationError("Fingerprint does not exist.", [
-      { path: "id", message: "fingerprint must exist before update" }
-    ]);
-  }
-
-  const updated = updateFingerprint(existing, input);
-  await repository.update(updated);
-  return updated;
+  return repository.mutate(fingerprintId, existing => {
+    if (!existing) {
+      throw new FingerprintValidationError("Fingerprint does not exist.", [
+        { path: "id", message: "fingerprint must exist before update" }
+      ]);
+    }
+    return updateFingerprint(existing, input);
+  });
 }
 
 export async function deleteFingerprintRecord(

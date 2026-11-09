@@ -1,4 +1,5 @@
 export { runtimeNavigationOutcome, type RuntimeNavigationOutcome } from "./browser-control.js";
+export type { RuntimeBrowserObservationRequest } from "./browser-snapshot-probes.js";
 export {
   runtimeAdapterModule,
   RUNTIME_ADAPTER_SCHEMA_VERSION,
@@ -23,6 +24,7 @@ export {
   type RuntimeAdapter,
   type RuntimeExecutionBridge,
   RuntimeAdapterError,
+  RuntimeNativeConfigurationError,
   RuntimeLaunchBindingError,
 } from "./model.js";
 export {

@@ -7,11 +7,13 @@ export interface RequirementPayloads {
   readonly "runtime.browser-control": { readonly action: ProfileBrowserAction["action"]; readonly purpose?: "startup" };
   readonly "identity.clientHintsMetadata": ReturnType<typeof resolveClientHints>;
   readonly "identity.userAgent": string;
+  readonly "identity.browserMajor": number;
   readonly "identity.clientHintsPlatform": string;
   readonly "identity.platform": string;
   readonly "locale.primary": string;
   readonly "locale.languages": readonly string[];
   readonly "locale.timezone": string;
+  readonly "locale.geolocation": FingerprintSchema["location"];
   readonly "display.screen": FingerprintSchema["display"];
   readonly "display.viewport": FingerprintSchema["display"];
   readonly "hardware.concurrency": number;

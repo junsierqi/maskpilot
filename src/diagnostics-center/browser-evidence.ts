@@ -1,6 +1,8 @@
 import type { ExecutionPlan } from "../browser-bridge/index.js";
-import { HIGH_SIGNAL_API_IDS } from "../fingerprint-core/index.js";
+import { HIGH_SIGNAL_API_IDS, chromiumUserAgentMajor } from "../fingerprint-core/index.js";
 import { buildBrowserObservationProbes, createBrowserObservation, type BrowserObservation } from "./index.js";
+import { chromiumDiagnosticExpectations, CHROMIUM_DIAGNOSTIC_SAMPLE, type ChromiumDiagnosticExpectations } from "./chromium-diagnostic-samples.js";
+import { fingerprintObservation } from "./fingerprint-observations.js";
 
 export interface BrowserEvidenceSnapshot {
   readonly profileId: string;
@@ -14,6 +16,7 @@ export interface BrowserEvidenceSnapshot {
 
 const snapshotFields: Readonly<Record<string, string>> = {
   "identity.userAgent": "userAgent",
+  "identity.browserMajor": "userAgent",
   "identity.platform": "platform",
   "identity.clientHintsPlatform": "clientHintsPlatform",
   "identity.clientHintsMetadata": "clientHints",
@@ -25,12 +28,26 @@ const snapshotFields: Readonly<Record<string, string>> = {
   "display.screen": "screen"
 };
 
+/** Select reads from Bridge intent; composition adapts this projection to the runtime port. */
+export function browserObservationSelection(plan: ExecutionPlan): { readonly fontFamilies: readonly string[]; readonly permissionNames: readonly string[]; readonly sample: typeof CHROMIUM_DIAGNOSTIC_SAMPLE } {
+  const fonts = plan.requirements.find(requirement => requirement.id === "fontText.expectedFamilies")?.expectedValue;
+  const permissions = plan.requirements.find(requirement => requirement.id === "capabilities.permissions")?.expectedValue;
+  return {
+    sample: CHROMIUM_DIAGNOSTIC_SAMPLE,
+    fontFamilies: Array.isArray(fonts) ? fonts.filter((value): value is string => typeof value === "string") : [],
+    permissionNames: Array.isArray(permissions) ? [...new Set(permissions.flatMap(value => value && typeof value === "object" && typeof value.name === "string" ? [value.name] : []))] : []
+  };
+}
+
 export function observationsFromBrowserSnapshot(
   plan: ExecutionPlan,
   snapshot?: BrowserEvidenceSnapshot,
   unavailableReason = "No running product browser session is available."
 ): readonly BrowserObservation[] {
   const belongsToProfile = snapshot?.profileId === plan.profileId;
+  let calibration: ChromiumDiagnosticExpectations | undefined;
+  try { calibration = chromiumDiagnosticExpectations(plan); }
+  catch { /* Invalid native sample intent remains unavailable, never a configuration-derived pass. */ }
   const observations = buildBrowserObservationProbes(plan).map((probe) => {
     if (probe.requirementId === "media.highSignalApis") {
       const expectedValue = probe.expectedValue === "hidden"
@@ -60,13 +77,30 @@ export function observationsFromBrowserSnapshot(
     const source = belongsToProfile
       ? `Runtime Adapter ${collection}; session ${snapshot.sessionId}; runtime plan ${snapshot.planId}; collected ${snapshot.collectedAt}`
       : "Runtime Adapter page observation unavailable";
-    if (!snapshot || !belongsToProfile || !key || snapshot.values[key] === undefined) {
+    const extended = fingerprintObservation({ probe, values: belongsToProfile && snapshot.world === "isolated-reader" ? snapshot.values : {},
+      unavailable: belongsToProfile && snapshot.world === "isolated-reader" ? snapshot.unavailable : {}, source, calibration });
+    if (extended) {
+      if (!snapshot || !belongsToProfile || snapshot.world !== "isolated-reader") return createBrowserObservation(probe, {
+        status: "unverified", evidenceSource: source, message: !snapshot ? unavailableReason : !belongsToProfile
+          ? "Browser snapshot belongs to a different Profile." : "Native fingerprint probes require the owned isolated reader; main-world values are not substituted." });
+      return extended;
+    }
+    if (!snapshot || !belongsToProfile || snapshot.world !== "isolated-reader" || !key || snapshot.values[key] === undefined) {
       return createBrowserObservation(probe, {
         status: "unverified", evidenceSource: source,
         message: !snapshot ? unavailableReason : !belongsToProfile ? "Browser snapshot belongs to a different Profile."
+          : snapshot.world !== "isolated-reader" ? "Native fingerprint probes require the owned isolated reader; main-world values are not substituted."
           : !key ? "This requirement needs a context, capability, or endpoint probe outside the current page snapshot."
           : snapshot.unavailable[key] ?? "Browser did not return this observable."
       });
+    }
+    if (probe.requirementId === "identity.browserMajor") {
+      const actualValue = chromiumUserAgentMajor(snapshot.values[key]);
+      return createBrowserObservation(probe, { actualValue, evidenceSource: source,
+        ...(actualValue === undefined ? { status: "unverified" as const } : {}),
+        message: actualValue === undefined
+          ? "Observed user agent has no single valid Chrome/Chromium version token; version coherence is unverified."
+          : `Observed Chromium user-agent major ${actualValue === probe.expectedValue ? "matches" : "differs from"} the configured major. This does not identify the underlying engine build.` });
     }
     const actualValue = key === "clientHints" ? normalizeClientHints(snapshot.values[key]) : snapshot.values[key];
     return createBrowserObservation(probe, { actualValue, evidenceSource: source });

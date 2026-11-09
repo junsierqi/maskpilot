@@ -1,0 +1,531 @@
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -84,6 +84,12 @@
+   std::string platform;
+ };
+ 
++struct FixedLocationConfig {
++  double latitude = 0;
++  double longitude = 0;
++  double accuracy = 0;
++};
++
+ struct DisplayConfig {
+   bool present = false;
+   int width = 0;
+@@ -107,6 +113,7 @@
+   std::vector<std::string> locale_languages;
+   std::string locale_timezone;
+   HardwareConfig hardware;
++  absl::optional<FixedLocationConfig> fixed_location;
+   DisplayConfig display;
+   bool web_rtc_blocked = false;
+   bool local_port_guard_enabled = false;
+@@ -124,6 +131,7 @@
+ };
+ 
+ const RuntimeConfig& GetRuntimeConfig();
++absl::optional<FixedLocationConfig> GetFixedLocationConfig();
+ bool IsEnabled();
+ bool IsWebRtcBlocked();
+ bool IsLocalPortBlocked(int port);
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -10,6 +10,7 @@
+ #include "base/json/json_reader.h"
+ #include "base/json/json_writer.h"
+ #include "base/logging.h"
++#include "base/metrics/histogram_macros_local.h"
+ #include "base/no_destructor.h"
+ #include "base/strings/string_util.h"
+ #include "base/values.h"
+@@ -246,6 +247,25 @@
+   config->hardware.present = config->hardware.cpu_cores > 0 ||
+                              config->hardware.memory_gb > 0 ||
+                              !config->hardware.platform.empty();
++}
++
++void LoadFixedLocation(const base::Value::Dict& fingerprint,
++                       RuntimeConfig* config) {
++  const base::Value::Dict* location = fingerprint.FindDict("location");
++  if (!location || !location->FindString("mode") ||
++      *location->FindString("mode") != "override") {
++    return;
++  }
++  const auto latitude = location->FindDouble("latitude");
++  const auto longitude = location->FindDouble("longitude");
++  const auto accuracy = location->FindDouble("accuracy");
++  if (!latitude || !longitude || !accuracy || !std::isfinite(*latitude) ||
++      !std::isfinite(*longitude) || !std::isfinite(*accuracy) ||
++      std::abs(*latitude) > 90 || std::abs(*longitude) > 180 || *accuracy < 0) {
++    return;
++  }
++  config->fixed_location =
++      FixedLocationConfig{*latitude, *longitude, *accuracy};
+ }
+ 
+ void LoadWebGl(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+@@ -441,6 +461,7 @@
+   LoadClientHints(*fingerprint, &config);
+   LoadLocale(*fingerprint, &config);
+   LoadHardware(*fingerprint, &config);
++  LoadFixedLocation(*fingerprint, &config);
+   LoadDisplay(*fingerprint, &config);
+   LoadNetwork(*fingerprint, &config);
+   LoadWebGpu(*fingerprint, &config);
+@@ -606,9 +627,14 @@
+   return config.hardware;
+ }
+ 
++absl::optional<FixedLocationConfig> GetFixedLocationConfig() {
++  return GetRuntimeConfig().fixed_location;
++}
++
+ absl::optional<CanvasNoiseConfig> GetCanvasNoiseConfig() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+-  if (!config.canvas_noise.present || config.canvas_noise.noise_amplitude <= 0) {
++  if (!config.canvas_noise.present ||
++      config.canvas_noise.noise_amplitude <= 0) {
+     return absl::nullopt;
+   }
+   return config.canvas_noise;
+@@ -626,9 +652,8 @@
+ 
+   std::string trimmed = TrimConfigString(family);
+   std::string lowered = base::ToLowerASCII(trimmed);
+-  if (lowered == "serif" || lowered == "sans-serif" ||
+-      lowered == "monospace" || lowered == "cursive" ||
+-      lowered == "fantasy" || lowered == "system-ui" ||
++  if (lowered == "serif" || lowered == "sans-serif" || lowered == "monospace" ||
++      lowered == "cursive" || lowered == "fantasy" || lowered == "system-ui" ||
+       lowered == "ui-serif" || lowered == "ui-sans-serif" ||
+       lowered == "ui-monospace" || lowered == "ui-rounded" ||
+       lowered == "emoji" || lowered == "math" || lowered == "fangsong") {
+@@ -771,7 +796,8 @@
+ 
+   if (config.canvas_noise.present) {
+     base::Value::Dict canvas;
+-    canvas.Set("noiseSeed", static_cast<double>(config.canvas_noise.noise_seed));
++    canvas.Set("noiseSeed",
++               static_cast<double>(config.canvas_noise.noise_seed));
+     canvas.Set("noiseAmplitude", config.canvas_noise.noise_amplitude);
+     fingerprint.Set("canvas", std::move(canvas));
+   }
+@@ -829,6 +855,9 @@
+ 
+ void LogRuntimeConfigMarker() {
+   const RuntimeConfig& config = GetRuntimeConfig();
++  // Local-only safety gate: no coordinates or upload-enabled telemetry.
++  LOCAL_HISTOGRAM_BOOLEAN("MaskPilot.Geolocation.FixedProvider",
++                          config.fixed_location.has_value());
+   if (config.profile_id.empty() && config.config_path.empty()) {
+     return;
+   }
+diff --git a/content/browser/BUILD.gn b/content/browser/BUILD.gn
+--- a/content/browser/BUILD.gn
++++ b/content/browser/BUILD.gn
+@@ -83,6 +83,7 @@
+     "//components/file_access",
+     "//components/filename_generation",
+     "//components/link_header_util",
++    "//components/maskpilot",
+     "//components/metrics",
+     "//components/metrics:single_sample_metrics",
+     "//components/miracle_parameter/common",
+diff --git a/content/browser/geolocation/geolocation_service_impl.h b/content/browser/geolocation/geolocation_service_impl.h
+--- a/content/browser/geolocation/geolocation_service_impl.h
++++ b/content/browser/geolocation/geolocation_service_impl.h
+@@ -11,6 +11,7 @@
+ #include "content/public/browser/permission_controller.h"
+ #include "mojo/public/cpp/bindings/pending_receiver.h"
+ #include "mojo/public/cpp/bindings/receiver_set.h"
++#include "mojo/public/cpp/bindings/remote.h"
+ #include "services/device/public/mojom/geolocation.mojom.h"
+ #include "services/device/public/mojom/geolocation_context.mojom.h"
+ #include "third_party/blink/public/mojom/geolocation/geolocation_service.mojom.h"
+@@ -75,6 +76,8 @@
+       blink::mojom::PermissionStatus permission_status);
+ 
+  private:
++  void ResetPermissionSubscription();
++
+   // Creates the Geolocation Service.
+   void CreateGeolocationWithPermissionStatus(
+       mojo::PendingReceiver<device::mojom::Geolocation> receiver,
+@@ -83,6 +86,9 @@
+ 
+   raw_ptr<device::mojom::GeolocationContext, DanglingUntriaged>
+       geolocation_context_;
++
++  // A private fixed-provider context cannot fall back to the physical provider.
++  mojo::Remote<device::mojom::GeolocationContext> fixed_geolocation_context_;
+ 
+   // Used to subscribe to permission status changes.
+   PermissionController::SubscriptionId subscription_id_;
+diff --git a/content/browser/geolocation/geolocation_service_impl.cc b/content/browser/geolocation/geolocation_service_impl.cc
+--- a/content/browser/geolocation/geolocation_service_impl.cc
++++ b/content/browser/geolocation/geolocation_service_impl.cc
+@@ -7,6 +7,9 @@
+ #include <utility>
+ 
+ #include "base/functional/bind.h"
++#include "base/metrics/histogram_macros_local.h"
++#include "base/time/time.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "content/browser/permissions/permission_controller_impl.h"
+ #include "content/public/browser/browser_context.h"
+ #include "content/public/browser/permission_controller.h"
+@@ -14,6 +17,7 @@
+ #include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/render_process_host.h"
+ #include "mojo/public/cpp/bindings/callback_helpers.h"
++#include "services/device/geolocation/geolocation_context.h"
+ #include "services/device/public/cpp/geolocation/geolocation_manager.h"
+ #include "services/device/public/mojom/geoposition.mojom.h"
+ #include "third_party/blink/public/common/permissions/permission_utils.h"
+@@ -64,7 +68,19 @@
+   DCHECK(render_frame_host);
+ }
+ 
+-GeolocationServiceImpl::~GeolocationServiceImpl() = default;
++GeolocationServiceImpl::~GeolocationServiceImpl() {
++  ResetPermissionSubscription();
++}
++
++void GeolocationServiceImpl::ResetPermissionSubscription() {
++  if (!subscription_id_.value()) {
++    return;
++  }
++  PermissionControllerImpl::FromBrowserContext(
++      render_frame_host_->GetBrowserContext())
++      ->UnsubscribeFromPermissionStatusChange(subscription_id_);
++  subscription_id_ = {};
++}
+ 
+ void GeolocationServiceImpl::Bind(
+     mojo::PendingReceiver<blink::mojom::GeolocationService> receiver) {
+@@ -83,6 +99,8 @@
+     mojo::PendingReceiver<device::mojom::Geolocation> receiver,
+     bool user_gesture,
+     CreateGeolocationCallback callback) {
++  LOCAL_HISTOGRAM_BOOLEAN("MaskPilot.Geolocation.Request",
++                          maskpilot::GetFixedLocationConfig().has_value());
+   if (!render_frame_host_->IsFeatureEnabled(
+           blink::mojom::PermissionsPolicyFeature::kGeolocation)) {
+     std::move(callback).Run(blink::mojom::PermissionStatus::DENIED);
+@@ -109,22 +127,39 @@
+     CreateGeolocationCallback callback,
+     blink::mojom::PermissionStatus permission_status) {
+   std::move(callback).Run(permission_status);
+-  if (permission_status != blink::mojom::PermissionStatus::GRANTED)
++  if (permission_status != blink::mojom::PermissionStatus::GRANTED) {
+     return;
++  }
+ 
+-  requesting_origin_ =
+-      render_frame_host_->GetMainFrame()->GetLastCommittedOrigin();
+-  auto requesting_url =
+-      render_frame_host_->GetMainFrame()->GetLastCommittedURL();
++  requesting_origin_ = render_frame_host_->GetLastCommittedOrigin();
++  auto requesting_url = requesting_origin_.GetURL();
+ 
+-  geolocation_context_->BindGeolocation(std::move(receiver), requesting_url);
++  if (const auto fixed = maskpilot::GetFixedLocationConfig()) {
++    if (!fixed_geolocation_context_.is_bound()) {
++      auto position = device::mojom::Geoposition::New();
++      position->latitude = fixed->latitude;
++      position->longitude = fixed->longitude;
++      position->accuracy = fixed->accuracy;
++      position->timestamp = base::Time::Now();
++      // Initialize the private fixed context before its first bind. The native
++      // query pipeline refreshes timestamps without physical subscriptions.
++      device::GeolocationContext::CreateWithFixedOverride(
++          fixed_geolocation_context_.BindNewPipeAndPassReceiver(),
++          device::mojom::GeopositionResult::NewPosition(std::move(position)));
++    }
++    fixed_geolocation_context_->BindGeolocation(std::move(receiver),
++                                                requesting_url);
++  } else {
++    geolocation_context_->BindGeolocation(std::move(receiver), requesting_url);
++  }
++  ResetPermissionSubscription();
+   subscription_id_ =
+       PermissionControllerImpl::FromBrowserContext(
+           render_frame_host_->GetBrowserContext())
+           ->SubscribeToPermissionStatusChange(
+               blink::PermissionType::GEOLOCATION,
+               /*render_process_host=*/nullptr, render_frame_host_,
+-              requesting_url,
++              render_frame_host_->GetLastCommittedOrigin().GetURL(),
+               base::BindRepeating(
+                   &GeolocationServiceImpl::HandlePermissionStatusChange,
+                   weak_factory_.GetWeakPtr()));
+@@ -134,10 +169,12 @@
+     blink::mojom::PermissionStatus permission_status) {
+   if (permission_status != blink::mojom::PermissionStatus::GRANTED &&
+       subscription_id_.value()) {
+-    PermissionControllerImpl::FromBrowserContext(
+-        render_frame_host_->GetBrowserContext())
+-        ->UnsubscribeFromPermissionStatusChange(subscription_id_);
+-    geolocation_context_->OnPermissionRevoked(requesting_origin_);
++    ResetPermissionSubscription();
++    if (fixed_geolocation_context_.is_bound()) {
++      fixed_geolocation_context_->OnPermissionRevoked(requesting_origin_);
++    } else {
++      geolocation_context_->OnPermissionRevoked(requesting_origin_);
++    }
+   }
+ }
+ 
+diff --git a/services/device/geolocation/geolocation_context.h b/services/device/geolocation/geolocation_context.h
+--- a/services/device/geolocation/geolocation_context.h
++++ b/services/device/geolocation/geolocation_context.h
+@@ -23,7 +23,7 @@
+ // geolocation on these instances.
+ class GeolocationContext : public mojom::GeolocationContext {
+  public:
+-  GeolocationContext();
++  explicit GeolocationContext(bool refresh_overrides = false);
+ 
+   GeolocationContext(const GeolocationContext&) = delete;
+   GeolocationContext& operator=(const GeolocationContext&) = delete;
+@@ -32,6 +32,11 @@
+ 
+   // Creates GeolocationContext that is strongly bound to |receiver|.
+   static void Create(mojo::PendingReceiver<mojom::GeolocationContext> receiver);
++
++  // Creates a private native fixed provider without changing DevTools contexts.
++  static void CreateWithFixedOverride(
++      mojo::PendingReceiver<mojom::GeolocationContext> receiver,
++      mojom::GeopositionResultPtr result);
+ 
+   // mojom::GeolocationContext implementation:
+   void BindGeolocation(mojo::PendingReceiver<mojom::Geolocation> receiver,
+@@ -46,6 +51,7 @@
+   void OnConnectionError(GeolocationImpl* impl);
+ 
+  private:
++  const bool refresh_overrides_;
+   std::vector<std::unique_ptr<GeolocationImpl>> impls_;
+ 
+   mojom::GeopositionResultPtr geoposition_override_;
+diff --git a/services/device/geolocation/geolocation_context.cc b/services/device/geolocation/geolocation_context.cc
+--- a/services/device/geolocation/geolocation_context.cc
++++ b/services/device/geolocation/geolocation_context.cc
+@@ -14,7 +14,8 @@
+ 
+ namespace device {
+ 
+-GeolocationContext::GeolocationContext() = default;
++GeolocationContext::GeolocationContext(bool refresh_overrides)
++    : refresh_overrides_(refresh_overrides) {}
+ 
+ GeolocationContext::~GeolocationContext() = default;
+ 
+@@ -25,11 +26,20 @@
+                               std::move(receiver));
+ }
+ 
++// static
++void GeolocationContext::CreateWithFixedOverride(
++    mojo::PendingReceiver<mojom::GeolocationContext> receiver,
++    mojom::GeopositionResultPtr result) {
++  auto context = std::make_unique<GeolocationContext>(true);
++  context->SetOverride(std::move(result));
++  mojo::MakeSelfOwnedReceiver(std::move(context), std::move(receiver));
++}
++
+ void GeolocationContext::BindGeolocation(
+     mojo::PendingReceiver<mojom::Geolocation> receiver,
+     const GURL& requesting_url) {
+-  GeolocationImpl* impl =
+-      new GeolocationImpl(std::move(receiver), requesting_url, this);
++  GeolocationImpl* impl = new GeolocationImpl(
++      std::move(receiver), requesting_url, this, refresh_overrides_);
+   impls_.push_back(base::WrapUnique<GeolocationImpl>(impl));
+   if (geoposition_override_) {
+     impl->SetOverride(*geoposition_override_);
+diff --git a/services/device/geolocation/geolocation_impl.h b/services/device/geolocation/geolocation_impl.h
+--- a/services/device/geolocation/geolocation_impl.h
++++ b/services/device/geolocation/geolocation_impl.h
+@@ -6,6 +6,8 @@
+ #define SERVICES_DEVICE_GEOLOCATION_GEOLOCATION_IMPL_H_
+ 
+ #include "base/memory/raw_ptr.h"
++#include "base/time/time.h"
++#include "base/timer/timer.h"
+ #include "mojo/public/cpp/bindings/receiver.h"
+ #include "services/device/geolocation/geolocation_provider_impl.h"
+ #include "services/device/public/mojom/geolocation.mojom.h"
+@@ -22,7 +24,8 @@
+   // |context| must outlive this object.
+   GeolocationImpl(mojo::PendingReceiver<mojom::Geolocation> receiver,
+                   const GURL& requesting_url,
+-                  GeolocationContext* context);
++                  GeolocationContext* context,
++                  bool refresh_override = false);
+ 
+   GeolocationImpl(const GeolocationImpl&) = delete;
+   GeolocationImpl& operator=(const GeolocationImpl&) = delete;
+@@ -55,6 +58,8 @@
+ 
+   void OnLocationUpdate(const mojom::GeopositionResult& result);
+   void ReportCurrentPosition();
++  void ScheduleFixedPosition();
++  void ReportFixedPosition();
+ 
+   // The binding between this object and the other end of the pipe.
+   mojo::Receiver<mojom::Geolocation> receiver_;
+@@ -80,6 +85,11 @@
+   // Whether this instance is currently observing location updates with high
+   // accuracy.
+   bool high_accuracy_;
++
++  // Only private fixed contexts refresh; normal/DevTools providers stay native.
++  const bool refresh_override_;
++  base::TimeTicks last_fixed_report_;
++  base::OneShotTimer fixed_refresh_timer_;
+ };
+ 
+ }  // namespace device
+diff --git a/services/device/geolocation/geolocation_impl.cc b/services/device/geolocation/geolocation_impl.cc
+--- a/services/device/geolocation/geolocation_impl.cc
++++ b/services/device/geolocation/geolocation_impl.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "services/device/geolocation/geolocation_impl.h"
+ 
++#include <algorithm>
+ #include <utility>
+ 
+ #include "base/functional/bind.h"
+@@ -14,11 +15,13 @@
+ 
+ GeolocationImpl::GeolocationImpl(mojo::PendingReceiver<Geolocation> receiver,
+                                  const GURL& requesting_url,
+-                                 GeolocationContext* context)
++                                 GeolocationContext* context,
++                                 bool refresh_override)
+     : receiver_(this, std::move(receiver)),
+       url_(requesting_url),
+       context_(context),
+-      high_accuracy_(false) {
++      high_accuracy_(false),
++      refresh_override_(refresh_override) {
+   DCHECK(context_);
+   receiver_.set_disconnect_handler(base::BindOnce(
+       &GeolocationImpl::OnConnectionError, base::Unretained(this)));
+@@ -38,10 +41,15 @@
+ }
+ 
+ void GeolocationImpl::PauseUpdates() {
++  fixed_refresh_timer_.Stop();
+   geolocation_subscription_ = {};
+ }
+ 
+ void GeolocationImpl::ResumeUpdates() {
++  if (refresh_override_) {
++    ScheduleFixedPosition();
++    return;
++  }
+   if (position_override_) {
+     OnLocationUpdate(*position_override_);
+     return;
+@@ -51,6 +59,10 @@
+ }
+ 
+ void GeolocationImpl::StartListeningForUpdates() {
++  // A private fixed provider must never fall back to physical subscription.
++  if (refresh_override_) {
++    return;
++  }
+   geolocation_subscription_ =
+       GeolocationProvider::GetInstance()->AddLocationUpdateCallback(
+           base::BindRepeating(&GeolocationImpl::OnLocationUpdate,
+@@ -60,6 +72,9 @@
+ 
+ void GeolocationImpl::SetHighAccuracy(bool high_accuracy) {
+   high_accuracy_ = high_accuracy;
++  if (refresh_override_) {
++    return;
++  }
+ 
+   if (position_override_) {
+     OnLocationUpdate(*position_override_);
+@@ -77,6 +92,10 @@
+   }
+ 
+   position_callback_ = std::move(callback);
++  if (refresh_override_) {
++    ScheduleFixedPosition();
++    return;
++  }
+ 
+   if (current_result_) {
+     ReportCurrentPosition();
+@@ -111,6 +130,7 @@
+ }
+ 
+ void GeolocationImpl::OnPermissionRevoked() {
++  fixed_refresh_timer_.Stop();
+   if (!position_callback_.is_null()) {
+     std::move(position_callback_)
+         .Run(mojom::GeopositionResult::NewError(mojom::GeopositionError::New(
+@@ -121,6 +141,43 @@
+   position_callback_.Reset();
+ }
+ 
++void GeolocationImpl::ScheduleFixedPosition() {
++  if (position_callback_.is_null()) {
++    return;
++  }
++  if (!position_override_ || !position_override_->is_position()) {
++    current_result_ =
++        mojom::GeopositionResult::NewError(mojom::GeopositionError::New(
++            mojom::GeopositionErrorCode::kPositionUnavailable, "", ""));
++    ReportCurrentPosition();
++    return;
++  }
++  const base::TimeDelta delay =
++      last_fixed_report_.is_null()
++          ? base::TimeDelta()
++          : std::max(base::TimeDelta(),
++                     base::Milliseconds(500) -
++                         (base::TimeTicks::Now() - last_fixed_report_));
++  fixed_refresh_timer_.Start(
++      FROM_HERE, delay,
++      base::BindOnce(&GeolocationImpl::ReportFixedPosition,
++                     base::Unretained(this)));
++}
++
++void GeolocationImpl::ReportFixedPosition() {
++  if (position_callback_.is_null()) {
++    return;
++  }
++  if (!position_override_ || !position_override_->is_position()) {
++    ScheduleFixedPosition();
++    return;
++  }
++  auto fresh = position_override_->Clone();
++  fresh->get_position()->timestamp = base::Time::Now();
++  last_fixed_report_ = base::TimeTicks::Now();
++  OnLocationUpdate(*fresh);
++}
++
+ void GeolocationImpl::OnConnectionError() {
+   context_->OnConnectionError(this);
+ 
+@@ -133,8 +190,9 @@
+ 
+   current_result_ = result.Clone();
+ 
+-  if (!position_callback_.is_null())
+-    ReportCurrentPosition();
++  if (!position_callback_.is_null()) {
++    ReportCurrentPosition();
++  }
+ }
+ 
+ void GeolocationImpl::ReportCurrentPosition() {

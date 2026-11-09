@@ -48,16 +48,17 @@ test("Profile media empty filters actual native enumeration and retains permissi
     const media = { mediaDevices: policy, plugins: combined ? "hidden" : "real", pdfViewer: "real", speechVoices: combined ? "empty" : "real" };
     const result = await api.request(`/v1/fingerprints/${profile.fp}`, { method: "PATCH", body: { fingerprint: { schema: { media } } } });
     assert.equal(result.status, 200); for (const [key, value] of Object.entries(media)) assert.equal(result.body.fingerprint.schema.media[key], value);
-    profile.policy = policy;
+    profile.policy = policy; profile.combined = combined;
   }
   async function launch(profile) {
     const result = await api.request(`/v1/profiles/${profile.id}/launch`, { method: "POST", body: {} });
     if (result.body.profile?.status === "running") running.add(profile.id);
     assert.equal(result.status, 202, JSON.stringify(result.body));
-    const cdp = await connectChromiumPage(profile.port); connections.set(profile.id, cdp);
+    const cdp = await connectChromiumPage(profile.port); connections.set(profile.id, cdp); profile.speechObserved = false;
     await cdp.send("Page.navigate", { url: origin });
     for (let i = 0; i < 50 && !(await cdp.evaluate('document.title === "Native media devices"')); i++) await new Promise(done => setTimeout(done, 50));
     assert.equal(await cdp.evaluate("document.title"), "Native media devices");
+    await combined(profile, profile.combined);
     const report = await api.request(`/v1/profiles/${profile.id}/diagnostics`, { method: "POST", body: {} }); assert.equal(report.status, 202);
     assert.equal(report.body.report.rows.find(row => row.kind === "planned" && row.requirementId === "media.mediaDevices")?.expected, profile.policy);
   }
@@ -93,11 +94,13 @@ test("Profile media empty filters actual native enumeration and retains permissi
   async function combined(profile, empty) {
     const value = await connections.get(profile.id).evaluate(`(async()=>{
       let events=0;const synthesis=speechSynthesis,listener=()=>events++;synthesis.addEventListener('voiceschanged',listener);
-      try {synthesis.getVoices();const deadline=Date.now()+4000;while(!events&&Date.now()<deadline)await new Promise(done=>setTimeout(done,50));
+      try {synthesis.getVoices();const deadline=Date.now()+4000;while(((${!profile.speechObserved}&&!events)||(${!empty}&&!synthesis.getVoices().length))&&Date.now()<deadline)await new Promise(done=>setTimeout(done,50));
         return {events,voices:synthesis.getVoices().length,plugins:navigator.plugins.length,pdf:navigator.pdfViewerEnabled};
       }finally{synthesis.removeEventListener('voiceschanged',listener);}
     })()`);
-    assert.ok(value.events > 0); if (empty) { assert.equal(value.voices, 0); assert.equal(value.plugins, 0); assert.equal(value.pdf, false); }
+    if (!profile.speechObserved) assert.ok(value.events > 0, "Initial native voice callback must be observed before Diagnose can load the catalog");
+    profile.speechObserved = true;
+    if (empty) { assert.equal(value.voices, 0); assert.equal(value.plugins, 0); assert.equal(value.pdf, false); }
     else { assert.ok(value.voices > 0); assert.equal(value.plugins, 5); assert.equal(value.pdf, true); }
   }
   try {

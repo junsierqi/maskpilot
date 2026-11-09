@@ -16,25 +16,24 @@ function controller(name, scope) {
 test("canonical fingerprint metadata edits cannot regenerate unrelated schema defaults", () => {
   const initial = { name: "Old", fingerprintId: "fp", userAgent: "" };
   const state = { drawer: { rowId: "fp", fields: { id: "fp" }, initialFingerprintInputs: initial } };
-  let schemaCalls = 0;
-  const body = controller("editorBody", { state, fingerprintSchemaFromForm: () => { schemaCalls++; return { browser: { userAgent: "changed" } }; } });
+  const scope = { window: {} };
+  vm.runInNewContext(readFileSync("src/desktop-ui/artifact/fingerprint-editor-state.js", "utf8"), scope);
+  const body = controller("editorBody", { state, window: scope.window });
   const values = new Map(Object.entries({ ...initial, name: "Renamed" }));
   assert.equal(JSON.stringify(body("fingerprint", values)), '{"fingerprint":{"name":"Renamed"}}');
   values.set("name", "");
   assert.equal(JSON.stringify(body("fingerprint", values)), '{"fingerprint":{"name":""}}', "An invalid empty name must reach owner validation without an alias fallback");
-  assert.equal(schemaCalls, 0);
   values.set("userAgent", "changed");
-  assert.equal(body("fingerprint", values).fingerprint.schema.browser.userAgent, "changed"); assert.equal(schemaCalls, 1);
+  assert.equal(body("fingerprint", values).fingerprint.schema.browser.userAgent, "changed");
   state.drawer.rowId = ""; values.set("name", "Created");
-  assert.equal(body("fingerprint", values).fingerprint.id, "fp"); assert.equal(schemaCalls, 2);
+  assert.equal(body("fingerprint", values).fingerprint.id, "fp");
   const sourceSchema = { locale: { locale: "fr-FR", languages: ["fr-FR"], timezone: "Europe/Paris" } };
   const projectionScope = { window: {} };
   vm.runInNewContext(readFileSync("src/desktop-ui/artifact/api-client.js", "utf8"), projectionScope);
   const client = projectionScope.window.MaskPilotDesktopClient.createClient({});
   const projected = client.normalizeProjectionRows({ fingerprints: [{ id: "fp", name: "Source", schema: sourceSchema }] })[0];
   state.drawer.originalFingerprintSchema = projected.schema; values.set("userAgent", "");
-  assert.equal(body("fingerprint", values).fingerprint.schema, sourceSchema, "A name-only duplicate must retain the actual source schema");
-  assert.equal(schemaCalls, 2);
+  assert.equal(JSON.stringify(body("fingerprint", values).fingerprint.schema), JSON.stringify(sourceSchema), "A name-only duplicate must retain the actual source schema");
   assert.equal(initial.name, "Old");
 });
 

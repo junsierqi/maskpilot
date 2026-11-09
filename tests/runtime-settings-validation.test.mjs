@@ -39,9 +39,14 @@ test("actual Settings APIs reject invalid writes, preserve concurrent patches an
     const path = "/v1/runtime-settings/runtime-settings-1", file = join(root, "persistence", "runtimeSettings.json");
     const initial = (await first.request("/v1/runtime-settings")).body.items.find(row => row.id === "runtime-settings-1");
     assert.equal(initial.validation.status, "valid"); assert.equal(typeof initial.createdAt, "string");
+    for (const options of [{ method: "PATCH" }, { method: "PATCH", body: {} }]) {
+      const unchanged = await first.request(path, options); assert.equal(unchanged.status, 200);
+      assert.equal(unchanged.body.runtimeSettings.mode, initial.mode); assert.equal(unchanged.body.runtimeSettings.createdAt, initial.createdAt);
+    }
     const initialBytes = await readFile(file);
-    for (const body of [{ runtimeSettings: { mode: "invalid" } }, { runtimeSettings: { target: "other" } }, { runtimeSettings: { certificateErrorPolicy: "other" } }, { runtimeSettings: { allowedCarriers: ["other"] } }, { runtimeSettings: { extensionPolicy: { mode: "other" } } }, { runtimeSettings: { browserMajorVersion: "143" } }, { runtimeSettings: { paths: { userDataRoot: false } } }, { runtimeSettings: { launchArgs: { extraArgs: "--lang=en-US,--lang=zh-CN" } } }, { runtimeSettings: { launchArgs: { extraArgs: [3] } } }, { runtimeSettings: { id: "foreign" } }, { runtimeSettings: { profileId: "foreign" } }, { runtimeSettings: [] }, { runtimeSettings: { mode: "headless" }, unknown: true }]) {
+    for (const body of [null, [], false, 42, "private-root-marker", { runtimeSettings: { mode: "invalid" } }, { runtimeSettings: { target: "other" } }, { runtimeSettings: { certificateErrorPolicy: "other" } }, { runtimeSettings: { allowedCarriers: ["other"] } }, { runtimeSettings: { extensionPolicy: { mode: "other" } } }, { runtimeSettings: { browserMajorVersion: "143" } }, { runtimeSettings: { paths: { userDataRoot: false } } }, { runtimeSettings: { launchArgs: { extraArgs: "--lang=en-US,--lang=zh-CN" } } }, { runtimeSettings: { launchArgs: { extraArgs: [3] } } }, { runtimeSettings: { id: "foreign" } }, { runtimeSettings: { profileId: "foreign" } }, { runtimeSettings: [] }, { runtimeSettings: { mode: "headless" }, unknown: true }]) {
       const rejected = await first.request(path, { method: "PATCH", body }); assert.equal(rejected.status, 400, JSON.stringify(rejected.body)); assert.ok(rejected.body.error.details?.field);
+      assert.equal(JSON.stringify(rejected.body).includes("private-root-marker"), false);
       assert.deepEqual(await readFile(file), initialBytes);
     }
     assert.equal((await first.request(path, { method: "PATCH", token: null, body: { runtimeSettings: { mode: "headless" } } })).status, 401); assert.deepEqual(await readFile(file), initialBytes);

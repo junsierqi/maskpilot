@@ -3,6 +3,7 @@ import { type RuntimeProfileDirectoryBinding } from "./profile-directory.js";
 import { type ChromiumProxyCredentials } from "../browser-carriers/chromium-proxy-auth.js";
 import { type CarrierExecutionResult, type BrowserCarrierRuntimePort } from "../browser-carriers/index.js";
 import { type RuntimeBrowserSnapshot } from "./browser-snapshot.js";
+import type { RuntimeBrowserObservationRequest } from "./browser-snapshot-probes.js";
 import { type RuntimeCookieRequest, type RuntimeCookieResult } from "./browser-cookies.js";
 
 export const runtimeAdapterModule = "Runtime Adapter";
@@ -132,7 +133,7 @@ export interface RuntimeAdapter {
   readonly attachCdp: (session: RuntimeSession, requestedAt: Date) => Promise<RuntimeCdpAttachment>;
   readonly carrierRuntime?: (session: RuntimeSession) => BrowserCarrierRuntimePort;
   readonly completeLaunch?: (session: RuntimeSession) => Promise<void>;
-  readonly observe?: (session: RuntimeSession) => Promise<RuntimeBrowserSnapshot>;
+  readonly observe?: (session: RuntimeSession, request?: RuntimeBrowserObservationRequest) => Promise<RuntimeBrowserSnapshot>;
   readonly cookies?: (session: RuntimeSession, request: RuntimeCookieRequest) => Promise<RuntimeCookieResult>;
   readonly control?: (session: RuntimeSession, plan: BrowserControlExecutionPlan) => Promise<Record<string, unknown>>;
 }
@@ -149,7 +150,7 @@ export interface RuntimeExecutionBridge {
   readonly status: (sessionId: RuntimeSessionId) => Promise<RuntimeSession | undefined>;
   readonly control: (request: RuntimeControlRequest) => Promise<RuntimeControlResult>;
   readonly listByProfile: (profileId: string) => Promise<readonly RuntimeSession[]>;
-  readonly observe: (sessionId: RuntimeSessionId) => Promise<RuntimeBrowserSnapshot>;
+  readonly observe: (sessionId: RuntimeSessionId, request?: RuntimeBrowserObservationRequest) => Promise<RuntimeBrowserSnapshot>;
   readonly cookies: (request: RuntimeCookieRequest) => Promise<RuntimeCookieResult>;
 }
 
@@ -160,6 +161,22 @@ export class RuntimeAdapterError extends Error {
   ) {
     super(message);
     this.name = "RuntimeAdapterError";
+  }
+}
+
+export class RuntimeNativeConfigurationError extends RuntimeAdapterError {
+  readonly requirementId = "locale.timezone";
+  readonly code: string;
+
+  constructor(readonly reason: "unsupported" | "mismatch" | "unavailable") {
+    const failure = {
+      unsupported: { code: "MP_RUNTIME_TIMEZONE_UNSUPPORTED", message: "The selected Chromium runtime does not support the configured timezone. Choose a supported timezone." },
+      mismatch: { code: "MP_RUNTIME_TIMEZONE_MISMATCH", message: "The configured timezone did not apply in the selected Chromium runtime." },
+      unavailable: { code: "MP_RUNTIME_TIMEZONE_UNAVAILABLE", message: "The selected Chromium runtime could not confirm its configured timezone. Check the runtime before retrying." }
+    }[reason];
+    super(failure.message, ["native timezone configuration acknowledgement failed"]);
+    this.code = failure.code;
+    this.name = "RuntimeNativeConfigurationError";
   }
 }
 

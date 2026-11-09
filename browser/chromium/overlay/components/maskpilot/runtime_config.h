@@ -31,8 +31,11 @@ struct UserAgentClientHintsConfig {
   std::vector<UserAgentBrand> brands;
   std::string platform;
   std::string platform_version;
+  bool has_platform_version = false;
   std::string architecture;
+  bool has_architecture = false;
   std::string bitness;
+  bool has_bitness = false;
   bool mobile = false;
   bool has_mobile = false;
 };
@@ -78,6 +81,13 @@ struct HardwareConfig {
   bool present = false;
   uint32_t cpu_cores = 0;
   float memory_gb = 0;
+  std::string platform;
+};
+
+struct FixedLocationConfig {
+  double latitude = 0;
+  double longitude = 0;
+  double accuracy = 0;
 };
 
 struct DisplayConfig {
@@ -103,6 +113,7 @@ struct RuntimeConfig {
   std::vector<std::string> locale_languages;
   std::string locale_timezone;
   HardwareConfig hardware;
+  absl::optional<FixedLocationConfig> fixed_location;
   DisplayConfig display;
   bool web_rtc_blocked = false;
   bool local_port_guard_enabled = false;
@@ -120,6 +131,7 @@ struct RuntimeConfig {
 };
 
 const RuntimeConfig& GetRuntimeConfig();
+absl::optional<FixedLocationConfig> GetFixedLocationConfig();
 bool IsEnabled();
 bool IsWebRtcBlocked();
 bool IsLocalPortBlocked(int port);

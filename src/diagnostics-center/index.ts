@@ -665,6 +665,7 @@ function classifyProbeCategory(requirement: CarrierRequirement): DiagnosticProbe
   if (requirement.id.startsWith("identity.")) return "identity";
   if (requirement.id === "locale.languages") return "language";
   if (requirement.id === "locale.timezone") return "timezone";
+  if (requirement.id === "locale.geolocation") return "media-capability";
   if (requirement.id.startsWith("display.")) return "screen-dpr";
   if (requirement.id.startsWith("hardware.")) return "hardware";
   if (requirement.id === "graphics.webgl" || requirement.id === "graphics.webgpu") return "webgl-webgpu";

@@ -1,4 +1,5 @@
 import { renderArtifactScripts } from "./artifact-scripts.mjs";
+import { fixtureFingerprintSchema } from "./fingerprint-schema-fixture.mjs";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
@@ -170,7 +171,7 @@ function renderHarnessHtml() {
         if (method === "GET" && String(url).endsWith("/v1/fingerprints")) {
           return response({
             fingerprints: [
-              { id: "fingerprint-1", name: "Windows Chrome 126", status: "ready", updatedAt: "2026-06-20 07:00" }
+              { id: "fingerprint-1", name: "Windows Chrome 126", status: "ready", schema: ${JSON.stringify(fixtureFingerprintSchema)}, updatedAt: "2026-06-20 07:00" }
             ]
           });
         }

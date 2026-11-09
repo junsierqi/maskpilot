@@ -83,6 +83,9 @@ function operationalMessage(event: OperationalAuditRecord): string {
     MP_PROFILE_RUNTIME_STOP_FAILED: "Profile runtime stop was unavailable or failed.",
     MP_RUNTIME_CARRIER_FAILED: "Browser Carrier execution failed.",
     MP_RUNTIME_STARTUP_FAILED: "Product startup navigation failed.",
+    MP_RUNTIME_TIMEZONE_UNSUPPORTED: "This Chromium build does not support the configured timezone. Choose a supported named timezone before starting again.",
+    MP_RUNTIME_TIMEZONE_MISMATCH: "The configured timezone was not applied by Chromium. Check the configuration and browser build before starting again.",
+    MP_RUNTIME_TIMEZONE_UNAVAILABLE: "Chromium timezone readiness could not be verified. Check browser availability before starting again.",
     MP_RUNTIME_PERMISSION_CONNECTION_LOST: "Native permission connection was lost.",
     MP_PROFILE_MANAGER_SESSION_LOST: "The previous manager session has no matching native product process. Profile resources and browser data were retained for a new Start."
   };

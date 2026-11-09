@@ -30,6 +30,7 @@ let profileReadResponses = 0;
 let profileReadRequests = 0;
 const requestIds = new Map(), requests = [], rendererErrors = [], evidence = {};
 const nativePointerReceipts = [];
+const nativePointerEvents = [];
 const watchdog = setTimeout(() => {
   process.stderr.write(`Formal batch deadline exceeded at ${step}.\n`);
   teardown();
@@ -50,6 +51,19 @@ try {
   })).status, 200);
   await clickControl(debugPort, ".view.active [data-refresh-view]");
   await waitFor(() => evaluateBoolean(debugPort, `document.querySelectorAll('[data-profile-select]').length === 3`), "three real Profile rows", 10000);
+
+  step = "native pointer observation failure releases input and preserves its cause";
+  const observationFailure = new Error("Controlled native pointer observation failure");
+  const beforeObservationCommands = requests.length;
+  await assert.rejects(clickControl(debugPort, '[data-profile-select="profile-1"]', async () => {
+    assert.equal(await evaluateBoolean(debugPort, `document.querySelector('[data-profile-select="profile-1"]').checked`), false);
+    throw observationFailure;
+  }), error => error === observationFailure);
+  assert.equal(await evaluateBoolean(debugPort, `document.querySelector('[data-profile-select="profile-1"]').checked`), true,
+    "Native release completes the original checkbox activation even when its observer fails; no rollback is claimed.");
+  assert.equal(requests.length, beforeObservationCommands, "Selection cannot issue a runtime command.");
+  await selectProfiles([]);
+  evidence.pointerObservationFailureReleasesInputAndPreservesCause = true;
 
   step = "captured mixed batch, duplicate native click and newer draft";
   await selectProfiles(ids);
@@ -145,10 +159,32 @@ try {
     assert.equal(page.body.pageState.url, "about:blank");
   }
   const beforeDiagnoseCounts = await Promise.all(goodIds.map(async id => (await reports(id)).length));
-  await clickControl(debugPort, '[data-action="profile.batchDiagnose"]');
+  nativePointerReceipts.push(await clickControl(debugPort, '[data-action="profile.batchDiagnose"]'));
   await waitFor(() => evaluateBoolean(debugPort, `document.querySelector('.view.active')?.dataset.view === 'diagnostics' && document.querySelector('.view.active')?.textContent.includes('batch-last') && document.querySelector('.view.active')?.textContent.includes('profile-1')`), "both actual successful Diagnose results", 30000);
   for (const [index, id] of goodIds.entries()) assert.ok((await reports(id)).length > beforeDiagnoseCounts[index]);
   evidence.twoOwnedBrowsersAndPositiveDiagnose = true;
+
+  step = "automatic Profile read preserves native press and Diagnose activation";
+  await clickControl(debugPort, '[data-view-target="profiles"]'); await selectProfiles(goodIds);
+  const beforeRacingReports = await Promise.all(goodIds.map(async id => (await reports(id)).length));
+  await withNetworkGate([{ urlPattern: `${connection.url}/v1/profiles`, requestStage: "Response" }], async gate => {
+    let held;
+    gate.handle(event => { if (event.request.method === "GET" && !held) held = event; else gate.continue(event); });
+    await waitFor(() => held, "actual automatic Profile response", 10000); assert.equal(held.responseStatusCode, 200);
+    let originalNodeRetained;
+    const receipt = await clickControl(debugPort, '[data-action="profile.batchDiagnose"]', async pressed => {
+      await gate.continue(held); await gate.waitForResponse(held, 200);
+      const cdp = await connectRenderer(debugPort);
+      try { await cdp.send("Runtime.evaluate", { expression: "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))", awaitPromise: true }); }
+      finally { cdp.close(); }
+      originalNodeRetained = await pressed.isOriginalTargetConnected();
+      assert.equal(originalNodeRetained, true, "Actual response completion must not replace the pressed control before native release.");
+    });
+    nativePointerReceipts.push({ ...receipt, originalNodeRetained });
+  });
+  await waitFor(() => evaluateBoolean(debugPort, `document.querySelector('.view.active')?.dataset.view === 'diagnostics' && document.querySelector('.view.active')?.textContent.includes('batch-last') && document.querySelector('.view.active')?.textContent.includes('profile-1')`), "both actual Diagnose receipts after controlled native release", 30000);
+  for (const [index, id] of goodIds.entries()) assert.ok((await reports(id)).length > beforeRacingReports[index]);
+  evidence.automaticReadPreservesNativePressAndDiagnose = true;
 
   step = "failed final refresh keeps records, disables stale actions and retries";
   await clickControl(debugPort, '[data-view-target="profiles"]');
@@ -175,6 +211,7 @@ try {
   const before = (await profiles()).map(({ id, status, references }) => ({ id, status, references }));
   const reportIds = (await reports("batch-last")).map(row => row.reportId).sort();
   const firstPid = electron.pid;
+  nativePointerEvents.push(...await evaluateJson(debugPort, "window.maskPilotBatchPointerEvidence || []"));
   assert.ok(closeWindowsWithUserAction(firstPid) > 0);
   await waitFor(() => electron.exitCode !== null, "normal Desktop exit", 15000, false);
   assert.equal(electron.exitCode, 0);
@@ -185,10 +222,23 @@ try {
   assert.deepEqual((await reports("batch-last")).map(row => row.reportId).sort(), reportIds);
   evidence.normalStoppedDesktopReopen = true;
   assert.deepEqual(rendererErrors, []);
-  await writeFile(join(runtimeDir, "interaction-evidence.json"), JSON.stringify({ validationType: "real product-path", entry: "default visible Electron native Profile batch controls", evidence, nativePointerReceipts, requests, rendererErrors, runningDesktopCloseProven: false, transportFaultSetup: "actual held/failed renderer requests; no fabricated server responses", finalProfiles: before }, null, 2));
+  await writeFile(join(runtimeDir, "interaction-evidence.json"), JSON.stringify({ validationType: "real product-path", entry: "default visible Electron native Profile batch controls", evidence, nativePointerReceipts, nativePointerEvents, requests, rendererErrors, runningDesktopCloseProven: false, transportFaultSetup: "actual held/failed renderer requests; no fabricated server responses", finalProfiles: before }, null, 2));
   console.log("MASKPILOT_DESKTOP_PROFILE_BATCH_SMOKE_OK");
 } catch (error) {
-  await writeFile(join(runtimeDir, "failure.json"), JSON.stringify({ step, message: error.message, stack: error.stack, requests, rendererErrors, stdout, stderr }, null, 2));
+  let observedState;
+  try {
+    observedState = await evaluateJson(debugPort, `({
+      view: document.querySelector('.view.active')?.dataset.view,
+      selected: [...document.querySelectorAll('[data-profile-select]:checked')].map(row=>row.dataset.profileSelect),
+      pending: document.querySelector('[data-profile-action-results]')?.getAttribute('aria-busy'),
+      actions: [...document.querySelectorAll('[data-action^="profile.batch"]')].map(button=>({action:button.dataset.action,disabled:button.disabled})),
+      results: [...document.querySelectorAll('[data-profile-action-result]')].map(row=>({id:row.dataset.profileActionResult,status:row.dataset.result})),
+      pointerEvents: window.maskPilotBatchPointerEvidence
+    })`);
+    const image = await observer.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+    await writeFile(join(runtimeDir, "failure.png"), Buffer.from(image.result.data, "base64"));
+  } catch (observationError) { observedState = { unavailable: observationError.name }; }
+  await writeFile(join(runtimeDir, "failure.json"), JSON.stringify({ step, message: error.message, stack: error.stack, requests, nativePointerReceipts, observedState, rendererErrors, stdout, stderr }, null, 2));
   throw error;
 } finally {
   clearTimeout(watchdog);
@@ -260,6 +310,24 @@ async function startDesktop() {
   observer.on("Network.loadingFailed", event => { const entry = requestIds.get(event.requestId); if (entry) entry.transportFailed = true; });
   await observer.send("Network.enable");
   await observer.send("Runtime.enable");
+  await evaluateJson(debugPort, `(() => {
+    window.maskPilotBatchPointerEvidence = [];
+    const tokens = new WeakMap(); let sequence = 0, down;
+    const token = button => { if (!tokens.has(button)) tokens.set(button, ++sequence); return tokens.get(button); };
+    for (const type of ['mousedown','mouseup','click']) document.addEventListener(type, event => {
+      const button = event.target.closest?.('[data-action^="profile.batch"]');
+      if (type === 'mousedown') down = button ? {button,token:token(button),action:button.dataset.action} : undefined;
+      if ((!button && !down) || window.maskPilotBatchPointerEvidence.length >= 90) return;
+      window.maskPilotBatchPointerEvidence.push({type,action:button?.dataset.action,nodeToken:button ? token(button) : undefined,
+        downToken:down?.token,downAction:down?.action,downConnected:down?.button.isConnected,
+        targetTag:event.target.tagName,trusted:event.isTrusted,disabled:button?.disabled,
+        pending:document.querySelector('[data-profile-action-results]')?.getAttribute('aria-busy'),
+        selected:[...document.querySelectorAll('[data-profile-select]:checked')].map(row=>row.dataset.profileSelect),
+        x:event.clientX,y:event.clientY,time:performance.now()});
+      if (type === 'click') down = undefined;
+    }, true);
+    return true;
+  })()`);
   await waitFor(() => evaluateBoolean(debugPort, `Boolean(document.querySelector('[data-profile-select="profile-1"]')) && !document.querySelector('.view.active .status-line-inline')`), "actual loaded Profile projection", 20000);
 }
 

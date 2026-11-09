@@ -24,6 +24,7 @@ export {
   type ClientRectsPolicy,
   type BrowserVersionProfile,
   type LocaleProfile,
+  type LocationProfile,
   type DisplayProfile,
   type HardwareProfile,
   type GraphicsProfile,
@@ -74,4 +75,8 @@ export {
 export {
   assertValidFingerprint,
   validateFingerprint,
+  resolveTimezone,
 } from "./validation.js";
+export { chromiumUserAgentMajor } from "./user-agent.js";
+export { fingerprintSchemaMetadataFields } from "./schema-fields.js";
+export { serializeFingerprint, deserializeFingerprint, FingerprintRecordError } from "./record-codec.js";

@@ -449,7 +449,7 @@ try {
   ), "actual browser evidence after formal Diagnose click", 15000);
   const observedUi = await evaluateJson(debugPort, `({
     userAgent: document.querySelector('[data-observed-requirement="identity.userAgent"]')?.textContent || "",
-    unsupported: [...document.querySelectorAll('[data-observed-requirement]')].some(row => row.textContent.includes("outside the current page snapshot"))
+    unsupported: document.querySelector('[data-observed-requirement="network.webRtc"] [data-status]')?.dataset.status === "unverified" && document.querySelector('[data-observed-requirement="network.webRtc"]')?.textContent.includes("Routine diagnosis does not create peer connections") && document.querySelector('[data-observed-requirement="network.webRtc"]')?.textContent.includes("controlled active evidence")
   })`);
   expect(observedUi.userAgent.includes("Mozilla/") && observedUi.userAgent.includes("Runtime Adapter native isolated-reader page snapshot"), "formal Diagnose must display actual browser UA and runtime provenance");
   expect(observedUi.unsupported === true, "formal Diagnose must explain unverified probes");

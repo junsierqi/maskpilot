@@ -1,7 +1,8 @@
 import { type ProfileBrowserActionResult, type ProfileApplicationService, type Profile } from "../../profile-core/index.js";
 import { type BrowserStorageService, type BrowserStorageActionResult, type CookieSnapshot, type BrowserStorageReference } from "../../browser-storage/index.js";
 import { type ProxyManagementService, type ProxyProfileBinding } from "../../proxy-core/index.js";
-import { type Fingerprint } from "../../fingerprint-core/index.js";
+import type { FingerprintManagementProjection } from "./resources.js";
+import type { Fingerprint } from "../../fingerprint-core/index.js";
 import { type RuntimeSettings, type RuntimeSettingsInspection } from "../../runtime-settings/index.js";
 import { type DiagnosticsRunner, type DiagnosticApiProjection, type DiagnosticSummary } from "../../diagnostics-center/index.js";
 import { type RuntimeExecutionBridge } from "../../runtime-adapter/index.js";
@@ -14,9 +15,9 @@ export interface MaskPilotApplication {
   readonly browserStorage: BrowserStorageService;
   readonly proxies: ProxyManagementService;
   readonly fingerprints: {
-    readonly list: () => Promise<readonly Fingerprint[]>;
-    readonly create: (input: unknown) => Promise<Fingerprint>;
-    readonly update: (fingerprintId: string, input: unknown) => Promise<Fingerprint>;
+    readonly list: () => Promise<readonly FingerprintManagementProjection[]>;
+    readonly create: (input: unknown) => Promise<FingerprintManagementProjection>;
+    readonly update: (fingerprintId: string, input: unknown) => Promise<FingerprintManagementProjection>;
   };
   readonly runtimeSettings: {
     readonly listForManagement: () => Promise<readonly RuntimeSettingsInspection[]>;

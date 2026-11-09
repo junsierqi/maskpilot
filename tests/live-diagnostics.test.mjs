@@ -18,7 +18,7 @@ test("live evidence comparison preserves mismatches, provenance, missing capabil
     const fingerprint = createFingerprint({ id: "fp", name: "Fixture" });
     const plan = createExecutionPlan({ profileId: "profile", fingerprint, runtimeSettings: { id: "rs", target: "chromium" } });
     const expectedHints = plan.requirements.find(r => r.id === "identity.clientHintsMetadata").expectedValue;
-    const snapshot = { profileId: "profile", sessionId: "owned-session", planId: "original-runtime-plan", collectedAt: new Date().toISOString(), values: {
+    const snapshot = { profileId: "profile", sessionId: "owned-session", planId: "original-runtime-plan", collectedAt: new Date().toISOString(), world: "isolated-reader", values: {
       userAgent: "actual-browser-agent", language: fingerprint.schema.locale.locale,
       clientHints: Object.fromEntries(Object.entries(expectedHints).reverse())
     }, unavailable: { deviceMemory: "deviceMemory is unavailable in this context" } };
@@ -27,9 +27,23 @@ test("live evidence comparison preserves mismatches, provenance, missing capabil
     assert.equal(ua.actualValue, "actual-browser-agent");
     assert.equal(ua.status, "failed"); assert.equal(ua.comparison, "mismatch");
     assert.match(ua.evidenceSource, /original-runtime-plan/);
-    assert.doesNotMatch(ua.evidenceSource, /isolated-reader/);
+    assert.match(ua.evidenceSource, /native isolated-reader/);
     assert.match(observationsFromBrowserSnapshot(plan, { ...snapshot, world: "isolated-reader" }).find(r => r.requirementId === "identity.userAgent").evidenceSource, /native isolated-reader/);
     assert.equal(observations.find(r => r.requirementId === "identity.clientHintsMetadata").comparison, "match");
+    for (const world of [undefined, "main"]) {
+      const untrusted = observationsFromBrowserSnapshot(plan, { ...snapshot, world, values: {
+        userAgent: fingerprint.schema.browser.userAgent, platform: fingerprint.schema.hardware.platform,
+        clientHintsPlatform: fingerprint.schema.browser.clientHintsPlatform, clientHints: expectedHints,
+        language: fingerprint.schema.locale.locale, languages: fingerprint.schema.locale.languages,
+        timezone: fingerprint.schema.locale.timezone, concurrency: fingerprint.schema.hardware.concurrency,
+        deviceMemory: fingerprint.schema.hardware.deviceMemory,
+        screen: { width: fingerprint.schema.display.width, height: fingerprint.schema.display.height, deviceScaleFactor: fingerprint.schema.display.deviceScaleFactor }
+      } });
+      for (const row of untrusted) {
+        assert.equal(row.status, "unverified", row.requirementId);
+        assert.equal(row.actualValue, undefined, row.requirementId);
+      }
+    }
     assert.match(observations.find(r => r.requirementId === "hardware.deviceMemory").message, /unavailable in this context/);
     assert.ok(observations.filter(r => r.status === "unverified").every(r => r.message));
     assert.ok(observationsFromBrowserSnapshot(plan, { ...snapshot, profileId: "foreign" }).every(r => r.status === "unverified" && r.actualValue === undefined));

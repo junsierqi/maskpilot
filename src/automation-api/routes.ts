@@ -135,7 +135,7 @@ export function routeLocalAutomationRequest(request: LocalAutomationRequest): Lo
       operationId: "fingerprint.create",
       requiredScopes: ["management:write", "fingerprint:write"],
       handle: async (options, requestInput, responseHeaders) => ok(201, responseHeaders, {
-        fingerprint: await requirePort(requirePort(options.fingerprintPort, "Fingerprint Core").create, "Fingerprint Core")(requestInput.body ?? {})
+        fingerprint: await requirePort(requirePort(options.fingerprintPort, "Fingerprint Core").create, "Fingerprint Core")(requestInput.body === undefined ? {} : requestInput.body)
       })
     };
   }
@@ -146,7 +146,7 @@ export function routeLocalAutomationRequest(request: LocalAutomationRequest): Lo
       operationId: "fingerprint.update",
       requiredScopes: ["management:write", "fingerprint:write"],
       handle: async (options, requestInput, responseHeaders) => ok(200, responseHeaders, {
-        fingerprint: await requirePort(options.fingerprintPort, "Fingerprint Core").update(fingerprintUpdate.fingerprintId, requestInput.body ?? {})
+        fingerprint: await requirePort(options.fingerprintPort, "Fingerprint Core").update(fingerprintUpdate.fingerprintId, requestInput.body === undefined ? {} : requestInput.body)
       })
     };
   }
@@ -318,7 +318,7 @@ export function routeLocalAutomationRequest(request: LocalAutomationRequest): Lo
       operationId: "runtimeSettings.update",
       requiredScopes: ["management:write"],
       handle: async (options, requestInput, responseHeaders) => ok(200, responseHeaders, {
-        runtimeSettings: await requirePort(options.runtimeSettingsPort, "Runtime Settings").update(runtimeSettingsUpdate.runtimeSettingsId, requestInput.body ?? {})
+        runtimeSettings: await requirePort(options.runtimeSettingsPort, "Runtime Settings").update(runtimeSettingsUpdate.runtimeSettingsId, requestInput.body === undefined ? {} : requestInput.body)
       })
     };
   }

@@ -10,6 +10,7 @@
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/logging.h"
+#include "base/metrics/histogram_macros_local.h"
 #include "base/no_destructor.h"
 #include "base/strings/string_util.h"
 #include "base/values.h"
@@ -203,13 +204,16 @@ void LoadClientHints(const base::Value::Dict& fingerprint,
   if (const std::string* platform_version =
           client_hints->FindString("platformVersion")) {
     config->client_hints.platform_version = *platform_version;
+    config->client_hints.has_platform_version = true;
   }
   if (const std::string* architecture =
           client_hints->FindString("architecture")) {
     config->client_hints.architecture = *architecture;
+    config->client_hints.has_architecture = true;
   }
   if (const std::string* bitness = client_hints->FindString("bitness")) {
     config->client_hints.bitness = *bitness;
+    config->client_hints.has_bitness = true;
   }
   absl::optional<bool> mobile = client_hints->FindBool("mobile");
   if (mobile.has_value()) {
@@ -236,8 +240,32 @@ void LoadHardware(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
       static_cast<float>(*memory_gb) > 0) {
     config->hardware.memory_gb = static_cast<float>(*memory_gb);
   }
+  if (const std::string* platform = hardware->FindString("platform");
+      platform && !platform->empty()) {
+    config->hardware.platform = *platform;
+  }
   config->hardware.present = config->hardware.cpu_cores > 0 ||
-                             config->hardware.memory_gb > 0;
+                             config->hardware.memory_gb > 0 ||
+                             !config->hardware.platform.empty();
+}
+
+void LoadFixedLocation(const base::Value::Dict& fingerprint,
+                       RuntimeConfig* config) {
+  const base::Value::Dict* location = fingerprint.FindDict("location");
+  if (!location || !location->FindString("mode") ||
+      *location->FindString("mode") != "override") {
+    return;
+  }
+  const auto latitude = location->FindDouble("latitude");
+  const auto longitude = location->FindDouble("longitude");
+  const auto accuracy = location->FindDouble("accuracy");
+  if (!latitude || !longitude || !accuracy || !std::isfinite(*latitude) ||
+      !std::isfinite(*longitude) || !std::isfinite(*accuracy) ||
+      std::abs(*latitude) > 90 || std::abs(*longitude) > 180 || *accuracy < 0) {
+    return;
+  }
+  config->fixed_location =
+      FixedLocationConfig{*latitude, *longitude, *accuracy};
 }
 
 void LoadWebGl(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
@@ -433,6 +461,7 @@ RuntimeConfig LoadRuntimeConfig() {
   LoadClientHints(*fingerprint, &config);
   LoadLocale(*fingerprint, &config);
   LoadHardware(*fingerprint, &config);
+  LoadFixedLocation(*fingerprint, &config);
   LoadDisplay(*fingerprint, &config);
   LoadNetwork(*fingerprint, &config);
   LoadWebGpu(*fingerprint, &config);
@@ -578,6 +607,9 @@ absl::optional<std::string> GetTimezoneOverride() {
 
 absl::optional<std::string> GetNavigatorPlatformOverride() {
   const RuntimeConfig& config = GetRuntimeConfig();
+  if (!config.hardware.platform.empty()) {
+    return config.hardware.platform;
+  }
   if (config.client_hints.platform.empty()) {
     return absl::nullopt;
   }
@@ -595,9 +627,14 @@ absl::optional<HardwareConfig> GetHardwareConfig() {
   return config.hardware;
 }
 
+absl::optional<FixedLocationConfig> GetFixedLocationConfig() {
+  return GetRuntimeConfig().fixed_location;
+}
+
 absl::optional<CanvasNoiseConfig> GetCanvasNoiseConfig() {
   const RuntimeConfig& config = GetRuntimeConfig();
-  if (!config.canvas_noise.present || config.canvas_noise.noise_amplitude <= 0) {
+  if (!config.canvas_noise.present ||
+      config.canvas_noise.noise_amplitude <= 0) {
     return absl::nullopt;
   }
   return config.canvas_noise;
@@ -615,9 +652,8 @@ bool IsFontFamilyAllowed(const std::string& family) {
 
   std::string trimmed = TrimConfigString(family);
   std::string lowered = base::ToLowerASCII(trimmed);
-  if (lowered == "serif" || lowered == "sans-serif" ||
-      lowered == "monospace" || lowered == "cursive" ||
-      lowered == "fantasy" || lowered == "system-ui" ||
+  if (lowered == "serif" || lowered == "sans-serif" || lowered == "monospace" ||
+      lowered == "cursive" || lowered == "fantasy" || lowered == "system-ui" ||
       lowered == "ui-serif" || lowered == "ui-sans-serif" ||
       lowered == "ui-monospace" || lowered == "ui-rounded" ||
       lowered == "emoji" || lowered == "math" || lowered == "fangsong") {
@@ -728,6 +764,9 @@ std::string GetRendererConfigSwitchValue() {
     if (config.hardware.memory_gb > 0) {
       hardware.Set("memoryGb", static_cast<double>(config.hardware.memory_gb));
     }
+    if (!config.hardware.platform.empty()) {
+      hardware.Set("platform", config.hardware.platform);
+    }
     fingerprint.Set("hardware", std::move(hardware));
   }
 
@@ -757,7 +796,8 @@ std::string GetRendererConfigSwitchValue() {
 
   if (config.canvas_noise.present) {
     base::Value::Dict canvas;
-    canvas.Set("noiseSeed", static_cast<double>(config.canvas_noise.noise_seed));
+    canvas.Set("noiseSeed",
+               static_cast<double>(config.canvas_noise.noise_seed));
     canvas.Set("noiseAmplitude", config.canvas_noise.noise_amplitude);
     fingerprint.Set("canvas", std::move(canvas));
   }
@@ -815,6 +855,9 @@ std::string GetNetworkConfigSwitchValue() {
 
 void LogRuntimeConfigMarker() {
   const RuntimeConfig& config = GetRuntimeConfig();
+  // Local-only safety gate: no coordinates or upload-enabled telemetry.
+  LOCAL_HISTOGRAM_BOOLEAN("MaskPilot.Geolocation.FixedProvider",
+                          config.fixed_location.has_value());
   if (config.profile_id.empty() && config.config_path.empty()) {
     return;
   }

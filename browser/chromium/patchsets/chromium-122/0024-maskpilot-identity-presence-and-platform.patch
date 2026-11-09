@@ -1,0 +1,101 @@
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+index 89ceb2d..9fa7be4 100644
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -31,8 +31,11 @@ struct UserAgentClientHintsConfig {
+   std::vector<UserAgentBrand> brands;
+   std::string platform;
+   std::string platform_version;
++  bool has_platform_version = false;
+   std::string architecture;
++  bool has_architecture = false;
+   std::string bitness;
++  bool has_bitness = false;
+   bool mobile = false;
+   bool has_mobile = false;
+ };
+@@ -78,6 +81,7 @@ struct HardwareConfig {
+   bool present = false;
+   uint32_t cpu_cores = 0;
+   float memory_gb = 0;
++  std::string platform;
+ };
+ 
+ struct DisplayConfig {
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index 430ac89..d0b0da2 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -203,13 +203,16 @@ void LoadClientHints(const base::Value::Dict& fingerprint,
+   if (const std::string* platform_version =
+           client_hints->FindString("platformVersion")) {
+     config->client_hints.platform_version = *platform_version;
++    config->client_hints.has_platform_version = true;
+   }
+   if (const std::string* architecture =
+           client_hints->FindString("architecture")) {
+     config->client_hints.architecture = *architecture;
++    config->client_hints.has_architecture = true;
+   }
+   if (const std::string* bitness = client_hints->FindString("bitness")) {
+     config->client_hints.bitness = *bitness;
++    config->client_hints.has_bitness = true;
+   }
+   absl::optional<bool> mobile = client_hints->FindBool("mobile");
+   if (mobile.has_value()) {
+@@ -236,8 +239,13 @@ void LoadHardware(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+       static_cast<float>(*memory_gb) > 0) {
+     config->hardware.memory_gb = static_cast<float>(*memory_gb);
+   }
++  if (const std::string* platform = hardware->FindString("platform");
++      platform && !platform->empty()) {
++    config->hardware.platform = *platform;
++  }
+   config->hardware.present = config->hardware.cpu_cores > 0 ||
+-                             config->hardware.memory_gb > 0;
++                             config->hardware.memory_gb > 0 ||
++                             !config->hardware.platform.empty();
+ }
+ 
+ void LoadWebGl(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+@@ -578,6 +586,9 @@ absl::optional<std::string> GetTimezoneOverride() {
+ 
+ absl::optional<std::string> GetNavigatorPlatformOverride() {
+   const RuntimeConfig& config = GetRuntimeConfig();
++  if (!config.hardware.platform.empty()) {
++    return config.hardware.platform;
++  }
+   if (config.client_hints.platform.empty()) {
+     return absl::nullopt;
+   }
+@@ -728,6 +739,9 @@ std::string GetRendererConfigSwitchValue() {
+     if (config.hardware.memory_gb > 0) {
+       hardware.Set("memoryGb", static_cast<double>(config.hardware.memory_gb));
+     }
++    if (!config.hardware.platform.empty()) {
++      hardware.Set("platform", config.hardware.platform);
++    }
+     fingerprint.Set("hardware", std::move(hardware));
+   }
+ 
+diff --git a/components/embedder_support/user_agent_utils.cc b/components/embedder_support/user_agent_utils.cc
+index f0ab4bb..88ff57c 100644
+--- a/components/embedder_support/user_agent_utils.cc
++++ b/components/embedder_support/user_agent_utils.cc
+@@ -531,13 +531,13 @@ void ApplyMaskPilotClientHintsOverride(blink::UserAgentMetadata* metadata,
+     metadata->full_version = chrome_full_version;
+   }
+ 
+-  if (!override->platform_version.empty()) {
++  if (override->has_platform_version) {
+     metadata->platform_version = override->platform_version;
+   }
+-  if (!override->architecture.empty()) {
++  if (override->has_architecture) {
+     metadata->architecture = override->architecture;
+   }
+-  if (!override->bitness.empty()) {
++  if (override->has_bitness) {
+     metadata->bitness = override->bitness;
+   }
+   metadata->form_factor =

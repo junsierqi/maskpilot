@@ -13,6 +13,7 @@ export const defaultSchema: FingerprintSchema = {
     languages: ["en-US", "en"],
     timezone: "America/Denver"
   },
+  location: { mode: "native" },
   display: {
     width: 1920,
     height: 1080,

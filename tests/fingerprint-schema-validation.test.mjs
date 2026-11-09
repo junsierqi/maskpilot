@@ -27,5 +27,8 @@ test("Fingerprint Core rejects malformed schema shapes without coercion mutation
     assert.deepEqual(createFingerprint({id:"default",name:"Default",schema:{}}).schema,base.schema);
     assert.deepEqual(updateFingerprint(base,{}).schema,base.schema);assert.deepEqual(updateFingerprint(base,{schema:{locale:{},media:{}}}).schema,base.schema);
     assert.equal(JSON.stringify(base),before);
+    for (const timezone of ["UTC", "Etc/UTC", "America/New_York", "Asia/Tokyo"]) {
+      assert.equal(updateFingerprint(base, { schema: { locale: { timezone } } }).schema.locale.timezone, timezone);
+    }
   `], { stdio: "pipe" });
 });

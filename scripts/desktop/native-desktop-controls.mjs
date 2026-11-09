@@ -5,7 +5,7 @@ import { connectChromiumWebSocket } from "../../tests/helpers/chromium-cdp.mjs";
 export function createNativeDesktopControls({ waitFor }) {
 async function selectOptionWithKeys(port, selector, value, expectedValue = value) {
   await waitFor(() => evaluateBoolean(port, `Boolean(document.querySelector(${JSON.stringify(selector)})) && !document.querySelector(${JSON.stringify(selector)}).matches(':disabled') && !document.querySelector(${JSON.stringify(selector)}).closest('.view')?.querySelector('.status-line-inline')`), "native select data and enabled control ready", 10000);
-  const index = await evaluate(port, `[...document.querySelector(${JSON.stringify(selector)}).options].findIndex(option => option.value === ${JSON.stringify(value)})`);
+  const index = await evaluate(port, `[...document.querySelector(${JSON.stringify(selector)}).options].filter(option => !option.disabled && !option.closest('optgroup')?.disabled).findIndex(option => option.value === ${JSON.stringify(value)})`);
   if (index < 0) throw new Error(`Missing native select option for ${selector}`);
   await clickControl(port, selector);
   const cdp = await connectRenderer(port);
@@ -48,18 +48,19 @@ async function evaluate(debugPort, expression) {
   }
 }
 
-async function clickControl(debugPort, selector) {
-  return clickPointerControl(debugPort, selector, false);
+async function clickControl(debugPort, selector, afterPointerDown) {
+  return clickPointerControl(debugPort, selector, false, afterPointerDown);
 }
 
 async function clickDisabledControl(debugPort, selector) {
   return clickPointerControl(debugPort, selector, true);
 }
 
-async function clickPointerControl(debugPort, selector, disabled) {
+async function clickPointerControl(debugPort, selector, disabled, afterPointerDown) {
   const state = disabled ? ":disabled" : ":not(:disabled)";
   await waitFor(() => evaluateBoolean(debugPort, `Boolean(document.querySelector(${JSON.stringify(selector)})?.matches(${JSON.stringify(state)}))`), "pointer target state: " + selector, 10000);
   const cdp = await connectRenderer(debugPort);
+  let originalTargetId;
   try {
     await cdp.send("Page.bringToFront");
     const geometry = await cdp.send("Runtime.evaluate", {
@@ -80,11 +81,31 @@ async function clickPointerControl(debugPort, selector, disabled) {
     });
     if (geometry.result.exceptionDetails) throw new Error(JSON.stringify(geometry.result.exceptionDetails));
     const point = geometry.result.result.value;
+    if (afterPointerDown) {
+      const target = await cdp.send("Runtime.evaluate", { expression: `document.querySelector(${JSON.stringify(selector)})`, returnByValue: false });
+      if (target.result.exceptionDetails || !target.result.result?.objectId) throw new Error("Native pointer target inspection is unavailable.");
+      originalTargetId = target.result.result.objectId;
+    }
     await cdp.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y, button: "none" });
     await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", clickCount: 1 });
-    await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 });
+    let observationError;
+    try {
+      if (afterPointerDown) await afterPointerDown({ ...point,
+        async isOriginalTargetConnected() {
+          const result = await cdp.send("Runtime.callFunctionOn", { objectId: originalTargetId,
+            functionDeclaration: "function() { return this.isConnected; }", returnByValue: true });
+          if (result.result.exceptionDetails) throw new Error("Native pressed target could not be inspected.");
+          return result.result.result?.value === true;
+        }
+      });
+    } catch (error) { observationError = error; throw error; }
+    finally {
+      try { await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", clickCount: 1 }); }
+      catch (error) { if (observationError) throw new AggregateError([observationError, error], "Native pointer observation and release failed."); throw error; }
+    }
     return { selector, ...point };
   } finally {
+    if (originalTargetId) await cdp.send("Runtime.releaseObject", { objectId: originalTargetId }).catch(() => {});
     cdp.close();
   }
 }

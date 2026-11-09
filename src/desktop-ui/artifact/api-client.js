@@ -125,6 +125,8 @@
         launchArgs: item.launchArgs,
         extensionPolicy: item.extensionPolicy,
         schema: item.schema,
+        schemaMetadataFields: item.schemaMetadataFields,
+        templateId: item.templateId,
         allowedCarriers: item.allowedCarriers,
         validation: item.validation,
         repairDraft: item.repairDraft,

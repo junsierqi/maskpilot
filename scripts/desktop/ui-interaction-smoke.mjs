@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { fixtureFingerprintSchema } from "./fingerprint-schema-fixture.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const runtimeDir = resolve(repoRoot, "runtime", "desktop-ui-interaction-smoke");
@@ -213,7 +214,7 @@ function renderHarnessHtml() {
       window.addEventListener("error", event => window.__maskPilotRendererErrors.push(event.message));
       window.addEventListener("unhandledrejection", event => window.__maskPilotRendererErrors.push(String(event.reason?.message || event.reason)));
       window.__maskPilotFingerprints = [
-        { id: "fingerprint-1", name: "Windows Chrome 126", status: "ready", updatedAt: "2026-06-19 07:00" }
+        { id: "fingerprint-1", name: "Windows Chrome 126", status: "ready", schema: ${JSON.stringify(fixtureFingerprintSchema)}, updatedAt: "2026-06-19 07:00" }
       ];
       window.__maskPilotProxies = [
         { id: "proxy-1", name: "US West HTTP", status: "ready", type: "http", host: "127.0.0.1", port: 18080, country: "US", region: "CO", city: "Denver", updatedAt: "2026-06-19 07:00" },
@@ -296,6 +297,7 @@ function renderHarnessHtml() {
           const created = {
             id: fingerprint.id || "fingerprint-created",
             name: fingerprint.name || "Created Fingerprint",
+            schema: fingerprint.schema || ${JSON.stringify(fixtureFingerprintSchema)},
             status: "ready",
             updatedAt: "2026-06-19 07:30"
           };

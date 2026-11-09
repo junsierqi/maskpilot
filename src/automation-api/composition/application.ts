@@ -3,8 +3,8 @@ import { type MaskPilotApplication } from "./model.js";
 import { createProfileManagement, createProfileReferenceResolver } from "./profile-management.js";
 import { persistenceRecord } from "./records.js";
 import { createPersistentBrowserStorageRepository, createPersistentDiagnosticReportRepository, createPersistentFingerprintRepository, createPersistentProfileRepository, createPersistentProxyRepository, createPersistentRuntimeSettingsRepository } from "./repositories.js";
-import { normalizeFingerprintCreate, normalizeFingerprintUpdate, normalizeRuntimeSettingsUpdate, updateRuntimeSettingsRecord } from "./resource-inputs.js";
-import { listFingerprints, requireFingerprint, requireProfile, requireRuntimeSettings } from "./resources.js";
+import { normalizeFingerprintCreate, normalizeFingerprintUpdate, normalizeRuntimeSettingsUpdate, updateRuntimeSettingsRecord, withFingerprintErrorBoundary } from "./resource-inputs.js";
+import { listFingerprints, requireFingerprint, requireProfile, requireRuntimeSettings, toFingerprintProjection } from "./resources.js";
 import { createUnconfiguredRuntimeAdapter } from "./unconfigured-runtime.js";
 import { type RuntimeAdapter, createInMemoryRuntimeSessionRepository, createRuntimeExecutionBridge, RuntimeLaunchBindingError, RuntimeProfileDirectoryError, type RuntimeControlResult, runtimeNavigationOutcome } from "../../runtime-adapter/index.js";
 import { type RuntimePathPolicy, RUNTIME_SETTINGS_REDACTION_PATHS, inspectRuntimeSettings, toRuntimeSettingsBridgeInput } from "../../runtime-settings/index.js";
@@ -13,7 +13,7 @@ import { createPersistenceRepositories, buildSensitiveFieldRules, createPersiste
 import { createBrowserStorageService, type BrowserCookie, type BrowserStorageReference, parseLiveCookies, parseCookieClearAreas } from "../../browser-storage/index.js";
 import { createDefaultCarrierExecutorRegistry, type CarrierExecutionResult } from "../../browser-carriers/index.js";
 import { createDiagnosticsRunner, createRuntimeEventEvidence, type RuntimeEventEvidenceRecord } from "../../diagnostics-center/index.js";
-import { observationsFromBrowserSnapshot } from "../../diagnostics-center/browser-evidence.js";
+import { observationsFromBrowserSnapshot, browserObservationSelection } from "../../diagnostics-center/browser-evidence.js";
 import { type ProfileRuntimePort, PROFILE_ANNOTATION_REDACTION_PATHS, createProfileApplicationService, ProfileRuntimeUnavailableError, type ProfileBrowserActionResult } from "../../profile-core/index.js";
 import { AutomationRouteUnavailableError } from "../model.js";
 import { buildBrowserControlApiContract } from "../browser-control-contract.js";
@@ -88,7 +88,7 @@ export function createMaskPilotApplication(input: {
         let unavailableReason = "No running product browser session is available.";
         if (active) {
           try {
-            snapshot = await runtime.observe(active.id);
+            snapshot = await runtime.observe(active.id, browserObservationSelection(request.plan));
           } catch (error) {
             unavailableReason = error instanceof Error && /^(?:No |The |Runtime Adapter |Product browser |Browser observation )/u.test(error.message)
               ? error.message : "Product browser observation failed because the connection or page response was unavailable.";
@@ -342,9 +342,9 @@ export function createMaskPilotApplication(input: {
     clearCookiesForStorage: async (browserStorageId, areas) => browserStorage.clear({ reference: await requireBoundStorage(browserStorageId), areas: parseCookieClearAreas(areas) }),
     proxies,
     fingerprints: {
-      list: () => listFingerprints(fingerprintsRepository),
-      create: (input) => createFingerprintRecord(fingerprintsRepository, normalizeFingerprintCreate(input)),
-      update: (fingerprintId, update) => updateFingerprintRecord(fingerprintsRepository, fingerprintId, normalizeFingerprintUpdate(update))
+      list: () => withFingerprintErrorBoundary(async () => (await listFingerprints(fingerprintsRepository)).map(toFingerprintProjection)),
+      create: (input) => withFingerprintErrorBoundary(async () => toFingerprintProjection(await createFingerprintRecord(fingerprintsRepository, normalizeFingerprintCreate(input)))),
+      update: (fingerprintId, update) => withFingerprintErrorBoundary(async () => toFingerprintProjection(await updateFingerprintRecord(fingerprintsRepository, fingerprintId, normalizeFingerprintUpdate(update))))
     },
     runtimeSettings: {
       listForManagement: async () => runtimeSettingsRepository.inspectList ? runtimeSettingsRepository.inspectList() : (await runtimeSettingsRepository.list()).map(settings => inspectRuntimeSettings(settings, settings.id)),

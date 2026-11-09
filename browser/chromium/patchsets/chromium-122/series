@@ -21,3 +21,5 @@
 0021-maskpilot-native-client-rects.patch
 0022-maskpilot-native-local-port-guard.patch
 0023-maskpilot-native-optional-hardware-visibility.patch
+0024-maskpilot-identity-presence-and-platform.patch
+0025-maskpilot-fixed-geolocation.patch

@@ -1,6 +1,6 @@
 import { requireRunningRuntimeSession } from "./execution.js";
 import { buildChromiumLaunchArgs } from "./launch-arguments.js";
-import { type RuntimeAdapter, RuntimeAdapterError, type RuntimeSession, type RuntimeSessionId, type RuntimeSessionRepository } from "./model.js";
+import { type RuntimeAdapter, RuntimeAdapterError, RuntimeNativeConfigurationError, type RuntimeSession, type RuntimeSessionId, type RuntimeSessionRepository } from "./model.js";
 import { attachRuntimeCdp, createRuntimeSession, failRuntimeSession, markRuntimeSessionRunning, stopRuntimeSession } from "./sessions.js";
 import { type ChildProcess, spawn } from "node:child_process";
 import { type ChromiumConnection, openChromiumConnection, withChromiumConnection } from "./chromium-connection.js";
@@ -15,6 +15,9 @@ import { writeChromiumRuntimeConfiguration } from "./chromium-runtime-config.js"
 import { writeChromiumProxyAuthentication } from "./chromium-proxy-auth.js";
 import { createServer } from "node:net";
 import { inspectChromiumProfile } from "./profile-inspection.js";
+import { chromiumFixedLocationConfiguration } from "../browser-carriers/chromium-runtime-config.js";
+import { readChromiumFixedLocationGate } from "./chromium-geolocation.js";
+import { readChromiumTimezoneStatus } from "./chromium-timezone.js";
 
 export function createChromiumProcessRuntimeAdapter(input: {
   readonly sessions?: RuntimeSessionRepository;
@@ -30,7 +33,8 @@ export function createChromiumProcessRuntimeAdapter(input: {
   const managedProxyAuthentication = new Map<RuntimeSessionId, string>();
   const controlConnections = new Map<RuntimeSessionId, Promise<ChromiumConnection>>();
   const deferredStartup = new Map<RuntimeSessionId, string>();
-  const permissionBindings = new Map<RuntimeSessionId, { readonly connection: ChromiumConnection; readonly release: () => void }>();
+  const pendingTimezones = new Map<RuntimeSessionId, string>();
+  const permissionBindings = new Map<RuntimeSessionId, { readonly connection: ChromiumConnection; readonly release: () => void; readonly geolocation: Map<string, string> }>();
   const permissionConnectionFailures = new Map<RuntimeSessionId, Promise<void>>();
   const stoppingSessions = new Set<RuntimeSessionId>();
 
@@ -57,7 +61,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
     const release = connection.onClose(() => {
       if (!stoppingSessions.has(session.id)) startPermissionConnectionFailure(session, connection);
     });
-    permissionBindings.set(session.id, { connection, release });
+    permissionBindings.set(session.id, { connection, release, geolocation: new Map() });
   }
 
   function startPermissionConnectionFailure(session: RuntimeSession, connection: ChromiumConnection) {
@@ -104,6 +108,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
 
   async function cleanupConfiguration(sessionId: string) {
     deferredStartup.delete(sessionId);
+    pendingTimezones.delete(sessionId);
     const authenticationPath = managedProxyAuthentication.get(sessionId);
     if (authenticationPath) {
       await rm(authenticationPath, { force: true });
@@ -128,20 +133,34 @@ export function createChromiumProcessRuntimeAdapter(input: {
           const connection = await controlConnection(owned);
           bindPermissionConnection(owned, connection);
           await connection.send("Browser.setPermission", { ...command });
+          if (command.permission.name === "geolocation") permissionBindings.get(owned.id)?.geolocation.set(command.origin ?? "*", command.setting);
         }
       };
     },
     async completeLaunch(session) {
       const url = deferredStartup.get(session.id);
-      if (url === undefined) return;
+      const timezone = pendingTimezones.get(session.id);
+      if (url === undefined && timezone === undefined) return;
       const owned = knownSessions.get(session.id);
       if (!owned || owned.status !== "running" || owned.profileId !== session.profileId || owned.planId !== session.planId || !processes.has(owned.id)) {
         throw new RuntimeAdapterError("Startup navigation requires an owned running browser.", ["owned runtime is unavailable"]);
       }
+      if (timezone !== undefined) {
+        const status = await readChromiumTimezoneStatus(owned, timezone);
+        if (status !== "applied") throw new RuntimeNativeConfigurationError(status);
+        pendingTimezones.delete(session.id);
+      }
+      if (url === undefined) return;
       await withChromiumConnection(owned, "page", connection => connection.send("Page.navigate", { url }));
       deferredStartup.delete(session.id);
     },
-    observe: collectChromiumBrowserSnapshot,
+    async observe(session, request) {
+      const owned = knownSessions.get(session.id);
+      if (!owned || owned.status !== "running" || owned.profileId !== session.profileId || owned.planId !== session.planId ||
+          owned.processId !== session.processId || !processes.has(owned.id)) throw new Error("Runtime Adapter observation requires an owned running browser.");
+      const binding = permissionBindings.get(owned.id);
+      return collectChromiumBrowserSnapshot(owned, request, { geolocationPermissions: binding && !binding.connection.isClosed() ? [...binding.geolocation] : [] });
+    },
     inspectProfile: request => inspectChromiumProfile({ ...request, executablePath: request.executablePath ?? input.defaultExecutablePath }),
     cookies: executeChromiumCookieOperation,
     async control(session, plan) {
@@ -153,6 +172,11 @@ export function createChromiumProcessRuntimeAdapter(input: {
     async launch(request) {
       let child: ChildProcess | undefined;
       try {
+        const fixedLocation = chromiumFixedLocationConfiguration(request.plan);
+        const timezone = request.plan.requirements.find(requirement => requirement.id === "locale.timezone")?.expectedValue;
+        if (timezone !== undefined && (typeof timezone !== "string" || !timezone.trim())) {
+          throw new RuntimeAdapterError("Timezone configuration is invalid.", ["native timezone intent must be a nonempty string"]);
+        }
         const executablePath = resolveRequiredPath(request.executablePath ?? input.defaultExecutablePath, "executablePath");
         if (request.userDataDir !== undefined && request.userDataRoot !== undefined) {
           throw new RuntimeAdapterError("Specify either an explicit user data directory or a Profile directory root.", ["userDataDir and userDataRoot are mutually exclusive"]);
@@ -193,7 +217,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
           cdpPort,
           runtimeConfigPath,
           proxyAuthenticationPath,
-          startupUrl: request.deferStartupUntilCarriers ? "about:blank" : startupUrl,
+          startupUrl: request.deferStartupUntilCarriers || fixedLocation ? "about:blank" : startupUrl,
           extraArgs: launchArgs.filter((arg) => !arg.startsWith("--remote-debugging-port="))
         });
         child = spawn(executablePath, args, {
@@ -222,8 +246,17 @@ export function createChromiumProcessRuntimeAdapter(input: {
           ...(directory.notice ? { directoryNotice: directory.notice, directoryNoticeCode: "existing-directory-not-adopted" as const } : {})
         });
 
+        if (fixedLocation) {
+          if (await readChromiumFixedLocationGate(session) !== true) throw new RuntimeAdapterError(
+            "Runtime Adapter cannot confirm the native fixed-location provider; startup was cancelled.", ["native fixed-location acknowledgement is unavailable"]);
+          if (!request.deferStartupUntilCarriers && startupUrl !== "about:blank") {
+            const navigation = await withChromiumConnection(session, "page", connection => connection.send<{ errorText?: string }>("Page.navigate", { url: startupUrl }));
+            if (navigation.errorText) throw new RuntimeAdapterError("Runtime Adapter fixed-location startup navigation failed.", ["startup navigation is unavailable"]);
+          }
+        }
         knownSessions.set(request.sessionId, session);
         processes.set(request.sessionId, child);
+        if (typeof timezone === "string") pendingTimezones.set(request.sessionId, timezone);
         if (request.deferStartupUntilCarriers && startupUrl !== "about:blank") deferredStartup.set(request.sessionId, startupUrl);
         child.once("exit", () => {
           processes.delete(request.sessionId);

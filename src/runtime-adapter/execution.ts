@@ -1,4 +1,4 @@
-import { type RuntimeAdapter, RuntimeAdapterError, type RuntimeControlPort, type RuntimeControlResult, type RuntimeEvent, type RuntimeEventKind, type RuntimeEventSink, type RuntimeExecutionBridge, type RuntimeLaunchRequest, type RuntimeLaunchResult, type RuntimeSession, type RuntimeSessionId, type RuntimeSessionRepository } from "./model.js";
+import { type RuntimeAdapter, RuntimeAdapterError, RuntimeNativeConfigurationError, type RuntimeControlPort, type RuntimeControlResult, type RuntimeEvent, type RuntimeEventKind, type RuntimeEventSink, type RuntimeExecutionBridge, type RuntimeLaunchRequest, type RuntimeLaunchResult, type RuntimeSession, type RuntimeSessionId, type RuntimeSessionRepository } from "./model.js";
 import { failRuntimeSession, markRuntimeSessionRunning, runtimeEvent } from "./sessions.js";
 import { type CarrierExecutorRegistry, createCarrierResult, type BrowserCarrierRuntimePort, type CarrierExecutionContext, executeCarrierRequirements } from "../browser-carriers/index.js";
 import { assertBrowserControlExecutionPlan, type ExecutionPlan, type BrowserControlExecutionPlan } from "../browser-bridge/index.js";
@@ -19,11 +19,11 @@ export function createRuntimeExecutionBridge(input: {
       if (!input.adapter.cookies) throw new RuntimeAdapterError("Runtime Adapter does not provide live Cookie operations.", ["cookie runtime port is unavailable"]);
       return input.adapter.cookies(session, request);
     },
-    async observe(sessionId) {
+    async observe(sessionId, request) {
       const session = await input.adapter.status(sessionId);
       if (!session || session.status !== "running") throw new Error("No running product browser session is available.");
       if (!input.adapter.observe) throw new Error("Runtime Adapter does not provide browser observations.");
-      const snapshot = await input.adapter.observe(session);
+      const snapshot = await input.adapter.observe(session, request);
       const current = await input.adapter.status(sessionId);
       if (!current || current.status !== "running") throw new Error("The product browser stopped during observation.");
       if (snapshot.sessionId !== session.id || snapshot.profileId !== session.profileId || snapshot.planId !== session.planId) {
@@ -34,7 +34,7 @@ export function createRuntimeExecutionBridge(input: {
     async launch(request) {
       const launchStarted = runtimeEventFromRequest(request, "launch-started", "info", "MaskPilot runtime launch started.");
       await input.events?.record(launchStarted);
-      const deferStartup = input.adapter.completeLaunch && request.plan.requirements.some(requirement => requirement.kind === "cdp");
+      const deferStartup = input.adapter.completeLaunch && request.plan.requirements.some(requirement => requirement.kind === "cdp" || requirement.kind === "patch");
       const launched = await input.adapter.launch({ ...request, ...(deferStartup ? { deferStartupUntilCarriers: true } : {}) });
       assertRuntimeSessionMatchesRequest(launched, request);
       await input.sessions.save(launched);
@@ -53,9 +53,16 @@ export function createRuntimeExecutionBridge(input: {
       }
       if (result.session.status === "running" && deferStartup && input.adapter.completeLaunch) {
         try { await input.adapter.completeLaunch(result.session); }
-        catch {
-          const failed = failRuntimeSession(result.session, { reason: "failed-start", message: "Product startup navigation failed.", code: "MP_RUNTIME_STARTUP_FAILED" });
-          result = { ...result, session: failed, events: [...result.events, runtimeEvent(failed, "launch-failed", "error", "Product startup navigation failed.")] };
+        catch (error) {
+          const requirement = error instanceof RuntimeNativeConfigurationError
+            ? request.plan.requirements.find(requirement => requirement.id === error.requirementId) : undefined;
+          const nativeError = requirement && error instanceof RuntimeNativeConfigurationError ? error : undefined;
+          const message = nativeError?.message ?? "Product startup navigation failed.";
+          const failed = failRuntimeSession(result.session, { reason: "failed-start", message, code: nativeError?.code ?? "MP_RUNTIME_STARTUP_FAILED" });
+          const carrierResults = requirement && nativeError
+            ? [...result.carrierResults.filter(row => row.requirementId !== requirement.id), createCarrierResult(requirement, "failed", { error: message })]
+            : result.carrierResults;
+          result = { ...result, session: failed, carrierResults, events: [...result.events, runtimeEvent(failed, "launch-failed", "error", message)] };
         }
       }
       await input.sessions.save(result.session);

@@ -918,6 +918,104 @@
         }
       ],
       "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-122-identity-presence-and-platform",
+      "capability": "Explicit empty Client Hints values and independent navigator platform",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Identity Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter transports Bridge-owned identity values through the native configuration before launch; no page getter injection.",
+      "diagnosticsEvidence": [
+        "native low/high entropy values and accepted request headers",
+        "explicit navigator platform across page and worker contexts",
+        "owner expected-versus-observed diagnostics and launch snapshots"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0024-maskpilot-identity-presence-and-platform.patch"
+      ],
+      "reopenCondition": "Reopen when metadata presence semantics, browser metadata propagation, NavigatorBase or renderer configuration change.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run owned Chromium identity presence/platform context and default Desktop acceptance",
+          "required": true,
+          "status": "passed"
+        }
+      ],
+      "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-122-fixed-geolocation",
+      "capability": "Permission-preserving native fixed WGS84 location",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Locale/Time Bridge",
+      "runtimeAdapterImpact": "Pass browser-only location configuration; passive reads require native fixed-provider gate and retained explicit permission grant.",
+      "diagnosticsEvidence": [
+        "native fixed-provider local safety gate",
+        "actual W3C position and error callbacks",
+        "native query/watch, permission, context and lifecycle controls"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0025-maskpilot-fixed-geolocation.patch"
+      ],
+      "reopenCondition": "Reopen when native geolocation provider/context binding, permission revocation, config parsing or passive observation safety changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "owned-native/default Desktop fixed geolocation acceptance",
+          "required": true,
+          "status": "passed"
+        }
+      ],
+      "unverifiedFacts": []
     }
   ]
 }

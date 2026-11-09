@@ -121,7 +121,7 @@ validateFingerprintSurfaceClosures() satisfies readonly { readonly path: string;
 const repository: FingerprintRepository = {
   create: async (_fingerprint) => undefined,
   read: async (_id) => fingerprint,
-  update: async (_fingerprint) => undefined,
+  mutate: async (_id, transform) => transform(fingerprint),
   delete: async (_id) => undefined
 };
 
