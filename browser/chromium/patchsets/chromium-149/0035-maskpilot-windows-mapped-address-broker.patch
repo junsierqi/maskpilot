@@ -1,0 +1,62 @@
+diff --git a/services/network/broker_helper_win.cc b/services/network/broker_helper_win.cc
+index 232bb23fcb441..e79dde0f02673 100644
+--- a/services/network/broker_helper_win.cc
++++ b/services/network/broker_helper_win.cc
+@@ -44,9 +44,15 @@ bool BrokerHelperWin::ShouldBroker(const net::IPAddress& address) const {
+     return delegate_->ShouldBroker();
+   }
+ 
++  // Apply the same broker rules to native and IPv4-mapped IPv6 addresses.
++  // Classification changes here must not change the actual socket destination.
++  const net::IPAddress normalized_address =
++      address.IsIPv4MappedIPv6() ? net::ConvertIPv4MappedIPv6ToIPv4(address)
++                                 : address;
++
+   // Windows firewall blocks connections from App-Container to loopback
+   // addresses due to rule `AppContainerLoopback`.
+-  if (address.IsLoopback()) {
++  if (normalized_address.IsLoopback()) {
+     return true;
+   }
+ 
+@@ -64,7 +70,7 @@ bool BrokerHelperWin::ShouldBroker(const net::IPAddress& address) const {
+     // In addition, on some hosts, link-local traffic through network interfaces
+     // that are not assigned a network connection profile are blocked due to
+     // rule 'UWP Default Outbound Block Rule`, so broker these connections.
+-    if (net::IPAddressMatchesPrefix(address, network_interface.address,
++    if (net::IPAddressMatchesPrefix(normalized_address, network_interface.address,
+                                     prefix_length)) {
+       return true;
+     }
+diff --git a/services/network/broker_helper_win_unittest.cc b/services/network/broker_helper_win_unittest.cc
+index 5663b7af4de41..c88aad0b5869b 100644
+--- a/services/network/broker_helper_win_unittest.cc
++++ b/services/network/broker_helper_win_unittest.cc
+@@ -29,6 +29,16 @@ TEST_F(BrokerHelperWinTest, Loopback) {
+   EXPECT_TRUE(helper_.ShouldBroker(loopback));
+ }
+ 
++TEST_F(BrokerHelperWinTest, MappedLoopback) {
++  for (const net::IPAddress address : {net::IPAddress(127, 0, 0, 1),
++                                      net::IPAddress(127, 9, 8, 7)}) {
++    EXPECT_TRUE(helper_.ShouldBroker(net::ConvertIPv4ToIPv4MappedIPv6(address)));
++  }
++  EXPECT_TRUE(helper_.ShouldBroker(net::IPAddress::IPv6Localhost()));
++  EXPECT_FALSE(helper_.ShouldBroker(
++      net::ConvertIPv4ToIPv4MappedIPv6(net::IPAddress(8, 8, 8, 8))));
++}
++
+ TEST_F(BrokerHelperWinTest, LocalInterface) {
+   net::NetworkInterfaceList interfaces;
+   EXPECT_TRUE(net::GetNetworkList(&interfaces,
+@@ -56,6 +66,10 @@ TEST_F(BrokerHelperWinTest, LinkLocal) {
+           /*ip_address_attributes=*/0, /*mac_address=*/std::nullopt)});
+   EXPECT_TRUE(helper_.ShouldBroker(net::IPAddress(192, 168, 0, 1)));
+   EXPECT_TRUE(helper_.ShouldBroker(net::IPAddress(192, 168, 0, 2)));
++  EXPECT_TRUE(helper_.ShouldBroker(
++      net::ConvertIPv4ToIPv4MappedIPv6(net::IPAddress(192, 168, 0, 2))));
++  EXPECT_FALSE(helper_.ShouldBroker(
++      net::ConvertIPv4ToIPv4MappedIPv6(net::IPAddress(192, 168, 1, 1))));
+   EXPECT_FALSE(helper_.ShouldBroker(net::IPAddress(192, 168, 1, 1)));
+ }
+ 

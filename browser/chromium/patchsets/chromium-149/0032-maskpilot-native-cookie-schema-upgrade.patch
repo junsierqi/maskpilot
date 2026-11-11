@@ -1,0 +1,321 @@
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index 6c63b4d..0a6e96c 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -404,6 +404,11 @@ void LoadNetworkConfigSwitch(const base::CommandLine* command_line,
+     return;
+   }
+   auto root = base::JSONReader::ReadDict(json, base::JSON_PARSE_CHROMIUM_EXTENSIONS | base::JSON_ALLOW_VERT_TAB);
++  if (root) {
++    const std::string* compatibility = root->FindString("cookieSchemaCompatibility");
++    config->cookie_schema_compatibility_122 =
++        compatibility && *compatibility == "chromium-122";
++  }
+   const auto* fingerprint = root ? root->FindDict("fingerprint") : nullptr;
+   if (fingerprint) {
+     LoadNetwork(*fingerprint, config);
+@@ -491,6 +496,12 @@ bool IsEnabled() {
+   return !config.profile_id.empty() && !config.config_path.empty();
+ }
+ 
++bool ShouldMigrateCookieSchemaFrom122() {
++  const RuntimeConfig& config = GetRuntimeConfig();
++  return config.cookie_schema_compatibility_122 ||
++         (IsEnabled() && config.config_file_valid);
++}
++
+ bool UsesRequestingOriginPermissions() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   return IsEnabled() && config.config_file_valid &&
+@@ -861,21 +872,27 @@ std::string GetRendererConfigSwitchValue() {
+ 
+ std::string GetNetworkConfigSwitchValue() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+-  if (!config.local_port_guard_enabled) {
++  const bool migrate_cookies = ShouldMigrateCookieSchemaFrom122();
++  if (!config.local_port_guard_enabled && !migrate_cookies) {
+     return {};
+   }
+-  const std::string bits = config.local_port_allowlist_bits.empty()
+-                               ? std::string(kLocalPortBitmapBytes, '\0')
+-                               : config.local_port_allowlist_bits;
+-  base::DictValue guard;
+-  guard.Set("policy", "block-localhost");
+-  guard.Set("allowlistBitmap", base::Base64Encode(bits));
+-  base::DictValue network;
+-  network.Set("portGuard", std::move(guard));
+-  base::DictValue fingerprint;
+-  fingerprint.Set("network", std::move(network));
+   base::DictValue root;
+-  root.Set("fingerprint", std::move(fingerprint));
++  if (migrate_cookies) {
++    root.Set("cookieSchemaCompatibility", "chromium-122");
++  }
++  if (config.local_port_guard_enabled) {
++    const std::string bits = config.local_port_allowlist_bits.empty()
++                                 ? std::string(kLocalPortBitmapBytes, '\0')
++                                 : config.local_port_allowlist_bits;
++    base::DictValue guard;
++    guard.Set("policy", "block-localhost");
++    guard.Set("allowlistBitmap", base::Base64Encode(bits));
++    base::DictValue network;
++    network.Set("portGuard", std::move(guard));
++    base::DictValue fingerprint;
++    fingerprint.Set("network", std::move(network));
++    root.Set("fingerprint", std::move(fingerprint));
++  }
+   std::string json;
+   if (!base::JSONWriter::Write(root, &json)) {
+     return {};
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+index 84b31c9..98da3ed 100644
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -107,6 +107,7 @@ struct RuntimeConfig {
+   base::FilePath config_path;
+   bool config_file_loaded = false;
+   bool config_file_valid = false;
++  bool cookie_schema_compatibility_122 = false;
+   std::string user_agent;
+   UserAgentClientHintsConfig client_hints;
+   std::string locale_language;
+@@ -142,6 +143,7 @@ bool ShouldHideMediaDevices();
+ bool ShouldHidePdfViewer();
+ bool ShouldHideHighSignalApis();
+ bool UsesRequestingOriginPermissions();
++bool ShouldMigrateCookieSchemaFrom122();
+ bool HasAudioNoise();
+ float PerturbAudioSample(float value, uint32_t sample_index);
+ bool HasClientRectsNoise();
+diff --git a/net/BUILD.gn b/net/BUILD.gn
+index 945bef7..f19a9d5 100644
+--- a/net/BUILD.gn
++++ b/net/BUILD.gn
+@@ -2070,6 +2070,7 @@ component("extras") {
+   deps = [
+     ":net",
+     "//base",
++    "//components/maskpilot",
+     "//crypto",
+     "//sql",
+   ]
+diff --git a/net/extras/sqlite/sqlite_persistent_cookie_store.cc b/net/extras/sqlite/sqlite_persistent_cookie_store.cc
+index 648a1d3..c477542 100644
+--- a/net/extras/sqlite/sqlite_persistent_cookie_store.cc
++++ b/net/extras/sqlite/sqlite_persistent_cookie_store.cc
+@@ -33,6 +33,7 @@
+ #include "base/trace_event/trace_event.h"
+ #include "base/types/optional_ref.h"
+ #include "base/values.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "build/build_config.h"
+ #include "crypto/sha2.h"
+ #include "net/base/features.h"
+@@ -182,6 +183,7 @@ namespace {
+ //
+ // Version 24 - 2024/08/15 - https://crrev.com/c/5792044
+ // Version 23 - 2024/04/10 - https://crrev.com/c/5169630
++// MaskPilot-owned runtimes additionally retain native version21/22 upgrades.
+ //
+ // Versions older than two years should be removed and marked as unsupported.
+ // This was last done in March 2026. https://crrev.com/c/7620217
+@@ -644,6 +646,73 @@ CookieSourceScheme DBToCookieSourceScheme(int value) {
+   return static_cast<CookieSourceScheme>(value);
+ }
+ 
++bool CreateV22Schema(sql::Database* db) {
++  CHECK(!db->DoesTableExist("cookies"));
++
++  static constexpr char kCreateTableQuery[] =
++      "CREATE TABLE cookies("
++      "creation_utc INTEGER NOT NULL,"
++      "host_key TEXT NOT NULL,"
++      "top_frame_site_key TEXT NOT NULL,"
++      "name TEXT NOT NULL,"
++      "value TEXT NOT NULL,"
++      "encrypted_value BLOB NOT NULL,"
++      "path TEXT NOT NULL,"
++      "expires_utc INTEGER NOT NULL,"
++      "is_secure INTEGER NOT NULL,"
++      "is_httponly INTEGER NOT NULL,"
++      "last_access_utc INTEGER NOT NULL,"
++      "has_expires INTEGER NOT NULL,"
++      "is_persistent INTEGER NOT NULL,"
++      "priority INTEGER NOT NULL,"
++      "samesite INTEGER NOT NULL,"
++      "source_scheme INTEGER NOT NULL,"
++      "source_port INTEGER NOT NULL,"
++      "last_update_utc INTEGER NOT NULL,"
++      "source_type INTEGER NOT NULL);";
++
++  static constexpr char kCreateIndexQuery[] =
++      "CREATE UNIQUE INDEX cookies_unique_index "
++      "ON cookies(host_key, top_frame_site_key, name, path, source_scheme, "
++      "source_port)";
++
++  return db->Execute(kCreateTableQuery) && db->Execute(kCreateIndexQuery);
++}
++
++bool CreateV23Schema(sql::Database* db) {
++  CHECK(!db->DoesTableExist("cookies"));
++
++  static constexpr char kCreateTableQuery[] =
++      "CREATE TABLE cookies("
++      "creation_utc INTEGER NOT NULL,"
++      "host_key TEXT NOT NULL,"
++      "top_frame_site_key TEXT NOT NULL,"
++      "name TEXT NOT NULL,"
++      "value TEXT NOT NULL,"
++      "encrypted_value BLOB NOT NULL,"
++      "path TEXT NOT NULL,"
++      "expires_utc INTEGER NOT NULL,"
++      "is_secure INTEGER NOT NULL,"
++      "is_httponly INTEGER NOT NULL,"
++      "last_access_utc INTEGER NOT NULL,"
++      "has_expires INTEGER NOT NULL,"
++      "is_persistent INTEGER NOT NULL,"
++      "priority INTEGER NOT NULL,"
++      "samesite INTEGER NOT NULL,"
++      "source_scheme INTEGER NOT NULL,"
++      "source_port INTEGER NOT NULL,"
++      "last_update_utc INTEGER NOT NULL,"
++      "source_type INTEGER NOT NULL,"
++      "has_cross_site_ancestor INTEGER NOT NULL);";
++
++  static constexpr char kCreateIndexQuery[] =
++      "CREATE UNIQUE INDEX cookies_unique_index "
++      "ON cookies(host_key, top_frame_site_key, has_cross_site_ancestor, "
++      "name, path, source_scheme, source_port)";
++
++  return db->Execute(kCreateTableQuery) && db->Execute(kCreateIndexQuery);
++}
++
+ bool CreateV24Schema(sql::Database* db) {
+   CHECK(!db->DoesTableExist("cookies"));
+ 
+@@ -1063,6 +1132,125 @@ std::optional<int>
+ SQLitePersistentCookieStore::Backend::DoMigrateDatabaseSchema() {
+   int cur_version = meta_table()->GetVersionNumber();
+ 
++  if (cur_version == 21 && maskpilot::ShouldMigrateCookieSchemaFrom122()) {
++    SCOPED_UMA_HISTOGRAM_TIMER("Cookie.TimeDatabaseMigrationToV22");
++
++    sql::Transaction transaction(db());
++    if (!transaction.Begin()) {
++      return std::nullopt;
++    }
++
++    if (!db()->Execute("DROP TABLE IF EXISTS cookies_old")) {
++      return std::nullopt;
++    }
++    if (!db()->Execute("ALTER TABLE cookies RENAME TO cookies_old")) {
++      return std::nullopt;
++    }
++    if (!db()->Execute("DROP INDEX IF EXISTS cookies_unique_index")) {
++      return std::nullopt;
++    }
++
++    if (!CreateV22Schema(db())) {
++      return std::nullopt;
++    }
++
++    // The default `source_type` is 0 which is CookieSourceType::kUnknown.
++    static constexpr char insert_cookies_sql[] =
++        "INSERT OR REPLACE INTO cookies "
++        "(creation_utc, host_key, top_frame_site_key, name, value, "
++        "encrypted_value, path, expires_utc, is_secure, is_httponly, "
++        "last_access_utc, has_expires, is_persistent, priority, samesite, "
++        "source_scheme, source_port, last_update_utc, source_type) "
++        "SELECT creation_utc, host_key, top_frame_site_key, name, value,"
++        "       encrypted_value, path, expires_utc, is_secure, is_httponly,"
++        "       last_access_utc, has_expires, is_persistent, priority, "
++        "       samesite, source_scheme, source_port, last_update_utc, 0 "
++        "FROM cookies_old ORDER BY creation_utc ASC";
++    if (!db()->Execute(insert_cookies_sql)) {
++      return std::nullopt;
++    }
++    if (!db()->Execute("DROP TABLE cookies_old")) {
++      return std::nullopt;
++    }
++
++    ++cur_version;
++    if (!meta_table()->SetVersionNumber(cur_version) ||
++        !meta_table()->SetCompatibleVersionNumber(
++            std::min(cur_version, kCompatibleVersionNumber)) ||
++        !transaction.Commit()) {
++      return std::nullopt;
++    }
++  }
++
++  if (cur_version == 22 && maskpilot::ShouldMigrateCookieSchemaFrom122()) {
++    SCOPED_UMA_HISTOGRAM_TIMER("Cookie.TimeDatabaseMigrationToV23");
++    sql::Transaction transaction(db());
++    if (!transaction.Begin()) {
++      return std::nullopt;
++    }
++
++    if (!db()->Execute("DROP TABLE IF EXISTS cookies_old")) {
++      return std::nullopt;
++    }
++    if (!db()->Execute("ALTER TABLE cookies RENAME TO cookies_old")) {
++      return std::nullopt;
++    }
++    if (!db()->Execute("DROP INDEX IF EXISTS cookies_unique_index")) {
++      return std::nullopt;
++    }
++
++    if (!CreateV23Schema(db())) {
++      return std::nullopt;
++    }
++    /*
++     For the case statement setting source_scheme,
++     value of 0 reflects int value of CookieSourceScheme::kUnset
++     value of 2 reflects int value of CookieSourceScheme::kSecure
++
++     For the case statement setting has_cross_site_ancestor, it has the
++     potential to have a origin mismatch due to substring operations.
++      EX: the domain ample.com will appear as a substring of the domain
++      example.com even though they are different origins.
++     We are ok with this because the other elements of the UNIQUE INDEX
++     will always be different preventing accidental access.
++    */
++
++    static constexpr char insert_cookies_sql[] =
++        "INSERT OR REPLACE INTO cookies "
++        "(creation_utc, host_key, top_frame_site_key, name, value, "
++        "encrypted_value, path, expires_utc, is_secure, is_httponly, "
++        "last_access_utc, has_expires, is_persistent, priority, samesite, "
++        "source_scheme, source_port, last_update_utc, source_type, "
++        "has_cross_site_ancestor) "
++        "SELECT creation_utc, host_key, top_frame_site_key, name, value,"
++        "       encrypted_value, path, expires_utc, is_secure, is_httponly,"
++        "       last_access_utc, has_expires, is_persistent, priority, "
++        "       samesite, "
++        "       CASE WHEN source_scheme = 0 AND is_secure = 1 "
++        "           THEN 2 ELSE source_scheme END, "
++        "       source_port, last_update_utc, source_type, "
++        "       CASE WHEN INSTR(top_frame_site_key, '://') > 0 AND host_key "
++        "           LIKE CONCAT('%', SUBSTR(top_frame_site_key, "
++        "           INSTR(top_frame_site_key,'://') + 3),  '%') "
++        "           THEN 0 ELSE 1 "
++        "           END AS has_cross_site_ancestor "
++        "FROM cookies_old ORDER BY creation_utc ASC";
++    if (!db()->Execute(insert_cookies_sql)) {
++      return std::nullopt;
++    }
++    if (!db()->Execute("DROP TABLE cookies_old")) {
++      return std::nullopt;
++    }
++
++    ++cur_version;
++    if (!meta_table()->SetVersionNumber(cur_version) ||
++        !meta_table()->SetCompatibleVersionNumber(
++            std::min(cur_version, kCompatibleVersionNumber)) ||
++        !transaction.Commit()) {
++      return std::nullopt;
++    }
++  }
++
+   if (cur_version == 23) {
+     SCOPED_UMA_HISTOGRAM_TIMER("Cookie.TimeDatabaseMigrationToV24");
+     sql::Transaction transaction(db());

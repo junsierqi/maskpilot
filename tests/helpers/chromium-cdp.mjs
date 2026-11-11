@@ -63,20 +63,31 @@ export async function connectChromiumWebSocket(endpoint) {
     socket.addEventListener("error", () => { clearTimeout(timeout); reject(new Error("Product Chromium CDP connection failed.")); }, { once: true });
     socket.addEventListener("close", () => { clearTimeout(timeout); reject(new Error("Chromium CDP closed before opening.")); }, { once: true });
   });
+  let terminalFailure;
+  const sessionFailures=new Map();
   let nextId = 0;
   const pending = new Map();
   const listeners = new Map();
   socket.addEventListener("message", (event) => {
     const response = JSON.parse(String(event.data));
     if (response.method) {
-      for (const listener of listeners.get(response.method) ?? []) listener(response.params);
+      if(response.method==="Inspector.targetCrashed"||response.method==="Inspector.detached"){
+        const failure=new Error(response.method==="Inspector.targetCrashed"?"Product Chromium renderer crashed":"Product Chromium target was detached");
+        if(typeof response.sessionId==="string")sessionFailures.set(response.sessionId,failure);else terminalFailure??=failure;
+        for(const [id,request]of pending){if(terminalFailure||request.sessionId===response.sessionId){clearTimeout(request.timeout);request.reject(failure);pending.delete(id);}}
+        if(terminalFailure)socket.close();
+      }
+      for (const listener of listeners.get(response.method) ?? []) listener(response.params,response.sessionId);
       return;
     }
     const request = pending.get(response.id);
-    if (!request) return;
+    if (!request || request.sessionId !== response.sessionId) return;
     pending.delete(response.id);
     clearTimeout(request.timeout);
-    if (response.error) request.reject(new Error(JSON.stringify(response.error)));
+    if (response.error) {
+      request.failure.message = `${request.method}: ${JSON.stringify(response.error)}`;
+      request.reject(Object.assign(request.failure, { method: request.method, protocolCode: response.error.code, protocolMessage: response.error.message }));
+    }
     else request.complete(response.result);
   });
   socket.addEventListener("close", () => {
@@ -86,21 +97,24 @@ export async function connectChromiumWebSocket(endpoint) {
     }
     pending.clear();
   });
-  const send = (method, params = {}) => new Promise((complete, reject) => {
+  const send = (method, params = {}, sessionId) => new Promise((complete, reject) => {
+    const failure=terminalFailure??sessionFailures.get(sessionId);if(failure){reject(failure);return;}
     const id = ++nextId;
     const timeout = setTimeout(() => { pending.delete(id); reject(new Error(`CDP diagnostic timed out: ${method}`)); }, 10000);
-    pending.set(id, { complete, reject, timeout });
-    socket.send(JSON.stringify({ id, method, params }));
+    pending.set(id, { complete, reject, timeout, sessionId, method, failure: new Error("Chromium CDP command failed.") });
+    socket.send(JSON.stringify({ id, method, params, ...(sessionId === undefined ? {} : { sessionId }) }));
   });
   return {
+    // Other trusted observers can bind to this exact connected target.
+    endpoint: socket.url,
     send,
     on(method, listener) {
       if (!listeners.has(method)) listeners.set(method, new Set());
       listeners.get(method).add(listener);
       return () => listeners.get(method)?.delete(listener);
     },
-    async evaluate(expression) {
-      const result = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
+    async evaluate(expression, sessionId) {
+      const result = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId);
       if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
       return result.result.value;
     },

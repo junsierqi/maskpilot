@@ -1,0 +1,146 @@
+diff --git a/components/embedder_support/BUILD.gn b/components/embedder_support/BUILD.gn
+index 847ba42327e11..9aad44b5362ed 100644
+--- a/components/embedder_support/BUILD.gn
++++ b/components/embedder_support/BUILD.gn
+@@ -58,6 +58,7 @@ static_library("user_agent") {
+   deps = [
+     ":embedder_support",
+     "//build:branding_buildflags",
++    "//components/maskpilot",
+     "//components/policy/core/common",
+     "//components/prefs",
+     "//components/version_info",
+diff --git a/components/embedder_support/user_agent_utils.cc b/components/embedder_support/user_agent_utils.cc
+index 66cf6ce5f5237..435be6dd8910a 100644
+--- a/components/embedder_support/user_agent_utils.cc
++++ b/components/embedder_support/user_agent_utils.cc
+@@ -28,6 +28,7 @@
+ #include "build/build_config.h"
+ #include "components/embedder_support/pref_names.h"
+ #include "components/embedder_support/switches.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "components/policy/core/common/policy_pref_names.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/version_info/version_info.h"
+@@ -463,6 +464,11 @@ std::optional<std::string> GetUserAgentFromCommandLine() {
+ }
+ 
+ std::string GetUserAgent() {
++  std::optional<std::string> maskpilot_ua = maskpilot::GetUserAgentOverride();
++  if (maskpilot_ua.has_value() &&
++      net::HttpUtil::IsValidHeaderValue(maskpilot_ua.value())) {
++    return maskpilot_ua.value();
++  }
+   std::optional<std::string> custom_ua = GetUserAgentFromCommandLine();
+   if (custom_ua.has_value()) {
+     return custom_ua.value();
+@@ -642,6 +648,93 @@ std::string GetPlatformForUAMetadata() {
+ #endif
+ }
+ 
++std::string ExtractChromeFullVersionFromUserAgent(const std::string& ua) {
++  const char kChromeToken[] = "Chrome/";
++  const size_t begin = ua.find(kChromeToken);
++  if (begin == std::string::npos) {
++    return std::string();
++  }
++
++  const size_t version_begin = begin + std::string(kChromeToken).size();
++  const size_t version_end = ua.find(' ', version_begin);
++  return ua.substr(version_begin, version_end == std::string::npos
++                                      ? std::string::npos
++                                      : version_end - version_begin);
++}
++
++std::string ToFullVersionForBrand(const std::string& brand_version,
++                                  const std::string& chrome_full_version) {
++  if (brand_version.find('.') != std::string::npos) {
++    return brand_version;
++  }
++  if (!chrome_full_version.empty()) {
++    const size_t dot = chrome_full_version.find('.');
++    const std::string chrome_major =
++        dot == std::string::npos ? chrome_full_version
++                                 : chrome_full_version.substr(0, dot);
++    if (brand_version == chrome_major) {
++      return chrome_full_version;
++    }
++  }
++  return base::StrCat({brand_version, ".0.0.0"});
++}
++
++void ApplyMaskPilotClientHintsOverride(blink::UserAgentMetadata* metadata,
++                                       bool only_low_entropy_ch) {
++  std::optional<maskpilot::UserAgentClientHintsConfig> override =
++      maskpilot::GetUserAgentClientHintsOverride();
++  if (!override.has_value()) {
++    return;
++  }
++
++  if (!override->brands.empty()) {
++    blink::UserAgentBrandList brands;
++    for (const maskpilot::UserAgentBrand& brand : override->brands) {
++      brands.emplace_back(brand.brand, brand.version);
++    }
++    metadata->brand_version_list = brands;
++  }
++
++  if (override->has_mobile) {
++    metadata->mobile = override->mobile;
++  }
++  if (!override->platform.empty()) {
++    metadata->platform = override->platform;
++  }
++
++  if (only_low_entropy_ch) {
++    return;
++  }
++
++  const std::string chrome_full_version =
++      ExtractChromeFullVersionFromUserAgent(
++          maskpilot::GetUserAgentOverride().value_or(std::string()));
++  if (!override->brands.empty()) {
++    blink::UserAgentBrandList full_version_brands;
++    for (const maskpilot::UserAgentBrand& brand : override->brands) {
++      full_version_brands.emplace_back(
++          brand.brand,
++          ToFullVersionForBrand(brand.version, chrome_full_version));
++    }
++    metadata->brand_full_version_list = full_version_brands;
++  }
++  if (!chrome_full_version.empty()) {
++    metadata->full_version = chrome_full_version;
++  }
++
++  if (!override->platform_version.empty()) {
++    metadata->platform_version = override->platform_version;
++  }
++  if (!override->architecture.empty()) {
++    metadata->architecture = override->architecture;
++  }
++  if (!override->bitness.empty()) {
++    metadata->bitness = override->bitness;
++  }
++  metadata->form_factors =
++      GetFormFactorsClientHint(*metadata, metadata->mobile);
++}
++
+ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
+   blink::UserAgentMetadata metadata;
+ 
+@@ -650,6 +743,7 @@ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
+       GetUserAgentBrandMajorVersionListInternal(std::nullopt);
+   metadata.mobile = GetMobileBitForUAMetadata();
+   metadata.platform = GetPlatformForUAMetadata();
++  ApplyMaskPilotClientHintsOverride(&metadata, true);
+ 
+   // For users providing a valid user-agent override via the command line:
+   // If kUACHOverrideBlank is enabled, set user-agent metadata with the
+@@ -678,6 +772,7 @@ blink::UserAgentMetadata GetUserAgentMetadata(bool only_low_entropy_ch) {
+   metadata.bitness = GetCpuBitness();
+   metadata.wow64 = IsWoW64();
+   metadata.platform_version = GetPlatformVersion();
++  ApplyMaskPilotClientHintsOverride(&metadata, false);
+   return metadata;
+ }
+ 

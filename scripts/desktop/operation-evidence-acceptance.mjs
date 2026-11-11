@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { assertNativeProfileAbsent } from "../../tests/helpers/native-fixture-cleanup.mjs";
+import { readRuntimeSettings } from "../../tests/helpers/local-api-process.mjs";
+import { DatabaseSync } from "node:sqlite";
 import { closeWindowsWithUserAction } from "./native-desktop-controls.mjs";
 
 export async function acceptOperationEvidence(context) {
@@ -70,6 +73,25 @@ export async function acceptOperationEvidence(context) {
     } finally { await writeFile(file, retained); }
     await view("profiles"); await clickControl(debugPort, start); await state("running", stop);
 
+    setStep("held evidence responses cannot restore history from before local mutations");
+    for (const [viewId, endpoint] of [["logs", "/v1/launch-logs"], ["audit", "/v1/audit-events"]]) {
+      await view(viewId);
+      await controls.withRequestGate(debugPort, [{ urlPattern: `*${endpoint}`, requestStage: "Response" }], async gate => {
+        let held;
+        gate.handle(event => { if (!held) held = event; else void gate.continue(event); });
+        await clickControl(debugPort, ".view.active [data-refresh-view]");
+        await waitFor(() => Boolean(held), "pre-mutation evidence response held", 10000);
+        await view("profiles"); await clickControl(debugPort, stop); await state("stopped", start);
+        await clickControl(debugPort, start); await state("running", stop);
+        await gate.continue(held); await gate.waitForResponse(held, 200);
+        await view(viewId);
+        const current = await request(endpoint); assert.equal(current.status, 200);
+        assert.deepEqual(await rowIds(), current.body.items.map(row => row.id).sort(), "held pre-mutation evidence cannot replace the current projection");
+        await capture(`evidence-refreshed-${viewId}.png`);
+      });
+    }
+    await view("profiles");
+
     setStep("actual native terminal evidence failure retains stopped state and uncertainty");
     const before = await readFile(file), known = new Set(JSON.parse(before.toString("utf8")).map(row => row.id));
     let acknowledgedIntent;
@@ -93,11 +115,71 @@ export async function acceptOperationEvidence(context) {
     } finally { await faultResult; await writeFile(file, acknowledgedIntent ?? before); }
     await refresh(); await clickControl(debugPort, start); await state("running", stop);
     await clickControl(debugPort, stop); await state("stopped", start);
+    const cookieReadiness = await acceptCookieReadiness();
     assert.ok(closeWindowsWithUserAction(getDesktop().pid) > 0); await normalExit();
-    return { noEvidenceViewBeforeNormalRestart: true, uniqueAcknowledgedFacts: saved.length, nativeLogsAndAuditMatchCanonicalIds: true, firstHeldLogReadHasNoSampleHistory: true,
+    return { ...cookieReadiness, noEvidenceViewBeforeNormalRestart: true, uniqueAcknowledgedFacts: saved.length, nativeLogsAndAuditMatchCanonicalIds: true, firstHeldLogReadHasNoSampleHistory: true,
       browserControlCompatibility: true, actualIntentFailurePreservesProfileBytesAndBrowser: true, actualStartIntentFailureLeavesStoppedAndNoBrowser: true, corruptReadRetainsKnownRowsAndEmptyHasNoSampleHistory: true,
-      actualTerminalEvidenceFailurePreservesStoppedAndShowsUncertain: true, restoredDependencyAllowsNativeStartStop: true };
+      actualTerminalEvidenceFailurePreservesStoppedAndShowsUncertain: true, restoredDependencyAllowsNativeStartStop: true,
+      cachedEvidenceRefreshesAfterNativeMutations: true, heldEvidenceCannotRestorePreMutationHistory: true };
   } finally { observer.close(); }
+
+  async function acceptCookieReadiness() {
+    setStep("native Cookie unavailable and incompatible package feedback with actual recovery");
+    assert.equal(rootPids().length, 0);
+    const record = await readRuntimeSettings(request, "runtime-settings-1"), base = join(record.paths.userDataRoot, ".maskpilot-native-v1"); let native;
+    for (const entry of await readdir(base, { withFileTypes: true })) if (entry.isDirectory()) {
+      const directory = join(base, entry.name), owner = JSON.parse(await readFile(join(directory, ".maskpilot-owner.json"), "utf8"));
+      if (owner.profileId === "profile-1") native = directory;
+    }
+    assert.ok(native);
+    const cookieFile = join(native, "Default", "Network", "Cookies"), original = await readFile(cookieFile);
+    await writeFile(join(appData, "cookie-db-before.sqlite"), original);
+    const db = new DatabaseSync(cookieFile);
+    try { db.exec("ALTER TABLE cookies RENAME COLUMN name TO malformed_name"); } finally { db.close(); }
+    const faulted = await readFile(cookieFile);
+    await failedStart("MP_RUNTIME_COOKIE_STORE_UNAVAILABLE", "Native Cookie storage readiness could not be confirmed.", "cookie-store-unavailable.png");
+    await assertNativeProfileAbsent({ profileId: "profile-1", executablePath: record.paths.productExecutablePath, userDataRoot: record.paths.userDataRoot });
+    assert.ok((await readFile(cookieFile)).equals(faulted), "native failure must retain the faulted Cookie database");
+    await writeFile(cookieFile, original);
+    await clickControl(debugPort, start); await state("running", stop);
+    await clickControl(debugPort, stop); await state("stopped", start);
+
+    const unsupported = join(appData, "unsupported-package", "chrome.exe");
+    await mkdir(join(appData, "unsupported-package")); await copyFile(record.paths.productExecutablePath, unsupported);
+    const beforeUnsupported = await readFile(cookieFile);
+    assert.equal((await request("/v1/runtime-settings/runtime-settings-1", "PATCH", { runtimeSettings: { paths: { productExecutablePath: unsupported } } })).status, 200);
+    await refresh();
+    await failedStart("MP_RUNTIME_ARTIFACT_UNVERIFIED", "The selected browser package could not be verified.", "native-package-unverified.png");
+    await assertNativeProfileAbsent({ profileId: "profile-1", executablePath: record.paths.productExecutablePath, userDataRoot: record.paths.userDataRoot });
+    assert.ok((await readFile(cookieFile)).equals(beforeUnsupported), "unsupported package must not open native Profile data");
+    assert.equal((await request("/v1/runtime-settings/runtime-settings-1", "PATCH", { runtimeSettings: { paths: { productExecutablePath: record.paths.productExecutablePath } } })).status, 200);
+    await refresh(); await clickControl(debugPort, start); await state("running", stop);
+    await clickControl(debugPort, stop); await state("stopped", start);
+    assert.equal(rootPids().length, 0);
+    const fingerprintId = (await profiles()).find(profile => profile.id === "profile-1").references.fingerprintId;
+    const fingerprints = await request("/v1/fingerprints"); assert.equal(fingerprints.status, 200);
+    const originalBrowser = fingerprints.body.fingerprints.find(fingerprint => fingerprint.id === fingerprintId).schema.browser;
+    const beforeIdentity = await readFile(cookieFile);
+    assert.equal((await request(`/v1/fingerprints/${fingerprintId}`, "PATCH", { fingerprint: { schema: { browser: { userAgent: "Controlled private\u0000 Chrome/126.0.0.0" } } } })).status, 200);
+    await refresh();
+    await failedStart("MP_BRIDGE_IDENTITY_TEXT_UNSUPPORTED", "Chromium cannot apply fingerprint field browser.userAgent consistently.", "identity-text-unsupported.png");
+    await assertNativeProfileAbsent({ profileId: "profile-1", executablePath: record.paths.productExecutablePath, userDataRoot: record.paths.userDataRoot });
+    assert.ok((await readFile(cookieFile)).equals(beforeIdentity), "identity text rejection must precede native Profile access");
+    assert.equal((await request(`/v1/fingerprints/${fingerprintId}`, "PATCH", { fingerprint: { schema: { browser: originalBrowser } } })).status, 200);
+    await refresh(); await clickControl(debugPort, start); await state("running", stop);
+    await clickControl(debugPort, stop); await state("stopped", start);
+    return { nativeCookieFailureHasVisibleSafeDiagnostic: true, nativeCookieFaultBytesPreserved: true,
+      barePackageRejectedBeforeProfileDataAccess: true, nativeClickRecoveryAfterBothRepairs: true, identityTextFailureHasVisibleFieldFeedbackAndNativeRepair: true };
+  }
+  async function failedStart(code, message, screenshot) {
+    await clickControl(debugPort, start);
+    await waitFor(() => evaluateBoolean(debugPort, `document.querySelector('[data-profile-action-results]')?.getAttribute('aria-busy') === 'false' && ['failed','uncertain'].includes(document.querySelector('[data-profile-action-result="profile-1"]')?.dataset.result)`), "actual failed native start settled", 15000);
+    await refresh(); await state("failed", start); assert.equal(rootPids().length, 0);
+    const logs = await request("/v1/profiles/profile-1/launch-logs"); assert.equal(logs.status, 200); assert.ok(JSON.stringify(logs.body).includes(code));
+    await view("logs");
+    await waitFor(() => evaluateBoolean(debugPort, `Boolean(document.querySelector('.view.active')?.textContent.includes(${JSON.stringify(message)}))`), "actual native storage error is visible in logs", 10000);
+    await capture(screenshot); await view("profiles"); await refresh();
+  }
 
   async function loaded() { await waitFor(() => evaluateBoolean(debugPort, "!document.querySelector('.view.active .status-line-inline')"), "native evidence projection loaded", 10000); }
   async function view(id) { await clickControl(debugPort, `[data-view-target="${id}"]`); await loaded(); }

@@ -1,0 +1,660 @@
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -404,6 +404,10 @@
+     return;
+   }
+   auto root = base::JSONReader::ReadDict(json);
++  if (root) {
++    const std::string* cookie_state = root->FindString("cookieStoreStatus");
++    config->managed_cookie_store = cookie_state && *cookie_state == "v1";
++  }
+   const auto* fingerprint = root ? root->FindDict("fingerprint") : nullptr;
+   if (fingerprint) {
+     LoadNetwork(*fingerprint, config);
+@@ -481,6 +485,11 @@
+ const RuntimeConfig& GetRuntimeConfig() {
+   static const base::NoDestructor<RuntimeConfig> config(LoadRuntimeConfig());
+   return *config;
++}
++
++bool UsesManagedCookieStore() {
++  const RuntimeConfig& config = GetRuntimeConfig();
++  return config.managed_cookie_store || IsEnabled();
+ }
+ 
+ bool IsEnabled() {
+@@ -844,21 +853,27 @@
+ 
+ std::string GetNetworkConfigSwitchValue() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+-  if (!config.local_port_guard_enabled) {
++  const bool managed_cookies = UsesManagedCookieStore();
++  if (!config.local_port_guard_enabled && !managed_cookies) {
+     return {};
+   }
+-  const std::string bits = config.local_port_allowlist_bits.empty()
+-                               ? std::string(kLocalPortBitmapBytes, '\0')
+-                               : config.local_port_allowlist_bits;
+-  base::Value::Dict guard;
+-  guard.Set("policy", "block-localhost");
+-  guard.Set("allowlistBitmap", base::Base64Encode(bits));
+-  base::Value::Dict network;
+-  network.Set("portGuard", std::move(guard));
+-  base::Value::Dict fingerprint;
+-  fingerprint.Set("network", std::move(network));
+   base::Value::Dict root;
+-  root.Set("fingerprint", std::move(fingerprint));
++  if (managed_cookies) {
++    root.Set("cookieStoreStatus", "v1");
++  }
++  if (config.local_port_guard_enabled) {
++    const std::string bits = config.local_port_allowlist_bits.empty()
++                                 ? std::string(kLocalPortBitmapBytes, '\0')
++                                 : config.local_port_allowlist_bits;
++    base::Value::Dict guard;
++    guard.Set("policy", "block-localhost");
++    guard.Set("allowlistBitmap", base::Base64Encode(bits));
++    base::Value::Dict network;
++    network.Set("portGuard", std::move(guard));
++    base::Value::Dict fingerprint;
++    fingerprint.Set("network", std::move(network));
++    root.Set("fingerprint", std::move(fingerprint));
++  }
+   std::string json;
+   if (!base::JSONWriter::Write(root, &json)) {
+     return {};
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -107,6 +107,7 @@
+   base::FilePath config_path;
+   bool config_file_loaded = false;
+   bool config_file_valid = false;
++  bool managed_cookie_store = false;
+   std::string user_agent;
+   UserAgentClientHintsConfig client_hints;
+   std::string locale_language;
+@@ -133,6 +134,7 @@
+ const RuntimeConfig& GetRuntimeConfig();
+ absl::optional<FixedLocationConfig> GetFixedLocationConfig();
+ bool IsEnabled();
++bool UsesManagedCookieStore();
+ bool IsWebRtcBlocked();
+ bool IsLocalPortBlocked(int port);
+ bool IsWebGpuDisabled();
+diff --git a/content/browser/devtools/protocol/storage_handler.cc b/content/browser/devtools/protocol/storage_handler.cc
+--- a/content/browser/devtools/protocol/storage_handler.cc
++++ b/content/browser/devtools/protocol/storage_handler.cc
+@@ -20,6 +20,7 @@
+ #include "base/strings/string_split.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/time/time.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "components/attribution_reporting/aggregatable_dedup_key.h"
+ #include "components/attribution_reporting/aggregatable_trigger_data.h"
+ #include "components/attribution_reporting/aggregatable_values.h"
+@@ -477,6 +478,50 @@
+   quota_manager_observer_.reset();
+   ResetAttributionReporting();
+   return Response::Success();
++}
++
++void StorageHandler::GetCookieStoreState(
++    Maybe<std::string> browser_context_id,
++    std::unique_ptr<Storage::Backend::GetCookieStoreStateCallback> callback) {
++  if (!maskpilot::IsEnabled()) {
++    callback->sendFailure(
++        Response::ServerError("Owned Cookie store status is unavailable."));
++    return;
++  }
++  if (!maskpilot::GetRuntimeConfig().config_file_valid) {
++    callback->sendSuccess("unavailable");
++    return;
++  }
++  StoragePartition* partition = nullptr;
++  Response response = FindStoragePartition(browser_context_id, &partition);
++  if (!response.IsSuccess()) {
++    callback->sendFailure(std::move(response));
++    return;
++  }
++  partition->GetCookieManagerForBrowserProcess()->GetCookieStoreState(
++      base::BindOnce(
++          [](std::unique_ptr<Storage::Backend::GetCookieStoreStateCallback>
++                 callback,
++             network::mojom::CookieStoreState state) {
++            switch (state) {
++              case network::mojom::CookieStoreState::kUnknown:
++                callback->sendSuccess("unknown");
++                return;
++              case network::mojom::CookieStoreState::kUninitialized:
++                callback->sendSuccess("uninitialized");
++                return;
++              case network::mojom::CookieStoreState::kReady:
++                callback->sendSuccess("ready");
++                return;
++              case network::mojom::CookieStoreState::kUnavailable:
++                callback->sendSuccess("unavailable");
++                return;
++              case network::mojom::CookieStoreState::kMemoryOnly:
++                callback->sendSuccess("memory-only");
++                return;
++            }
++          },
++          std::move(callback)));
+ }
+ 
+ void StorageHandler::GetCookies(Maybe<std::string> browser_context_id,
+diff --git a/content/browser/devtools/protocol/storage_handler.h b/content/browser/devtools/protocol/storage_handler.h
+--- a/content/browser/devtools/protocol/storage_handler.h
++++ b/content/browser/devtools/protocol/storage_handler.h
+@@ -80,6 +80,10 @@
+       std::unique_ptr<OverrideQuotaForOriginCallback> callback) override;
+ 
+   // Cookies management
++  void GetCookieStoreState(
++      Maybe<std::string> browser_context_id,
++      std::unique_ptr<Storage::Backend::GetCookieStoreStateCallback> callback)
++      override;
+   void GetCookies(
+       Maybe<std::string> browser_context_id,
+       std::unique_ptr<Storage::Backend::GetCookiesCallback> callback) override;
+diff --git a/content/browser/devtools/protocol_config.json b/content/browser/devtools/protocol_config.json
+--- a/content/browser/devtools/protocol_config.json
++++ b/content/browser/devtools/protocol_config.json
+@@ -124,7 +124,7 @@
+             {
+                 "domain": "Storage",
+                 "exclude": ["runBounceTrackingMitigations"],
+-                "async": ["getUsageAndQuota", "clearDataForOrigin", "clearDataForStorageKey", "getCookies", "setCookies", "clearCookies", "overrideQuotaForOrigin", "getTrustTokens", "clearTrustTokens", "getInterestGroupDetails", "getSharedStorageMetadata", "getSharedStorageEntries", "setSharedStorageEntry", "deleteSharedStorageEntry", "clearSharedStorageEntries", "resetSharedStorageBudget", "getStorageBucketList", "setAttributionReportingLocalTestingMode"]
++                "async": ["getUsageAndQuota", "clearDataForOrigin", "clearDataForStorageKey", "getCookieStoreState", "getCookies", "setCookies", "clearCookies", "overrideQuotaForOrigin", "getTrustTokens", "clearTrustTokens", "getInterestGroupDetails", "getSharedStorageMetadata", "getSharedStorageEntries", "setSharedStorageEntry", "deleteSharedStorageEntry", "clearSharedStorageEntries", "resetSharedStorageBudget", "getStorageBucketList", "setAttributionReportingLocalTestingMode"]
+             },
+             {
+                 "domain": "SystemInfo",
+diff --git a/net/BUILD.gn b/net/BUILD.gn
+--- a/net/BUILD.gn
++++ b/net/BUILD.gn
+@@ -1758,6 +1758,7 @@
+   deps = [
+     ":net",
+     "//base",
++    "//components/maskpilot",
+     "//sql:sql",
+   ]
+   public_deps = [ ":shared_dictionary" ]
+diff --git a/net/extras/sqlite/sqlite_persistent_cookie_store.cc b/net/extras/sqlite/sqlite_persistent_cookie_store.cc
+--- a/net/extras/sqlite/sqlite_persistent_cookie_store.cc
++++ b/net/extras/sqlite/sqlite_persistent_cookie_store.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "net/extras/sqlite/sqlite_persistent_cookie_store.h"
+ 
++#include <atomic>
+ #include <iterator>
+ #include <map>
+ #include <memory>
+@@ -22,6 +23,7 @@
+ #include "base/memory/ref_counted.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/histogram_macros.h"
++#include "base/strings/strcat.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/stringprintf.h"
+ #include "base/synchronization/lock.h"
+@@ -30,6 +32,7 @@
+ #include "base/time/time.h"
+ #include "base/types/optional_ref.h"
+ #include "base/values.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "build/build_config.h"
+ #include "net/cookies/canonical_cookie.h"
+ #include "net/cookies/cookie_constants.h"
+@@ -49,6 +52,12 @@
+ using base::Time;
+ 
+ namespace {
++
++constexpr char kLoadCookiesSql[] =
++    "SELECT creation_utc, host_key, top_frame_site_key, name, value, path, "
++    "expires_utc, is_secure, is_httponly, last_access_utc, has_expires, "
++    "is_persistent, priority, encrypted_value, samesite, source_scheme, "
++    "source_port, last_update_utc FROM cookies WHERE host_key = ?";
+ 
+ base::Value::Dict CookieKeyedLoadNetLogParams(
+     const std::string& key,
+@@ -274,6 +283,10 @@
+         restore_old_session_cookies_(restore_old_session_cookies),
+         crypto_(std::move(crypto_delegate)) {}
+ 
++  SQLitePersistentCookieStore::InitializationState GetInitializationState() const {
++    return initialization_state_.load();
++  }
++
+   Backend(const Backend&) = delete;
+   Backend& operator=(const Backend&) = delete;
+ 
+@@ -313,6 +326,17 @@
+     DCHECK_EQ(0u, num_pending_);
+     DCHECK(pending_.empty());
+   }
++
++  bool ShouldPreserveDatabaseOnFailure() const override {
++    return maskpilot::UsesManagedCookieStore();
++  }
++
++  void OnDatabaseFailure() override {
++    initialization_state_.store(SQLitePersistentCookieStore::InitializationState::kUnavailable);
++  }
++
++  std::atomic<SQLitePersistentCookieStore::InitializationState> initialization_state_{
++      SQLitePersistentCookieStore::InitializationState::kUninitialized};
+ 
+   // Database upgrade statements.
+   absl::optional<int> DoMigrateDatabaseSchema() override;
+@@ -802,6 +826,14 @@
+ bool SQLitePersistentCookieStore::Backend::DoInitializeDatabase() {
+   DCHECK(db());
+ 
++  if (maskpilot::UsesManagedCookieStore()) {
++    // Validate every required load column even when the table has no rows.
++    sql::Statement schema_check(db()->GetUniqueStatement(kLoadCookiesSql));
++    if (!schema_check.is_valid()) {
++      return false;
++    }
++  }
++
+   // Retrieve all the domains
+   sql::Statement smt(
+       db()->GetUniqueStatement("SELECT DISTINCT host_key FROM cookies"));
+@@ -814,6 +846,10 @@
+   std::vector<std::string> host_keys;
+   while (smt.Step())
+     host_keys.push_back(smt.ColumnString(0));
++
++  if (maskpilot::UsesManagedCookieStore() && !smt.Succeeded()) {
++    return false;
++  }
+ 
+   // Build a map of domain keys (always eTLD+1) to domains.
+   for (const auto& domain : host_keys) {
+@@ -865,21 +901,11 @@
+ 
+   sql::Statement smt, delete_statement;
+   if (restore_old_session_cookies_) {
+-    smt.Assign(db()->GetCachedStatement(
+-        SQL_FROM_HERE,
+-        "SELECT creation_utc, host_key, top_frame_site_key, name, value, path, "
+-        "expires_utc, is_secure, is_httponly, last_access_utc, has_expires, "
+-        "is_persistent, priority, encrypted_value, samesite, source_scheme, "
+-        "source_port, last_update_utc FROM cookies WHERE host_key = ?"));
++    smt.Assign(db()->GetCachedStatement(SQL_FROM_HERE, kLoadCookiesSql));
+   } else {
+-    smt.Assign(db()->GetCachedStatement(
+-        SQL_FROM_HERE,
+-        "SELECT creation_utc, host_key, top_frame_site_key, name, value, path, "
+-        "expires_utc, is_secure, is_httponly, last_access_utc, has_expires, "
+-        "is_persistent, priority, encrypted_value, samesite, source_scheme, "
+-        "source_port, last_update_utc FROM cookies WHERE "
+-        "host_key = ? AND "
+-        "is_persistent = 1"));
++    const std::string query =
++        base::StrCat({kLoadCookiesSql, " AND is_persistent = 1"});
++    smt.Assign(db()->GetCachedStatement(SQL_FROM_HERE, query.c_str()));
+   }
+   delete_statement.Assign(db()->GetCachedStatement(
+       SQL_FROM_HERE, "DELETE FROM cookies WHERE host_key = ?"));
+@@ -901,6 +927,11 @@
+     smt.Reset(true);
+   }
+ 
++  if (maskpilot::UsesManagedCookieStore() &&
++      (!ok || !top_frame_site_keys_to_delete.empty())) {
++    OnDatabaseFailure();
++    return false;
++  }
+   DeleteTopFrameSiteKeys(std::move(top_frame_site_keys_to_delete));
+ 
+   if (ok) {
+@@ -1016,6 +1047,9 @@
+     }
+   }
+ 
++  if (maskpilot::UsesManagedCookieStore() && !statement.Succeeded()) {
++    ok = false;
++  }
+   return ok;
+ }
+ 
+@@ -1575,6 +1609,12 @@
+ void SQLitePersistentCookieStore::Backend::FinishedLoadingCookies(
+     LoadedCallback loaded_callback,
+     bool success) {
++  if (!success) {
++    OnDatabaseFailure();
++  } else if (initialization_state_.load() !=
++             SQLitePersistentCookieStore::InitializationState::kUnavailable) {
++    initialization_state_.store(SQLitePersistentCookieStore::InitializationState::kReady);
++  }
+   PostClientTask(FROM_HERE,
+                  base::BindOnce(&Backend::NotifyLoadCompleteInForeground, this,
+                                 std::move(loaded_callback), success));
+@@ -1611,6 +1651,11 @@
+   // destroyed. |backend_| needs to outlive |this| to commit changes to disk.
+   backend_->Load(base::BindOnce(&SQLitePersistentCookieStore::CompleteLoad,
+                                 this, std::move(loaded_callback)));
++}
++
++SQLitePersistentCookieStore::InitializationState
++SQLitePersistentCookieStore::GetInitializationState() const {
++  return backend_->GetInitializationState();
+ }
+ 
+ void SQLitePersistentCookieStore::LoadCookiesForKey(
+diff --git a/net/extras/sqlite/sqlite_persistent_cookie_store.h b/net/extras/sqlite/sqlite_persistent_cookie_store.h
+--- a/net/extras/sqlite/sqlite_persistent_cookie_store.h
++++ b/net/extras/sqlite/sqlite_persistent_cookie_store.h
+@@ -36,6 +36,12 @@
+ class COMPONENT_EXPORT(NET_EXTRAS) SQLitePersistentCookieStore
+     : public CookieMonster::PersistentCookieStore {
+  public:
++  enum class InitializationState {
++    kUninitialized,
++    kReady,
++    kUnavailable,
++  };
++
+   // Contains the origin and a bool indicating whether or not the
+   // origin is secure.
+   typedef std::pair<std::string, bool> CookieOrigin;
+@@ -65,6 +71,7 @@
+   void DeleteAllInList(const std::list<CookieOrigin>& cookies);
+ 
+   // CookieMonster::PersistentCookieStore:
++  InitializationState GetInitializationState() const;
+   void Load(LoadedCallback loaded_callback,
+             const NetLogWithSource& net_log) override;
+   void LoadCookiesForKey(const std::string& key,
+diff --git a/net/extras/sqlite/sqlite_persistent_store_backend_base.cc b/net/extras/sqlite/sqlite_persistent_store_backend_base.cc
+--- a/net/extras/sqlite/sqlite_persistent_store_backend_base.cc
++++ b/net/extras/sqlite/sqlite_persistent_store_backend_base.cc
+@@ -91,6 +91,15 @@
+     return false;
+   }
+ 
++  // Owned Cookie stores must not acknowledge a pre-existing unwritable store.
++  if (ShouldPreserveDatabaseOnFailure() &&
++      (!base::PathIsWritable(dir) ||
++       (base::PathExists(path_) && !base::PathIsWritable(path_)))) {
++    OnDatabaseFailure();
++    RecordOpenDBProblem();
++    return false;
++  }
++
+   // TODO(crbug.com/1430231): Remove explicit_locking = false. This currently
+   // needs to be set to false because of several failing MigrationTests.
+   db_ = std::make_unique<sql::Database>(sql::DatabaseOptions{
+@@ -158,12 +167,17 @@
+   return true;
+ }
+ 
++bool SQLitePersistentStoreBackendBase::ShouldPreserveDatabaseOnFailure() const {
++  return false;
++}
++
+ bool SQLitePersistentStoreBackendBase::DoInitializeDatabase() {
+   return true;
+ }
+ 
+ void SQLitePersistentStoreBackendBase::Reset() {
+-  if (db_ && db_->is_open())
++  OnDatabaseFailure();
++  if (db_ && db_->is_open() && !ShouldPreserveDatabaseOnFailure())
+     db_->Raze();
+   meta_table_.Reset();
+   db_.reset();
+@@ -219,6 +233,10 @@
+ 
+   // Metatable is corrupted. Try to recover.
+   if (cur_version.value() < current_version_number_) {
++    if (ShouldPreserveDatabaseOnFailure()) {
++      OnDatabaseFailure();
++      return false;
++    }
+     meta_table_.Reset();
+     db_ = std::make_unique<sql::Database>();
+     bool recovered = sql::Database::Delete(path_) && db()->Open(path_) &&
+@@ -269,6 +287,7 @@
+     return;
+ 
+   corruption_detected_ = true;
++  OnDatabaseFailure();
+ 
+   if (!initialized_) {
+     sql::UmaHistogramSqliteResult(histogram_tag_ + ".ErrorInitializeDB", error);
+@@ -295,7 +314,10 @@
+   if (db_) {
+     // This Backend will now be in-memory only. In a future run we will recreate
+     // the database. Hopefully things go better then!
+-    db_->RazeAndPoison();
++    OnDatabaseFailure();
++    if (!ShouldPreserveDatabaseOnFailure()) {
++      db_->RazeAndPoison();
++    }
+     meta_table_.Reset();
+     db_.reset();
+   }
+diff --git a/net/extras/sqlite/sqlite_persistent_store_backend_base.h b/net/extras/sqlite/sqlite_persistent_store_backend_base.h
+--- a/net/extras/sqlite/sqlite_persistent_store_backend_base.h
++++ b/net/extras/sqlite/sqlite_persistent_store_backend_base.h
+@@ -118,6 +118,10 @@
+   // in initialization.
+   void Reset();
+ 
++  // Other stores retain native recovery; owned stores can preserve fault data.
++  virtual bool ShouldPreserveDatabaseOnFailure() const;
++  virtual void OnDatabaseFailure() {}
++
+   // Commit pending operations to the database. First runs
+   // |before_commit_callback_|. Should be called on the background thread.
+   void Commit();
+diff --git a/services/network/cookie_manager.cc b/services/network/cookie_manager.cc
+--- a/services/network/cookie_manager.cc
++++ b/services/network/cookie_manager.cc
+@@ -56,9 +56,11 @@
+     net::URLRequestContext* url_request_context,
+     FirstPartySetsAccessDelegate* const first_party_sets_access_delegate,
+     scoped_refptr<SessionCleanupCookieStore> session_cleanup_cookie_store,
+-    mojom::CookieManagerParamsPtr params)
++    mojom::CookieManagerParamsPtr params,
++    bool cookie_store_is_memory_only)
+     : cookie_store_(url_request_context->cookie_store()),
+-      session_cleanup_cookie_store_(std::move(session_cleanup_cookie_store)) {
++      session_cleanup_cookie_store_(std::move(session_cleanup_cookie_store)),
++      cookie_store_is_memory_only_(cookie_store_is_memory_only) {
+   mojom::CookieAccessDelegateType cookie_access_delegate_type =
+       mojom::CookieAccessDelegateType::USE_CONTENT_SETTINGS;
+   if (params) {
+@@ -103,6 +105,34 @@
+ 
+ void CookieManager::GetAllCookies(GetAllCookiesCallback callback) {
+   cookie_store_->GetAllCookiesAsync(std::move(callback));
++}
++
++void CookieManager::GetCookieStoreState(GetCookieStoreStateCallback callback) {
++  cookie_store_->GetAllCookiesAsync(base::BindOnce(
++      [](base::WeakPtr<CookieManager> manager,
++         GetCookieStoreStateCallback reply, const net::CookieList&) {
++        if (!manager) {
++          return;
++        }
++        if (!manager->session_cleanup_cookie_store_) {
++          std::move(reply).Run(manager->cookie_store_is_memory_only_
++                                   ? mojom::CookieStoreState::kMemoryOnly
++                                   : mojom::CookieStoreState::kUnknown);
++          return;
++        }
++        switch (manager->session_cleanup_cookie_store_->GetInitializationState()) {
++          case net::SQLitePersistentCookieStore::InitializationState::kUninitialized:
++            std::move(reply).Run(mojom::CookieStoreState::kUninitialized);
++            return;
++          case net::SQLitePersistentCookieStore::InitializationState::kReady:
++            std::move(reply).Run(mojom::CookieStoreState::kReady);
++            return;
++          case net::SQLitePersistentCookieStore::InitializationState::kUnavailable:
++            std::move(reply).Run(mojom::CookieStoreState::kUnavailable);
++            return;
++        }
++      },
++      weak_factory_.GetWeakPtr(), std::move(callback)));
+ }
+ 
+ void CookieManager::GetAllCookiesWithAccessSemantics(
+diff --git a/services/network/cookie_manager.h b/services/network/cookie_manager.h
+--- a/services/network/cookie_manager.h
++++ b/services/network/cookie_manager.h
+@@ -47,7 +47,8 @@
+       net::URLRequestContext* url_request_context,
+       FirstPartySetsAccessDelegate* const first_party_sets_access_delegate,
+       scoped_refptr<SessionCleanupCookieStore> session_cleanup_cookie_store,
+-      mojom::CookieManagerParamsPtr params);
++      mojom::CookieManagerParamsPtr params,
++      bool cookie_store_is_memory_only = false);
+ 
+   CookieManager(const CookieManager&) = delete;
+   CookieManager& operator=(const CookieManager&) = delete;
+@@ -68,6 +69,7 @@
+ 
+   // mojom::CookieManager
+   void GetAllCookies(GetAllCookiesCallback callback) override;
++  void GetCookieStoreState(GetCookieStoreStateCallback callback) override;
+   void GetAllCookiesWithAccessSemantics(
+       GetAllCookiesWithAccessSemanticsCallback callback) override;
+   void GetCookieList(
+@@ -152,6 +154,7 @@
+ 
+   const raw_ptr<net::CookieStore> cookie_store_;
+   scoped_refptr<SessionCleanupCookieStore> session_cleanup_cookie_store_;
++  const bool cookie_store_is_memory_only_;
+   mojo::ReceiverSet<mojom::CookieManager> receivers_;
+   std::vector<std::unique_ptr<ListenerRegistration>> listener_registrations_;
+   // Note: RestrictedCookieManager and CookieAccessDelegate store pointers to
+diff --git a/services/network/network_context.cc b/services/network/network_context.cc
+--- a/services/network/network_context.cc
++++ b/services/network/network_context.cc
+@@ -634,6 +634,8 @@
+   scoped_refptr<SessionCleanupCookieStore> session_cleanup_cookie_store =
+       MakeSessionCleanupCookieStore();
+ 
++  const bool cookie_store_is_memory_only =
++      !session_cleanup_cookie_store && !on_url_request_context_builder_configured;
+   url_request_context_owner_ = MakeURLRequestContext(
+       std::move(url_loader_factory_for_cert_net_fetcher),
+       session_cleanup_cookie_store,
+@@ -643,7 +645,7 @@
+   cookie_manager_ = std::make_unique<CookieManager>(
+       url_request_context_, &first_party_sets_access_delegate_,
+       std::move(session_cleanup_cookie_store),
+-      std::move(params_->cookie_manager_params));
++      std::move(params_->cookie_manager_params), cookie_store_is_memory_only);
+ 
+   cookie_manager_->AddSettingsWillChangeCallback(
+       base::BindRepeating(&NetworkContext::OnCookieManagerSettingsChanged,
+diff --git a/services/network/public/mojom/cookie_manager.mojom b/services/network/public/mojom/cookie_manager.mojom
+--- a/services/network/public/mojom/cookie_manager.mojom
++++ b/services/network/public/mojom/cookie_manager.mojom
+@@ -342,6 +342,15 @@
+   OnCookieChange(CookieChangeInfo change);
+ };
+ 
++// Scoped persistent-store initialization state, independent of cookie count.
++enum CookieStoreState {
++  kUnknown,
++  kUninitialized,
++  kReady,
++  kUnavailable,
++  kMemoryOnly,
++};
++
+ // CookieManager is a privileged interface that should only be used in trusted
+ // processes.
+ //
+@@ -357,6 +366,9 @@
+   // for this function it doesn't make a lot of sense not to also sort
+   // on origin.  Should the returned cookies also be sorted by origin?
+   GetAllCookies() => (array<CanonicalCookie> cookies);
++
++  // Forces the selected store to finish loading before reporting its state.
++  GetCookieStoreState() => (CookieStoreState state);
+ 
+   // Get all the cookies known to the service.
+   // Returned cookie list is sorted first by path length (longest first)
+diff --git a/services/network/session_cleanup_cookie_store.cc b/services/network/session_cleanup_cookie_store.cc
+--- a/services/network/session_cleanup_cookie_store.cc
++++ b/services/network/session_cleanup_cookie_store.cc
+@@ -80,6 +80,11 @@
+   persistent_store_->DeleteAllInList(session_only_cookies);
+ }
+ 
++net::SQLitePersistentCookieStore::InitializationState
++SessionCleanupCookieStore::GetInitializationState() const {
++  return persistent_store_->GetInitializationState();
++}
++
+ void SessionCleanupCookieStore::Load(LoadedCallback loaded_callback,
+                                      const net::NetLogWithSource& net_log) {
+   net_log_ = net_log;
+diff --git a/services/network/session_cleanup_cookie_store.h b/services/network/session_cleanup_cookie_store.h
+--- a/services/network/session_cleanup_cookie_store.h
++++ b/services/network/session_cleanup_cookie_store.h
+@@ -44,6 +44,8 @@
+       delete;
+ 
+   // net::CookieMonster::PersistentCookieStore:
++  net::SQLitePersistentCookieStore::InitializationState GetInitializationState()
++      const;
+   void Load(LoadedCallback loaded_callback,
+             const net::NetLogWithSource& net_log) override;
+   void LoadCookiesForKey(const std::string& key,
+diff --git a/services/network/test/test_cookie_manager.cc b/services/network/test/test_cookie_manager.cc
+--- a/services/network/test/test_cookie_manager.cc
++++ b/services/network/test/test_cookie_manager.cc
+@@ -15,6 +15,10 @@
+ TestCookieManager::TestCookieManager() = default;
+ 
+ TestCookieManager::~TestCookieManager() = default;
++
++void TestCookieManager::GetCookieStoreState(GetCookieStoreStateCallback callback) {
++  std::move(callback).Run(mojom::CookieStoreState::kUninitialized);
++}
+ 
+ void TestCookieManager::SetCanonicalCookie(
+     const net::CanonicalCookie& cookie,
+diff --git a/services/network/test/test_cookie_manager.h b/services/network/test/test_cookie_manager.h
+--- a/services/network/test/test_cookie_manager.h
++++ b/services/network/test/test_cookie_manager.h
+@@ -28,6 +28,7 @@
+                           const net::CookieOptions& cookie_options,
+                           SetCanonicalCookieCallback callback) override;
+   void GetAllCookies(GetAllCookiesCallback callback) override {}
++  void GetCookieStoreState(GetCookieStoreStateCallback callback) override;
+   void GetAllCookiesWithAccessSemantics(
+       GetAllCookiesWithAccessSemanticsCallback callback) override {}
+   void GetCookieList(
+diff --git a/third_party/blink/public/devtools_protocol/browser_protocol.pdl b/third_party/blink/public/devtools_protocol/browser_protocol.pdl
+--- a/third_party/blink/public/devtools_protocol/browser_protocol.pdl
++++ b/third_party/blink/public/devtools_protocol/browser_protocol.pdl
+@@ -9697,6 +9697,14 @@
+       # Comma separated list of StorageType to clear.
+       string storageTypes
+ 
++  # Reports initialization/load state of the selected owned Cookie store.
++  # This is not a per-write durability acknowledgement.
++  experimental command getCookieStoreState
++    parameters
++      optional Browser.BrowserContextID browserContextId
++    returns
++      string state
++
+   # Returns all browser cookies.
+   command getCookies
+     parameters

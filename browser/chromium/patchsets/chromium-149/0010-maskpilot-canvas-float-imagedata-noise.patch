@@ -1,0 +1,78 @@
+diff --git a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+index cdbf241351cff..9ee328c26dd9a 100644
+--- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
++++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+@@ -21,6 +21,8 @@
+ #include "base/numerics/checked_math.h"
+ #include "base/numerics/safe_conversions.h"
+ #include "base/task/single_thread_task_runner.h"
++#include <algorithm>
++#include <vector>
+ #include "base/time/time.h"
+ #include "components/maskpilot/runtime_config.h"
+ #include "cc/paint/paint_canvas.h"
+@@ -116,30 +118,43 @@ int MaskPilotClampCanvasByte(int value) {
+ }
+ 
+ void MaskPilotApplyCanvasNoise(ImageData* image_data) {
+-  std::optional<maskpilot::CanvasNoiseConfig> config =
+-      maskpilot::GetCanvasNoiseConfig();
+-  if (!config.has_value() || !image_data ||
+-      image_data->GetSkPixmap().colorType() != kRGBA_8888_SkColorType) {
+-    return;
+-  }
+-
++  auto config = maskpilot::GetCanvasNoiseConfig();
++  if (!config || !image_data) return;
+   SkPixmap pixmap = image_data->GetSkPixmap();
+-  if (!pixmap.writable_addr() || pixmap.width() <= 0 || pixmap.height() <= 0) {
+-    return;
+-  }
+-
++  if (!pixmap.writable_addr() || pixmap.width() <= 0 || pixmap.height() <= 0) return;
+   const int amplitude = config->noise_amplitude;
+-  const uint32_t seed = config->noise_seed;
+   const int span = amplitude * 2 + 1;
+-  for (int y = 0; y < pixmap.height(); ++y) {
+-    uint8_t* row = static_cast<uint8_t*>(pixmap.writable_addr(0, y));
+-    for (int x = 0; x < pixmap.width(); ++x) {
+-      const uint32_t byte_index =
+-          static_cast<uint32_t>((y * pixmap.width() + x) * 4);
+-      const int delta =
+-          static_cast<int>((seed + byte_index) % span) - amplitude;
+-      row[x * 4] = static_cast<uint8_t>(
+-          MaskPilotClampCanvasByte(static_cast<int>(row[x * 4]) + delta));
++  const auto delta = [&](int x, int y) {
++    const uint32_t index = static_cast<uint32_t>(y * pixmap.width() + x) * 4;
++    return static_cast<int>((config->noise_seed + index) % span) - amplitude;
++  };
++  if (pixmap.colorType() == kRGBA_8888_SkColorType) {
++    for (int y = 0; y < pixmap.height(); ++y) {
++      auto* row = static_cast<uint8_t*>(pixmap.writable_addr(0, y));
++      for (int x = 0; x < pixmap.width(); ++x)
++        row[x * 4] = MaskPilotClampCanvasByte(row[x * 4] + delta(x, y));
++    }
++  } else if (pixmap.colorType() == kRGBA_F32_SkColorType) {
++    for (int y = 0; y < pixmap.height(); ++y) {
++      auto* row = static_cast<float*>(pixmap.writable_addr(0, y));
++      for (int x = 0; x < pixmap.width(); ++x)
++        row[x * 4] = std::clamp(row[x * 4] + delta(x, y) / 255.0f, 0.0f, 1.0f);
++    }
++  } else if (pixmap.colorType() == kRGBA_F16_SkColorType) {
++    // Use public Skia conversion and copy only red; preserve other channel bits.
++    const SkImageInfo float_info = pixmap.info().makeWH(pixmap.width(), 1)
++                                      .makeColorType(kRGBA_F32_SkColorType);
++    const SkImageInfo half_info = pixmap.info().makeWH(pixmap.width(), 1);
++    std::vector<float> floats(static_cast<size_t>(pixmap.width()) * 4);
++    std::vector<uint16_t> halves(static_cast<size_t>(pixmap.width()) * 4);
++    SkPixmap float_row(float_info, floats.data(), float_info.minRowBytes());
++    for (int y = 0; y < pixmap.height(); ++y) {
++      if (!pixmap.readPixels(float_info, floats.data(), float_info.minRowBytes(), 0, y)) continue;
++      for (int x = 0; x < pixmap.width(); ++x)
++        floats[x * 4] = std::clamp(floats[x * 4] + delta(x, y) / 255.0f, 0.0f, 1.0f);
++      if (!float_row.readPixels(half_info, halves.data(), half_info.minRowBytes())) continue;
++      auto* row = static_cast<uint16_t*>(pixmap.writable_addr(0, y));
++      for (int x = 0; x < pixmap.width(); ++x) row[x * 4] = halves[x * 4];
+     }
+   }
+ }

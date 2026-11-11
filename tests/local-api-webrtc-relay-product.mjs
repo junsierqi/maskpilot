@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { createSocket } from "node:dgram";
+import { startStunObserver } from "./helpers/stun-observer.mjs";
+import { cleanupNativeFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 import { createServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
@@ -30,18 +31,17 @@ test("Profile relay-only uses native TCP relay and prevents host fallback across
     response.writeHead(200, { "content-type": "text/html" });
     response.end("<!doctype html><title>Native relay acceptance</title>");
   });
-  const stun = createSocket("udp4");
-  let stunRequests = 0, stunBound = false;
-  stun.on("message", message => {
-    if (message.length >= 20 && message.readUInt16BE(0) === 1 && message.readUInt32BE(4) === 0x2112a442) stunRequests++;
-  });
-  let api, provider;
+  let stun;
+  let stunRequests=0;
+  let api, provider, failure;
   const running = new Map(), samples = [];
   const profiles = [
     { id: "profile-1", fingerprint: "fingerprint-1", settings: "runtime-settings-1", proxy: "proxy-1", policy: "relay-only" },
     { id: "independent", fingerprint: "independent-fp", settings: "independent-settings", proxy: "independent-proxy", policy: "default" }
   ];
   async function launch(profile) {
+    // Own a pending launch before its response can be lost.
+    running.set(profile.id,undefined);
     const result = await api.request(`/v1/profiles/${profile.id}/launch`, { method: "POST", body: {} });
     if (result.body.profile?.status === "running") running.set(profile.id, undefined);
     assert.equal(result.status, 202, JSON.stringify(result.body));
@@ -56,7 +56,7 @@ test("Profile relay-only uses native TCP relay and prevents host fallback across
   }
   async function stop(profile) {
     running.get(profile.id)?.close();
-    assert.equal((await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} })).status, 202);
+    assertProfileStopAcknowledged(await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} }),profile.id);
     running.delete(profile.id);
   }
   async function policy(profile, value) {
@@ -65,6 +65,7 @@ test("Profile relay-only uses native TCP relay and prevents host fallback across
     })).status, 200);
   }
   async function observe(profile, context, iceServers, expected) {
+    stun.assertHealthy?.();
     const source = observePeers.toString();
     const observation = `(${source})("all",${JSON.stringify(iceServers)})`;
     const expression = context === "page" ? observation : `(${observeChild.toString()})(${JSON.stringify(context)},${JSON.stringify(observation)})`;
@@ -88,8 +89,7 @@ test("Profile relay-only uses native TCP relay and prevents host fallback across
   }
   try {
     await new Promise(complete => server.listen(0, "127.0.0.1", complete));
-    await new Promise(complete => stun.bind(0, "127.0.0.1", complete));
-    stunBound = true;
+    stun=await startStunObserver(()=>stunRequests++);
     provider = await startTurnProvider(process.env.MASKPILOT_TEST_TURN_EXECUTABLE);
     api = await startLocalApi(root);
     assert.equal((await api.request("/v1/profiles", { method: "POST", body: { profile: {
@@ -132,11 +132,13 @@ test("Profile relay-only uses native TCP relay and prevents host fallback across
     }
     await observe(relay, "page", [{ ...provider.iceServers[0], credential: "incorrect-test-password" }], "none");
     await observe(relay, "page", provider.iceServers, "relay");
-    const stunServers = [{ urls: `stun:127.0.0.1:${stun.address().port}` }];
+    const stunServers = [{ urls: stun.url }];
     const beforeRelay = stunRequests;
     await observe(relay, "page", stunServers, "none");
+    stun.assertHealthy?.();
     assert.equal(stunRequests, beforeRelay, "Relay policy must not send non-proxied UDP STUN requests.");
     await observe(independent, "page", stunServers, "host");
+    stun.assertHealthy?.();
     assert.ok(stunRequests > beforeRelay, "The same controlled STUN endpoint must receive native default requests.");
     await running.get(relay.id).evaluate("localStorage.setItem('relay-state','retained'); document.cookie='relay-state=retained; SameSite=Lax; Max-Age=3600'");
     await policy(relay, "default");
@@ -158,18 +160,15 @@ test("Profile relay-only uses native TCP relay and prevents host fallback across
     await stop(relay);
     console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API/owned Chromium/native peers/Stop",
       controlledTurn: "tcp", defaultStunRequests: stunRequests, relayStunRequests: 0, publicEgressProven: false, samples }));
-  } finally {
-    for (const [id, page] of running) {
-      page?.close();
-      await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
-    }
-    await api?.stop();
-    await provider?.stop();
-    if (stunBound) stun.close();
-    if (server.listening) await new Promise(complete => server.close(complete));
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error){failure=error;throw error;}finally {
+    await cleanupNativeFixture({root,prefix:"maskpilot-webrtc-relay-",failure,operations:[
+      ...[...running.values()].map(connection=>()=>connection?.close()),
+      ...[...running.keys()].map(id=>async()=>assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`,{method:"POST",body:{}}),id)),
+      ()=>api?.stop(),()=>provider?.stop(),()=>stun?.stop(),async()=>{if(server.listening)await new Promise(done=>server.close(done));}
+    ]});
   }
 });
+
 
 async function observeChild(context, observation) {
   if (context === "popup") {

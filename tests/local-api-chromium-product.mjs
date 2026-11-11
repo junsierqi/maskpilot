@@ -1,3 +1,4 @@
+import { cleanupNativeApiFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
@@ -39,13 +40,14 @@ test("Local API Profile execution observes native values and preserves live diag
   let cdp;
   let launched = false;
   const extraRunningProfiles = [];
+  let fixtureFailure;
   try {
     await new Promise((complete) => echo.listen(0, "127.0.0.1", complete));
     const probe = createNetServer();
     await new Promise((complete) => probe.listen(0, "127.0.0.1", complete));
     const cdpPort = probe.address().port;
     await new Promise((complete) => probe.close(complete));
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     const ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36 MaskPilotAudit/1.0";
     const fingerprint = await api.request("/v1/fingerprints/fingerprint-1", {
       method: "PATCH", body: { fingerprint: { schema: { browser: {
@@ -171,7 +173,7 @@ test("Local API Profile execution observes native values and preserves live diag
     cdp.close();
     cdp = undefined;
     const stopped = await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} });
-    assert.equal(stopped.body.profile.status, "stopped");
+    assertProfileStopAcknowledged(stopped, "profile-1");
     assert.equal(stopped.body.status, "stopped");
     launched = false;
     assert.deepEqual(await readdir(join(root, "runtime-configs")), [], "Stopped sessions must release generated native files");
@@ -192,7 +194,7 @@ test("Local API Profile execution observes native values and preserves live diag
     assert.deepEqual(await readdir(join(root, "runtime-configs")), []);
     const beforeRestart = (await api.request("/v1/profiles/profile-1/diagnostics")).body.reports;
     await api.stop();
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     const afterRestart = (await api.request("/v1/profiles/profile-1/diagnostics")).body.reports;
     assert.deepEqual(afterRestart, beforeRestart, "Actual evidence and report dates must survive a Local API restart");
     const failedStoreId = "diagnostic-store-failure";
@@ -222,12 +224,11 @@ test("Local API Profile execution observes native values and preserves live diag
         mismatch: { actual: mismatchRow.actual, expected: mismatchRow.expected, status: mismatchRow.status },
         restoredReports: afterRestart.length, stoppedReason: stoppedReport.body.report.rows.find((row) => row.kind === "observed").message,
         preservedCurrentPage: true, pageGetterFalsePassPrevented: true, corruptStoreLaunchCleanup: true } }));
-  } finally {
-    cdp?.close();
-    for (const id of extraRunningProfiles) await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
-    if (launched) await api?.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }).catch(() => {});
-    await api?.stop();
-    await new Promise((complete) => echo.close(complete));
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-native-product-",api,failure:fixtureFailure,before:[
+      ()=>cdp?.close(),
+      ...[...extraRunningProfiles].map(id=>async()=>assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`,{method:"POST",body:{}}),id)),
+      ...(launched?[async()=>assertProfileStopAcknowledged(await api.request("/v1/profiles/profile-1/stop",{method:"POST",body:{}}),"profile-1")]:[])
+    ],after:[()=>new Promise(done=>echo.close(done))]});
   }
 });

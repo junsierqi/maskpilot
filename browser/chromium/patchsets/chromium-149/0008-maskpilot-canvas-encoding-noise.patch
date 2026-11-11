@@ -1,0 +1,180 @@
+diff --git a/third_party/blink/renderer/core/html/canvas/canvas_async_blob_creator.cc b/third_party/blink/renderer/core/html/canvas/canvas_async_blob_creator.cc
+index adb616defbf32..142e0a3db5c4c 100644
+--- a/third_party/blink/renderer/core/html/canvas/canvas_async_blob_creator.cc
++++ b/third_party/blink/renderer/core/html/canvas/canvas_async_blob_creator.cc
+@@ -512,6 +512,21 @@ bool CanvasAsyncBlobCreator::InitializeEncoder(double quality) {
+   if (fail_encoder_initialization_for_test_) {
+     return false;
+   }
++  if (!maskpilot_encoding_pixels_prepared_) {
++    SkPixmap noisy_pixmap;
++    sk_sp<SkData> noisy_data;
++    if (ImageDataBuffer::CreateNoisyPixmapForEncoding(src_data_, &noisy_pixmap,
++                                                      &noisy_data)) {
++      sk_sp<SkImage> noisy_image = SkImages::RasterFromData(
++          noisy_pixmap.info(), std::move(noisy_data), noisy_pixmap.rowBytes());
++      if (!noisy_image) {
++        return false;
++      }
++      skia_image_ = std::move(noisy_image);
++      src_data_ = noisy_pixmap;
++    }
++    maskpilot_encoding_pixels_prepared_ = true;
++  }
+   if (mime_type_ == kMimeTypeJpeg) {
+     SkJpegEncoder::Options options;
+     options.fQuality = ImageEncoder::ComputeJpegQuality(quality);
+diff --git a/third_party/blink/renderer/core/html/canvas/canvas_async_blob_creator.h b/third_party/blink/renderer/core/html/canvas/canvas_async_blob_creator.h
+index 625c3204a0fae..5de9b6a134538 100644
+--- a/third_party/blink/renderer/core/html/canvas/canvas_async_blob_creator.h
++++ b/third_party/blink/renderer/core/html/canvas/canvas_async_blob_creator.h
+@@ -104,6 +104,7 @@ class CORE_EXPORT CanvasAsyncBlobCreator
+   std::unique_ptr<ImageEncoder> encoder_;
+   Vector<unsigned char> encoded_image_;
+   int num_rows_completed_;
++  bool maskpilot_encoding_pixels_prepared_ = false;
+ 
+   ImageEncodingMimeType mime_type_;
+   ToBlobFunctionType function_type_;
+diff --git a/third_party/blink/renderer/platform/BUILD.gn b/third_party/blink/renderer/platform/BUILD.gn
+index b9c143077488a..dac6c28845630 100644
+--- a/third_party/blink/renderer/platform/BUILD.gn
++++ b/third_party/blink/renderer/platform/BUILD.gn
+@@ -1811,6 +1811,7 @@ component("platform") {
+     "//cc",
+     "//cc/ipc",
+     "//cc/mojo_embedder",
++    "//components/maskpilot",
+     "//components/input",
+     "//components/language_detection/content/common",
+     "//components/language_detection/content/common:common_blink",
+diff --git a/third_party/blink/renderer/platform/graphics/image_data_buffer.cc b/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
+index c76f6553e1cec..37c8204926493 100644
+--- a/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
++++ b/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
+@@ -32,7 +32,9 @@
+ 
+ #include "third_party/blink/renderer/platform/graphics/image_data_buffer.h"
+ 
++#include <algorithm>
+ #include "base/compiler_specific.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "base/memory/ptr_util.h"
+ #include "third_party/blink/renderer/platform/image-encoders/image_encoder_utils.h"
+ #include "third_party/blink/renderer/platform/wtf/text/base64.h"
+@@ -42,6 +44,70 @@
+ #include "ui/gfx/skia_span_util.h"
+ 
+ namespace blink {
++namespace {
++
++int MaskPilotClampCanvasByte(int value) {
++  return std::max(0, std::min(255, value));
++}
++
++bool MaskPilotCreateNoisyPixmap(const SkPixmap& source,
++                                SkPixmap* destination,
++                                sk_sp<SkData>* data) {
++  std::optional<maskpilot::CanvasNoiseConfig> config =
++      maskpilot::GetCanvasNoiseConfig();
++  if (!config.has_value() || !source.addr() || source.width() <= 0 ||
++      source.height() <= 0 ||
++      (source.colorType() != kRGBA_8888_SkColorType &&
++       source.colorType() != kBGRA_8888_SkColorType)) {
++    return false;
++  }
++
++  const SkImageInfo info = source.info()
++                               .makeColorType(kRGBA_8888_SkColorType)
++                               .makeAlphaType(kUnpremul_SkAlphaType);
++  const size_t row_bytes = info.minRowBytes();
++  const size_t size = info.computeByteSize(row_bytes);
++  if (SkImageInfo::ByteSizeOverflowed(size)) {
++    return false;
++  }
++
++  *data = SkData::MakeUninitialized(size);
++  if (!*data) {
++    return false;
++  }
++  *destination = SkPixmap(info, (*data)->writable_data(), row_bytes);
++  if (!source.readPixels(info, destination->writable_addr(), row_bytes)) {
++    data->reset();
++    destination->reset();
++    return false;
++  }
++
++  const int amplitude = config->noise_amplitude;
++  const uint32_t seed = config->noise_seed;
++  const int span = amplitude * 2 + 1;
++  for (int y = 0; y < destination->height(); ++y) {
++    uint8_t* row = static_cast<uint8_t*>(destination->writable_addr(0, y));
++    for (int x = 0; x < destination->width(); ++x) {
++      const uint32_t byte_index =
++          static_cast<uint32_t>((y * destination->width() + x) * 4);
++      const int delta =
++          static_cast<int>((seed + byte_index) % span) - amplitude;
++      row[x * 4] = static_cast<uint8_t>(
++          MaskPilotClampCanvasByte(static_cast<int>(row[x * 4]) + delta));
++    }
++  }
++
++  return true;
++}
++
++}  // namespace
++
++bool ImageDataBuffer::CreateNoisyPixmapForEncoding(const SkPixmap& source,
++                                                   SkPixmap* destination,
++                                                   sk_sp<SkData>* data) {
++  return MaskPilotCreateNoisyPixmap(source, destination, data);
++}
++
+ 
+ ImageDataBuffer::ImageDataBuffer(scoped_refptr<StaticBitmapImage> image) {
+   if (!image)
+@@ -130,6 +196,11 @@ base::span<const uint8_t> ImageDataBuffer::PixelData() const {
+ bool ImageDataBuffer::EncodeImage(const ImageEncodingMimeType mime_type,
+                                   const double& quality,
+                                   Vector<unsigned char>* encoded_image) const {
++  SkPixmap noisy_pixmap;
++  sk_sp<SkData> noisy_data;
++  if (CreateNoisyPixmapForEncoding(pixmap_, &noisy_pixmap, &noisy_data)) {
++    return ImageEncoder::Encode(encoded_image, noisy_pixmap, mime_type, quality);
++  }
+   return ImageEncoder::Encode(encoded_image, pixmap_, mime_type, quality);
+ }
+ 
+@@ -137,7 +208,7 @@ String ImageDataBuffer::ToDataURL(const ImageEncodingMimeType mime_type,
+                                   const double& quality) const {
+   DCHECK(is_valid_);
+   Vector<unsigned char> result;
+-  if (!ImageEncoder::Encode(&result, pixmap_, mime_type, quality)) {
++  if (!EncodeImage(mime_type, quality, &result)) {
+     return "data:,";
+   }
+   return StrCat({"data:", ImageEncoderUtils::MimeTypeName(mime_type),
+diff --git a/third_party/blink/renderer/platform/graphics/image_data_buffer.h b/third_party/blink/renderer/platform/graphics/image_data_buffer.h
+index 7788473df7e91..2a0621a92ea8b 100644
+--- a/third_party/blink/renderer/platform/graphics/image_data_buffer.h
++++ b/third_party/blink/renderer/platform/graphics/image_data_buffer.h
+@@ -40,6 +40,7 @@
+ #include "third_party/blink/renderer/platform/wtf/vector.h"
+ #include "third_party/skia/include/core/SkPixmap.h"
+ #include "third_party/skia/include/core/SkRefCnt.h"
++#include "third_party/skia/include/core/SkData.h"
+ 
+ namespace blink {
+ 
+@@ -51,6 +52,11 @@ class PLATFORM_EXPORT ImageDataBuffer {
+       scoped_refptr<StaticBitmapImage>);
+   static std::unique_ptr<ImageDataBuffer> Create(const SkPixmap&);
+ 
++  // Prepares a private encoding snapshot without changing source pixels.
++  static bool CreateNoisyPixmapForEncoding(const SkPixmap& source,
++                                           SkPixmap* destination,
++                                           sk_sp<SkData>* data);
++
+   String ToDataURL(const ImageEncodingMimeType mime_type,
+                    const double& quality) const;
+   bool EncodeImage(const ImageEncodingMimeType mime_type,

@@ -4,6 +4,9 @@ import type { ExecutionPlan } from "../browser-bridge/index.js";
 import { isPositiveChromiumUint32, positiveChromiumFloat32 } from "../browser-bridge/chromium-numbers.js";
 import { chromiumPortGuardConfiguration } from "./chromium-port-guard.js";
 import { chromiumCanvasSeed, chromiumAudioSeed, chromiumClientRectsSeed } from "./chromium-noise-seeds.js";
+import { chromiumPermissionCommands } from "./chromium-permissions.js";
+import { chromiumMediaMetadataConfiguration, type ChromiumMediaMetadataConfiguration } from "./chromium-media-metadata.js";
+import { chromiumGraphicsConstraintsConfiguration, type ChromiumGraphicsConstraintsConfiguration } from "./chromium-graphics-constraints.js";
 
 export const MAX_CHROMIUM_RUNTIME_CONFIGURATION_BYTES = 1024 * 1024;
 
@@ -15,12 +18,15 @@ export interface ChromiumRuntimeConfiguration {
 
 /** Native wire format owned by Browser Carriers; optional values preserve existing omission rules. */
 export interface ChromiumFingerprintConfiguration {
+  readonly graphicsConstraints?: ChromiumGraphicsConstraintsConfiguration;
+  readonly privacy?: { readonly doNotTrack: boolean };
   readonly userAgent?: string;
-  readonly media?: { readonly highSignalApis?: "hidden"; readonly speechVoices?: "empty"; readonly pdfViewer?: "hidden"; readonly mediaDevices?: "empty" };
+  readonly media?: ChromiumMediaMetadataConfiguration & { readonly highSignalApis?: "hidden"; readonly speechVoices?: "empty" | "custom"; readonly pdfViewer?: "hidden"; readonly mediaDevices?: "empty" | "metadata" };
   readonly network?: { readonly webRtc?: "block"; readonly portGuard?: ChromiumPortGuardConfiguration };
   readonly webgpu?: { readonly policy: "disabled" };
   readonly display?: ChromiumDisplayConfiguration;
   readonly location?: { readonly mode: "override"; readonly latitude: number; readonly longitude: number; readonly accuracy: number };
+  readonly permissions?: { readonly originScope: "requesting-origin" };
   readonly clientHints?: Partial<RequirementPayloads["identity.clientHintsMetadata"]>;
   readonly locale: { readonly language?: string; readonly languages?: readonly string[]; readonly timezone?: string };
   readonly hardware: { readonly cpuCores?: number; readonly memoryGb?: number; readonly platform?: string };
@@ -59,13 +65,17 @@ export function serializeChromiumRuntimeConfiguration(plan: ExecutionPlan): stri
 
 export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): ChromiumRuntimeConfiguration {
   const value = <K extends keyof RequirementPayloads>(id: K) => plan.requirements.find((requirement) => requirement.id === id)?.expectedValue as RequirementPayloads[K] | undefined;
+  const doNotTrack = value("privacy.doNotTrack");
+  if (doNotTrack !== undefined && doNotTrack !== null && doNotTrack !== "1") throw new Error("Native Do Not Track configuration is invalid.");
   const media: NonNullable<ChromiumFingerprintConfiguration["media"]> = {
+    ...chromiumMediaMetadataConfiguration(plan),
     ...(value("media.highSignalApis") === "hidden" ? { highSignalApis: "hidden" } : {}),
-    ...(value("media.speechVoices") === "empty" ? { speechVoices: "empty" } : {}),
+    ...(value("media.speechVoices") === "custom" ? { speechVoices: "custom" } : value("media.speechVoices") === "empty" ? { speechVoices: "empty" } : {}),
     ...(value("media.pdfViewer") === "hidden" ? { pdfViewer: "hidden" } : {}),
-    ...(value("media.mediaDevices") === "empty" ? { mediaDevices: "empty" } : {})
+    ...(value("media.mediaDevices") === "metadata" ? { mediaDevices: "metadata" } : value("media.mediaDevices") === "empty" ? { mediaDevices: "empty" } : {})
   };
   const graphics = objectValue(value("graphics.webgl"));
+  const constraints = chromiumGraphicsConstraintsConfiguration(plan);
   const canvas = objectValue(value("graphics.canvasNoise"));
   const audio = objectValue(value("graphics.audioNoise"));
   const clientRects = objectValue(value("fontText.clientRects"));
@@ -76,6 +86,7 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
   const seed = chromiumCanvasSeed(canvas.seed === undefined ? undefined : String(canvas.seed));
   const display = chromiumDisplayConfiguration(plan);
   const location = chromiumFixedLocationConfiguration(plan);
+  const requestingOriginPermissions = chromiumPermissionCommands(value("capabilities.permissions") ?? []).some(command => command.origin !== undefined);
   const portGuard = chromiumPortGuardConfiguration(plan);
   const network: NonNullable<ChromiumFingerprintConfiguration["network"]> = {
     ...(value("network.webRtc") === "block" ? { webRtc: "block" } : {}),
@@ -91,12 +102,15 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
     schemaVersion: 1,
     profileId: plan.profileId,
     fingerprint: {
+      ...(constraints ? { graphicsConstraints: constraints } : {}),
+      ...(doNotTrack !== undefined ? { privacy: { doNotTrack: doNotTrack === "1" } } : {}),
       userAgent: value("identity.userAgent"),
       ...(Object.keys(media).length ? { media } : {}),
       ...(Object.keys(network).length ? { network } : {}),
       ...(value("graphics.webgpu") === "disabled" ? { webgpu: { policy: "disabled" } } : {}),
       ...(display ? { display } : {}),
       ...(location ? { location } : {}),
+      ...(requestingOriginPermissions ? { permissions: { originScope: "requesting-origin" } } : {}),
       ...(Object.keys(clientHints).length ? { clientHints } : {}),
       locale: {
         language: value("locale.primary"),

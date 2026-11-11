@@ -1,0 +1,73 @@
+diff --git a/components/embedder_support/user_agent_utils.cc b/components/embedder_support/user_agent_utils.cc
+index 88ff57cf31c2a..9603c392d8fc1 100644
+--- a/components/embedder_support/user_agent_utils.cc
++++ b/components/embedder_support/user_agent_utils.cc
+@@ -13,6 +13,8 @@
+ #include "base/no_destructor.h"
+ #include "base/strings/strcat.h"
+ #include "base/strings/string_number_conversions.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/strings/string_util.h"
+ #include "base/strings/stringprintf.h"
+ #include "base/system/sys_info.h"
+ #include "base/version.h"
+@@ -458,17 +460,49 @@ std::string GetPlatformForUAMetadata() {
+ }
+ 
+ std::string ExtractChromeFullVersionFromUserAgent(const std::string& ua) {
+-  const char kChromeToken[] = "Chrome/";
+-  const size_t begin = ua.find(kChromeToken);
+-  if (begin == std::string::npos) {
+-    return std::string();
++  const std::u16string text = base::UTF8ToUTF16(ua);
++  const auto digit = [](char16_t c) { return c >= u'0' && c <= u'9'; };
++  const auto word = [&](char16_t c) {
++    return digit(c) || (c >= u'a' && c <= u'z') ||
++           (c >= u'A' && c <= u'Z') || c == u'_';
++  };
++  const auto whitespace = [](char16_t c) {
++    // Match ECMAScript whitespace used by the owning declaration parser.
++    return c == 0xfeff || (c != 0x0085 && base::IsUnicodeWhitespace(c));
++  };
++  size_t matches = 0;
++  std::string resolved;
++  for (size_t begin = 0; begin < text.size(); ++begin) {
++    const size_t prefix = text.compare(begin, 7, u"Chrome/") == 0 ? 7
++        : text.compare(begin, 9, u"Chromium/") == 0 ? 9 : 0;
++    if (!prefix || (begin && word(text[begin - 1]))) continue;
++    const size_t version_begin = begin + prefix;
++    size_t end = version_begin;
++    while (end < text.size() && (digit(text[end]) || text[end] == u'.')) ++end;
++    if (end == version_begin || text[version_begin] < u'1' ||
++        text[version_begin] > u'9' ||
++        (end < text.size() && !whitespace(text[end]) &&
++         text[end] != u';' && text[end] != u')')) continue;
++    const std::u16string version = text.substr(version_begin, end - version_begin);
++    size_t dots = 0;
++    bool segment_start = true;
++    bool valid = true;
++    for (char16_t c : version) {
++      if (c == u'.') {
++        if (segment_start) { valid = false; break; }
++        ++dots; segment_start = true;
++      } else {
++        segment_start = false;
++      }
++    }
++    if (!valid || segment_start) continue;
++    if (++matches > 1) return std::string();
++    const std::u16string major = version.substr(0, version.find(u'.'));
++    const bool safe_major = major.size() < 16 ||
++        (major.size() == 16 && major <= u"9007199254740991");
++    if (dots == 3 && safe_major) resolved = base::UTF16ToUTF8(version);
+   }
+-
+-  const size_t version_begin = begin + std::string(kChromeToken).size();
+-  const size_t version_end = ua.find(' ', version_begin);
+-  return ua.substr(version_begin, version_end == std::string::npos
+-                                      ? std::string::npos
+-                                      : version_end - version_begin);
++  return resolved;
+ }
+ 
+ std::string ToFullVersionForBrand(const std::string& brand_version,

@@ -1561,7 +1561,25 @@
     return kind === "browserStorage" || kind === "runtimeSettings";
   }
 
-  const { requestJson, isRequestUncertain, unconfirmedReplyError, getLocalApiConnection, normalizeProjectionRows, statusKey, resolveEndpoint, projectProfileCommand } = window.MaskPilotDesktopClient.createClient(model);
+  const { requestJson: sendJson, isRequestUncertain, unconfirmedReplyError, getLocalApiConnection, normalizeProjectionRows, statusKey, resolveEndpoint, projectProfileCommand } = window.MaskPilotDesktopClient.createClient(model);
+
+  function invalidateOperationalEvidence() {
+    for (const viewId of ["logs", "audit"]) {
+      viewReadSequences.set(viewId, (viewReadSequences.get(viewId) || 0) + 1);
+      state.viewStates[viewId] = { ...getViewState(viewId), status: "idle" };
+    }
+  }
+
+  async function requestJson(endpoint, options) {
+    if (!["POST", "PUT", "PATCH", "DELETE"].includes((options?.method || "GET").toUpperCase())) return sendJson(endpoint, options);
+    // A failed or unconfirmed command can also have persisted operational evidence.
+    invalidateOperationalEvidence();
+    try { return await sendJson(endpoint, options); }
+    finally {
+      invalidateOperationalEvidence();
+      if (["logs", "audit"].includes(state.activeView)) void loadActiveView({ viewId: state.activeView, force: true, silent: true });
+    }
+  }
   const { renderSidebar, renderTopbar, renderStatusStrip, renderMainViews, renderProfileDrawer, renderAssetDrawer, renderCookieActionFeedback, renderCookieRuntimeActions,
     renderCookieCurrentPill, renderCookieSteps, renderCookieSummary, renderCookieSnapshotOptions, renderCookieRowList } = window.MaskPilotDesktopViews.createViews({
     getSettingsEditorView: id => settingsEditor.view(id),

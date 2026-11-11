@@ -1,9 +1,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { platform } from "node:os";
 import {
   AUTOMATION_API_NAMESPACE,
   createLocalAutomationService,
@@ -20,6 +18,7 @@ import { createChromiumProcessRuntimeAdapter } from "../../src/runtime-adapter/i
 import { parseProxyCheckKind, parseProxyCredentials, parseProxyType } from "../../src/proxy-core/index.js";
 import { createNodeProxyChecker } from "../../src/proxy-core/node-proxy-checker.js";
 import { installDesktopControl } from "./desktop-control.js";
+import { resolveProductExecutablePath } from "./product-runtime-path.js";
 
 const allScopes: readonly AutomationApiScope[] = [
   "discovery:read",
@@ -386,35 +385,4 @@ function writeJson(response: ServerResponse, status: number, body: unknown, head
     ...headers
   });
   response.end(status === 204 ? undefined : JSON.stringify(body));
-}
-
-async function resolveProductExecutablePath(): Promise<string | undefined> {
-  const explicit = process.env.MASKPILOT_CHROMIUM_PATH;
-  if (explicit) return resolve(explicit);
-
-  const configPath = resolve("config/chromium/chromium-paths.local.json");
-  if (existsSync(configPath)) {
-    try {
-      const config = JSON.parse(await readFile(configPath, "utf8")) as { readonly distDir?: string; readonly targetOs?: string };
-      const candidate = packagedExecutablePath(config.distDir ?? "browser/chromium/dist", config.targetOs ?? currentTargetOs());
-      if (existsSync(candidate)) return candidate;
-    } catch {
-      return packagedExecutablePath("browser/chromium/dist", currentTargetOs());
-    }
-  }
-
-  return packagedExecutablePath("browser/chromium/dist", currentTargetOs());
-}
-
-function packagedExecutablePath(distDir: string, targetOs: string): string {
-  const root = resolve(distDir);
-  if (targetOs === "win") return join(root, "win64-dev", "chrome.exe");
-  if (targetOs === "mac") return join(root, "macos-dev", "Chromium.app", "Contents", "MacOS", "Chromium");
-  return join(root, "linux-dev", "chrome");
-}
-
-function currentTargetOs(): string {
-  if (platform() === "win32") return "win";
-  if (platform() === "darwin") return "mac";
-  return "linux";
 }

@@ -1,3 +1,4 @@
+import { cleanupNativeApiFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
@@ -41,14 +42,15 @@ test("owned native runtime preserves exact Settings arguments and Cookies throug
   }
   async function stop() {
     const result = await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} });
-    assert.equal(result.status, 202, JSON.stringify(result.body)); running = false; assert.equal(nativeRoots().length, 0);
+    assertProfileStopAcknowledged(result, "profile-1"); running = false; assert.equal(nativeRoots().length, 0);
   }
   async function assertCookie() {
     const result = await storage("export-cookies"); assert.equal(result.status, 200);
     assert.equal(result.body.result.cookies.find(cookie => cookie.name === "settings-persistent")?.value, cookieValue);
   }
+  let fixtureFailure;
   try {
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     const original = await patch({ mode: "headless", browserUiLocale: "en-US" });
     await launch();
     assert.equal((await api.request("/v1/browser-storage/browser-storage-1/import-cookies", { method: "POST", body: { cookies: [{ name: "settings-persistent", value: cookieValue, url: "https://settings.example.test/", expires: Math.floor(Date.now() / 1000) + 86400 }] } })).status, 202);
@@ -59,7 +61,7 @@ test("owned native runtime preserves exact Settings arguments and Cookies throug
     const records = JSON.parse(await readFile(file, "utf8")), stored = records.find(record => record.data.kind === "settings" && record.data.id === original.id);
     Object.assign(stored.data, { target: "historical-invalid", mode: "historical-invalid", certificateErrorPolicy: "historical-invalid", allowedCarriers: ["historical-invalid"] });
     const invalid = JSON.stringify(records); await writeFile(file, invalid);
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     const inspection = await api.request("/v1/runtime-settings"); assert.equal(inspection.status, 200);
     const inspected = inspection.body.items.find(row => row.id === original.id);
     assert.equal(inspected.validation.status, "invalid"); assert.equal(inspected.repairDraft.mode, "historical-invalid"); assert.equal(inspected.mode, undefined);
@@ -72,13 +74,13 @@ test("owned native runtime preserves exact Settings arguments and Cookies throug
     assert.deepEqual(repaired.paths, original.paths); assert.equal(repaired.browserUiLocale, "en-US"); assert.equal(repaired.launchArgs.extraArgs[0], flags[0]);
     await launch(); await assertCookie(); await stop();
     const saved = (await api.request("/v1/runtime-settings")).body.items.find(row => row.id === original.id);
-    await api.stop(); api = await startLocalApi(root);
+    await api.stop(); api = await startLocalApi(root, { ipc: true });
     assert.deepEqual((await api.request("/v1/runtime-settings")).body.items.find(row => row.id === original.id), saved);
     console.log(JSON.stringify({ validationType: "real product-path", entry: "authenticated Settings API -> Profile Core -> Browser Bridge -> owned Chromium", exactCommaArgumentAndHeadlessLocaleObserved: true, cookiePositiveControlBeforeFault: true, historicalInvalidReadDoesNotDefaultOrWrite: true, invalidLaunchHasNoNativeRoot: true, incompleteRepairRejected: true, explicitRepairPreservesMetadataPathsAndCookies: true, repairedSettingsSurviveServiceRestart: true, formalDesktopSettingsProven: false }));
-  } finally {
-    page?.close();
-    if (running) await api?.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }).catch(() => {});
-    await api?.stop();
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-settings-product-",api,failure:fixtureFailure,before:[
+      ()=>page?.close(),
+      ...(running?[async()=>assertProfileStopAcknowledged(await api.request("/v1/profiles/profile-1/stop",{method:"POST",body:{}}),"profile-1")]:[])
+    ],after:[]});
   }
 });

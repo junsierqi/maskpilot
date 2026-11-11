@@ -15,11 +15,13 @@ export interface BrowserEvidenceSnapshot {
 }
 
 const snapshotFields: Readonly<Record<string, string>> = {
+  "privacy.doNotTrack": "doNotTrack",
   "identity.userAgent": "userAgent",
   "identity.browserMajor": "userAgent",
   "identity.platform": "platform",
   "identity.clientHintsPlatform": "clientHintsPlatform",
   "identity.clientHintsMetadata": "clientHints",
+  "identity.clientHintsFullVersions": "clientHints",
   "locale.primary": "language",
   "locale.languages": "languages",
   "locale.timezone": "timezone",
@@ -94,6 +96,25 @@ export function observationsFromBrowserSnapshot(
           : snapshot.unavailable[key] ?? "Browser did not return this observable."
       });
     }
+    if (probe.requirementId === "privacy.doNotTrack") {
+      const actualValue = snapshot.values[key];
+      const valid = actualValue === null || actualValue === "1";
+      return createBrowserObservation(probe, { actualValue, evidenceSource: source,
+        ...(!valid ? { status: "unverified" as const } : probe.expectedValue === undefined ? { status: "partial" as const } : {}),
+        message: !valid ? "Native Do Not Track value is unavailable or unsupported."
+          : "Current-page native Do Not Track observation only; request headers require separate active endpoint evidence." });
+    }
+    if (probe.requirementId === "identity.clientHintsFullVersions") {
+      const actualValue = normalizeClientHintsFullVersions(snapshot.values[key]);
+      const complete = Boolean(actualValue && typeof actualValue === "object" && !Array.isArray(actualValue) &&
+        typeof (actualValue as Record<string, unknown>).uaFullVersion === "string" &&
+        validBrands((actualValue as Record<string, unknown>).fullVersionList));
+      return createBrowserObservation(probe, { actualValue, evidenceSource: source,
+        ...(probe.expectedValue === undefined || !complete ? { status: "unverified" as const,
+          message: probe.expectedValue === undefined
+            ? "Configured user agent has no single valid four-part Chromium version; no engine-version fallback is assumed."
+            : "Native Client Hints full versions are incomplete or unavailable in this document." } : {}) });
+    }
     if (probe.requirementId === "identity.browserMajor") {
       const actualValue = chromiumUserAgentMajor(snapshot.values[key]);
       return createBrowserObservation(probe, { actualValue, evidenceSource: source,
@@ -103,6 +124,10 @@ export function observationsFromBrowserSnapshot(
           : `Observed Chromium user-agent major ${actualValue === probe.expectedValue ? "matches" : "differs from"} the configured major. This does not identify the underlying engine build.` });
     }
     const actualValue = key === "clientHints" ? normalizeClientHints(snapshot.values[key]) : snapshot.values[key];
+    if (key === "clientHints" && !hasCompleteClientHints(actualValue)) return createBrowserObservation(probe, {
+      actualValue, evidenceSource: source, status: "unverified",
+      message: "Native Client Hints metadata is incomplete or unavailable in this document; missing high-entropy fields are not substituted."
+    });
     return createBrowserObservation(probe, { actualValue, evidenceSource: source });
   });
   return [...observations, ...automationObservations(plan, snapshot, unavailableReason)];
@@ -137,6 +162,29 @@ function automationObservations(
     observe("automation command-line flags", "automationCommandLine",
       value => Array.isArray(value) && Array.from(value).every(name => typeof name === "string"), commandSource)
   ];
+}
+
+function validBrands(value: unknown): boolean {
+  return Array.isArray(value) && value.every(brand => brand && typeof brand === "object" &&
+    typeof brand.brand === "string" && typeof brand.version === "string");
+}
+
+function normalizeClientHintsFullVersions(value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const hints = value as Record<string, unknown>;
+  return {
+    uaFullVersion: hints.uaFullVersion,
+    fullVersionList: Array.isArray(hints.fullVersionList)
+      ? hints.fullVersionList.map(brand => ({ brand: brand?.brand, version: brand?.version })) : hints.fullVersionList
+  };
+}
+
+function hasCompleteClientHints(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const hints = value as Record<string, unknown>;
+  return typeof hints.mobile === "boolean" &&
+    ["platform", "platformVersion", "architecture", "bitness"].every(key => typeof hints[key] === "string") &&
+    validBrands(hints.brands);
 }
 
 function normalizeClientHints(value: unknown): unknown {

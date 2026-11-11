@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage } from "./helpers/chromium-cdp.mjs";
 
-const backendArgs = ["--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", "--enable-features=Vulkan", "--use-vulkan=swiftshader"];
+import { nativeWebGpuBackendArgs, assertNativeGraphicsBackend } from "./helpers/native-graphics-backend.mjs";
+import { cleanupNativeFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
+
+
 
 async function freePort() {
   const server = createNetServer(); await new Promise(complete => server.listen(0, "127.0.0.1", complete));
@@ -27,13 +30,17 @@ test("Profile WebGPU disabled denies adapters against a usable native software b
     { id: "profile-1", fingerprint: "fingerprint-1", settings: "runtime-settings-1", policy: "report-only" },
     { id: "gpu-disabled", fingerprint: "gpu-disabled-fp", settings: "gpu-disabled-settings", policy: "disabled" }
   ];
-  let api;
+  let api, failure, backendArgs;
+  const observations = [];
   const running = new Set(), connections = new Map();
   async function launch(profile) {
+    // Own a pending launch before its response can be lost.
+    running.add(profile.id);
     const response = await api.request(`/v1/profiles/${profile.id}/launch`, { method: "POST", body: {} });
     if (response.body.profile?.status === "running") running.add(profile.id);
     assert.equal(response.status, 202, JSON.stringify(response.body));
     const connection = await connectChromiumPage(profile.port); connections.set(profile.id, connection);
+    observations.push({ profile: profile.id, backend: await assertNativeGraphicsBackend(profile.port, backendArgs) });
     await connection.send("Page.navigate", { url: `http://127.0.0.1:${http.address().port}/` });
     for (let attempt = 0; attempt < 30; attempt++) {
       if (await connection.evaluate("document.title === 'Controlled native GPU policy'")) return;
@@ -43,7 +50,7 @@ test("Profile WebGPU disabled denies adapters against a usable native software b
   }
   async function stop(profile) {
     connections.get(profile.id)?.close(); connections.delete(profile.id);
-    assert.equal((await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} })).status, 202); running.delete(profile.id);
+    assertProfileStopAcknowledged(await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} }), profile.id); running.delete(profile.id);
   }
   async function observe(profile, disabled) {
     const response = await connections.get(profile.id).send("Runtime.evaluate", {
@@ -51,6 +58,8 @@ test("Profile WebGPU disabled denies adapters against a usable native software b
     });
     assert.equal(response.exceptionDetails, undefined, JSON.stringify(response.exceptionDetails));
     const contexts = response.result.value;
+    observations.push({ profile: profile.id, disabled, contexts });
+    await writeFile(join(root, "observations.json"), JSON.stringify(observations, null, 2));
     for (const [name, value] of Object.entries(contexts)) {
       assert.equal(value.exposed, true, `${name} must establish native WebGPU exposure`);
       assert.equal(value.nativeRequest, true, name);
@@ -68,6 +77,7 @@ test("Profile WebGPU disabled denies adapters against a usable native software b
   }
   try {
     api = await startLocalApi(root);
+    backendArgs = await nativeWebGpuBackendArgs(api.connection.productExecutablePath);
     assert.equal((await api.request("/v1/profiles", { method: "POST", body: { profile: {
       id: profiles[1].id, name: "Disabled native GPU", fingerprintId: profiles[1].fingerprint,
       browserStorageId: "gpu-disabled-storage", proxyId: "gpu-disabled-proxy", runtimeSettingsId: profiles[1].settings
@@ -94,11 +104,12 @@ test("Profile WebGPU disabled denies adapters against a usable native software b
       positiveDeviceBufferValue: 42, blockedAdapters: true, contexts: ["page", "iframe", "popup", "worker"], requestOptions: 5,
       nativeApiAndPromisePreserved: true, invalidOptionsRejected: true, webglPreserved: true, profileIsolation: true,
       runningConfigurationImmutable: true, returnToReportOnly: true, persistedRelaunch: true, physicalGpuIdentityProven: false }));
-  } finally {
-    for (const connection of connections.values()) connection.close();
-    for (const id of running) await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
-    await api?.stop(); await new Promise(complete => http.close(complete));
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error){failure=error;throw error;}finally {
+    await cleanupNativeFixture({root,prefix:"maskpilot-webgpu-product-",failure,operations:[
+      ...[...connections.values()].map(connection=>()=>connection.close()),
+      ...[...running].map(id=>async()=>assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`,{method:"POST",body:{}}),id)),
+      ()=>api?.stop(),()=>new Promise(complete=>http.close(complete))
+    ]});
   }
 });
 
@@ -153,14 +164,16 @@ async function gpuSnapshot() {
 test("native WebGPU parser enforces only the exact optional disabled policy", { timeout: 120000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "maskpilot-webgpu-parser-"));
   assert.equal(dirname(resolve(root)), resolve(tmpdir())); assert.ok(basename(root).startsWith("maskpilot-webgpu-parser-"));
-  let api;
+  let api, failure;
   try {
     api = await startLocalApi(root);
+    const backendArgs = await nativeWebGpuBackendArgs(api.connection.productExecutablePath);
     const output = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
       import assert from "node:assert/strict";import {writeFile} from "node:fs/promises";import {join} from "node:path";
       import {createServer} from "node:http";import {createServer as netServer} from "node:net";
       import {createFingerprint} from "./src/fingerprint-core/index.ts";import {createExecutionPlan} from "./src/browser-bridge/index.ts";
       import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";import {connectChromiumPage,navigateChromiumFixture} from "./tests/helpers/chromium-cdp.mjs";
+      import {releaseNativeResources} from "./tests/helpers/native-fixture-cleanup.mjs";
       import {nativeGpuFailure} from "./tests/helpers/native-gpu-failure.mjs";
       const root=process.env.MASKPILOT_PARSER_ROOT;
       const http=createServer((q,r)=>{r.writeHead(200,{"content-type":"text/html"});r.end("<!doctype html><title>Native GPU parser</title>");});await new Promise(done=>http.listen(0,"127.0.0.1",done));
@@ -170,7 +183,7 @@ test("native WebGPU parser enforces only the exact optional disabled policy", { 
       try {for(let index=0;index<cases.length;index++) {
         const server=netServer();await new Promise(done=>server.listen(0,"127.0.0.1",done));const port=server.address().port;await new Promise(done=>server.close(done));
         const id="parser-"+index,path=join(root,id+".json");await writeFile(path,JSON.stringify({schemaVersion:1,profileId:id,fingerprint:{webgpu:cases[index]}}));
-        let session,connection;
+        let session,connection,caseFailure;
         try {
           session=await adapter.launch({sessionId:id,adapterKind:"chromium",plan:{...base,id,profileId:id},runtimeConfigPath:path,launchArgs:["--remote-debugging-port="+port,...JSON.parse(process.env.MASKPILOT_GPU_BACKEND_ARGS)],requestedAt:new Date()});
           assert.equal(session.status,"running");connection=await connectChromiumPage(port);await navigateChromiumFixture(connection,"http://127.0.0.1:"+http.address().port+"/");
@@ -178,12 +191,22 @@ test("native WebGPU parser enforces only the exact optional disabled policy", { 
           const observed=await connection.evaluate('(async()=>!!(await navigator.gpu.requestAdapter({forceFallbackAdapter:true})))()');
           if(observed!==(index!==cases.length-1))console.log(JSON.stringify({nativeGpuParserFailure:{index,configuration:cases[index],observed,expected:index!==cases.length-1,diagnostic:await nativeGpuFailure(port,connection)}}));
           assert.equal(observed,index!==cases.length-1,String(index));
-        } finally {connection?.close();if(session)await adapter.shutdown(session.id);}
+        } catch(error){caseFailure=error;throw error;}finally {
+          await releaseNativeResources({failure:caseFailure,operations:[
+            ()=>connection?.close(),async()=>{
+              const owned=session??await adapter.status(id);
+              assert.ok(owned,"Native parser launch/release outcome is unconfirmed");
+              const stopped=await adapter.shutdown(owned.id);
+              assert.equal(stopped?.id,id);assert.equal(stopped?.profileId,id);assert.equal(stopped?.status,"stopped");
+            }
+          ]});
+        }
       }} finally {await new Promise(done=>http.close(done));}
       console.log(JSON.stringify({validationType:"real product-path",entry:"Runtime Adapter native parser",provesLocalApiWorkflow:false,nativePolicyInputs:cases.length,positiveBackendEstablished:true,onlyExactDisabledApplied:true}));
     `], { env: { ...process.env, MASKPILOT_PARSER_ROOT: root, MASKPILOT_PARSER_EXECUTABLE: api.connection.productExecutablePath, MASKPILOT_GPU_BACKEND_ARGS: JSON.stringify(backendArgs) }, encoding: "utf8", windowsHide: true, timeout: 110000 });
     assert.match(output, /"onlyExactDisabledApplied":true/u); console.log(output.trim());
-  } finally {
-    await api?.stop(); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error){failure=error;if(error.stdout)console.log(String(error.stdout));throw error;}finally {
+    await cleanupNativeFixture({root,prefix:"maskpilot-webgpu-parser-",failure,
+      retainReason:failure?"parser-outcome-unconfirmed":undefined,operations:[()=>api?.stop()]});
   }
 });

@@ -1,0 +1,99 @@
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index 81113c16dadaa..3f27a6cdea8b4 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -71,6 +71,8 @@ void LoadMedia(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+   const auto* media = fingerprint.FindDict("media");
+   const auto* speech = media ? media->FindString("speechVoices") : nullptr;
+   config->empty_speech_voices = speech && *speech == "empty";
++  const auto* devices = media ? media->FindString("mediaDevices") : nullptr;
++  config->empty_media_devices = devices && *devices == "empty";
+   const auto* pdf = media ? media->FindString("pdfViewer") : nullptr;
+   config->pdf_viewer_hidden = pdf && *pdf == "hidden";
+ }
+@@ -422,6 +424,10 @@ bool ShouldHideSpeechVoices() {
+   return GetRuntimeConfig().empty_speech_voices;
+ }
+ 
++bool ShouldHideMediaDevices() {
++  return GetRuntimeConfig().empty_media_devices;
++}
++
+ bool ShouldHidePdfViewer() {
+   return GetRuntimeConfig().pdf_viewer_hidden;
+ }
+@@ -564,14 +570,19 @@ std::string GetRendererConfigSwitchValue() {
+       !config.client_hints.present && !config.display.present &&
+       config.font_expected_families.empty() && !config.web_rtc_blocked &&
+       !config.web_gpu_disabled && !config.audio_noise_seed &&
+-      !config.empty_speech_voices) {
++      !config.empty_speech_voices && !config.empty_media_devices) {
+     return std::string();
+   }
+ 
+   base::Value::Dict fingerprint;
+-  if (config.empty_speech_voices) {
++  if (config.empty_speech_voices || config.empty_media_devices) {
+     base::Value::Dict media;
+-    media.Set("speechVoices", "empty");
++    if (config.empty_speech_voices) {
++      media.Set("speechVoices", "empty");
++    }
++    if (config.empty_media_devices) {
++      media.Set("mediaDevices", "empty");
++    }
+     fingerprint.Set("media", std::move(media));
+   }
+   if (config.audio_noise_seed) {
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+index 24e3898f5a536..8235d26f8662e 100644
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -107,6 +107,7 @@ struct RuntimeConfig {
+   bool web_rtc_blocked = false;
+   bool web_gpu_disabled = false;
+   bool empty_speech_voices = false;
++  bool empty_media_devices = false;
+   bool pdf_viewer_hidden = false;
+   absl::optional<uint32_t> audio_noise_seed;
+   CanvasNoiseConfig canvas_noise;
+@@ -119,6 +120,7 @@ bool IsEnabled();
+ bool IsWebRtcBlocked();
+ bool IsWebGpuDisabled();
+ bool ShouldHideSpeechVoices();
++bool ShouldHideMediaDevices();
+ bool ShouldHidePdfViewer();
+ bool HasAudioNoise();
+ float PerturbAudioSample(float value, uint32_t sample_index);
+diff --git a/third_party/blink/renderer/modules/mediastream/BUILD.gn b/third_party/blink/renderer/modules/mediastream/BUILD.gn
+index a2eb4f9c251fb..370a50ef15557 100644
+--- a/third_party/blink/renderer/modules/mediastream/BUILD.gn
++++ b/third_party/blink/renderer/modules/mediastream/BUILD.gn
+@@ -134,6 +134,7 @@ blink_modules_sources("mediastream") {
+     "webaudio_media_stream_audio_sink.h",
+   ]
+   deps = [
++    "//components/maskpilot",
+     "//build:chromecast_buildflags",
+     "//media/capture/mojom:image_capture_blink",
+     "//media/webrtc",
+diff --git a/third_party/blink/renderer/modules/mediastream/media_devices.cc b/third_party/blink/renderer/modules/mediastream/media_devices.cc
+index 74c67ef18400a..c8ea56681676e 100644
+--- a/third_party/blink/renderer/modules/mediastream/media_devices.cc
++++ b/third_party/blink/renderer/modules/mediastream/media_devices.cc
+@@ -14,6 +14,7 @@
+ #include "base/strings/stringprintf.h"
+ #include "base/uuid.h"
+ #include "build/build_config.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "media/base/media_permission.h"
+ #include "mojo/public/cpp/bindings/remote.h"
+ #include "services/network/public/mojom/permissions_policy/permissions_policy_feature.mojom-blink.h"
+@@ -1477,6 +1478,7 @@ void MediaDevices::DevicesEnumerated(
+   }
+ 
+   ReportCompletedEnumerateDevices(result_contains_nonempty_input_device_ids);
++  if (maskpilot::ShouldHideMediaDevices()) media_devices.clear();
+   result_tracker->Resolve(media_devices);
+   tracer->End();
+ }

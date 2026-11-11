@@ -1,5 +1,7 @@
 import { defaultSchema } from "./defaults.js";
 import { mergeLocation, validateLocation } from "./location.js";
+import { validateMediaMetadata } from "./media-metadata.js";
+import { validateGraphicsConstraints } from "./graphics-constraints.js";
 import { type BrowserVersionProfile, type Fingerprint, type FingerprintSchema, FingerprintValidationError, type FingerprintValidationIssue, type MediaProfile, type PartialFingerprintSchema } from "./model.js";
 
 export function assertValidFingerprint(fingerprint: Fingerprint): void {
@@ -19,6 +21,9 @@ export function validateFingerprint(fingerprint: Fingerprint): readonly Fingerpr
   if (fingerprint.templateId !== undefined && typeof fingerprint.templateId !== "string") issues.push({ path: "templateId", message: "must be a string when provided" });
   requireOneOf(issues, "status", fingerprint.status, ["draft", "ready", "archived"]);
   if (!validateSchemaShape(issues, fingerprint.schema, false)) return issues;
+  requireOneOf(issues, "schema.privacy.doNotTrack", fingerprint.schema.privacy.doNotTrack, ["native", "enabled", "disabled"]);
+  validateMediaMetadata(issues, fingerprint.schema);
+  validateGraphicsConstraints(issues, fingerprint.schema.graphicsConstraints);
   requireOneOf(issues, "schema.browser.browserFamily", fingerprint.schema.browser.browserFamily, ["chromium"]);
   requirePositiveInteger(issues, "schema.browser.majorVersion", fingerprint.schema.browser.majorVersion);
   requireText(issues, "schema.browser.userAgent", fingerprint.schema.browser.userAgent);
@@ -137,6 +142,9 @@ export function mergeFingerprintSchema(
   }
 
   return {
+    graphicsConstraints: { ...base?.graphicsConstraints, ...override.graphicsConstraints },
+    privacy: { ...base?.privacy, ...override.privacy },
+    mediaMetadata: { ...base?.mediaMetadata, ...override.mediaMetadata },
     browser: { ...base?.browser, ...override.browser },
     locale: {
       ...base?.locale,

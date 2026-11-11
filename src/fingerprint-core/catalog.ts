@@ -6,6 +6,9 @@ import { mergeFingerprintSchema } from "./validation.js";
 export const desktopWindowsChromeUsSchema: FingerprintSchema = defaultSchema;
 
 export const desktopMacosChromeUsSchema: FingerprintSchema = {
+  graphicsConstraints: structuredClone(defaultSchema.graphicsConstraints),
+  mediaMetadata: { deviceLabels: {}, voiceNames: [] },
+  privacy: { doNotTrack: "native" },
   browser: {
     browserFamily: "chromium",
     majorVersion: 126,
@@ -61,6 +64,9 @@ export const desktopMacosChromeUsSchema: FingerprintSchema = {
 };
 
 export const desktopLinuxChromeUsSchema: FingerprintSchema = {
+  graphicsConstraints: structuredClone(defaultSchema.graphicsConstraints),
+  mediaMetadata: { deviceLabels: {}, voiceNames: [] },
+  privacy: { doNotTrack: "native" },
   browser: {
     browserFamily: "chromium",
     majorVersion: 126,

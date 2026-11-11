@@ -1,0 +1,118 @@
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index 92adb4b4b9555..75f80a2a2bc0e 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -67,6 +67,12 @@ void LoadNetwork(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+   config->web_rtc_blocked = policy && *policy == "block";
+ }
+ 
++void LoadWebGpu(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
++  const base::Value::Dict* webgpu = fingerprint.FindDict("webgpu");
++  const std::string* policy = webgpu ? webgpu->FindString("policy") : nullptr;
++  config->web_gpu_disabled = policy && *policy == "disabled";
++}
++
+ void LoadDisplay(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+   const base::Value::Dict* display = fingerprint.FindDict("display");
+   if (!display) {
+@@ -307,6 +313,7 @@ void LoadRendererConfigSwitch(const base::CommandLine* command_line,
+   LoadHardware(*fingerprint, config);
+   LoadDisplay(*fingerprint, config);
+   LoadNetwork(*fingerprint, config);
++  LoadWebGpu(*fingerprint, config);
+ }
+ 
+ RuntimeConfig LoadRuntimeConfig() {
+@@ -361,6 +368,7 @@ RuntimeConfig LoadRuntimeConfig() {
+   LoadHardware(*fingerprint, &config);
+   LoadDisplay(*fingerprint, &config);
+   LoadNetwork(*fingerprint, &config);
++  LoadWebGpu(*fingerprint, &config);
+   LoadCanvas(*fingerprint, &config);
+   LoadFonts(*fingerprint, &config);
+   LoadWebGl(*fingerprint, &config);
+@@ -384,6 +392,10 @@ bool IsWebRtcBlocked() {
+   return GetRuntimeConfig().web_rtc_blocked;
+ }
+ 
++bool IsWebGpuDisabled() {
++  return GetRuntimeConfig().web_gpu_disabled;
++}
++
+ absl::optional<std::string> GetUserAgentOverride() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   if (config.user_agent.empty()) {
+@@ -499,11 +511,17 @@ std::string GetRendererConfigSwitchValue() {
+       config.locale_language.empty() && config.locale_languages.empty() &&
+       config.locale_timezone.empty() && !config.hardware.present &&
+       !config.client_hints.present && !config.display.present &&
+-      config.font_expected_families.empty() && !config.web_rtc_blocked) {
++      config.font_expected_families.empty() && !config.web_rtc_blocked &&
++      !config.web_gpu_disabled) {
+     return std::string();
+   }
+ 
+   base::Value::Dict fingerprint;
++  if (config.web_gpu_disabled) {
++    base::Value::Dict webgpu;
++    webgpu.Set("policy", "disabled");
++    fingerprint.Set("webgpu", std::move(webgpu));
++  }
+   if (config.web_rtc_blocked) {
+     base::Value::Dict network;
+     network.Set("webRtc", "block");
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+index 4c041ca2e3c87..1c3f73bd5ba1c 100644
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -105,6 +105,7 @@ struct RuntimeConfig {
+   HardwareConfig hardware;
+   DisplayConfig display;
+   bool web_rtc_blocked = false;
++  bool web_gpu_disabled = false;
+   CanvasNoiseConfig canvas_noise;
+   std::vector<std::string> font_expected_families;
+   std::vector<WebGlParameterOverride> webgl_parameter_overrides;
+@@ -113,6 +114,7 @@ struct RuntimeConfig {
+ const RuntimeConfig& GetRuntimeConfig();
+ bool IsEnabled();
+ bool IsWebRtcBlocked();
++bool IsWebGpuDisabled();
+ absl::optional<std::string> GetUserAgentOverride();
+ absl::optional<UserAgentClientHintsConfig> GetUserAgentClientHintsOverride();
+ absl::optional<std::string> GetLocaleLanguageOverride();
+diff --git a/third_party/blink/renderer/modules/webgpu/BUILD.gn b/third_party/blink/renderer/modules/webgpu/BUILD.gn
+index 90b629c55940c..7390d1ca151bb 100644
+--- a/third_party/blink/renderer/modules/webgpu/BUILD.gn
++++ b/third_party/blink/renderer/modules/webgpu/BUILD.gn
+@@ -107,6 +107,7 @@ blink_modules_sources("webgpu") {
+     "wgsl_language_features.h",
+   ]
+   deps = [
++    "//components/maskpilot",
+     "//gpu/command_buffer/client:webgpu_interface",
+     "//services/metrics/public/cpp:ukm_builders",
+     "//skia",
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu.cc b/third_party/blink/renderer/modules/webgpu/gpu.cc
+index 4aae58a3c6b5a..f620f46eb1f9f 100644
+--- a/third_party/blink/renderer/modules/webgpu/gpu.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu.cc
+@@ -7,6 +7,7 @@
+ #include <utility>
+ 
+ #include "base/feature_list.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "base/notreached.h"
+ #include "base/synchronization/waitable_event.h"
+@@ -418,6 +419,10 @@ ScriptPromise<IDLNullable<GPUAdapter>> GPU::requestAdapter(
+       MakeGarbageCollected<ScriptPromiseResolver<IDLNullable<GPUAdapter>>>(
+           script_state);
+   auto promise = resolver->Promise();
++  if (maskpilot::IsWebGpuDisabled()) {
++    resolver->Resolve(nullptr);
++    return promise;
++  }
+   RequestAdapterImpl(script_state, options, resolver);
+   return promise;
+ }

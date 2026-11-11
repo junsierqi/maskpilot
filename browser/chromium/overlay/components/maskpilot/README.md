@@ -1,6 +1,8 @@
 # MaskPilot Chromium Component Overlay
 
-This overlay is copied into Chromium as `//components/maskpilot`.
+This directory is a Chromium122 helper snapshot. The selected version-scoped `patchsets/chromium-{major}/series` is the canonical source for current native components: the patch workflow installs `//components/maskpilot` as part of that queue. Local `overlayDir` configuration identifies this asset for inventory; the build scripts do not copy it over the selected patched sources.
+
+The helper descriptions below apply to this snapshot. Each kernel queue owns its current native APIs, types and accepted behavior.
 
 The component is intentionally small and dependency-light. It owns:
 

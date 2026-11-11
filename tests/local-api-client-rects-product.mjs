@@ -1,14 +1,37 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
+import { cleanupNativeFixture, assertProfileStopAcknowledged, assertNativeProfileAbsent } from "./helpers/native-fixture-cleanup.mjs";
 import { connectChromiumPage } from "./helpers/chromium-cdp.mjs";
-import { assertClientRectsHitTest, clientRectsPage, clientRectsSnapshot } from "./helpers/client-rects-observation.mjs";
+import { assertClientRectsHitTest, clientRectsPolicyValues, clientRectsPage, clientRectsSnapshot } from "./helpers/client-rects-observation.mjs";
+
+function ownedProfile(root, label) {
+  const id = `${label}-${basename(root)}`;
+  return { id, fp: `${id}-fp`, settings: `${id}-settings` };
+}
+
+async function createOwnedProfile(api, profile) {
+  assert.equal((await api.request("/v1/profiles", { method: "POST", body: { profile: {
+    id: profile.id, name: "Native geometry", fingerprintId: profile.fp,
+    browserStorageId: `${profile.id}-storage`, proxyId: `${profile.id}-proxy`, runtimeSettingsId: profile.settings
+  } } })).status, 201);
+}
+
+async function stopOwnedProfile(api, root, id) {
+  assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }), id);
+  await assertNativeProfileAbsent({ profileId: id, executablePath: api.connection.productExecutablePath, userDataRoot: join(root, "profiles") });
+}
+
+async function closeServer(server) {
+  server.closeAllConnections();
+  await new Promise((done, reject) => server.close(error => error && error.code !== "ERR_SERVER_NOT_RUNNING" ? reject(error) : done()));
+}
 
 function scaled(actual, baseline, factors) {
   if (Array.isArray(baseline)) {
@@ -37,10 +60,9 @@ test("native ClientRects stable policy preserves geometry contracts and resource
     const frames = context === "page" ? `<iframe src='/same${query}'></iframe><iframe src='http://localhost:${server.address().port}/cross${query}'></iframe>` : "";
     response.writeHead(200, { "Content-Type": "text/html" }); response.end(clientRectsPage(clientRectsSnapshot, { tag, context, frames }));
   });
-  let api, connection, counter = 0;
-  const listener = createServer(); await new Promise(done => listener.listen(0, "127.0.0.1", done));
-  const port = listener.address().port; await new Promise(done => listener.close(done));
-  const first = { id: "profile-1", fp: "fingerprint-1", settings: "runtime-settings-1" }, running = new Set();
+  let api, connection, failure, port, counter = 0;
+  const listener = createServer();
+  const first = ownedProfile(root, "rectangles"), running = new Set();
   async function patch(policy, profile = first) {
     const result = await api.request(`/v1/fingerprints/${profile.fp}`, { method: "PATCH", body: { fingerprint: { schema: { fontText: { clientRects: policy } } } } });
     assert.equal(result.status, 200);
@@ -50,10 +72,9 @@ test("native ClientRects stable policy preserves geometry contracts and resource
     assert.equal(result.status, 200, JSON.stringify(result.body)); return result.body;
   }
   async function create(id, sharedFingerprint) {
+    id = `${id}-${basename(root)}`;
     const profile = { id, fp: sharedFingerprint ?? `${id}-fp`, settings: `${id}-settings` };
-    assert.equal((await api.request("/v1/profiles", { method: "POST", body: { profile: {
-      id, name: "Native rectangles", fingerprintId: profile.fp, browserStorageId: `${id}-storage`, proxyId: `${id}-proxy`, runtimeSettingsId: profile.settings
-    } } })).status, 201);
+    await createOwnedProfile(api, profile);
     assert.equal((await api.request(`/v1/runtime-settings/${profile.settings}`, { method: "PATCH", body: { runtimeSettings: { mode: "headless" } } })).status, 200);
     return profile;
   }
@@ -72,9 +93,10 @@ test("native ClientRects stable policy preserves geometry contracts and resource
   }
   async function launch(policy, profile = first) {
     await patch(policy, profile);
+    running.add(profile.id);
     const result = await api.request(`/v1/profiles/${profile.id}/launch`, { method: "POST", body: {} });
-    if (result.body.profile?.status === "running") running.add(profile.id);
     assert.equal(result.status, 202, JSON.stringify(result.body));
+    assert.equal(result.body.profile?.id, profile.id); assert.equal(result.body.profile?.status, "running");
     if (profile.id === first.id) connection = await connectChromiumPage(port);
     const tag = `layout-${counter++}`;
     await action({ action: "navigate", url: `http://127.0.0.1:${server.address().port}/?tag=${tag}` }, profile);
@@ -84,11 +106,14 @@ test("native ClientRects stable policy preserves geometry contracts and resource
   }
   async function stop(profile = first) {
     if (profile.id === first.id) { connection?.close(); connection = undefined; }
-    assert.equal((await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} })).status, 202); running.delete(profile.id);
+    await stopOwnedProfile(api, root, profile.id); running.delete(profile.id);
   }
   try {
+    await new Promise(done => listener.listen(0, "127.0.0.1", done));
+    port = listener.address().port; await closeServer(listener);
     await new Promise(done => server.listen(0, "0.0.0.0", done)); api = await startLocalApi(root);
-    assert.equal((await api.request("/v1/runtime-settings/runtime-settings-1", { method: "PATCH", body: { runtimeSettings: { mode: "headless", launchArgs: {
+    await createOwnedProfile(api, first);
+    assert.equal((await api.request(`/v1/runtime-settings/${first.settings}`, { method: "PATCH", body: { runtimeSettings: { mode: "headless", launchArgs: {
       allowlist: ["--remote-debugging-port=*"], extraArgs: [`--remote-debugging-port=${port}`]
     } } } })).status, 200);
     const baseline = await launch("native");
@@ -145,11 +170,13 @@ test("native ClientRects stable policy preserves geometry contracts and resource
       resourceIsolationAndSharedIdentity: true, runningSnapshot: true, invalidPolicyRollback: true, headfulAndApiRestart: true, persistentBrowserState: true,
       cssZoomAndFractionalDpr: true,
       fixtureSupport: "CDP for controlled site state and running reads, not Browser Control query acceptance", physicalFontsOrFormalDesktopProven: false }));
-  } finally {
-    connection?.close();
-    for (const id of running) await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
-    await api?.stop(); await new Promise(done => server.close(done)); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
-    await writeFile(`runtime/mp-078-i36-rectangle-observations-${process.pid}.json`, JSON.stringify(reports, null, 2));
+  } catch (error) { failure = error; throw error; } finally {
+    await cleanupNativeFixture({ root, prefix: "maskpilot-client-rects-", failure, operations: [
+      () => connection?.close(),
+      ...[...running].map(id => () => stopOwnedProfile(api, root, id)),
+      () => writeFile(`runtime/mp-078-i36-rectangle-observations-${process.pid}.json`, JSON.stringify(reports, null, 2)),
+      () => api?.stop(), () => closeServer(server), () => closeServer(listener)
+    ] });
   }
 });
 
@@ -160,7 +187,7 @@ test("native ClientRects parser preserves default geometry and forwards policy-o
     response.writeHead(200, { "Content-Type": "text/html" });
     response.end(request.url.startsWith("/observe") ? "ok" : clientRectsPage(clientRectsSnapshot, { tag: "parser", context: "page" }));
   });
-  let api;
+  let api, failure, qualified = false;
   try {
     await new Promise(done => server.listen(0, "127.0.0.1", done)); api = await startLocalApi(root);
     const { stdout: output } = await promisify(execFile)(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
@@ -168,16 +195,19 @@ test("native ClientRects parser preserves default geometry and forwards policy-o
       import {execFileSync} from "node:child_process";
       import {createServer} from "node:http";
       import {readFile,writeFile} from "node:fs/promises";
-      import {join} from "node:path";
+      import {basename,join} from "node:path";
       import {createFingerprint} from "./src/fingerprint-core/index.ts";
       import {createExecutionPlan} from "./src/browser-bridge/index.ts";
       import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";
+      import {releaseNativeResources,assertNativeProfileAbsent} from "./tests/helpers/native-fixture-cleanup.mjs";
       import {connectChromiumPage,connectChromiumWebSocket} from "./tests/helpers/chromium-cdp.mjs";
       const root=process.env.MASKPILOT_RECTS_PARSER_ROOT;
       const adapter=createChromiumProcessRuntimeAdapter({defaultExecutablePath:process.env.MASKPILOT_RECTS_PARSER_EXECUTABLE,defaultUserDataRoot:root});
       const base=createExecutionPlan({profileId:"parser",fingerprint:createFingerprint({id:"fp",name:"Parser"}),runtimeSettings:{id:"settings",target:"chromium",headless:true}});
       const plan={...base,requirements:base.requirements.filter(row=>!row.id.startsWith("fontText."))};
       const compare=${scaled.toString()}; const snapshot=${clientRectsSnapshot.toString()};
+      const policyValues=${clientRectsPolicyValues.toString()};const hitTest=${assertClientRectsHitTest.toString()};
+      const observations=[],receipts=[];
       const cases=[undefined,{},null,false,"stable-noise",{policy:"native",noiseSeed:0},{policy:" stable-noise",noiseSeed:0},
         {policy:"stable-noise"},{policy:"stable-noise",noiseSeed:-1},{policy:"stable-noise",noiseSeed:2147483648},
         {policy:"stable-noise",noiseSeed:0.5},{policy:"stable-noise",noiseSeed:"0"},{policy:"stable-noise",noiseSeed:false},
@@ -185,9 +215,9 @@ test("native ClientRects parser preserves default geometry and forwards policy-o
       let baseline;
       for(const [index,rects]of cases.entries()) {
         const listener=createServer();await new Promise(done=>listener.listen(0,"127.0.0.1",done));const port=listener.address().port;await new Promise(done=>listener.close(done));
-        const id="rects-parser-"+index,path=join(root,id+".json");
+        const id=basename(root)+"-rects-parser-"+index,path=join(root,id+".json");
         await writeFile(path,JSON.stringify({schemaVersion:1,profileId:id,fingerprint:{fonts:{clientRects:rects}}}));
-        let session,connection;
+        let session,connection,caseFailure;
         try {
           session=await adapter.launch({sessionId:id,adapterKind:"chromium",plan:{...plan,id,profileId:id},runtimeConfigPath:path,launchArgs:["--remote-debugging-port="+port],requestedAt:new Date()});
           assert.equal(session.status,"running");connection=await connectChromiumPage(port);
@@ -195,9 +225,11 @@ test("native ClientRects parser preserves default geometry and forwards policy-o
           for(let attempt=0;attempt<50&&!(await connection.evaluate("document.readyState==='complete'&&document.querySelector('#probe')!==null"));attempt++)await new Promise(done=>setTimeout(done,50));
           assert.equal(await connection.evaluate("document.title"),"Native rectangle policy");
           const actual=await connection.evaluate("("+snapshot.toString()+")()");
+          observations.push({index,input:rects,actual});await writeFile(join(root,"observations.json"),JSON.stringify(observations,null,2));
+          hitTest({...actual,tag:"parser-"+index,context:"page",phase:"settled"});
           assert.ok(Object.values(actual.contracts).every(Boolean));assert.deepEqual(actual.first,actual.repeat);
           if(index===0)baseline=actual;
-          if(index<cases.length-2)assert.deepEqual(actual,baseline,"Absent/malformed/native policy must preserve native geometry");
+          if(index<cases.length-2)assert.deepEqual(policyValues(actual),policyValues(baseline),"Absent/malformed/native policy must preserve native geometry");
           else {
             const a=actual.first.probe.element,b=baseline.first.probe.element;
             const factors={x:a.width/b.width,y:a.height/b.height};
@@ -217,15 +249,25 @@ test("native ClientRects parser preserves default geometry and forwards policy-o
               } finally {browser.close();}
             }
           }
-        } finally {connection?.close();if(session)await adapter.shutdown(session.id);}
+        } catch(error){caseFailure=error;throw error;}finally{
+          await releaseNativeResources({failure:caseFailure,operations:[()=>connection?.close(),async()=>{
+            const owned=session??await adapter.status(id);
+            assert.ok(owned,"Attempted parser launch must have an owned session");
+            assert.equal(owned.id,id);assert.equal(owned.profileId,id);const stopped=await adapter.shutdown(owned.id);
+            receipts.push(stopped);await writeFile(join(root,"stop-receipts.json"),JSON.stringify(receipts,null,2));
+            assert.equal(stopped.id,id);assert.equal(stopped.profileId,id);assert.equal(stopped.status,"stopped");
+          },()=>assertNativeProfileAbsent({profileId:id,executablePath:process.env.MASKPILOT_RECTS_PARSER_EXECUTABLE,userDataRoot:root})]});
+        }
       }
       console.log(JSON.stringify({validationType:"real product-path",entry:"Runtime Adapter native parser",provesLocalApiWorkflow:false,
         nativeInputs:cases.length,onlyExactStableSeedApplies:true,zeroAndMaximumSeed:true,nativeGeometryPreserved:true,actualRectangleOnlyRendererArguments:true}));
     `], { env: { ...process.env, MASKPILOT_RECTS_PARSER_ROOT: root, MASKPILOT_RECTS_PARSER_EXECUTABLE: api.connection.productExecutablePath,
       MASKPILOT_RECTS_PARSER_ORIGIN: `http://127.0.0.1:${server.address().port}/` }, encoding: "utf8", windowsHide: true, timeout: 140000 });
+    qualified = true;
     assert.match(output, /"onlyExactStableSeedApplies":true/u); console.log(output.trim());
-  } finally {
-    await api?.stop(); await new Promise(done => server.close(done)); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error){failure=error;throw error;}finally{
+    await cleanupNativeFixture({root,prefix:"maskpilot-client-rects-parser-",failure,
+      retainReason:qualified?undefined:"parser-completion-unconfirmed",operations:[()=>api?.stop(),()=>closeServer(server)]});
   }
 });
 
@@ -283,9 +325,10 @@ test("native font restrictions preserve installed metrics, fallback and session 
     response.writeHead(200, { "Content-Type": "text/html" }); response.end("<!doctype html><title>Native font text</title>");
   });
   const families = ["Arial", "Times New Roman", "Consolas", "Courier New"], observations = [], pageErrors = [];
-  let api, page, running = false;
+  let api, page, failure, port, running = false;
+  const profile = ownedProfile(root, "font-text");
   async function configure(expectedFamilies) {
-    return api.request("/v1/fingerprints/fingerprint-1", { method: "PATCH", body: { fingerprint: { schema: {
+    return api.request(`/v1/fingerprints/${profile.fp}`, { method: "PATCH", body: { fingerprint: { schema: {
       fontText: { expectedFamilies, clientRects: "native" }
     } } } });
   }
@@ -294,24 +337,28 @@ test("native font restrictions preserve installed metrics, fallback and session 
     assertNativeFontMetrics(observed); observations.push(observed); return observed;
   }
   async function launch() {
-    const result = await api.request("/v1/profiles/profile-1/launch", { method: "POST", body: {} });
-    running = result.body.profile?.status === "running"; assert.equal(result.status, 202, JSON.stringify(result.body));
+    running = true;
+    const result = await api.request(`/v1/profiles/${profile.id}/launch`, { method: "POST", body: {} });
+    assert.equal(result.status, 202, JSON.stringify(result.body));
+    assert.equal(result.body.profile?.id, profile.id); assert.equal(result.body.profile?.status, "running");
     page = await connectChromiumPage(port);
     page.on("Runtime.exceptionThrown", event => pageErrors.push(event.exceptionDetails.text)); await page.send("Runtime.enable");
-    assert.equal((await api.request("/v1/profiles/profile-1/browser-control", { method: "POST", body: {
+    assert.equal((await api.request(`/v1/profiles/${profile.id}/browser-control`, { method: "POST", body: {
       action: "navigate", url: `http://127.0.0.1:${server.address().port}/`
     } })).status, 200);
     return read();
   }
   async function stop() {
     page?.close(); page = undefined;
-    assert.equal((await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} })).status, 202); running = false;
+    await stopOwnedProfile(api, root, profile.id); running = false;
   }
-  const listener = createServer(); await new Promise(done => listener.listen(0, "127.0.0.1", done));
-  const port = listener.address().port; await new Promise(done => listener.close(done));
+  const listener = createServer();
   try {
+    await new Promise(done => listener.listen(0, "127.0.0.1", done));
+    port = listener.address().port; await closeServer(listener);
     await new Promise(done => server.listen(0, "127.0.0.1", done)); api = await startLocalApi(root);
-    assert.equal((await api.request("/v1/runtime-settings/runtime-settings-1", { method: "PATCH", body: { runtimeSettings: {
+    await createOwnedProfile(api, profile);
+    assert.equal((await api.request(`/v1/runtime-settings/${profile.settings}`, { method: "PATCH", body: { runtimeSettings: {
       mode: "headless", launchArgs: { allowlist: ["--remote-debugging-port=*"], extraArgs: [`--remote-debugging-port=${port}`] }
     } } })).status, 200);
     assert.equal((await configure(families)).status, 200);
@@ -362,10 +409,12 @@ test("native font restrictions preserve installed metrics, fallback and session 
       explicitFallbackAndCaseMatching: true, immutableLiveSnapshot: true, invalidUpdateRollback: true, apiRestartAndPersistentState: true,
       fixtureSupport: "Controlled Latin text and CDP reads, not formal Desktop or full font identity acceptance",
       otherFontsScriptsPlatformsOrWebfontCoverageProven: false }));
-  } finally {
-    page?.close(); if (running) await api?.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }).catch(() => {});
-    await api?.stop(); await new Promise(done => server.close(done));
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
-    await writeFile(`runtime/mp-078-i41-font-observations-${process.pid}.json`, JSON.stringify(observations, null, 2));
+  } catch (error) { failure = error; throw error; } finally {
+    await cleanupNativeFixture({ root, prefix: "maskpilot-font-text-", failure, operations: [
+      () => page?.close(),
+      ...(running ? [() => stopOwnedProfile(api, root, profile.id)] : []),
+      () => writeFile(`runtime/mp-078-i41-font-observations-${process.pid}.json`, JSON.stringify(observations, null, 2)),
+      () => api?.stop(), () => closeServer(server), () => closeServer(listener)
+    ] });
   }
 });

@@ -1,5 +1,6 @@
 import type { RuntimeSession } from "./model.js";
 import { withChromiumConnection } from "./chromium-connection.js";
+import { assertChromiumCookieStoreReady } from "./chromium-cookie-store.js";
 
 export interface RuntimeCookie {
   readonly name: string;
@@ -26,6 +27,7 @@ export interface RuntimeCookieResult {
 
 export async function executeChromiumCookieOperation(session: RuntimeSession, request: RuntimeCookieRequest): Promise<RuntimeCookieResult> {
   return withChromiumConnection(session, "browser", async (connection) => {
+    await assertChromiumCookieStoreReady(connection);
     if (request.operation === "import") {
       if (!request.cookies) throw new Error("Cookie import payload is unavailable.");
       await connection.send("Storage.setCookies", { cookies: request.cookies });

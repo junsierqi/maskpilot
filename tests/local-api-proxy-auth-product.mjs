@@ -5,13 +5,14 @@ import { createServer as createHttpsServer } from "node:https";
 import { once } from "node:events";
 import { connect as connectTls } from "node:tls";
 import { createServer as createPortServer, connect } from "node:net";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage, connectChromiumWebSocket } from "./helpers/chromium-cdp.mjs";
 import { trackTlsServerSockets } from "./helpers/tls-server-sockets.mjs";
+import { cleanupNativeFixture, assertProfileStopAcknowledged, assertNativeProfileAbsent, cleanupNativeApiFixture } from "./helpers/native-fixture-cleanup.mjs";
 
 async function availablePort() {
   const listener = createPortServer();
@@ -96,7 +97,7 @@ test("Profile launch applies native proxy authentication across contexts and pre
   }
   async function stop() {
     page?.close(); page = undefined;
-    const response = await post("/v1/profiles/profile-1/stop"); assert.equal(response.status, 202); running = false;
+    const response = await post("/v1/profiles/profile-1/stop"); assertProfileStopAcknowledged(response, "profile-1"); running = false;
   }
   async function navigate(path, expected = true) {
     const result = await page.send("Page.navigate", { url: `http://native-proxy.invalid${path}` });
@@ -111,8 +112,9 @@ test("Profile launch applies native proxy authentication across contexts and pre
     assert.equal(title, "Authenticated native proxy");
   }
   const port = await availablePort();
+  let fixtureFailure;
   try {
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     assert.equal((await api.request("/v1/runtime-settings/runtime-settings-1", { method: "PATCH", body: {
       runtimeSettings: { mode: "headless", launchArgs: { extraArgs: [`--remote-debugging-port=${port}`] } }
     } })).status, 200);
@@ -145,7 +147,7 @@ test("Profile launch applies native proxy authentication across contexts and pre
     for (const file of await filesUnder(join(root, "runtime-configs"))) {
       const content = await readFile(file, "utf8"); assert.equal(content.includes(secret), false); assert.equal(content.includes(replacement), false);
     }
-    await stop(); await api.stop(); api = await startLocalApi(root);
+    await stop(); await api.stop(); api = await startLocalApi(root, { ipc: true });
     await launch(); await navigate("/restarted"); assert.equal(requests.filter(row => row.path === "/restarted").at(-1)?.auth, authorization(replacement));
     assert.equal(await page.evaluate('localStorage.getItem("native-auth-state")'), "retained");
     assert.match(await page.evaluate("document.cookie"), /nativeAuthCookie=preserved/);
@@ -161,10 +163,12 @@ test("Profile launch applies native proxy authentication across contexts and pre
       endpointEvidence: "fixture-only authenticating HTTP proxy", firstRequestAndContexts: true, immutableRunningSnapshot: true,
       independentRestart: true, nativeCookieAndLocalStorageRetained: true, wrongAndAbsentRejected: true, originSecretLeak: false, protectedLaunchFileConsumed: true,
       nativeDefaultPort: proxy.address().port === 80, provesPublicInternet: false }));
-  } finally {
-    page?.close(); if (running) await post("/v1/profiles/profile-1/stop").catch(() => {});
-    await api?.stop(); for (const socket of sockets) socket.destroy(); await new Promise(done => proxy.close(done));
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-proxy-auth-product-",api,failure:fixtureFailure,before:[
+      ()=>page?.close(),
+      ...(running?[async()=>assertProfileStopAcknowledged(await api.request("/v1/profiles/profile-1/stop",{method:"POST",body:{}}),"profile-1")]:[])
+    ],after:[...[...sockets].map(socket=>()=>socket.destroy()),
+      ()=>new Promise(done=>proxy.close(done))]});
   }
 });
 
@@ -202,6 +206,7 @@ test("native HTTPS proxy authentication preserves CONNECT TLS and secure worker 
   await new Promise(done => proxy.listen(process.env.MASKPILOT_PROXY_DEFAULT_PORT_TEST === "1" ? 443 : 0, "127.0.0.1", done));
   let api, page, running = false;
   const fixtureClientErrors = [];
+  let fixtureFailure;
   try {
     const connected = once(proxy, "connect"), rawClient = connect(proxy.address().port, "127.0.0.1");
     const tlsClient = connectTls({ socket: rawClient, rejectUnauthorized: false });
@@ -214,7 +219,7 @@ test("native HTTPS proxy authentication preserves CONNECT TLS and secure worker 
       for (let i = 0; i < 40 && sockets.has(peer); i++) await new Promise(done => setTimeout(done, 25));
       assert.equal(sockets.has(peer), false); assert.ok(socketObservers.some(observer => observer.peerResets > 0), "Controlled CONNECT peer reset must actually be observed");
     } finally { tlsClient.destroy(); rawClient.destroy(); }
-    api = await startLocalApi(root); const port = await availablePort();
+    api = await startLocalApi(root, { ipc: true }); const port = await availablePort();
     assert.equal((await api.request("/v1/proxies/proxy-1", { method: "PATCH", body: { proxy: {
       type: "https", host: "127.0.0.1", port: proxy.address().port, credentials: { username: "tls-user", password: secret }
     } } })).status, 200);
@@ -246,13 +251,15 @@ test("native HTTPS proxy authentication preserves CONNECT TLS and secure worker 
       nativeAuthenticatedConnect: true, targetDnsHandledByProxy: true, sharedAndServiceWorkerTraffic: true, targetCredentialLeak: false,
       nativeDefaultPort: proxy.address().port === 443, controlledConnectResetObserved: true, unexpectedTlsErrors: false,
       certificateErrorPolicy: "ignore for public test certificate", provesPublicInternet: false }));
-  } finally {
-    page?.close(); if (running) await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }).catch(() => {});
-    await api?.stop(); for (const socket of sockets) socket.destroy();
-    await Promise.all([new Promise(done => proxy.close(done)), new Promise(done => origin.close(done))]);
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
-    assert.deepEqual(socketObservers.flatMap(observer => observer.failures), [], "Unexpected TLS cleanup errors must remain visible");
-    assert.deepEqual(fixtureClientErrors, [], "Unexpected probe cleanup errors must remain visible");
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-proxy-tls-product-",api,failure:fixtureFailure,before:[
+      ()=>page?.close(),
+      ...(running?[async()=>assertProfileStopAcknowledged(await api.request("/v1/profiles/profile-1/stop",{method:"POST",body:{}}),"profile-1")]:[])
+    ],after:[...[...sockets].map(socket=>()=>socket.destroy()),
+      ()=>new Promise(done=>proxy.close(done)),
+      ()=>new Promise(done=>origin.close(done)),
+      ()=>assert.deepEqual(socketObservers.flatMap(observer=>observer.failures),[],"Unexpected TLS cleanup errors must remain visible"),
+      ()=>assert.deepEqual(fixtureClientErrors,[],"Unexpected probe cleanup errors must remain visible")]});
   }
 });
 
@@ -298,7 +305,7 @@ test("native proxy credentials isolate Profiles and release rejected and exited 
   }
   async function stop(key) {
     pages.get(key)?.close(); pages.delete(key);
-    assert.equal((await post(`/v1/profiles/${ids(key).profile}/stop`)).status, 202); running.delete(key);
+    assertProfileStopAcknowledged(await post(`/v1/profiles/${ids(key).profile}/stop`), ids(key).profile); running.delete(key);
   }
   async function navigate(key, path) {
     const page = pages.get(key);
@@ -313,8 +320,9 @@ test("native proxy credentials isolate Profiles and release rejected and exited 
     assert.deepEqual(await filesUnder(join(root, "runtime-configs")), []);
     assert.deepEqual((await filesUnder(join(root, "profiles"))).filter(path => path.includes("maskpilot-auth")), []);
   }
+  let fixtureFailure;
   try {
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     assert.equal((await api.request("/v1/profiles", { method: "POST", body: { profile: {
       id: "isolated-profile", name: "Isolated native authentication", fingerprintId: "isolated-fingerprint", browserStorageId: "isolated-storage",
       proxyId: "isolated-proxy", runtimeSettingsId: "isolated-settings"
@@ -372,11 +380,156 @@ test("native proxy credentials isolate Profiles and release rejected and exited 
       singleFieldAndUnicodeCredentials: true, managerLifetimeMatchesUnauthenticatedControl: true, authenticatedAliveAfterManagerExit: authenticatedAlive,
       nativeArgumentSecretScan: process.platform === "win32" ? "passed" : "not exercised on this platform",
       nativeExitAction: "CDP Browser.close, not formal Desktop window close", provesPublicInternet: false }));
-  } finally {
-    if (api) { for (const key of running) await post(`/v1/profiles/${ids(key).profile}/stop`).catch(() => {}); await api.stop(); }
-    else { for (const key of running) await pages.get(key)?.send("Browser.close").catch(() => {}); }
-    for (const page of pages.values()) page.close();
-    for (const socket of sockets) socket.destroy(); await new Promise(done => proxy.close(done));
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-proxy-lifecycle-product-",api,failure:fixtureFailure,before:[
+      ...(api?[...[...running].map(key=>async()=>assertProfileStopAcknowledged(await api.request(`/v1/profiles/${ids(key).profile}/stop`,{method:"POST",body:{}}),ids(key).profile))]:[...[...running].map(key=>()=>pages.get(key)?.send("Browser.close"))]),
+      ...[...pages.values()].map(page=>()=>page.close())
+    ],after:[...[...sockets].map(socket=>()=>socket.destroy()),
+      ()=>new Promise(done=>proxy.close(done))]});
+  }
+});
+
+
+test("explicit direct Proxy intent bypasses inherited routes and survives immutable live edits and reopen", { timeout: 180000 }, async () => {
+  const prefix = "maskpilot-direct-route-", root = await mkdtemp(join(tmpdir(), prefix));
+  const directId = "direct-" + basename(root), httpId = "http-" + basename(root);
+  const originVisits = [], proxyVisits = [], facts = [], active = new Set(), pages = new Map(), launches = new Map();
+  let api, failure, generation = 0;
+  const originServer = createServer((request, response) => {
+    originVisits.push({ path: new URL(request.url, "http://fixture.invalid").pathname,
+      initialCookie: /(?:^|; )route_intent=owned-direct(?:;|$)/u.test(request.headers.cookie ?? "") });
+    response.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    response.end('<!doctype html><title>Owned direct route</title><link rel="icon" href="data:,"><main>DIRECT_ROUTE</main>');
+  });
+  const proxyServer = createServer((request, response) => {
+    proxyVisits.push({ path: new URL(request.url, "http://fixture.invalid").pathname });
+    response.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
+    response.end('<!doctype html><title>Owned proxy route</title><link rel="icon" href="data:,"><main>PROXY_ROUTE</main>');
+  });
+  async function closeServer(server) {
+    server.closeAllConnections();
+    await new Promise((done, reject) => server.close(error => error && error.code !== "ERR_SERVER_NOT_RUNNING" ? reject(error) : done()));
+  }
+  async function call(path, method = "GET", body, expected = 200) {
+    const result = await api.request(path, { method, body });
+    assert.equal(result.status, expected, JSON.stringify(result.body)); return result.body;
+  }
+  async function archive() {
+    const evidence = { validationType: "real product-path", entry: "Local API/Profile/Proxy Core/Bridge/owned native first startup and normal Stop/reopen",
+      endpointEvidence: "controlled origin/proxy fixtures and target-correlated native NetLog", originVisits, proxyVisits, facts,
+      formalDesktopProven: false, systemSettingsModified: false };
+    await writeFile(join(root, "evidence.json"), JSON.stringify(evidence, null, 2));
+    await mkdir("runtime", { recursive: true });
+    await writeFile(join("runtime", `mp-078-direct-route-${basename(root)}-${process.pid}.json`), JSON.stringify(evidence, null, 2), { flag: "wx" });
+  }
+  async function stop(id) {
+    if (!active.has(id)) return;
+    assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }), id);
+    await assertNativeProfileAbsent({ profileId: id, executablePath: api.connection.productExecutablePath, userDataRoot: join(root, "profiles") });
+    active.delete(id); pages.get(id)?.close(); pages.delete(id);
+    const launch = launches.get(id);
+    if (!launch?.ready) return;
+    const log = JSON.parse(await readFile(launch.logPath, "utf8"));
+    const types = Object.fromEntries(Object.entries(log.constants.logEventTypes).map(([name, value]) => [value, name]));
+    for (const target of launch.targets) {
+      const sources = new Set(log.events.filter(event => event.params?.url === target).map(event => event.source.id));
+      const routes = log.events.filter(event => sources.has(event.source.id) && types[event.type] === "PROXY_RESOLUTION_SERVICE_RESOLVED_PROXY_LIST")
+        .map(event => event.params?.proxy_info).filter(value => typeof value === "string");
+      facts.push({ phase: "native-route", id, expectedDirect: launch.direct, target, routes });
+      assert.ok(routes.length > 0, "Expected target-correlated native proxy resolution");
+      if (launch.direct) assert.ok(routes.every(value => value === "DIRECT"), JSON.stringify(routes));
+      else assert.ok(routes.every(value => value !== "DIRECT" && value.includes(String(proxyServer.address().port))), JSON.stringify(routes));
+    }
+  }
+  let origin, proxyUrl;
+  const ports = new Map();
+  const resourceIds = id => ({ fingerprintId: id + "-fp", browserStorageId: id + "-storage", proxyId: id + "-proxy", runtimeSettingsId: id + "-settings" });
+  async function launch(id, direct, startupPath) {
+    const ids = resourceIds(id), port = ports.get(id), logPath = join(root, `native-${++generation}.json`);
+    const extraArgs = [`--remote-debugging-port=${port}`, "--enable-automation", `--proxy-server=${proxyUrl}`,
+      "--proxy-bypass-list=<-loopback>", `--log-net-log=${logPath}`];
+    await call(`/v1/runtime-settings/${ids.runtimeSettingsId}`, "PATCH", { runtimeSettings: { mode: "headless",
+      launchArgs: { allowlist: extraArgs, extraArgs } } });
+    const savedSettings = (await call("/v1/runtime-settings")).runtimeSettings.find(row => row.id === ids.runtimeSettingsId);
+    assert.ok(savedSettings.launchArgs.denylist.includes("--proxy-server=*"));
+    facts.push({ phase: "denied-extra-proxy-policy", id, preservedDefaultDenylist: true });
+    await call(`/v1/profiles/${id}`, "PATCH", { profile: { startupUrl: origin + startupPath } });
+    const record = { logPath, targets: [origin + startupPath], direct, ready: false }; launches.set(id, record);
+    active.add(id);
+    const result = await api.request(`/v1/profiles/${id}/launch`, { method: "POST", body: {} });
+    facts.push({ phase: "launch", id, expectedDirect: direct, status: result.status, profileStatus: result.body.profile?.status });
+    assert.equal(result.status, 202, JSON.stringify(result.body)); assert.equal(result.body.profile?.id, id); assert.equal(result.body.profile.status, "running");
+    const page = await connectChromiumPage(port); pages.set(id, page);
+    const native = await page.send("Browser.getVersion");
+    assert.match(native.product, new RegExp("^(Chrome|Chromium)/" + Number(process.env.MASKPILOT_EXPECT_CHROMIUM_MAJOR) + "[.]"));
+    const version = await (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(5000) })).json();
+    const browser = await connectChromiumWebSocket(version.webSocketDebuggerUrl);
+    try {
+      const actual = await browser.send("Browser.getBrowserCommandLine"), bypass = actual.arguments.includes("--no-proxy-server");
+      const coreProxyArgumentPresent = actual.arguments.includes(`--proxy-server=${proxyUrl}`);
+      facts.push({ phase: "actual-native-flags", id, product: native.product, explicitBypass: bypass, coreProxyArgumentPresent });
+      record.ready = true; assert.equal(bypass, direct); assert.equal(coreProxyArgumentPresent, !direct);
+    } finally { browser.close(); }
+    await body(id, direct ? "DIRECT_ROUTE" : "PROXY_ROUTE");
+  }
+  async function body(id, marker) {
+    const deadline = Date.now() + 5000; let text;
+    do {
+      text = await pages.get(id).evaluate("document.body?.innerText??''");
+      if (text.includes(marker)) return;
+      await new Promise(done => setTimeout(done, 25));
+    } while (Date.now() < deadline);
+    assert.fail(`Expected native ${marker}; observed ${text}`);
+  }
+  async function navigate(id, path, marker) {
+    launches.get(id).targets.push(origin + path);
+    await call(`/v1/profiles/${id}/browser-control`, "POST", { action: "navigate", url: origin + path });
+    await body(id, marker);
+  }
+  async function proxyMode(id, direct) {
+    await call(`/v1/proxies/${resourceIds(id).proxyId}`, "PATCH", { proxy: direct
+      ? { type: "direct", host: "", port: 0, credentials: {} }
+      : { type: "http", host: "127.0.0.1", port: proxyServer.address().port, credentials: {} } });
+  }
+  try {
+    await new Promise(done => originServer.listen(0, "127.0.0.1", done));
+    await new Promise(done => proxyServer.listen(0, "127.0.0.1", done));
+    origin = `http://127.0.0.1:${originServer.address().port}`; proxyUrl = `http://127.0.0.1:${proxyServer.address().port}`;
+    api = await startLocalApi(root, { ipc: true });
+    for (const id of [directId, httpId]) {
+      ports.set(id, await availablePort());
+      await call("/v1/profiles", "POST", { profile: { id, name: "Owned route control", ...resourceIds(id),
+        startupUrl: origin + (id === directId ? "/first-direct" : "/independent-proxy"),
+        ...(id === directId ? { initialCookies: [{ name: "route_intent", value: "owned-direct", url: origin, httpOnly: true, expires: Math.floor(Date.now() / 1000) + 3600 }] } : {}) } }, 201);
+    }
+    await proxyMode(directId, true); await proxyMode(httpId, false);
+    await launch(directId, true, "/first-direct");
+    assert.ok(originVisits.some(visit => visit.path === "/first-direct" && visit.initialCookie)); assert.equal(proxyVisits.length, 0);
+    await launch(httpId, false, "/independent-proxy");
+    assert.ok(proxyVisits.some(visit => visit.path === "/independent-proxy"));
+    assert.equal(originVisits.some(visit => visit.path === "/independent-proxy"), false);
+    await proxyMode(directId, false);
+    await navigate(directId, "/live-direct-snapshot", "DIRECT_ROUTE");
+    assert.equal(proxyVisits.some(visit => visit.path === "/live-direct-snapshot"), false);
+    await stop(directId);
+    await navigate(httpId, "/independent-still-proxy", "PROXY_ROUTE"); await stop(httpId);
+    await launch(directId, false, "/restarted-proxy");
+    assert.ok(proxyVisits.some(visit => visit.path === "/restarted-proxy")); await stop(directId);
+    await proxyMode(directId, true); await api.stop(); api = await startLocalApi(root, { ipc: true });
+    await launch(directId, true, "/persisted-direct");
+    assert.ok(originVisits.some(visit => visit.path === "/persisted-direct" && visit.initialCookie));
+    assert.equal(proxyVisits.some(visit => visit.path === "/persisted-direct"), false); await stop(directId);
+    const profiles = (await call("/v1/profiles")).profiles;
+    assert.ok([directId, httpId].every(id => profiles.find(row => row.id === id)?.status === "stopped"));
+    console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API/Profile/Proxy Core/Bridge/owned native first startup and Stop/reopen",
+      explicitDirectBypass: true, actualNativeProxyChain: true, deniedExtraProxyArgumentFiltered: true, configuredHttpProxyPositive: true,
+      firstRequestCookie: true, immutableLiveEdit: true, separateProfiles: true, modeTransitionsAndPersistence: true,
+      normalStopAndNativeAbsence: true, systemSettingsModified: false, publicNetworkOrFormalDesktopProven: false }));
+  } catch (error) { failure = error; throw error; }
+  finally {
+    await cleanupNativeApiFixture({ root, prefix, api, failure, before: [
+      ...[...pages.values()].map(page => () => page.close()),
+      () => stop(directId), () => stop(httpId)
+    ], after: [() => closeServer(originServer), () => closeServer(proxyServer), archive] });
   }
 });

@@ -1,5 +1,8 @@
+import { assertChromiumIdentityText, chromiumIdentityTextIssues } from "./chromium-identity-text.js";
+export { ChromiumIdentityTextError, CHROMIUM_IDENTITY_TEXT_FIELDS } from "./chromium-identity-text.js";
+export { chromiumGraphicsConstraintsExpectation } from "./chromium-graphics-constraints.js";
 import type { RequirementPayloads } from "./requirement-values.js";
-import { resolveClientHints, resolveTimezone, type FingerprintSchema } from "../fingerprint-core/index.js";
+import { resolveClientHints, resolveClientHintsFullVersions, resolveTimezone, type FingerprintSchema } from "../fingerprint-core/index.js";
 import { parseProfileBrowserAction, type ProfileBrowserAction, type ProfileBrowserActionIntent } from "../profile-core/index.js";
 import { isPositiveChromiumUint32, positiveChromiumFloat32 } from "./chromium-numbers.js";
 export type { ProfileBrowserAction, ProfileBrowserActionResult } from "../profile-core/index.js";
@@ -202,6 +205,7 @@ export class BrowserBridgeValidationError extends Error {
 }
 
 export function createExecutionPlan(input: BrowserBridgeInput): ExecutionPlan {
+  assertChromiumIdentityText(input.fingerprint.schema);
   const requirements = [
     requirement("runtime.launch", "Config Bridge", "Runtime Settings", "runtimeSettings", "args", {
       expectedValue: { headless: input.runtimeSettings.headless, browserUiLocale: input.runtimeSettings.browserUiLocale, certificateErrorPolicy: input.runtimeSettings.certificateErrorPolicy ?? "default" },
@@ -244,6 +248,7 @@ export function validateExecutionPlan(
   plan: ExecutionPlan
 ): readonly BrowserBridgeValidationIssue[] {
   const issues: BrowserBridgeValidationIssue[] = [];
+  issues.push(...chromiumIdentityTextIssues(input.fingerprint.schema).map(issue => ({ path: `fingerprint.schema.${issue.field}`, message: issue.message })));
   const allowedCarriers = input.runtimeSettings.allowedCarriers;
   const requirementIds = new Set<string>();
 
@@ -301,6 +306,18 @@ export function validateExecutionPlan(
       });
     }
 
+    if (requirement.id === "network.proxy" && requirement.kind === "args") {
+      const value = requirement.expectedValue;
+      const direct = value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
+      if (!input.proxy || input.proxy.mode !== "none" || requirement.owner !== "Proxy Core" || !direct ||
+          !Object.hasOwn(direct, "mode") || direct.mode !== "none" || !Object.hasOwn(direct, "proxyId") ||
+          typeof direct.proxyId !== "string" || !direct.proxyId || direct.proxyId !== input.proxy.id ||
+          direct.endpoint !== undefined && direct.endpoint !== "" || direct.authentication !== undefined) {
+        issues.push({ path: `requirements.${requirement.id}.expectedValue`,
+          message: "Direct network arguments require matching validated Proxy Core input without an endpoint or authentication." });
+      }
+    }
+
     if (requirement.owner === "Browser Storage" && !input.browserStorage) {
       issues.push({
         path: `requirements.${requirement.id}.owner`,
@@ -329,6 +346,11 @@ function identityRequirements(schema: FingerprintSchema): readonly CarrierRequir
       expectedValue: resolveClientHints(schema),
       observable: "navigator.userAgentData low and high entropy values",
       evidenceSource: "browser Client Hints probe and request headers"
+    }),
+    requirement("identity.clientHintsFullVersions", "Identity Bridge", "Fingerprint Core", "fingerprint.schema.browser", "diagnostic-only", {
+      expectedValue: resolveClientHintsFullVersions(schema),
+      observable: "full user-agent version and native Client Hints full versions",
+      evidenceSource: "native isolated-reader full-version coherence probe"
     }),
     requirement("identity.userAgent", "Identity Bridge", "Fingerprint Core", "fingerprint.schema.browser.userAgent", "hook", {
       expectedValue: schema.browser.userAgent,
@@ -435,6 +457,16 @@ function chromiumFloat32Expectation(value: number, path: string): number {
 
 function graphicsRequirements(schema: FingerprintSchema, fingerprintId: string): readonly CarrierRequirement[] {
   return [
+    ...([Object.keys(schema.graphicsConstraints.webglLimits).length, schema.graphicsConstraints.webglDisabledExtensions.length,
+      Object.keys(schema.graphicsConstraints.webgpuLimits).length, schema.graphicsConstraints.webgpuDisabledFeatures.length].some(Boolean)
+      ? [requirement("graphics.constraints", "Graphics Bridge", "Fingerprint Core", "fingerprint.schema.graphicsConstraints", "patch", {
+        expectedValue: schema.graphicsConstraints, observable: "bounded native limits and disabled optional capabilities",
+        evidenceSource: "protected GPU observations and independent allocation/device-request controls"
+      })] : []),
+    requirement("graphics.shaderPrecision", "Graphics Bridge", "Fingerprint Core", "fingerprint.schema.graphics", "diagnostic-only", {
+      expectedValue: "native", observable: "actual native shader precision ranges and arithmetic backend",
+      evidenceSource: "protected native getShaderPrecisionFormat observations; no numeric precision simulation"
+    }),
     requirement("graphics.webgl", "Graphics Bridge", "Fingerprint Core", "fingerprint.schema.graphics", "hook", {
       expectedValue: {
         vendor: schema.graphics.webglVendor,
@@ -482,6 +514,16 @@ function fontTextRequirements(schema: FingerprintSchema, fingerprintId: string):
 function capabilityRequirements(schema: FingerprintSchema): readonly CarrierRequirement[] {
   const pdfVisibility = schema.media.plugins === "hidden" || schema.media.pdfViewer === "hidden" ? "hidden" : "real";
   return [
+    ...(schema.media.mediaDevices === "metadata" ? [requirement("media.deviceLabels", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.mediaMetadata.deviceLabels", "patch", {
+      expectedValue: schema.mediaMetadata.deviceLabels,
+      observable: "native permission-visible device labels and local capture track labels",
+      evidenceSource: "native isolated-reader enumeration and separate actual capture"
+    })] : []),
+    ...(schema.media.speechVoices === "custom" ? [requirement("media.voiceNames", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.mediaMetadata.voiceNames", "patch", {
+      expectedValue: schema.mediaMetadata.voiceNames,
+      observable: "native voice display names with unchanged source URI and synthesis binding",
+      evidenceSource: "native isolated-reader voice catalog and separate selected-voice playback"
+    })] : []),
     requirement("media.plugins", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.media", visibilityCarrier(pdfVisibility), {
       expectedValue: pdfVisibility,
       observable: "navigator.plugins",
@@ -517,6 +559,11 @@ function capabilityRequirements(schema: FingerprintSchema): readonly CarrierRequ
 
 function networkRequirements(schema: FingerprintSchema, proxy: ProxyBridgeInput | undefined): readonly CarrierRequirement[] {
   const requirements: CarrierRequirement[] = [
+    requirement("privacy.doNotTrack", "Network Identity Bridge", "Fingerprint Core", "fingerprint.schema.privacy.doNotTrack", schema.privacy.doNotTrack === "native" ? "diagnostic-only" : "patch", {
+      expectedValue: schema.privacy.doNotTrack === "native" ? undefined : schema.privacy.doNotTrack === "enabled" ? "1" : null,
+      observable: "native navigator.doNotTrack; request headers require separate active evidence",
+      evidenceSource: "native isolated-reader page snapshot"
+    }),
     requirement("network.webRtc", "Network Identity Bridge", "Fingerprint Core", "fingerprint.schema.network.webRtc", webRtcCarrier(schema.network.webRtc), {
       expectedValue: schema.network.webRtc,
       observable: "WebRTC ICE candidates and local address exposure",
@@ -532,12 +579,12 @@ function networkRequirements(schema: FingerprintSchema, proxy: ProxyBridgeInput 
     })
   ];
 
-  if (!proxy || proxy.mode === "none") {
+  if (!proxy) {
     return requirements;
   }
 
   requirements.push(
-    requirement("network.proxy", "Network Identity Bridge", "Proxy Core", "proxy", "proxy", {
+    requirement("network.proxy", "Network Identity Bridge", "Proxy Core", "proxy", proxy.mode === "none" ? "args" : "proxy", {
       expectedValue: {
         proxyId: proxy.id,
         mode: proxy.mode,
@@ -615,13 +662,11 @@ function visibilityCarrier(policy: "real" | "hidden"): CarrierRequirementKind {
 }
 
 function mediaDevicesCarrier(policy: "real" | "empty" | "metadata"): CarrierRequirementKind {
-  if (policy === "empty") return "patch";
-  return policy === "real" ? "diagnostic-only" : "hook";
+  return policy === "real" ? "diagnostic-only" : "patch";
 }
 
 function speechVoicesCarrier(policy: "real" | "empty" | "custom"): CarrierRequirementKind {
-  if (policy === "empty") return "patch";
-  return policy === "real" ? "diagnostic-only" : "hook";
+  return policy === "real" ? "diagnostic-only" : "patch";
 }
 
 function highSignalApiCarrier(policy: "real" | "hidden" | "diagnostic-only"): CarrierRequirementKind {

@@ -1,0 +1,171 @@
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+index f950598..84b31c9 100644
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -154,6 +154,7 @@ std::optional<std::string> GetTimezoneOverride();
+ std::optional<std::string> GetNavigatorPlatformOverride();
+ std::optional<HardwareConfig> GetHardwareConfig();
+ std::optional<CanvasNoiseConfig> GetCanvasNoiseConfig();
++float PerturbCanvasFloat(float value, int delta);
+ bool HasFontAllowlist();
+ bool IsFontFamilyAllowed(const std::string& family);
+ std::optional<WebGlParameterOverride> GetWebGlParameterOverride(
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index a703395..6c63b4d 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -642,6 +642,14 @@ std::optional<FixedLocationConfig> GetFixedLocationConfig() {
+   return GetRuntimeConfig().fixed_location;
+ }
+ 
++float PerturbCanvasFloat(float value, int delta) {
++  if (delta == 0 || !std::isfinite(value)) return value;
++  const float noisy = value + delta / 255.0f;
++  return value >= 0.0f && value <= 1.0f
++             ? std::clamp(noisy, 0.0f, 1.0f)
++             : noisy;
++}
++
+ std::optional<CanvasNoiseConfig> GetCanvasNoiseConfig() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   if (!config.canvas_noise.present ||
+diff --git a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+index 9899133..31e79df 100644
+--- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
++++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+@@ -138,8 +138,11 @@ void MaskPilotApplyCanvasNoise(ImageData* image_data) {
+   } else if (pixmap.colorType() == kRGBA_F32_SkColorType) {
+     auto data = image_data->data()->GetAsFloat32Array()->AsSpan();
+     if (data.size() < components) return;
+-    for (size_t i = 0; i < components; i += 4)
+-      data[i] = std::clamp(data[i] + delta(i) / 255.0f, 0.0f, 1.0f);
++    for (size_t i = 0; i < components; i += 4) {
++      const int noise = delta(i);
++      if (noise != 0 && std::isfinite(data[i]))
++        data[i] = maskpilot::PerturbCanvasFloat(data[i], noise);
++    }
+   } else if (pixmap.colorType() == kRGBA_F16_SkColorType) {
+     auto data = image_data->data()->GetAsFloat16Array()->AsSpan();
+     if (data.size() < components) return;
+@@ -149,15 +152,21 @@ void MaskPilotApplyCanvasNoise(ImageData* image_data) {
+     const SkImageInfo half_info = pixmap.info().makeWH(pixmap.width(), 1);
+     std::vector<float> floats(row_components);
+     std::vector<uint16_t> halves(row_components);
++    std::vector<bool> changed(static_cast<size_t>(pixmap.width()));
+     SkPixmap float_row(float_info, floats.data(), float_info.minRowBytes());
+     for (int y = 0; y < pixmap.height(); ++y) {
+       if (!pixmap.readPixels(float_info, floats.data(), float_info.minRowBytes(), 0, y)) continue;
+       const size_t offset = static_cast<size_t>(y) * row_components;
+-      for (size_t i = 0; i < row_components; i += 4)
+-        floats[i] = std::clamp(floats[i] + delta(offset + i) / 255.0f, 0.0f, 1.0f);
++      for (size_t i = 0; i < row_components; i += 4) {
++        const int noise = delta(offset + i);
++        changed[i / 4] = noise != 0 && std::isfinite(floats[i]);
++        if (changed[i / 4])
++          floats[i] = maskpilot::PerturbCanvasFloat(floats[i], noise);
++      }
+       if (!float_row.readPixels(half_info, halves.data(), half_info.minRowBytes())) continue;
+       auto row = data.subspan(offset, row_components);
+-      for (size_t i = 0; i < row_components; i += 4) row[i] = halves[i];
++      for (size_t i = 0; i < row_components; i += 4)
++        if (changed[i / 4]) row[i] = halves[i];
+     }
+   }
+ }
+diff --git a/third_party/blink/renderer/platform/graphics/image_data_buffer.cc b/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
+index 95d7423..20714c8 100644
+--- a/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
++++ b/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
+@@ -33,6 +33,10 @@
+ #include "third_party/blink/renderer/platform/graphics/image_data_buffer.h"
+ 
+ #include <algorithm>
++#include <cmath>
++#include <vector>
++
++#include "base/containers/span.h"
+ #include "base/compiler_specific.h"
+ #include "components/maskpilot/runtime_config.h"
+ #include "base/memory/ptr_util.h"
+@@ -55,15 +59,19 @@ bool MaskPilotCreateNoisyPixmap(const SkPixmap& source,
+                                 sk_sp<SkData>* data) {
+   std::optional<maskpilot::CanvasNoiseConfig> config =
+       maskpilot::GetCanvasNoiseConfig();
++  const bool floating = source.colorType() == kRGBA_F16_SkColorType ||
++                        source.colorType() == kRGBA_F16Norm_SkColorType ||
++                        source.colorType() == kRGBA_F32_SkColorType;
+   if (!config.has_value() || !source.addr() || source.width() <= 0 ||
+       source.height() <= 0 ||
+       (source.colorType() != kRGBA_8888_SkColorType &&
+-       source.colorType() != kBGRA_8888_SkColorType)) {
++       source.colorType() != kBGRA_8888_SkColorType && !floating)) {
+     return false;
+   }
+ 
+   const SkImageInfo info = source.info()
+-                               .makeColorType(kRGBA_8888_SkColorType)
++                               .makeColorType(floating ? source.colorType()
++                                                       : kRGBA_8888_SkColorType)
+                                .makeAlphaType(kUnpremul_SkAlphaType);
+   const size_t row_bytes = info.minRowBytes();
+   const size_t size = info.computeByteSize(row_bytes);
+@@ -86,13 +94,54 @@ bool MaskPilotCreateNoisyPixmap(const SkPixmap& source,
+   const uint32_t seed = config->noise_seed;
+   const int span = amplitude * 2 + 1;
+   auto pixels = gfx::SkPixmapToWritableSpan(*destination);
+-  for (size_t i = 0; i < pixels.size(); i += 4) {
+-    const int delta =
+-        static_cast<int>((seed + static_cast<uint32_t>(i)) % span) - amplitude;
+-    pixels[i] = static_cast<uint8_t>(
+-        MaskPilotClampCanvasByte(static_cast<int>(pixels[i]) + delta));
++  if (!floating) {
++    for (size_t i = 0; i < pixels.size(); i += 4) {
++      const int delta =
++          static_cast<int>((seed + static_cast<uint32_t>(i)) % span) - amplitude;
++      pixels[i] = static_cast<uint8_t>(
++          MaskPilotClampCanvasByte(static_cast<int>(pixels[i]) + delta));
++    }
++    return true;
+   }
+ 
++  // Retain native float precision and every unchanged channel in private pixels.
++  const size_t row_components = static_cast<size_t>(source.width()) * 4;
++  const size_t component_bytes = row_bytes / row_components;
++  const SkImageInfo output_info = info.makeWH(source.width(), 1);
++  const SkImageInfo float_info = output_info.makeColorType(kRGBA_F32_SkColorType);
++  std::vector<float> floats(row_components);
++  std::vector<uint8_t> converted(row_bytes);
++  std::vector<bool> changed(static_cast<size_t>(source.width()));
++  const SkPixmap float_row(float_info, floats.data(), float_info.minRowBytes());
++  for (int y = 0; y < source.height(); ++y) {
++    if (!destination->readPixels(float_info, floats.data(),
++                                 float_info.minRowBytes(), 0, y)) {
++      data->reset();
++      destination->reset();
++      return false;
++    }
++    const size_t offset = static_cast<size_t>(y) * row_components;
++    for (size_t i = 0; i < row_components; i += 4) {
++      const int delta = static_cast<int>(
++                            (seed + static_cast<uint32_t>(offset + i)) % span) -
++                        amplitude;
++      changed[i / 4] = delta != 0 && std::isfinite(floats[i]);
++      if (changed[i / 4])
++        floats[i] = maskpilot::PerturbCanvasFloat(floats[i], delta);
++    }
++    if (!float_row.readPixels(output_info, converted.data(), row_bytes)) {
++      data->reset();
++      destination->reset();
++      return false;
++    }
++    auto row = pixels.subspan(static_cast<size_t>(y) * row_bytes, row_bytes);
++    const auto encoded = base::span(converted);
++    for (size_t i = 0; i < row_components; i += 4) {
++      if (changed[i / 4])
++        row.subspan(i * component_bytes, component_bytes)
++            .copy_from(encoded.subspan(i * component_bytes, component_bytes));
++    }
++  }
+   return true;
+ }
+ 

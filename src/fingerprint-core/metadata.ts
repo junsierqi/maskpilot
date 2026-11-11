@@ -3,6 +3,24 @@ import { requireText } from "./validation.js";
 
 export const fingerprintFieldDefinitions: readonly FingerprintFieldDefinition[] = [
   {
+    key: "graphicsConstraints",
+    type: "object",
+    defaultBehavior: "Empty maximum-limit maps and disabled-capability lists preserve native capabilities.",
+    validation: "Only supported integer ceilings, bounded extension names and audited optional WebGPU features; limits cannot raise backend capabilities or fall below supported default minima.",
+    migrationStrategy: "Restore a wholly absent group without writes; do not promote opaque graphics fields; explicit maps/lists replace their prior field.",
+    coherenceRules: ["graphics.webgpu", "native allocation and device limits", "native extension and feature availability", "real backend shader precision"],
+    diagnosticExpectations: ["effective native ceilings", "extension and feature restriction", "native shader precision", "independent allocation and request-device evidence"]
+  },
+  {
+    key: "privacy.doNotTrack",
+    type: "string",
+    defaultBehavior: "Preserve the native browser preference.",
+    validation: "Must be native, enabled or disabled; no boolean or numeric coercion.",
+    migrationStrategy: "Restore an absent privacy group as native without read-time writes; preserve invalid explicit values for repair and never promote opaque network metadata.",
+    coherenceRules: ["native navigator.doNotTrack", "DNT request header", "stored browser preference"],
+    diagnosticExpectations: ["isolated native getter", "separate active first-request/context headers", "immutable launch and restart/isolation"]
+  },
+  {
     key: "location",
     type: "object",
     defaultBehavior: "Preserve native location provider and existing permissions.",
@@ -116,8 +134,26 @@ export const fingerprintFieldDefinitions: readonly FingerprintFieldDefinition[] 
     defaultBehavior: "Use real device enumeration for desktop templates.",
     validation: "Must be real, empty, or metadata; provided mediaDevicesEnabled must be boolean.",
     migrationStrategy: "Default missing policy from mediaDevicesEnabled; preserve explicit policy and use real when both fields are absent.",
-    coherenceRules: ["media.highSignalApis", "capabilities.permissions"],
+    coherenceRules: ["mediaMetadata.deviceLabels", "media.highSignalApis", "capabilities.permissions"],
     diagnosticExpectations: ["enumerateDevices shape", "permission state"]
+  },
+  {
+    key: "mediaMetadata.deviceLabels",
+    type: "object",
+    defaultBehavior: "Preserve native device labels with an empty alias map. Aliases execute only in metadata mode.",
+    validation: "Only audioinput, videoinput and audiooutput keys; each label is nonempty well-formed text up to 512 UTF16 units without C0 controls, DEL or Unicode noncharacters. Metadata mode requires a nonempty map. Combined alias text is at most 2048 UTF16 units.",
+    migrationStrategy: "Restore only a wholly absent mediaMetadata group without rewriting stored records; do not promote opaque media fields.",
+    coherenceRules: ["media.mediaDevices", "capabilities.permissions", "native device and group identifiers", "local physical capture track label"],
+    diagnosticExpectations: ["permission-revealed native labels", "missing or hidden sources remain partial", "capture and source selection require active evidence"]
+  },
+  {
+    key: "mediaMetadata.voiceNames",
+    type: "object",
+    defaultBehavior: "Preserve native voice names with an empty alias list. Aliases execute only in custom mode.",
+    validation: "At most 32 unique native voiceURI/name pairs; nonempty well-formed text up to 512 UTF16 units without C0 controls, DEL or Unicode noncharacters. Custom mode requires a nonempty list. Combined alias text is at most 2048 UTF16 units.",
+    migrationStrategy: "Restore only a wholly absent mediaMetadata group without rewriting stored records; preserve explicit invalid input for owner repair.",
+    coherenceRules: ["media.speechVoices", "native voice URI/language/default/local service", "private original native synthesis name"],
+    diagnosticExpectations: ["existing native voice name matches alias", "missing or loading sources remain partial", "selected native engine requires active evidence"]
   },
   {
     key: "media.highSignalApis",
@@ -168,19 +204,19 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     runtimeImpact: "Runtime Adapter must preserve profile browser version, launch args, header overrides, and script installation order.",
     diagnosticsExpectations: ["navigator.userAgent", "navigator.userAgentData", "request user agent header", "Client Hints"],
     acceptanceState: "passed",
-    reopenCondition: "Reopen when browser version or Client Hints behavior changes, or when worker/header observations diverge from the MaskPilot Chromium runtime evidence."
+    reopenCondition: "Current122/149 desktop evidence independently covers full-version parsing, Unicode renderer transport, request headers, applicable native contexts, protected Diagnose and functional Desktop workflows. Reopen on a selected-kernel or identity-contract change. Missing high-entropy metadata stays explicitly unverified in each observation; mobile and untested-context behavior require separate acceptance."
   }),
   surfaceClosure({
     id: "locale.time",
-    label: "Locale, languages, timezone, geolocation permission intent",
+    label: "Locale, languages, timezone and fixed location",
     observableCategory: "locale / time / location",
-    schemaPath: "schema.locale",
+    schemaPath: "schema.locale, schema.location",
     bridgeGroup: "Locale/Time Bridge",
     carrierStrategy: ["patch", "hook", "cdp", "args"],
     runtimeImpact: "Runtime Adapter must apply timezone, language, and permission controls before page observation.",
-    diagnosticsExpectations: ["navigator.language", "navigator.languages", "Accept-Language", "Intl timezone", "Date offset"],
+    diagnosticsExpectations: ["navigator.language", "navigator.languages", "Accept-Language", "Intl timezone", "Date offset", "native geolocation position and permission state"],
     acceptanceState: "passed",
-    reopenCondition: "Reopen when Intl, Date, permission, or Accept-Language observations diverge from the MaskPilot Chromium runtime evidence."
+    reopenCondition: "Current122/149 desktop evidence independently covers native timezone readiness/base restoration, locale headers, applicable contexts, configured permissions, fixed location, normal restart and functional Desktop configuration. Reopen on a selected-kernel or locale/provider-contract change. Physical provider, mobile and untested-context behavior require separate acceptance."
   }),
   surfaceClosure({
     id: "display.hardware",
@@ -198,10 +234,10 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     id: "graphics.rendering",
     label: "WebGL, WebGPU, canvas, audio",
     observableCategory: "graphics / audio",
-    schemaPath: "schema.graphics",
+    schemaPath: "schema.graphics, schema.graphicsConstraints",
     bridgeGroup: "Graphics Bridge",
     carrierStrategy: ["patch", "hook", "diagnostic-only"],
-    runtimeImpact: "Runtime Adapter must install graphics hooks early and preserve native patch evidence when available.",
+    runtimeImpact: "Runtime Adapter requires native contracts and readiness before configured startup; Diagnostics separates bounded constraints, real backend precision and controlled rendering effects.",
     diagnosticsExpectations: ["WebGL vendor", "WebGL renderer", "WebGL parameters", "WebGPU exposure", "canvas hash", "audio hash"],
     acceptanceState: "unverified",
     reopenCondition: "Bounded native WebGL, Canvas, generated audio buffer/analyser policy and headless WebGPU adapter-policy observations are recorded. General GPU/rendering identity coherence remains unverified; the controlled software backend establishes adapter policy behavior only."
@@ -228,17 +264,17 @@ export const fingerprintSurfaceClosures: readonly FingerprintSurfaceClosureRecor
     runtimeImpact: "Runtime Adapter must apply permission and document-start capability controls before page scripts run.",
     diagnosticsExpectations: ["plugins", "mimeTypes", "pdfViewerEnabled", "mediaDevices", "speech voices", "permissions", "high-signal API presence"],
     acceptanceState: "unverified",
-    reopenCondition: "Bounded native speech catalog, plugin/MIME/PDF and empty device enumeration observations are recorded. Controlled camera/microphone permissions additionally govern native requests and decoded video frames under a synthetic single-camera backend. Controlled synthetic input also delivers finite nonzero PCM through native AudioWorklet, with track silence/restoration, live permission snapshots, normal API Stop and recapture evidence. Bluetooth, HID, Serial and USB have bounded native visibility evidence on the configured desktop runtime. Custom device metadata, custom speech, permission prompts, physical media/capture, simultaneous camera sharing, rendered PDF/Desktop workflows, broader optional-device/platform coverage and capability coherence remain unverified."
+    reopenCondition: "Current122/149 evidence covers native catalogs, plugin/MIME/PDF, bounded device/voice display aliases with original native identity and selected synthesis backend, actual physical video/nonzero microphone PCM, permission isolation, normal Stop/restart and muted trusted single/queue speech. Controlled synthetic frame/PCM and optional Bluetooth/HID/Serial/USB visibility retain their separate context scope. Functional Desktop alias configuration and protected diagnostics are observed. Acoustic fidelity, native permission prompts, general hardware/sharing, broader PDF text/forms/printing and formal capture/PDF workflows, other platforms and general capability coherence still require separate acceptance."
   }),
   surfaceClosure({
     id: "network.identity",
-    label: "WebRTC, proxy consistency, HTTP/TLS/DNS evidence",
+    label: "Do Not Track, WebRTC, proxy consistency, HTTP/TLS/DNS evidence",
     observableCategory: "network",
     diagnosticOnlyReason: "Network transport claims require endpoint-backed evidence before native browser changes are justified.",
     bridgeGroup: "Network Identity Bridge",
-    carrierStrategy: ["args", "proxy", "hook", "diagnostic-only"],
+    carrierStrategy: ["patch", "args", "proxy", "hook", "diagnostic-only"],
     runtimeImpact: "Runtime Adapter must preserve proxy settings, WebRTC policy arguments, and endpoint evidence collection.",
-    diagnosticsExpectations: ["ICE candidates", "proxy route evidence", "exit IP", "DNS resolver evidence", "HTTP headers", "TLS/ALPN when available"],
+    diagnosticsExpectations: ["native Do Not Track getter and independent headers", "ICE candidates", "proxy route evidence", "exit IP", "DNS resolver evidence", "HTTP headers", "TLS/ALPN when available"],
     acceptanceState: "unverified",
     reopenCondition: "Requires endpoint-backed WebRTC, proxy exit, DNS, TLS, QUIC, and HTTP evidence before network identity can pass."
   }),

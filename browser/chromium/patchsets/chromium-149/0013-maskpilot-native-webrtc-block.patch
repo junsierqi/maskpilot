@@ -1,0 +1,120 @@
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index 1c0223f658d1b..92adb4b4b9555 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -61,6 +61,12 @@ std::string TrimConfigString(const std::string& value) {
+   return std::string(base::TrimWhitespaceASCII(value, base::TRIM_ALL));
+ }
+ 
++void LoadNetwork(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
++  const base::Value::Dict* network = fingerprint.FindDict("network");
++  const std::string* policy = network ? network->FindString("webRtc") : nullptr;
++  config->web_rtc_blocked = policy && *policy == "block";
++}
++
+ void LoadDisplay(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+   const base::Value::Dict* display = fingerprint.FindDict("display");
+   if (!display) {
+@@ -300,6 +306,7 @@ void LoadRendererConfigSwitch(const base::CommandLine* command_line,
+   LoadLocale(*fingerprint, config);
+   LoadHardware(*fingerprint, config);
+   LoadDisplay(*fingerprint, config);
++  LoadNetwork(*fingerprint, config);
+ }
+ 
+ RuntimeConfig LoadRuntimeConfig() {
+@@ -353,6 +360,7 @@ RuntimeConfig LoadRuntimeConfig() {
+   LoadLocale(*fingerprint, &config);
+   LoadHardware(*fingerprint, &config);
+   LoadDisplay(*fingerprint, &config);
++  LoadNetwork(*fingerprint, &config);
+   LoadCanvas(*fingerprint, &config);
+   LoadFonts(*fingerprint, &config);
+   LoadWebGl(*fingerprint, &config);
+@@ -372,6 +380,10 @@ bool IsEnabled() {
+   return !config.profile_id.empty() && !config.config_path.empty();
+ }
+ 
++bool IsWebRtcBlocked() {
++  return GetRuntimeConfig().web_rtc_blocked;
++}
++
+ absl::optional<std::string> GetUserAgentOverride() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   if (config.user_agent.empty()) {
+@@ -487,11 +499,16 @@ std::string GetRendererConfigSwitchValue() {
+       config.locale_language.empty() && config.locale_languages.empty() &&
+       config.locale_timezone.empty() && !config.hardware.present &&
+       !config.client_hints.present && !config.display.present &&
+-      config.font_expected_families.empty()) {
++      config.font_expected_families.empty() && !config.web_rtc_blocked) {
+     return std::string();
+   }
+ 
+   base::Value::Dict fingerprint;
++  if (config.web_rtc_blocked) {
++    base::Value::Dict network;
++    network.Set("webRtc", "block");
++    fingerprint.Set("network", std::move(network));
++  }
+   if (!config.user_agent.empty()) {
+     fingerprint.Set("userAgent", config.user_agent);
+   }
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+index 92aaf9a8d2254..4c041ca2e3c87 100644
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -104,6 +104,7 @@ struct RuntimeConfig {
+   std::string locale_timezone;
+   HardwareConfig hardware;
+   DisplayConfig display;
++  bool web_rtc_blocked = false;
+   CanvasNoiseConfig canvas_noise;
+   std::vector<std::string> font_expected_families;
+   std::vector<WebGlParameterOverride> webgl_parameter_overrides;
+@@ -111,6 +112,7 @@ struct RuntimeConfig {
+ 
+ const RuntimeConfig& GetRuntimeConfig();
+ bool IsEnabled();
++bool IsWebRtcBlocked();
+ absl::optional<std::string> GetUserAgentOverride();
+ absl::optional<UserAgentClientHintsConfig> GetUserAgentClientHintsOverride();
+ absl::optional<std::string> GetLocaleLanguageOverride();
+diff --git a/third_party/blink/renderer/modules/peerconnection/BUILD.gn b/third_party/blink/renderer/modules/peerconnection/BUILD.gn
+index 00649ea5597f2..a456c21f54272 100644
+--- a/third_party/blink/renderer/modules/peerconnection/BUILD.gn
++++ b/third_party/blink/renderer/modules/peerconnection/BUILD.gn
+@@ -175,6 +175,7 @@ blink_modules_sources("peerconnection") {
+ 
+   public_deps = [ "//third_party/webrtc_overrides:webrtc_component" ]
+   deps = [
++    "//components/maskpilot",
+     "//build:chromecast_buildflags",
+     "//components/webrtc:net_address_utils",
+     "//components/webrtc:thread_wrapper",
+diff --git a/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc b/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
+index 2f5092533da8f..240c789140357 100644
+--- a/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
++++ b/third_party/blink/renderer/modules/peerconnection/rtc_peer_connection.cc
+@@ -48,6 +48,7 @@
+ #include "base/task/single_thread_task_runner.h"
+ #include "base/task/thread_pool.h"
+ #include "build/build_config.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "build/buildflag.h"
+ #include "services/metrics/public/cpp/ukm_builders.h"
+ #include "services/network/public/cpp/connection_allowlist.h"
+@@ -570,6 +571,13 @@ RTCPeerConnection* RTCPeerConnection::Create(
+     return nullptr;
+   }
+ 
++  if (maskpilot::IsWebRtcBlocked()) {
++    exception_state.ThrowDOMException(
++        DOMExceptionCode::kNotSupportedError,
++        "PeerConnections are disabled by the Profile network policy.");
++    return nullptr;
++  }
++
+   // Count number of PeerConnections that could potentially be impacted by CSP
+   auto* content_security_policy = context->GetContentSecurityPolicy();
+   if (content_security_policy &&

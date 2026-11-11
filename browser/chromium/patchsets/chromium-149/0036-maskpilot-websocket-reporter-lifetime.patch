@@ -1,0 +1,174 @@
+diff --git a/chrome/renderer/websocket_handshake_throttle_provider_impl.cc b/chrome/renderer/websocket_handshake_throttle_provider_impl.cc
+index e295f8ecaca3f..67cbeb54d8cb1 100644
+--- a/chrome/renderer/websocket_handshake_throttle_provider_impl.cc
++++ b/chrome/renderer/websocket_handshake_throttle_provider_impl.cc
+@@ -62,11 +62,11 @@ WebSocketHandshakeThrottleProviderImpl::CreateThrottle(
+ #if BUILDFLAG(ENABLE_EXTENSIONS) && BUILDFLAG(SAFE_BROWSING_AVAILABLE)
+   if (pending_extension_web_request_reporter_) {
+     extension_web_request_reporter_.Bind(
+-        std::move(pending_extension_web_request_reporter_));
++        std::move(pending_extension_web_request_reporter_), nullptr);
+   }
+   return std::make_unique<
+       safe_browsing::WebSocketSBExtensionsHandshakeThrottle>(
+-      extension_web_request_reporter_.get());
++      extension_web_request_reporter_);
+ #else
+   return nullptr;
+ #endif
+diff --git a/chrome/renderer/websocket_handshake_throttle_provider_impl.h b/chrome/renderer/websocket_handshake_throttle_provider_impl.h
+index dc30d7c14065e..e7e1fbff3f83c 100644
+--- a/chrome/renderer/websocket_handshake_throttle_provider_impl.h
++++ b/chrome/renderer/websocket_handshake_throttle_provider_impl.h
+@@ -12,7 +12,7 @@
+ #include "components/safe_browsing/content/common/safe_browsing.mojom.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "mojo/public/cpp/bindings/pending_remote.h"
+-#include "mojo/public/cpp/bindings/remote.h"
++#include "mojo/public/cpp/bindings/shared_remote.h"
+ #include "third_party/blink/public/common/thread_safe_browser_interface_broker_proxy.h"
+ #include "third_party/blink/public/platform/websocket_handshake_throttle_provider.h"
+ 
+@@ -45,7 +45,7 @@ class WebSocketHandshakeThrottleProviderImpl final
+ #if BUILDFLAG(ENABLE_EXTENSIONS)
+   mojo::PendingRemote<safe_browsing::mojom::ExtensionWebRequestReporter>
+       pending_extension_web_request_reporter_;
+-  mojo::Remote<safe_browsing::mojom::ExtensionWebRequestReporter>
++  mojo::SharedRemote<safe_browsing::mojom::ExtensionWebRequestReporter>
+       extension_web_request_reporter_;
+ #endif
+ 
+diff --git a/components/safe_browsing/content/renderer/websocket_sb_extensions_handshake_throttle.cc b/components/safe_browsing/content/renderer/websocket_sb_extensions_handshake_throttle.cc
+index 5ca8cbb68ef3e..76c05093f542f 100644
+--- a/components/safe_browsing/content/renderer/websocket_sb_extensions_handshake_throttle.cc
++++ b/components/safe_browsing/content/renderer/websocket_sb_extensions_handshake_throttle.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "components/safe_browsing/content/renderer/websocket_sb_extensions_handshake_throttle.h"
+ 
++#include <utility>
++
+ #include "extensions/common/constants.h"
+ #include "third_party/blink/public/platform/web_security_origin.h"
+ #include "third_party/blink/public/platform/web_url.h"
+@@ -11,7 +13,8 @@
+ namespace safe_browsing {
+ 
+ WebSocketSBExtensionsHandshakeThrottle::WebSocketSBExtensionsHandshakeThrottle(
+-    mojom::ExtensionWebRequestReporter* extension_web_request_reporter)
++    mojo::SharedRemote<mojom::ExtensionWebRequestReporter>
++        extension_web_request_reporter)
+     : extension_web_request_reporter_(
+           std::move(extension_web_request_reporter)) {}
+ 
+diff --git a/components/safe_browsing/content/renderer/websocket_sb_extensions_handshake_throttle.h b/components/safe_browsing/content/renderer/websocket_sb_extensions_handshake_throttle.h
+index 097da387378fa..a485099ec75ec 100644
+--- a/components/safe_browsing/content/renderer/websocket_sb_extensions_handshake_throttle.h
++++ b/components/safe_browsing/content/renderer/websocket_sb_extensions_handshake_throttle.h
+@@ -9,8 +9,8 @@
+ #ifndef COMPONENTS_SAFE_BROWSING_CONTENT_RENDERER_WEBSOCKET_SB_EXTENSIONS_HANDSHAKE_THROTTLE_H_
+ #define COMPONENTS_SAFE_BROWSING_CONTENT_RENDERER_WEBSOCKET_SB_EXTENSIONS_HANDSHAKE_THROTTLE_H_
+ 
+-#include "base/memory/raw_ptr.h"
+ #include "components/safe_browsing/content/common/safe_browsing.mojom.h"
++#include "mojo/public/cpp/bindings/shared_remote.h"
+ #include "third_party/blink/public/platform/websocket_handshake_throttle.h"
+ #include "url/gurl.h"
+ 
+@@ -19,10 +19,10 @@ namespace safe_browsing {
+ class WebSocketSBExtensionsHandshakeThrottle
+     : public blink::WebSocketHandshakeThrottle {
+  public:
+-  // |extension_web_request_reporter_pending_remote| is used for sending
+-  // extension web requests to the browser.
++  // Shares the reporter pipe so a detached frame cannot invalidate a throttle.
+   explicit WebSocketSBExtensionsHandshakeThrottle(
+-      mojom::ExtensionWebRequestReporter* extension_web_request_reporter);
++      mojo::SharedRemote<mojom::ExtensionWebRequestReporter>
++          extension_web_request_reporter);
+ 
+   WebSocketSBExtensionsHandshakeThrottle(
+       const WebSocketSBExtensionsHandshakeThrottle&) = delete;
+@@ -47,7 +47,8 @@ class WebSocketSBExtensionsHandshakeThrottle
+       const blink::WebSecurityOrigin& creator_origin,
+       const blink::WebSecurityOrigin& isolated_world_origin);
+ 
+-  raw_ptr<mojom::ExtensionWebRequestReporter> extension_web_request_reporter_;
++  mojo::SharedRemote<mojom::ExtensionWebRequestReporter>
++      extension_web_request_reporter_;
+ };
+ 
+ }  // namespace safe_browsing
+diff --git a/components/safe_browsing/content/renderer/websocket_sb_extensions_handshake_throttle_unittest.cc b/components/safe_browsing/content/renderer/websocket_sb_extensions_handshake_throttle_unittest.cc
+index e1dfe49a47fe9..4bce6f840d8fd 100644
+--- a/components/safe_browsing/content/renderer/websocket_sb_extensions_handshake_throttle_unittest.cc
++++ b/components/safe_browsing/content/renderer/websocket_sb_extensions_handshake_throttle_unittest.cc
+@@ -13,7 +13,8 @@
+ #include "components/safe_browsing/content/common/safe_browsing.mojom.h"
+ #include "mojo/public/cpp/bindings/pending_receiver.h"
+ #include "mojo/public/cpp/bindings/receiver.h"
+-#include "mojo/public/cpp/bindings/remote.h"
++#include "mojo/public/cpp/bindings/pending_remote.h"
++#include "mojo/public/cpp/bindings/shared_remote.h"
+ #include "testing/gmock/include/gmock/gmock.h"
+ #include "testing/gtest/include/gtest/gtest.h"
+ #include "third_party/blink/public/platform/web_security_origin.h"
+@@ -92,22 +93,55 @@ class WebSocketSBExtensionsHandshakeThrottleTest : public ::testing::Test {
+   WebSocketSBExtensionsHandshakeThrottleTest()
+       : extension_web_request_reporter_receiver_(
+             &extension_web_request_reporter_) {
++    mojo::PendingRemote<mojom::ExtensionWebRequestReporter> pending;
+     extension_web_request_reporter_receiver_.Bind(
+-        extension_web_request_reporter_remote_.BindNewPipeAndPassReceiver());
++        pending.InitWithNewPipeAndPassReceiver());
++    extension_web_request_reporter_remote_.Bind(std::move(pending), nullptr);
+     throttle_ = std::make_unique<WebSocketSBExtensionsHandshakeThrottle>(
+-        extension_web_request_reporter_remote_.get());
++        extension_web_request_reporter_remote_);
+   }
+ 
+   base::test::TaskEnvironment message_loop_;
+   FakeExtensionWebRequestReporter extension_web_request_reporter_;
+   mojo::Receiver<mojom::ExtensionWebRequestReporter>
+       extension_web_request_reporter_receiver_;
+-  mojo::Remote<mojom::ExtensionWebRequestReporter>
++  mojo::SharedRemote<mojom::ExtensionWebRequestReporter>
+       extension_web_request_reporter_remote_;
+   std::unique_ptr<WebSocketSBExtensionsHandshakeThrottle> throttle_;
+   FakeCallback fake_callback_;
+ };
+ 
++TEST_F(WebSocketSBExtensionsHandshakeThrottleTest, ReporterOutlivesProvider) {
++  extension_web_request_reporter_remote_.reset();
++  throttle_->ThrottleHandshake(
++      GURL(kTestUrl),
++      blink::WebSecurityOrigin::CreateFromString(kTestExtensionUrl),
++      blink::WebSecurityOrigin(),
++      base::BindOnce(&FakeCallback::OnCompletion,
++                     base::Unretained(&fake_callback_)));
++  EXPECT_EQ(FakeCallback::RESULT_SUCCESS, fake_callback_.result_);
++  extension_web_request_reporter_.RunUntilCalled();
++  EXPECT_EQ(extension_web_request_reporter_.telemetry_url_, GURL(kTestUrl));
++}
++
++TEST_F(WebSocketSBExtensionsHandshakeThrottleTest, ReleaseAfterProvider) {
++  extension_web_request_reporter_remote_.reset();
++  throttle_.reset();
++  base::RunLoop().RunUntilIdle();
++}
++
++TEST_F(WebSocketSBExtensionsHandshakeThrottleTest, DisconnectedReporter) {
++  extension_web_request_reporter_receiver_.reset();
++  base::RunLoop().RunUntilIdle();
++  throttle_->ThrottleHandshake(
++      GURL(kTestUrl),
++      blink::WebSecurityOrigin::CreateFromString(kTestExtensionUrl),
++      blink::WebSecurityOrigin(),
++      base::BindOnce(&FakeCallback::OnCompletion,
++                     base::Unretained(&fake_callback_)));
++  EXPECT_EQ(FakeCallback::RESULT_SUCCESS, fake_callback_.result_);
++}
++
+ TEST_F(WebSocketSBExtensionsHandshakeThrottleTest, Construction) {}
+ 
+ TEST_F(WebSocketSBExtensionsHandshakeThrottleTest,

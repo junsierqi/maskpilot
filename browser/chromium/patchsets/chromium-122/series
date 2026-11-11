@@ -23,3 +23,11 @@
 0023-maskpilot-native-optional-hardware-visibility.patch
 0024-maskpilot-identity-presence-and-platform.patch
 0025-maskpilot-fixed-geolocation.patch
+0026-maskpilot-native-identity-coherence.patch
+0027-maskpilot-unicode-renderer-configuration.patch
+0028-maskpilot-cookie-store-readiness-and-preservation.patch
+0029-maskpilot-managed-startup-before-session-restore.patch
+0030-maskpilot-native-do-not-track.patch
+0031-maskpilot-native-media-metadata.patch
+0032-maskpilot-geolocation-service-boundary.patch
+0033-maskpilot-native-gpu-constraints.patch

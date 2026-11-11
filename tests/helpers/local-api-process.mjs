@@ -1,4 +1,6 @@
+import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createSidecarShutdown } from "../../apps/desktop/src/sidecar-lifecycle.js";
 
 export async function startLocalApi(appData, { ipc = false, drainTimeoutMs } = {}) {
   const child = spawn(process.execPath, ["--import", "tsx", "scripts/local-api/start-local-api.ts"], {
@@ -7,6 +9,8 @@ export async function startLocalApi(appData, { ipc = false, drainTimeoutMs } = {
     windowsHide: true
   });
   const exited = new Promise((complete) => child.once("exit", complete));
+  const attemptedNativeProfiles = new Set();
+  const requestShutdown = createSidecarShutdown();
   let stderr = "";
   child.stderr.on("data", (chunk) => { stderr += chunk; });
 
@@ -30,7 +34,20 @@ export async function startLocalApi(appData, { ipc = false, drainTimeoutMs } = {
     return {
       child,
       connection,
-      async request(path, { token = connection.token, method = "GET", body, headers = {} } = {}) {
+      // Attempt candidates only; this is not evidence of runtime ownership or success.
+      get attemptedNativeProfileIds() { return [...attemptedNativeProfiles]; },
+      async request(path, { token = connection.token, method = "GET", body, headers = {}, timeoutMs } = {}) {
+        // Match the existing Desktop caller budget for multi-stage native lifecycle work.
+        const lifecycle = typeof path === "string" && typeof method === "string" && method.toUpperCase() === "POST"
+          ? /^\/v1\/profiles\/([^/]+)\/(?:launch|stop)$/u.exec(path) : null;
+        const requestTimeoutMs = timeoutMs === undefined ? (lifecycle ? 60000 : 10000) : timeoutMs;
+        if (!Number.isInteger(requestTimeoutMs) || requestTimeoutMs < 1 || requestTimeoutMs > 2147483647) {
+          throw new TypeError("Request timeout must be a positive supported millisecond value.");
+        }
+        if (lifecycle) {
+          try { attemptedNativeProfiles.add(decodeURIComponent(lifecycle[1])); }
+          catch { /* Invalid route encoding remains an actual server rejection. */ }
+        }
         const started = Date.now();
         try {
           const response = await fetch(`${connection.url}${path}`, {
@@ -41,15 +58,19 @@ export async function startLocalApi(appData, { ipc = false, drainTimeoutMs } = {
               ...headers
             },
             ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-            signal: AbortSignal.timeout(10000)
+            signal: AbortSignal.timeout(requestTimeoutMs)
           });
           return { status: response.status, headers: response.headers, body: await response.json() };
         } catch (error) {
           process.stderr.write(JSON.stringify({ validationType: "unverified", event: "local-api-request-transport-failure", method, path,
-            elapsedMs: Date.now() - started, servicePid: child.pid, serviceExitCode: child.exitCode, serviceSignal: child.signalCode,
+            elapsedMs: Date.now() - started, requestTimeoutMs, servicePid: child.pid, serviceExitCode: child.exitCode, serviceSignal: child.signalCode,
             errorName: error instanceof Error ? error.name : "unknown" }) + "\n");
           throw error;
         }
+      },
+      async shutdown() {
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        await requestShutdown(child);
       },
       async stop() {
         if (child.exitCode === null && child.signalCode === null) child.kill();
@@ -61,4 +82,15 @@ export async function startLocalApi(appData, { ipc = false, drainTimeoutMs } = {
     await exited;
     throw error;
   }
+}
+
+
+/** Runtime Settings exposes a collection GET; item paths are mutation endpoints. */
+export async function readRuntimeSettings(request, id) {
+  const response = await request("/v1/runtime-settings");
+  assert.equal(response.status, 200, "Runtime Settings collection must be readable.");
+  assert.ok(Array.isArray(response.body.runtimeSettings), "Runtime Settings collection must contain projections.");
+  const record = response.body.runtimeSettings.find(row => row.id === id);
+  assert.ok(record, "Requested Runtime Settings projection must exist.");
+  return record;
 }

@@ -1,6 +1,7 @@
 import { defaultSchema } from "./defaults.js";
 import { type CreateFingerprintInput, type Fingerprint, type FingerprintId, type FingerprintRepository, FingerprintValidationError, type FingerprintValidationIssue, type MediaProfile, type UpdateFingerprintInput } from "./model.js";
-import { assertValidFingerprint, isSchemaRecord, mergeFingerprintSchema, normalizeMediaPolicies, requireText } from "./validation.js";
+import { assertValidFingerprint, mergeFingerprintSchema, normalizeMediaPolicies, requireText } from "./validation.js";
+import { restoreMissingFingerprintGroups } from "./schema-restoration.js";
 
 export function createFingerprint(input: CreateFingerprintInput): Fingerprint {
   validateMetadata(input, true);
@@ -46,11 +47,10 @@ function validateMetadata(input: { readonly id?: string; readonly name?: string;
 }
 
 export function restoreFingerprint(fingerprint: Fingerprint): Fingerprint {
-  const media = normalizeMediaPolicies(fingerprint.schema?.media, true);
-  const missingLocation = isSchemaRecord(fingerprint.schema) && !Object.hasOwn(fingerprint.schema, "location");
-  if (media === fingerprint.schema?.media && !missingLocation) return fingerprint;
-  return { ...fingerprint, schema: { ...fingerprint.schema, media: media as MediaProfile,
-    ...(missingLocation ? { location: { mode: "native" as const } } : {}) } };
+  const schema = restoreMissingFingerprintGroups(fingerprint.schema);
+  const media = normalizeMediaPolicies(schema?.media, true);
+  if (schema === fingerprint.schema && media === schema?.media) return fingerprint;
+  return { ...fingerprint, schema: { ...schema, media: media as MediaProfile } };
 }
 
 export function markFingerprintReady(fingerprint: Fingerprint, now = new Date()): Fingerprint {

@@ -1,0 +1,66 @@
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -123,6 +123,7 @@
+   bool empty_speech_voices = false;
+   bool empty_media_devices = false;
+   bool pdf_viewer_hidden = false;
++  absl::optional<bool> do_not_track;
+   bool high_signal_apis_hidden = false;
+   absl::optional<uint32_t> audio_noise_seed;
+   absl::optional<uint32_t> client_rects_noise_seed;
+@@ -142,6 +143,7 @@
+ bool ShouldHideSpeechVoices();
+ bool ShouldHideMediaDevices();
+ bool ShouldHidePdfViewer();
++absl::optional<bool> GetDoNotTrackOverride();
+ bool ShouldHideHighSignalApis();
+ bool HasAudioNoise();
+ float PerturbAudioSample(float value, uint32_t sample_index);
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -470,6 +470,10 @@
+   LoadFixedLocation(*fingerprint, &config);
+   LoadDisplay(*fingerprint, &config);
+   LoadNetwork(*fingerprint, &config);
++  const auto* privacy = fingerprint->FindDict("privacy");
++  if (privacy) {
++    config.do_not_track = privacy->FindBool("doNotTrack");
++  }
+   LoadWebGpu(*fingerprint, &config);
+   LoadAudio(*fingerprint, &config);
+   LoadMedia(*fingerprint, &config);
+@@ -529,6 +533,10 @@
+ 
+ bool ShouldHideMediaDevices() {
+   return GetRuntimeConfig().empty_media_devices;
++}
++
++absl::optional<bool> GetDoNotTrackOverride() {
++  return IsEnabled() ? GetRuntimeConfig().do_not_track : absl::nullopt;
+ }
+ 
+ bool ShouldHidePdfViewer() {
+diff --git a/chrome/browser/prefs/chrome_command_line_pref_store.cc b/chrome/browser/prefs/chrome_command_line_pref_store.cc
+--- a/chrome/browser/prefs/chrome_command_line_pref_store.cc
++++ b/chrome/browser/prefs/chrome_command_line_pref_store.cc
+@@ -24,6 +24,7 @@
+ #include "components/browser_sync/browser_sync_switches.h"
+ #include "components/language/core/browser/pref_names.h"
+ #include "components/maskpilot/runtime_config.h"
++#include "components/privacy_sandbox/tracking_protection_prefs.h"
+ #include "components/proxy_config/proxy_config_dictionary.h"
+ #include "components/proxy_config/proxy_config_pref_names.h"
+ #include "components/safe_browsing/core/common/safe_browsing_prefs.h"
+@@ -109,6 +110,10 @@
+   ApplySSLSwitches();
+   ApplyBackgroundModeSwitches();
+   ApplyExplicitlyAllowedPortSwitch();
++  if (const auto dnt = maskpilot::GetDoNotTrackOverride(); dnt.has_value()) {
++    SetValue(prefs::kEnableDoNotTrack, base::Value(*dnt),
++             WriteablePrefStore::DEFAULT_PREF_WRITE_FLAGS);
++  }
+   if (maskpilot::ShouldHidePdfViewer()) {
+     SetValue(prefs::kPluginsAlwaysOpenPdfExternally, base::Value(true),
+              WriteablePrefStore::DEFAULT_PREF_WRITE_FLAGS);

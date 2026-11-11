@@ -1,0 +1,58 @@
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -124,6 +124,7 @@
+   bool empty_speech_voices = false;
+   bool empty_media_devices = false;
+   bool pdf_viewer_hidden = false;
++  std::optional<bool> do_not_track;
+   bool high_signal_apis_hidden = false;
+   bool requesting_origin_permissions = false;
+   std::optional<uint32_t> audio_noise_seed;
+@@ -142,6 +143,7 @@
+ bool ShouldHideSpeechVoices();
+ bool ShouldHideMediaDevices();
+ bool ShouldHidePdfViewer();
++std::optional<bool> GetDoNotTrackOverride();
+ bool ShouldHideHighSignalApis();
+ bool UsesRequestingOriginPermissions();
+ bool ShouldMigrateCookieSchemaFrom122();
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -476,6 +476,10 @@
+   LoadFixedLocation(*fingerprint, &config);
+   LoadDisplay(*fingerprint, &config);
+   LoadNetwork(*fingerprint, &config);
++  const auto* privacy = fingerprint->FindDict("privacy");
++  if (privacy) {
++    config.do_not_track = privacy->FindBool("doNotTrack");
++  }
+   LoadWebGpu(*fingerprint, &config);
+   LoadAudio(*fingerprint, &config);
+   LoadMedia(*fingerprint, &config);
+@@ -547,6 +551,10 @@
+ 
+ bool ShouldHideMediaDevices() {
+   return GetRuntimeConfig().empty_media_devices;
++}
++
++std::optional<bool> GetDoNotTrackOverride() {
++  return IsEnabled() ? GetRuntimeConfig().do_not_track : std::nullopt;
+ }
+ 
+ bool ShouldHidePdfViewer() {
+diff --git a/chrome/browser/prefs/chrome_command_line_pref_store.cc b/chrome/browser/prefs/chrome_command_line_pref_store.cc
+--- a/chrome/browser/prefs/chrome_command_line_pref_store.cc
++++ b/chrome/browser/prefs/chrome_command_line_pref_store.cc
+@@ -114,6 +114,10 @@
+   ApplySSLSwitches();
+   ApplyBackgroundModeSwitches();
+   ApplyExplicitlyAllowedPortSwitch();
++  if (const auto dnt = maskpilot::GetDoNotTrackOverride(); dnt.has_value()) {
++    SetValue(prefs::kEnableDoNotTrack, base::Value(*dnt),
++             WriteablePrefStore::DEFAULT_PREF_WRITE_FLAGS);
++  }
+   if (maskpilot::ShouldHidePdfViewer()) {
+     SetValue(prefs::kPluginsAlwaysOpenPdfExternally, base::Value(true),
+              WriteablePrefStore::DEFAULT_PREF_WRITE_FLAGS);

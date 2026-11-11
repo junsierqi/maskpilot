@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
-import { cleanupNativeFixture } from "./helpers/native-fixture-cleanup.mjs";
+import { cleanupNativeFixture,assertProfileStopped,assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 import { nativeHistogramCount } from "./helpers/native-histogram-observation.mjs";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage, connectChromiumWebSocket, navigateChromiumFixture } from "./helpers/chromium-cdp.mjs";
+import { createPassivePermissionScopeServer, preparePassivePermissionScope, readPassivePermissionScope } from "./helpers/permissions-observation.mjs";
 
 async function waitFor(read, label, timeout = 12000) {
   const end = Date.now() + timeout;
@@ -100,6 +101,87 @@ async function observationServer() {
     async close() { for (const server of servers) { server.closeAllConnections(); await new Promise(done => server.close(done)); } } };
 }
 
+test("unconfigured permission overrides preserve the selected kernel's native origin scope without location reads", { timeout: 45000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "maskpilot-native-permission-scope-"));
+  const fixture = await createPassivePermissionScopeServer(), port = await availablePort();
+  let api, page, browser, failure, running = false, uncertainLaunch = false;
+  const request = async (path, method = "GET", body, status = 200) => { const result = await api.request(path, { method, body }); assert.equal(result.status, status, JSON.stringify(result.body)); return result.body; };
+  try {
+    api = await startLocalApi(root);
+    await request("/v1/fingerprints/fingerprint-1", "PATCH", { fingerprint: { schema: { capabilities: { permissions: [] }, location: { mode: "native" } } } });
+    await request("/v1/runtime-settings/runtime-settings-1", "PATCH", { runtimeSettings: { mode: "headless", launchArgs: { extraArgs: [`--remote-debugging-port=${port}`] } } });
+    uncertainLaunch = true; const launched = await request("/v1/profiles/profile-1/launch", "POST", {}, 202);
+    assert.equal(launched.profile.status, "running"); running = true; uncertainLaunch = false;
+    page = await connectChromiumPage(port);
+    const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); browser = await connectChromiumWebSocket(version.webSocketDebuggerUrl);
+    const product = (await browser.send("Browser.getVersion")).product, major = Number(/(?:Chrome|Chromium)\/(\d+)\./u.exec(product)?.[1]);
+    assert.ok([122, 149].includes(major)); if (process.env.MASKPILOT_EXPECT_CHROMIUM_MAJOR) assert.equal(String(major), process.env.MASKPILOT_EXPECT_CHROMIUM_MAJOR);
+    await browser.send("Browser.setPermission", { permission: { name: "geolocation" }, setting: "granted" });
+    await preparePassivePermissionScope(page, fixture);
+    const read = requestId => readPassivePermissionScope(page, fixture, requestId);
+    assert.deepEqual(await read("granted"), { parent: "granted", child: "granted" });
+    await browser.send("Browser.setPermission", { permission: { name: "geolocation" }, setting: "denied", origin: fixture.origins[1] });
+    const childOriginDenied = await read("child-origin");
+    assert.deepEqual(childOriginDenied, { parent: "granted", child: major === 149 ? "granted" : "denied" });
+    await browser.send("Browser.setPermission", { permission: { name: "geolocation" }, setting: "denied", origin: fixture.origins[0] });
+    assert.deepEqual(await read("parent-origin"), { parent: "denied", child: "denied" });
+    assert.equal(await nativeHistogramCount(browser, "MaskPilot.Geolocation.Request"), 0, "Passive permission queries must not request a physical position");
+    console.log(JSON.stringify({ validationType: "real product-path", entry: "Profile without configured permission overrides -> owned native query control", nativeProduct: product, configuredOriginScope: false, nativeChildOriginDenied: childOriginDenied, locationRequests: 0, formalDesktopProven: false }));
+  } catch (error) { failure = error; throw error; }
+  finally {
+    await cleanupNativeFixture({ root, prefix: "maskpilot-native-permission-scope-", failure, retainReason: uncertainLaunch ? "launch-outcome-unconfirmed" : undefined, operations: [
+      async () => { if (running || uncertainLaunch) assertProfileStopAcknowledged(await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }), "profile-1"); },
+      () => page?.close(), () => browser?.close(), () => api?.stop(), () => fixture.close()
+    ] });
+  }
+});
+
+test("native permission origin scope parser requires its exact opt-in token and preserves default kernel behavior", { timeout: 120000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "maskpilot-permission-scope-parser-"));
+  let api, failure, qualified = false;
+  try {
+    api = await startLocalApi(root);
+    const output = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+      import assert from 'node:assert/strict';import {writeFile,readFile} from 'node:fs/promises';import {join} from 'node:path';import {createServer} from 'node:net';
+      import {createFingerprint} from './src/fingerprint-core/index.ts';import {createExecutionPlan} from './src/browser-bridge/index.ts';
+      import {createChromiumProcessRuntimeAdapter} from './src/runtime-adapter/index.ts';
+      import {connectChromiumPage,connectChromiumWebSocket} from './tests/helpers/chromium-cdp.mjs';
+      import {createPassivePermissionScopeServer,preparePassivePermissionScope,readPassivePermissionScope} from './tests/helpers/permissions-observation.mjs';
+      import {nativeHistogramCount} from './tests/helpers/native-histogram-observation.mjs';
+      import {releaseNativeResources} from './tests/helpers/native-fixture-cleanup.mjs';
+      const root=process.env.MASKPILOT_PERMISSION_PARSER_ROOT,fixture=await createPassivePermissionScopeServer();
+      const adapter=createChromiumProcessRuntimeAdapter({defaultExecutablePath:process.env.MASKPILOT_PERMISSION_PARSER_EXECUTABLE,defaultUserDataRoot:join(root,'profiles')});
+      const base=createExecutionPlan({profileId:'parser',fingerprint:createFingerprint({id:'fp',name:'Scope parser'}),runtimeSettings:{id:'settings',target:'chromium',headless:true}});
+      const cases=[undefined,null,[],false,{}, {originScope:42},{originScope:'requesting-origin '},{originScope:'embedding-origin'},{originScope:'requesting-origin'}],majors=new Set();let failure;
+      try{for(let index=0;index<cases.length;index++){
+        const listener=createServer();await new Promise(done=>listener.listen(0,'127.0.0.1',done));const port=listener.address().port;await new Promise(done=>listener.close(done));
+        const id='permission-parser-'+index,path=join(root,id+'.json'),text=JSON.stringify({schemaVersion:1,profileId:id,fingerprint:{permissions:cases[index]}});await writeFile(path,text);
+        let session,page,browser,caseFailure;
+        try{
+          session=await adapter.launch({sessionId:id,adapterKind:'chromium',plan:{...base,id,profileId:id},runtimeConfigPath:path,startupUrl:'about:blank',launchArgs:['--remote-debugging-port='+port],requestedAt:new Date()});assert.equal(session.status,'running');
+          page=await connectChromiumPage(port);const version=await(await fetch('http://127.0.0.1:'+port+'/json/version')).json();browser=await connectChromiumWebSocket(version.webSocketDebuggerUrl);
+          const product=(await browser.send('Browser.getVersion')).product,major=Number(/(?:Chrome|Chromium)\\/(\\d+)\\./u.exec(product)?.[1]);assert.ok([122,149].includes(major));majors.add(major);if(process.env.MASKPILOT_EXPECT_CHROMIUM_MAJOR)assert.equal(String(major),process.env.MASKPILOT_EXPECT_CHROMIUM_MAJOR);
+          await browser.send('Browser.setPermission',{permission:{name:'geolocation'},setting:'granted'});await preparePassivePermissionScope(page,fixture);
+          assert.deepEqual(await readPassivePermissionScope(page,fixture,id+'-initial'),{parent:'granted',child:'granted'});
+          await browser.send('Browser.setPermission',{permission:{name:'geolocation'},setting:'denied',origin:fixture.origins[1]});
+          const requesting=major===122||index===cases.length-1;
+          assert.deepEqual(await readPassivePermissionScope(page,fixture,id+'-child'),{parent:'granted',child:requesting?'denied':'granted'},'native scope token '+index);
+          assert.equal(await nativeHistogramCount(browser,'MaskPilot.Geolocation.Request'),0);
+        }catch(error){caseFailure=error;throw error;}finally{
+          await releaseNativeResources({failure:caseFailure,operations:[async()=>{if(session){const stopped=await adapter.shutdown(session.id);assert.equal(stopped.id,session.id);assert.equal(stopped.status,'stopped');}},()=>page?.close(),()=>browser?.close()]});
+        }
+        assert.equal(await readFile(path,'utf8'),text);
+      }}catch(error){failure=error;throw error;}finally{await releaseNativeResources({failure,operations:[()=>fixture.close()]});}
+      console.log(JSON.stringify({validationType:'real owned-runtime lower native parser',entry:'Runtime Adapter supplied JSON -> native permission query',provesApiOrFormalDesktopWorkflow:false,nativeInputs:cases.length,kernelMajors:[...majors],exactScopedOptIn:true,invalidAndOmittedRetainNativeScope:true,callerFilesPreserved:true,locationRequests:0}));
+    `], { env: { ...process.env, MASKPILOT_PERMISSION_PARSER_ROOT: root, MASKPILOT_PERMISSION_PARSER_EXECUTABLE: api.connection.productExecutablePath }, encoding: "utf8", windowsHide: true, timeout: 110000 });
+    assert.match(output, /"exactScopedOptIn":true/u); console.log(output.trim()); qualified = true;
+  } catch (error) { failure = error; throw error; }
+  finally {
+    await cleanupNativeFixture({ root, prefix: "maskpilot-permission-scope-parser-", failure,
+      retainReason: qualified ? undefined : "parser-acceptance-unconfirmed", operations: [() => api?.stop()] });
+  }
+});
+
 async function availablePort() { const server = createServer(); await new Promise(done => server.listen(0, "127.0.0.1", done)); const port = server.address().port; await new Promise(done => server.close(done)); return port; }
 
 test("owned fixed location preserves native permission, context, watch, isolation and restart behavior with truthful Diagnose", { timeout: 180000 }, async () => {
@@ -124,7 +206,10 @@ test("owned fixed location preserves native permission, context, watch, isolatio
     await launchProfile("profile-1");
     page = await connectChromiumPage(port); browser = await rootConnection(port);
   }
-  async function stop() { page?.close(); browser?.close(); page = browser = undefined; await request("/v1/profiles/profile-1/stop", "POST", {}, 202); running.delete("profile-1"); }
+  async function stop() {
+    assertProfileStopped((await request("/v1/profiles/profile-1/stop", "POST", {}, 202)).profile, "profile-1");
+    running.delete("profile-1"); page?.close(); browser?.close(); page = browser = undefined;
+  }
   function position(result, expected) {
     assert.equal(result.ok, true, JSON.stringify(result));
     for (const key of ["latitude", "longitude", "accuracy"]) assert.equal(result[key], expected[key], key);
@@ -136,8 +221,24 @@ test("owned fixed location preserves native permission, context, watch, isolatio
     api = await startLocalApi(root);
     const args = [`--remote-debugging-port=${port}`];
     await request("/v1/runtime-settings/runtime-settings-1", "PATCH", { runtimeSettings: { mode: "headless", launchArgs: { allowlist: args, extraArgs: args } } });
-    await patch({ location: first, capabilities: { permissions: [{ name: "geolocation", state: "granted" }] } });
+    await patch({ location: { mode: "native" }, capabilities: { permissions: [] } });
+    await launch("native-permission-baseline", false);
+    const nativePermissionBaseline = await page.evaluate('(async()=> (await navigator.permissions.query({name:"geolocation"})).state)()');
+    assert.ok(["prompt", "denied"].includes(nativePermissionBaseline), "A passive baseline must not silently grant location");
+    assert.equal(await count(browser), 0);
+    const baselineConfigs = await readdir(join(root, "runtime-configs")); assert.equal(baselineConfigs.length, 1);
+    const baselineWire = JSON.parse(await readFile(join(root, "runtime-configs", baselineConfigs[0]), "utf8"));
+    assert.equal(baselineWire.fingerprint.location, undefined); assert.equal(baselineWire.fingerprint.permissions, undefined);
+    console.log(JSON.stringify({ nativePermissionBaseline, nativeProduct: (await browser.send("Browser.getVersion")).product, fixedProviderConfigured: false, locationRequests: 0 }));
+    await stop();
+    // Origin-specific revocation exercises the managed requesting-origin contract.
+    // Global-only policies deliberately retain the selected kernel's native scope.
+    await patch({ location: first, capabilities: { permissions: fixture.origins.map(origin => ({ name: "geolocation", state: "granted", origin })) } });
     await launch("initial");
+    const nativeConfigs = await readdir(join(root, "runtime-configs"));
+    assert.equal(nativeConfigs.length, 1);
+    const nativeConfig = JSON.parse(await readFile(join(root, "runtime-configs", nativeConfigs[0]), "utf8"));
+    assert.equal(nativeConfig.fingerprint.permissions.originScope, "requesting-origin");
     step("initial native gate and first-script contexts");
     assert.equal((await browser.send("Browser.getHistogram", { name: "MaskPilot.Geolocation.FixedProvider", delta: false })).histogram.sum, 1);
     for (const context of ["page", "same", "cross"]) { const fact = await fixture.fact("initial", context); assert.equal(fact.state, "granted"); assert.equal(fact.result.ok, true, JSON.stringify(fact)); position(fact.result, first); }
@@ -225,7 +326,7 @@ test("owned fixed location preserves native permission, context, watch, isolatio
     await request("/v1/runtime-settings/runtime-settings-1", "PATCH", { runtimeSettings: { launchArgs: { allowlist: args, extraArgs: args } } });
     // A fixed provider without an acknowledged grant must not prompt or make a location request.
     await patch({ capabilities: { permissions: [] } }); await launch("prompt", false);
-    assert.equal(await page.evaluate('(async()=> (await navigator.permissions.query({name:"geolocation"})).state)()'), "prompt");
+    assert.equal(await page.evaluate('(async()=> (await navigator.permissions.query({name:"geolocation"})).state)()'), nativePermissionBaseline);
     assert.equal((await diagnose()).status, "partial"); assert.equal(await count(browser), 0); await stop();
     await patch({ capabilities: { permissions: [{ name: "geolocation", state: "denied" }] } }); await launch("denied");
     for (const context of ["page", "same", "cross"]) { const fact = await fixture.fact("denied", context); assert.equal(fact.result.ok, false); assert.equal(fact.result.code, 1); }
@@ -245,8 +346,8 @@ test("owned fixed location preserves native permission, context, watch, isolatio
   finally {
     await cleanupNativeFixture({ root, prefix: "maskpilot-geolocation-native-",
       retainReason: uncertainLaunches.size ? "launch-outcome-unconfirmed" : undefined, operations: [
-      ...[...new Set([...running, ...uncertainLaunches])].map(id => async () => { assert.equal((await api.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} })).status, 202); }),
-      () => { page?.close(); browser?.close(); secondPage?.close(); secondBrowser?.close(); },
+      ...[...new Set([...running, ...uncertainLaunches])].map(id => async () => { assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }),id); }),
+      () => page?.close(), () => browser?.close(), () => secondPage?.close(), () => secondBrowser?.close(),
       () => api?.stop(), () => fixture.close()
     ], failure });
   }
@@ -293,8 +394,8 @@ test("ordinary native geolocation context retains controlled override and origin
     // Release the controlled native watch before detaching its override-owning agent.
     await cleanupNativeFixture({ root, prefix: "maskpilot-location-default-", retainReason: uncertainLaunch ? "launch-outcome-unconfirmed" : undefined, operations: [
       () => page?.evaluate("if(window.defaultWatch) navigator.geolocation.clearWatch(defaultWatch);for(const frame of window.inheritedLocationFrames??[])frame.contentWindow.navigator.geolocation.clearWatch(frame.contentWindow.inheritedWatch);"),
-      async () => { if (running || uncertainLaunch) assert.equal((await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} })).status, 202); },
-      () => { page?.close(); browser?.close(); }, () => api?.stop(), () => fixture.close()
+      async () => { if (running || uncertainLaunch) assertProfileStopAcknowledged(await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }),"profile-1"); },
+      () => page?.close(), () => browser?.close(), () => api?.stop(), () => fixture.close()
     ], failure });
   }
 });
@@ -309,6 +410,7 @@ test("native location file parser bounds values and fixed-provider startup fails
       import assert from "node:assert/strict";import {writeFile,readFile} from "node:fs/promises";import {join} from "node:path";import {createServer} from "node:http";
       import {createFingerprint} from "./src/fingerprint-core/index.ts";import {createExecutionPlan} from "./src/browser-bridge/index.ts";
       import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";
+      import {releaseNativeResources} from "./tests/helpers/native-fixture-cleanup.mjs";
       import {connectChromiumWebSocket} from "./tests/helpers/chromium-cdp.mjs";
       const root=process.env.MASKPILOT_LOCATION_PARSER_ROOT;
       const adapter=createChromiumProcessRuntimeAdapter({defaultExecutablePath:process.env.MASKPILOT_LOCATION_PARSER_EXECUTABLE,defaultUserDataRoot:root});
@@ -319,13 +421,15 @@ test("native location file parser bounds values and fixed-provider startup fails
       const cases=[...invalid,valid,{...valid,latitude:90,longitude:180},{...valid,latitude:-90,longitude:-180,accuracy:0.125},{...valid,latitude:-33.865143,longitude:151.2099,accuracy:12.5}];
       for(let index=0;index<cases.length;index++) {
         const listener=createServer();await new Promise(done=>listener.listen(0,"127.0.0.1",done));const port=listener.address().port;await new Promise(done=>listener.close(done));
-        const id="location-parser-"+index,path=join(root,id+".json");await writeFile(path,JSON.stringify({schemaVersion:1,profileId:id,fingerprint:{location:cases[index]}}));let session,browser;
+        const id="location-parser-"+index,path=join(root,id+".json");await writeFile(path,JSON.stringify({schemaVersion:1,profileId:id,fingerprint:{location:cases[index]}}));let session,browser,caseFailure;
         try {
           session=await adapter.launch({sessionId:id,adapterKind:"chromium",plan:{...plan(),id,profileId:id},runtimeConfigPath:path,startupUrl:"about:blank",launchArgs:["--remote-debugging-port="+port],requestedAt:new Date()});assert.equal(session.status,"running");
           const version=await(await fetch("http://127.0.0.1:"+port+"/json/version")).json();browser=await connectChromiumWebSocket(version.webSocketDebuggerUrl);
           const gate=await browser.send("Browser.getHistogram",{name:"MaskPilot.Geolocation.FixedProvider",delta:false});assert.equal(gate.histogram.count,1);assert.equal(gate.histogram.sum,index>=invalid.length?1:0,"native file parser case "+index);
           await assert.rejects(()=>browser.send("Browser.getHistogram",{name:"MaskPilot.Geolocation.Request",delta:false}),/Histogram not found|Cannot find histogram|not found/);
-        }finally{browser?.close();if(session)await adapter.shutdown(session.id);}
+        }catch(error){caseFailure=error;throw error;}finally{
+          await releaseNativeResources({failure:caseFailure,operations:[()=>browser?.close(),async()=>{if(session){const stopped=await adapter.shutdown(session.id);assert.equal(stopped.id,session.id);assert.equal(stopped.status,"stopped");}}]});
+        }
       }
       let visits=0;const http=createServer((q,r)=>{visits++;r.end("Controlled startup must not be visited");});await new Promise(done=>http.listen(0,"127.0.0.1",done));
       const id="false-location-gate",path=join(root,"false-native.json"),bytes=JSON.stringify({schemaVersion:1,profileId:id,fingerprint:{}});await writeFile(path,bytes);
@@ -397,7 +501,7 @@ test("exact retained native grant follows actual inherited main-document securit
   finally {
     await cleanupNativeFixture({ root, prefix: "maskpilot-location-origin-dx-", failure,
       retainReason: uncertainLaunch ? "launch-outcome-unconfirmed" : undefined, operations: [
-      async () => { if (running || uncertainLaunch) assert.equal((await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} })).status, 202); },
+      async () => { if (running || uncertainLaunch) assertProfileStopAcknowledged(await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }),"profile-1"); },
       () => page?.close(), () => browser?.close(), () => api?.stop(), () => fixture.close()
     ] });
   }

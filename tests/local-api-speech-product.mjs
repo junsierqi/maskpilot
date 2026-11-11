@@ -1,3 +1,4 @@
+import { cleanupNativeApiFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -95,7 +96,7 @@ test("Profile speech empty filters the native catalog and preserves native objec
   }
   async function stop(profile) {
     connections.get(profile.id)?.close(); connections.delete(profile.id);
-    assert.equal((await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} })).status, 202); running.delete(profile.id);
+    assertProfileStopAcknowledged(await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} }), profile.id); running.delete(profile.id);
   }
   async function observe(profile, expectedPolicy, fresh = true) {
     const result = await connections.get(profile.id).send("Runtime.evaluate", {
@@ -114,8 +115,9 @@ test("Profile speech empty filters the native catalog and preserves native objec
     }
     return observed;
   }
+  let fixtureFailure;
   try {
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     assert.equal((await api.request("/v1/profiles", { method: "POST", body: { profile: {
       id: profiles[1].id, name: "Independent native speech", fingerprintId: profiles[1].fingerprint,
       browserStorageId: "speech-independent-storage", proxyId: "speech-independent-proxy", runtimeSettingsId: profiles[1].settings
@@ -136,16 +138,17 @@ test("Profile speech empty filters the native catalog and preserves native objec
     await observe(profiles[0], "empty", false); await observe(profiles[1], "real", false);
     await configure(profiles[0], "real"); await observe(profiles[0], "empty", false);
     await stop(profiles[0]); await launch(profiles[0]); await observe(profiles[0], "real");
-    await stop(profiles[0]); await configure(profiles[0], "empty"); await stop(profiles[1]); await api.stop(); api = await startLocalApi(root);
+    await stop(profiles[0]); await configure(profiles[0], "empty"); await stop(profiles[1]); await api.stop(); api = await startLocalApi(root, { ipc: true });
     await launch(profiles[0]); await observe(profiles[0], "empty"); await stop(profiles[0]);
     console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API Profile launch -> owned Chromium", contexts: ["page", "iframe", "popup"],
       nativePositiveCatalog: true, emptyAfterNativeCatalogCallback: true, nativeBindingsAndEvents: true, freshSequencesAndMutationIsolation: true,
       invalidPolicyRollback: true, profileAndRunningSnapshotIsolation: true, realRestorationAndPersistentRelaunch: true,
       workerSpeechNotApplicable: true, speechPlaybackOrPhysicalVoiceIdentityProven: false, formalDesktopWorkflowProven: false }));
-  } finally {
-    for (const connection of connections.values()) connection.close();
-    for (const profile of profiles) if (running.has(profile.id)) await api?.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} }).catch(() => {});
-    await api?.stop(); await new Promise(done => server.close(done)); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-speech-product-",api,failure:fixtureFailure,before:[
+      ...[...connections.values()].map(connection=>()=>connection.close()),
+      ...profiles.filter(profile=>running.has(profile.id)).map(profile=>async()=>assertProfileStopAcknowledged(await api.request(`/v1/profiles/${profile.id}/stop`,{method:"POST",body:{}}),profile.id))
+    ],after:[()=>new Promise(done=>server.close(done))]});
   }
 });
 
@@ -153,13 +156,16 @@ test("native speech parser preserves default catalog for absent malformed and no
   const root = await mkdtemp(join(tmpdir(), "maskpilot-speech-parser-"));
   assert.equal(dirname(resolve(root)), resolve(tmpdir())); assert.ok(basename(root).startsWith("maskpilot-speech-parser-"));
   let api;
+  let fixtureFailure;
   try {
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     const output = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
       import assert from "node:assert/strict";import {execFileSync} from "node:child_process";import {readFile,writeFile} from "node:fs/promises";import {join} from "node:path";
       import {createServer} from "node:http";import {createServer as netServer} from "node:net";
       import {createFingerprint} from "./src/fingerprint-core/index.ts";import {createExecutionPlan} from "./src/browser-bridge/index.ts";
-      import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";import {connectChromiumPage,connectChromiumWebSocket,navigateChromiumFixture} from "./tests/helpers/chromium-cdp.mjs";
+      import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";
+      import {releaseNativeResources} from "./tests/helpers/native-fixture-cleanup.mjs";
+import {connectChromiumPage,connectChromiumWebSocket,navigateChromiumFixture} from "./tests/helpers/chromium-cdp.mjs";
       const root=process.env.MASKPILOT_SPEECH_PARSER_ROOT,probe=${JSON.stringify(speechProbe.toString())};
       const server=createServer((_request,response)=>{response.writeHead(200,{"Content-Type":"text/html"});response.end("<!doctype html><title>Native speech parser</title>");});
       await new Promise(done=>server.listen(0,"127.0.0.1",done));
@@ -168,7 +174,7 @@ test("native speech parser preserves default catalog for absent malformed and no
       const cases=[undefined,null,[],{}, {speechVoices:"real"},{speechVoices:"custom"},{speechVoices:"EMPTY"},{speechVoices:true},{speechVoices:[]},{speechVoices:"empty"}];
       try {for(let index=0;index<cases.length;index++) {
         const listener=netServer();await new Promise(done=>listener.listen(0,"127.0.0.1",done));const port=listener.address().port;await new Promise(done=>listener.close(done));
-        const id="speech-parser-"+index,path=join(root,id+".json");await writeFile(path,JSON.stringify({schemaVersion:1,profileId:id,fingerprint:{media:cases[index]}}));let session,connection;
+        const id="speech-parser-"+index,path=join(root,id+".json");await writeFile(path,JSON.stringify({schemaVersion:1,profileId:id,fingerprint:{media:cases[index]}}));let session,connection,parserFailure;
         try {
           session=await adapter.launch({sessionId:id,adapterKind:"chromium",plan:{...base,id,profileId:id},runtimeConfigPath:path,
             startupUrl:"about:blank",launchArgs:["--remote-debugging-port="+port],requestedAt:new Date()});assert.equal(session.status,"running");
@@ -191,12 +197,16 @@ test("native speech parser preserves default catalog for absent malformed and no
               assert.ok(lines.some(line=>line.includes("--maskpilot-renderer-config=")&&line.includes("speechVoices")&&line.includes("empty")),"Media-only configuration must actually be forwarded in renderer arguments");
             } finally {browser.close();}
           } else assert.ok(actual.count>0,JSON.stringify({index,input:cases[index],actual,reason:"Absent or malformed native policy must preserve installed voices"}));
-        } finally {connection?.close();if(session)await adapter.shutdown(session.id);}
+        } catch(error){parserFailure=error;throw error;} finally {await releaseNativeResources({failure:parserFailure,operations:[()=>connection?.close(),()=>session?adapter.shutdown(session.id):undefined]});}
       }} finally {await new Promise(done=>server.close(done));}
       console.log(JSON.stringify({validationType:"real product-path",entry:"Runtime Adapter native parser",provesLocalApiWorkflow:false,
         nativeInputs:cases.length,defaultCatalogPositive:true,onlyExactEmptyApplies:true,mediaOnlyRendererForwarding:true,nativeEventsAndSequencesPreserved:true}));
     `], { env: { ...process.env, MASKPILOT_SPEECH_PARSER_ROOT: root, MASKPILOT_SPEECH_PARSER_EXECUTABLE: api.connection.productExecutablePath },
       encoding: "utf8", windowsHide: true, timeout: 110000 });
     assert.match(output, /"onlyExactEmptyApplies":true/); console.log(output.trim());
-  } finally { await api?.stop(); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); }
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-speech-parser-",api,failure:fixtureFailure,before:[
+
+    ],after:[]});
+  }
 });

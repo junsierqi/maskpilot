@@ -15,6 +15,11 @@ export function assertClientRectsHitTest(row) {
   assert.deepEqual(evidence.hit, { tag: "DIV", id: "probe" }, message);
 }
 
+/** Policy values are exact; native window hit-test context is asserted separately. */
+export function clientRectsPolicyValues({ hitTestEvidence, ...values }) {
+  return values;
+}
+
 export function clientRectsSnapshot() {
   const rectangle = value => ({ x: value.x, y: value.y, width: value.width, height: value.height,
     top: value.top, right: value.right, bottom: value.bottom, left: value.left });

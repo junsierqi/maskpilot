@@ -3,7 +3,7 @@ import { buildChromiumLaunchArgs } from "./launch-arguments.js";
 import { type RuntimeAdapter, RuntimeAdapterError, RuntimeNativeConfigurationError, type RuntimeSession, type RuntimeSessionId, type RuntimeSessionRepository } from "./model.js";
 import { attachRuntimeCdp, createRuntimeSession, failRuntimeSession, markRuntimeSessionRunning, stopRuntimeSession } from "./sessions.js";
 import { type ChildProcess, spawn } from "node:child_process";
-import { type ChromiumConnection, openChromiumConnection, withChromiumConnection } from "./chromium-connection.js";
+import { type ChromiumConnection, openChromiumConnection, withChromiumConnection, readChromiumInventory, isReadableChromiumPage, matchesChromiumDebuggerEndpoint } from "./chromium-connection.js";
 import { rm, access, mkdir } from "node:fs/promises";
 import { collectChromiumBrowserSnapshot } from "./browser-snapshot.js";
 import { executeChromiumCookieOperation } from "./browser-cookies.js";
@@ -18,6 +18,13 @@ import { inspectChromiumProfile } from "./profile-inspection.js";
 import { chromiumFixedLocationConfiguration } from "../browser-carriers/chromium-runtime-config.js";
 import { readChromiumFixedLocationGate } from "./chromium-geolocation.js";
 import { readChromiumTimezoneStatus } from "./chromium-timezone.js";
+import { readChromiumDoNotTrackStatus } from "./chromium-privacy.js";
+import { assertChromiumCookieStoreReady } from "./chromium-cookie-store.js";
+import { verifyChromiumRuntimeArtifact } from "./chromium-runtime-artifact.js";
+import { requiredChromiumRuntimeContracts, chromiumMediaMetadataConfiguration, type ChromiumMediaMetadataConfiguration } from "../browser-carriers/index.js";
+import { assertChromiumMediaMetadataReady } from "./chromium-media-metadata.js";
+import { chromiumGraphicsConstraintsConfiguration, type ChromiumGraphicsConstraintsConfiguration } from "../browser-carriers/index.js";
+import { assertChromiumGraphicsConstraintsReady } from "./chromium-graphics-constraints.js";
 
 export function createChromiumProcessRuntimeAdapter(input: {
   readonly sessions?: RuntimeSessionRepository;
@@ -34,6 +41,9 @@ export function createChromiumProcessRuntimeAdapter(input: {
   const controlConnections = new Map<RuntimeSessionId, Promise<ChromiumConnection>>();
   const deferredStartup = new Map<RuntimeSessionId, string>();
   const pendingTimezones = new Map<RuntimeSessionId, string>();
+  const pendingDoNotTrack = new Map<RuntimeSessionId, "1" | null>();
+  const pendingMediaMetadata = new Map<RuntimeSessionId, ChromiumMediaMetadataConfiguration>();
+  const pendingGraphicsConstraints = new Map<RuntimeSessionId, ChromiumGraphicsConstraintsConfiguration>();
   const permissionBindings = new Map<RuntimeSessionId, { readonly connection: ChromiumConnection; readonly release: () => void; readonly geolocation: Map<string, string> }>();
   const permissionConnectionFailures = new Map<RuntimeSessionId, Promise<void>>();
   const stoppingSessions = new Set<RuntimeSessionId>();
@@ -106,9 +116,12 @@ export function createChromiumProcessRuntimeAdapter(input: {
     }
   }
 
-  async function cleanupConfiguration(sessionId: string) {
+  const cleanupConfiguration = createChromiumConfigurationCleanup(async (sessionId) => {
     deferredStartup.delete(sessionId);
     pendingTimezones.delete(sessionId);
+    pendingDoNotTrack.delete(sessionId);
+    pendingMediaMetadata.delete(sessionId);
+    pendingGraphicsConstraints.delete(sessionId);
     const authenticationPath = managedProxyAuthentication.get(sessionId);
     if (authenticationPath) {
       await rm(authenticationPath, { force: true });
@@ -118,7 +131,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
     if (!path) return;
     await rm(path, { force: true });
     managedConfigurations.delete(sessionId);
-  }
+  });
 
   return {
     kind: "chromium",
@@ -140,7 +153,6 @@ export function createChromiumProcessRuntimeAdapter(input: {
     async completeLaunch(session) {
       const url = deferredStartup.get(session.id);
       const timezone = pendingTimezones.get(session.id);
-      if (url === undefined && timezone === undefined) return;
       const owned = knownSessions.get(session.id);
       if (!owned || owned.status !== "running" || owned.profileId !== session.profileId || owned.planId !== session.planId || !processes.has(owned.id)) {
         throw new RuntimeAdapterError("Startup navigation requires an owned running browser.", ["owned runtime is unavailable"]);
@@ -149,6 +161,23 @@ export function createChromiumProcessRuntimeAdapter(input: {
         const status = await readChromiumTimezoneStatus(owned, timezone);
         if (status !== "applied") throw new RuntimeNativeConfigurationError(status);
         pendingTimezones.delete(session.id);
+      }
+      await withChromiumConnection(owned, "browser", assertChromiumCookieStoreReady);
+      const doNotTrack = pendingDoNotTrack.get(session.id);
+      if (doNotTrack !== undefined) {
+        const status = await readChromiumDoNotTrackStatus(owned, doNotTrack);
+        if (status !== "applied") throw new RuntimeNativeConfigurationError(status, "privacy.doNotTrack");
+        pendingDoNotTrack.delete(session.id);
+      }
+      const mediaMetadata = pendingMediaMetadata.get(session.id);
+      if (mediaMetadata) {
+        await withChromiumConnection(owned, "browser", connection => assertChromiumMediaMetadataReady(connection, mediaMetadata));
+        pendingMediaMetadata.delete(session.id);
+      }
+      const constraints = pendingGraphicsConstraints.get(session.id);
+      if (constraints) {
+        await withChromiumConnection(owned, "browser", connection => assertChromiumGraphicsConstraintsReady(connection, constraints));
+        pendingGraphicsConstraints.delete(session.id);
       }
       if (url === undefined) return;
       await withChromiumConnection(owned, "page", connection => connection.send("Page.navigate", { url }));
@@ -173,6 +202,12 @@ export function createChromiumProcessRuntimeAdapter(input: {
       let child: ChildProcess | undefined;
       try {
         const fixedLocation = chromiumFixedLocationConfiguration(request.plan);
+        const mediaMetadata = chromiumMediaMetadataConfiguration(request.plan);
+        const constraints = chromiumGraphicsConstraintsConfiguration(request.plan);
+        const doNotTrack = request.plan.requirements.find(requirement => requirement.id === "privacy.doNotTrack")?.expectedValue;
+        if (doNotTrack !== undefined && doNotTrack !== null && doNotTrack !== "1") {
+          throw new RuntimeAdapterError("Do Not Track configuration is invalid.", ["native Do Not Track intent is unsupported"]);
+        }
         const timezone = request.plan.requirements.find(requirement => requirement.id === "locale.timezone")?.expectedValue;
         if (timezone !== undefined && (typeof timezone !== "string" || !timezone.trim())) {
           throw new RuntimeAdapterError("Timezone configuration is invalid.", ["native timezone intent must be a nonempty string"]);
@@ -217,10 +252,11 @@ export function createChromiumProcessRuntimeAdapter(input: {
           cdpPort,
           runtimeConfigPath,
           proxyAuthenticationPath,
-          startupUrl: request.deferStartupUntilCarriers || fixedLocation ? "about:blank" : startupUrl,
+          startupUrl: request.deferStartupUntilCarriers || fixedLocation || doNotTrack !== undefined || mediaMetadata || constraints ? "about:blank" : startupUrl,
           extraArgs: launchArgs.filter((arg) => !arg.startsWith("--remote-debugging-port="))
         });
-        child = spawn(executablePath, args, {
+        const verifiedExecutablePath = await verifyChromiumRuntimeArtifact(executablePath, requiredChromiumRuntimeContracts(request.plan));
+        child = spawn(verifiedExecutablePath, args, {
           detached: false,
           stdio: ["ignore", "ignore", "pipe"],
           windowsHide: false
@@ -249,14 +285,23 @@ export function createChromiumProcessRuntimeAdapter(input: {
         if (fixedLocation) {
           if (await readChromiumFixedLocationGate(session) !== true) throw new RuntimeAdapterError(
             "Runtime Adapter cannot confirm the native fixed-location provider; startup was cancelled.", ["native fixed-location acknowledgement is unavailable"]);
-          if (!request.deferStartupUntilCarriers && startupUrl !== "about:blank") {
-            const navigation = await withChromiumConnection(session, "page", connection => connection.send<{ errorText?: string }>("Page.navigate", { url: startupUrl }));
-            if (navigation.errorText) throw new RuntimeAdapterError("Runtime Adapter fixed-location startup navigation failed.", ["startup navigation is unavailable"]);
-          }
+        }
+        if (!request.deferStartupUntilCarriers && (doNotTrack === "1" || doNotTrack === null)) {
+          const status = await readChromiumDoNotTrackStatus(session, doNotTrack);
+          if (status !== "applied") throw new RuntimeNativeConfigurationError(status, "privacy.doNotTrack");
+        }
+        if (!request.deferStartupUntilCarriers && mediaMetadata) await withChromiumConnection(session, "browser", connection => assertChromiumMediaMetadataReady(connection, mediaMetadata));
+        if (!request.deferStartupUntilCarriers && constraints) await withChromiumConnection(session, "browser", connection => assertChromiumGraphicsConstraintsReady(connection, constraints));
+        if (!request.deferStartupUntilCarriers && (fixedLocation || doNotTrack !== undefined || mediaMetadata || constraints) && startupUrl !== "about:blank") {
+          const navigation = await withChromiumConnection(session, "page", connection => connection.send<{ errorText?: string }>("Page.navigate", { url: startupUrl }));
+          if (navigation.errorText) throw new RuntimeAdapterError("Runtime Adapter native configuration startup navigation failed.", ["startup navigation is unavailable"]);
         }
         knownSessions.set(request.sessionId, session);
         processes.set(request.sessionId, child);
         if (typeof timezone === "string") pendingTimezones.set(request.sessionId, timezone);
+        if (request.deferStartupUntilCarriers && (doNotTrack === null || doNotTrack === "1")) pendingDoNotTrack.set(request.sessionId, doNotTrack);
+        if (request.deferStartupUntilCarriers && mediaMetadata) pendingMediaMetadata.set(request.sessionId, mediaMetadata);
+        if (request.deferStartupUntilCarriers && constraints) pendingGraphicsConstraints.set(request.sessionId, constraints);
         if (request.deferStartupUntilCarriers && startupUrl !== "about:blank") deferredStartup.set(request.sessionId, startupUrl);
         child.once("exit", () => {
           processes.delete(request.sessionId);
@@ -326,8 +371,28 @@ export function createChromiumProcessRuntimeAdapter(input: {
   };
 }
 
+export function createChromiumConfigurationCleanup(
+  operation: (sessionId: RuntimeSessionId) => Promise<void>
+): (sessionId: RuntimeSessionId) => Promise<void> {
+  const inFlight = new Map<RuntimeSessionId, Promise<void>>();
+  return (sessionId) => {
+    const current = inFlight.get(sessionId);
+    if (current) return current;
+
+    // Native exit and explicit Stop share the actual release, including its failure.
+    const pending = Promise.resolve().then(() => operation(sessionId));
+    inFlight.set(sessionId, pending);
+    const release = () => {
+      if (inFlight.get(sessionId) === pending) inFlight.delete(sessionId);
+    };
+    void pending.then(release, release);
+    return pending;
+  };
+}
+
 export async function waitForChromiumReady(child: ChildProcess, port: number): Promise<void> {
   const deadline = Date.now() + 10000;
+  const origin = new URL(`http://127.0.0.1:${port}`);
   let output = "";
   let ownedEndpoint: string | undefined;
   const capture = (chunk: Buffer) => {
@@ -340,12 +405,17 @@ export async function waitForChromiumReady(child: ChildProcess, port: number): P
       if (child.exitCode !== null || child.signalCode !== null) {
         throw new RuntimeAdapterError("Chromium exited before runtime readiness.", ["product process exited before its debugging listener became ready"]);
       }
-      if (ownedEndpoint && new URL(ownedEndpoint).port === String(port)) {
+      if (ownedEndpoint && matchesChromiumDebuggerEndpoint(ownedEndpoint, origin, "browser")) {
         try {
-          const response = await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(500) });
-          if (response.ok && (await response.json() as { webSocketDebuggerUrl?: unknown }).webSocketDebuggerUrl === ownedEndpoint) return;
+          const remaining = () => Math.max(1, Math.min(500, deadline - Date.now()));
+          const version = await readChromiumInventory(origin, "/json/version", remaining()) as { webSocketDebuggerUrl?: unknown };
+          if (version?.webSocketDebuggerUrl === ownedEndpoint) {
+            const pages = await readChromiumInventory(origin, "/json/list", remaining());
+            if (child.exitCode === null && child.signalCode === null && Array.isArray(pages) && pages.some(page => isReadableChromiumPage(page) &&
+                matchesChromiumDebuggerEndpoint(page.webSocketDebuggerUrl, origin, "page"))) return;
+          }
         } catch {
-          // The product listener can still be starting after emitting its endpoint.
+          // Browser discovery may precede creation of the first readable page.
         }
       }
       await new Promise((complete) => setTimeout(complete, 50));

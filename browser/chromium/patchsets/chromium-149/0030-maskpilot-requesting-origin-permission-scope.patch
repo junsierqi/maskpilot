@@ -1,0 +1,71 @@
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+index 6a82a6c..f950598 100644
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -123,6 +123,7 @@ struct RuntimeConfig {
+   bool empty_media_devices = false;
+   bool pdf_viewer_hidden = false;
+   bool high_signal_apis_hidden = false;
++  bool requesting_origin_permissions = false;
+   std::optional<uint32_t> audio_noise_seed;
+   std::optional<uint32_t> client_rects_noise_seed;
+   CanvasNoiseConfig canvas_noise;
+@@ -140,6 +141,7 @@ bool ShouldHideSpeechVoices();
+ bool ShouldHideMediaDevices();
+ bool ShouldHidePdfViewer();
+ bool ShouldHideHighSignalApis();
++bool UsesRequestingOriginPermissions();
+ bool HasAudioNoise();
+ float PerturbAudioSample(float value, uint32_t sample_index);
+ bool HasClientRectsNoise();
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index ada2abb..a703395 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -460,6 +460,9 @@ RuntimeConfig LoadRuntimeConfig() {
+       user_agent && !user_agent->empty()) {
+     config.user_agent = *user_agent;
+   }
++  const auto* permissions = fingerprint->FindDict("permissions");
++  const auto* scope = permissions ? permissions->FindString("originScope") : nullptr;
++  config.requesting_origin_permissions = scope && *scope == "requesting-origin";
+   LoadClientHints(*fingerprint, &config);
+   LoadLocale(*fingerprint, &config);
+   LoadHardware(*fingerprint, &config);
+@@ -488,6 +491,12 @@ bool IsEnabled() {
+   return !config.profile_id.empty() && !config.config_path.empty();
+ }
+ 
++bool UsesRequestingOriginPermissions() {
++  const RuntimeConfig& config = GetRuntimeConfig();
++  return IsEnabled() && config.config_file_valid &&
++         config.requesting_origin_permissions;
++}
++
+ bool IsWebRtcBlocked() {
+   return GetRuntimeConfig().web_rtc_blocked;
+ }
+diff --git a/content/browser/permissions/permission_overrides.cc b/content/browser/permissions/permission_overrides.cc
+index 918ced3..0113909 100644
+--- a/content/browser/permissions/permission_overrides.cc
++++ b/content/browser/permissions/permission_overrides.cc
+@@ -10,6 +10,7 @@
+ 
+ #include "base/containers/map_util.h"
+ #include "base/feature_list.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "base/types/optional_ref.h"
+ #include "base/types/optional_util.h"
+ #include "components/content_settings/core/common/content_settings.h"
+@@ -66,7 +67,10 @@ PermissionOverrides::PermissionKey::MakeScopeData(
+       // All other permission types use the top-level origin as the "permission
+       // key". See
+       // https://www.w3.org/TR/permissions/#dfn-default-permission-key-generation-algorithm.
+-      return *embedding_origin;
++      // Explicit managed origin policies retain the requesting-origin contract.
++      // Unconfigured contexts preserve the native permission key.
++      return maskpilot::UsesRequestingOriginPermissions() ? *requesting_origin
++                                                        : *embedding_origin;
+   }
+ }
+ 

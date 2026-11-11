@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
@@ -9,47 +9,74 @@ import { promisify } from "node:util";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { createPermissionObservationServer } from "./helpers/permissions-observation.mjs";
 import { connectChromiumPage } from "./helpers/chromium-cdp.mjs";
+import { cleanupNativeFixture, assertNativeProfileAbsent, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
+
+
+async function createPermissionProfile(api, root, label) {
+  const id = `permission-${label}-${basename(root)}`, profile = { id, fp: id + "-fp", settings: id + "-settings" };
+  const reply = await api.request("/v1/profiles", { method: "POST", body: { profile: { id, name: `Permissions ${label}`, fingerprintId: profile.fp,
+    browserStorageId: id + "-storage", runtimeSettingsId: profile.settings, proxyId: id + "-proxy" } } });
+  assert.equal(reply.status, 201, JSON.stringify(reply.body)); assert.equal(reply.body.profile?.id, id); return profile;
+}
+
+async function stopPermissionProfile(api, root, id) {
+  assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }), id);
+  await assertNativeProfileAbsent({ profileId: id, executablePath: api.connection.productExecutablePath, userDataRoot: join(root, "profiles") });
+}
+
+async function archivePermissionCase(name, observations) {
+  await mkdir("runtime/mp-078-permission-release", { recursive: true });
+  await writeFile(`runtime/mp-078-permission-release/${name}-${process.pid}.json`, JSON.stringify(observations, null, 2));
+}
 
 test("Profile permission expectations apply native origin-scoped state and restore defaults", { timeout: 120000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "maskpilot-permissions-product-"));
   assert.equal(dirname(resolve(root)), resolve(tmpdir())); assert.ok(basename(root).startsWith("maskpilot-permissions-product-"));
   const fixture = await createPermissionObservationServer();
-  let api, running = false, sequence = 0;
+  let api, profile, failure, running = false, uncertainLaunch = false, sequence = 0;
+  const observations = [];
   try {
-    api = await startLocalApi(root);
+    api = await startLocalApi(root); profile = await createPermissionProfile(api, root, "expectations");
     const origin = fixture.origin;
-    assert.equal((await api.request("/v1/runtime-settings/runtime-settings-1", { method: "PATCH", body: { runtimeSettings: { mode: "headless" } } })).status, 200);
+    assert.equal((await api.request(`/v1/runtime-settings/${profile.settings}`, { method: "PATCH", body: { runtimeSettings: { mode: "headless" } } })).status, 200);
     for (const state of ["empty", "granted", "denied", "prompt", "default", "empty"]) {
       const permissions = state === "empty" ? [] : [{ name: "geolocation", state, origin }];
-      const patched = await api.request("/v1/fingerprints/fingerprint-1", { method: "PATCH", body: { fingerprint: { schema: { capabilities: { permissions } } } } });
+      const patched = await api.request(`/v1/fingerprints/${profile.fp}`, { method: "PATCH", body: { fingerprint: { schema: { capabilities: { permissions } } } } });
       assert.equal(patched.status, 200); assert.deepEqual(patched.body.fingerprint.schema.capabilities.permissions, permissions);
-      const launch = await api.request("/v1/profiles/profile-1/launch", { method: "POST", body: {} }); running = launch.body.profile?.status === "running";
-      assert.equal(launch.status, 202, JSON.stringify(launch.body));
+      uncertainLaunch = true; const startedAt = Date.now(); observations.push({ phase: "launch-request", state });
+      const launch = await api.request(`/v1/profiles/${profile.id}/launch`, { method: "POST", body: {} });
+      observations.push({ phase: "launch-reply", state, elapsedMs: Date.now() - startedAt, status: launch.status, profileState: launch.body.profile?.status });
+      assert.equal(launch.status, 202, JSON.stringify(launch.body)); assert.equal(launch.body.profile?.id, profile.id); assert.equal(launch.body.profile.status, "running");
+      running = true; uncertainLaunch = false;
       const tag = `permission-${sequence++}`;
-      const navigation = await api.request("/v1/profiles/profile-1/browser-control", { method: "POST", body: { action: "navigate", url: `${origin}/?tag=${tag}&frames=1` } });
+      const navigation = await api.request(`/v1/profiles/${profile.id}/browser-control`, { method: "POST", body: { action: "navigate", url: `${origin}/?tag=${tag}&frames=1` } });
       assert.equal(navigation.status, 200, JSON.stringify(navigation.body));
       for (const context of ["page", "same", "cross"]) for (const phase of ["early", "settled"]) {
         const row = await fixture.observed(tag, context, phase);
         const expected = context !== "cross" && ["granted", "denied"].includes(state) ? state : "prompt";
         assert.equal(row.state, expected, `${state}/${context}/${phase} must use the native configured permission`);
       }
-      assert.equal((await api.request("/v1/profiles/profile-1/browser-control", { method: "POST", body: { action: "click", selector: "#popup" } })).status, 200);
+      assert.equal((await api.request(`/v1/profiles/${profile.id}/browser-control`, { method: "POST", body: { action: "click", selector: "#popup" } })).status, 200);
       assert.equal((await fixture.observed(tag, "popup")).state, ["granted", "denied"].includes(state) ? state : "prompt");
-      assert.equal((await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} })).status, 202); running = false;
+      await stopPermissionProfile(api, root, profile.id); running = false;
     }
     console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API Profile/native Permissions API", originIsolation: true,
       earlyAndSettledFrames: true, nativeQueries: true, applicableWorkerSamples: fixture.reports.filter(row => row.worker.state !== undefined).length,
       normalRelaunchAndRestoration: true, promptInteractionOrPhysicalLocationProven: false, formalDesktopProven: false }));
-  } finally {
-    if (running) await api?.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }).catch(() => {});
-    await api?.stop(); await fixture.close(); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch (error) { failure = error; observations.push({ phase: "failure", errorName: error.name }); throw error; }
+  finally {
+    await cleanupNativeFixture({ root, prefix: "maskpilot-permissions-product-", failure, retainReason: uncertainLaunch ? "launch-outcome-unconfirmed" : undefined, operations: [
+      () => archivePermissionCase("expectations", observations),
+      async () => { if (running || uncertainLaunch) await stopPermissionProfile(api, root, profile.id); },
+      () => api?.stop(), () => fixture.close()
+    ] });
   }
 });
 
 test("owned runtime orders initial permission reads preserves native choices and closes lost privileged connections", { timeout: 180000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "maskpilot-permission-startup-"));
   assert.equal(dirname(resolve(root)), resolve(tmpdir())); assert.ok(basename(root).startsWith("maskpilot-permission-startup-"));
-  const fixture = await createPermissionObservationServer(); let api;
+  const fixture = await createPermissionObservationServer(); const profileId = `permission-startup-${basename(root)}`; let api, failure;
   try {
     api = await startLocalApi(root);
     const { stdout } = await promisify(execFile)(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
@@ -63,6 +90,7 @@ test("owned runtime orders initial permission reads preserves native choices and
       import {createDefaultCarrierExecutorRegistry} from "./src/browser-carriers/index.ts";
       import {createChromiumProcessRuntimeAdapter,createRuntimeExecutionBridge,createInMemoryRuntimeSessionRepository} from "./src/runtime-adapter/index.ts";
       import {withChromiumConnection} from "./src/runtime-adapter/chromium-connection.ts";
+      import {releaseNativeResources,assertNativeProfileAbsent} from "./tests/helpers/native-fixture-cleanup.mjs";
       const NativeWebSocket=globalThis.WebSocket,nativeKill=ChildProcess.prototype.kill,sockets=[],navigationErrors=[];
       let dropStartup=false,refuseClose=false,refuseKill=false,loseDuringStop=false,failedChild,listenersAtKill;
       ChildProcess.prototype.kill=function(...args){if(refuseKill){
@@ -95,10 +123,10 @@ test("owned runtime orders initial permission reads preserves native choices and
       const root=process.env.MASKPILOT_PERMISSION_ROOT,origin=process.env.MASKPILOT_PERMISSION_ORIGIN,configRoot=join(root,"native-configs");
       const adapter=createChromiumProcessRuntimeAdapter({defaultExecutablePath:process.env.MASKPILOT_PERMISSION_EXECUTABLE,defaultUserDataRoot:join(root,"native"),defaultRuntimeConfigRoot:configRoot});
       const bridge=createRuntimeExecutionBridge({adapter,carrierRegistry:createDefaultCarrierExecutorRegistry(),sessions:createInMemoryRuntimeSessionRepository()});
-      let sequence=0;const running=new Set();
-      const plan=permissions=>createExecutionPlan({profileId:"permission-startup",fingerprint:createFingerprint({id:"fp",name:"Startup",schema:{capabilities:{permissions}}}),runtimeSettings:{id:"settings",target:"chromium",headless:true}});
+      let failure,sequence=0;const running=new Set(),attempted=new Set();const profileId=process.env.MASKPILOT_PERMISSION_PROFILE_ID;
+      const plan=permissions=>createExecutionPlan({profileId,fingerprint:createFingerprint({id:"fp",name:"Startup",schema:{capabilities:{permissions}}}),runtimeSettings:{id:"settings",target:"chromium",headless:true}});
       async function launch(permissions,tag,extra={}) {
-        const id="permission-startup-"+sequence++,result=await bridge.launch({sessionId:id,plan:plan(permissions),adapterKind:"chromium",startupUrl:origin+"/?tag="+tag,requestedAt:new Date(),...extra});
+        const id=profileId+"-"+sequence++;attempted.add(id);const result=await bridge.launch({sessionId:id,plan:plan(permissions),adapterKind:"chromium",startupUrl:origin+"/?tag="+tag,requestedAt:new Date(),...extra});
         if(result.session.status==="running")running.add(id);return result;
       }
       async function facts(tag,context="page") {
@@ -106,7 +134,7 @@ test("owned runtime orders initial permission reads preserves native choices and
         while(Date.now()<deadline){const rows=await(await fetch(origin+"/facts?tag="+tag)).json();const row=rows.find(row=>row.context===context&&row.phase==="early");if(row){assert.ok(Object.values(row.contracts).every(Boolean));return row;}await new Promise(done=>setTimeout(done,50));}
         throw Error("Initial native permission report unavailable: "+tag);
       }
-      async function stop(id){await bridge.shutdown(id,new Date());running.delete(id);}
+      async function stop(id){const stopped=await bridge.shutdown(id,new Date());assert.equal(stopped.id,id);assert.equal(stopped.profileId,profileId);assert.equal(stopped.status,"stopped");running.delete(id);attempted.delete(id);}
       async function configsReleased(){assert.deepEqual((await readdir(configRoot,{recursive:true})).filter(path=>path.endsWith(".json")),[]);}
       try {
         const granted=[{name:"geolocation",state:"granted",origin}],first=await launch(granted,"startup-granted");
@@ -161,15 +189,25 @@ test("owned runtime orders initial permission reads preserves native choices and
           failedStopRetainsNativePermission:true,failedTerminationWaitReleased:true,stopRetry:true,lostConnectionDuringFailedStopClosesBrowser:true,
           queuedNativeExitRace:process.platform==="win32"?"controlled native kill/exit timing, not normal Stop or user-window-close evidence":"not applicable",
           transportFaultInjection:"Test WebSocket subclass closes owned native connections; not user-window-close or native crash acceptance"}));
-      } finally {refuseClose=false;refuseKill=false;loseDuringStop=false;for(const id of running)await bridge.shutdown(id,new Date()).catch(()=>{});globalThis.WebSocket=NativeWebSocket;ChildProcess.prototype.kill=nativeKill;}
+      } catch(error){failure=error;throw error;} finally {
+        refuseClose=false;refuseKill=false;loseDuringStop=false;globalThis.WebSocket=NativeWebSocket;ChildProcess.prototype.kill=nativeKill;
+        await releaseNativeResources({failure,operations:[
+          ...[...attempted].map(id=>async()=>{const session=await adapter.status(id);if(session?.status==="running")await stop(id);}),
+          ()=>assertNativeProfileAbsent({profileId,executablePath:process.env.MASKPILOT_PERMISSION_EXECUTABLE,userDataRoot:join(root,"native")})
+        ]});
+      }
     `], { env: { ...process.env, MASKPILOT_PERMISSION_ROOT: root, MASKPILOT_PERMISSION_ORIGIN: fixture.origin,
-      MASKPILOT_PERMISSION_EXECUTABLE: api.connection.productExecutablePath }, encoding: "utf8", windowsHide: true, timeout: 160000 }).catch(error => {
+      MASKPILOT_PERMISSION_EXECUTABLE: api.connection.productExecutablePath, MASKPILOT_PERMISSION_PROFILE_ID: profileId }, encoding: "utf8", windowsHide: true, timeout: 160000 }).catch(error => {
       if (error.stdout) console.log(error.stdout.trim());
       throw error;
     });
     assert.match(stdout, /"privilegedConnectionLossFailsClosed":true/u); console.log(stdout.trim());
-  } finally {
-    await api?.stop(); await fixture.close(); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch (error) { failure = error; throw error; }
+  finally {
+    await cleanupNativeFixture({ root, prefix: "maskpilot-permission-startup-", failure, operations: [
+      () => archivePermissionCase("startup", { completed: !failure }), () => api?.stop(), () => fixture.close(),
+      async () => { if (api) await assertNativeProfileAbsent({ profileId, executablePath: api.connection.productExecutablePath, userDataRoot: join(root, "native") }); }
+    ] });
   }
 });
 
@@ -179,40 +217,47 @@ test("native permission rejection closes partial launches without persistent ove
   const fixture = await createPermissionObservationServer();
   const listener = createServer(); await new Promise(done => listener.listen(0, "127.0.0.1", done));
   const port = listener.address().port; await new Promise(done => listener.close(done));
-  let api, running = false;
+  let api, profile, failure, running = false, uncertainLaunch = false; const observations = [];
   try {
-    api = await startLocalApi(root);
-    assert.equal((await api.request("/v1/runtime-settings/runtime-settings-1", { method: "PATCH", body: { runtimeSettings: {
+    api = await startLocalApi(root); profile = await createPermissionProfile(api, root, "rejection");
+    assert.equal((await api.request(`/v1/runtime-settings/${profile.settings}`, { method: "PATCH", body: { runtimeSettings: {
       mode: "headless", launchArgs: { allowlist: ["--remote-debugging-port=*"], extraArgs: [`--remote-debugging-port=${port}`] }
     } } })).status, 200);
     const fingerprintPath = join(root, "persistence", "fingerprints.json");
     const before = await readFile(fingerprintPath);
-    assert.equal((await api.request("/v1/fingerprints/fingerprint-1", { method: "PATCH", body: { fingerprint: { schema: { capabilities: {
+    assert.equal((await api.request(`/v1/fingerprints/${profile.fp}`, { method: "PATCH", body: { fingerprint: { schema: { capabilities: {
       permissions: [{ name: "geolocation", state: "invalid" }]
     } } } } })).status, 400); assert.deepEqual(await readFile(fingerprintPath), before);
     for (const record of [{ name: "maskpilot-unknown-permission", state: "granted" }, { name: "geolocation", state: "granted", origin: "data:text/plain,opaque" }]) {
       const permissions = [{ name: "geolocation", state: "granted", origin: fixture.origin }, record];
-      assert.equal((await api.request("/v1/fingerprints/fingerprint-1", { method: "PATCH", body: { fingerprint: { schema: { capabilities: { permissions } } } } })).status, 200);
+      assert.equal((await api.request(`/v1/fingerprints/${profile.fp}`, { method: "PATCH", body: { fingerprint: { schema: { capabilities: { permissions } } } } })).status, 200);
       const stored = await readFile(fingerprintPath);
-      const response = await api.request("/v1/profiles/profile-1/launch", { method: "POST", body: {} });
-      running = response.body.profile?.status === "running"; assert.equal(response.status, 503, JSON.stringify(response.body));
+      uncertainLaunch = true;
+      const response = await api.request(`/v1/profiles/${profile.id}/launch`, { method: "POST", body: {} });
+      observations.push({ phase: "rejected-launch", status: response.status, profileState: response.body.profile?.status });
+      assert.equal(response.status, 503, JSON.stringify(response.body)); assert.equal(response.body.profile?.id, profile.id); assert.equal(response.body.profile.status, "failed");
+      await assertNativeProfileAbsent({ profileId: profile.id, executablePath: api.connection.productExecutablePath, userDataRoot: join(root, "profiles") }); uncertainLaunch = false;
       assert.deepEqual(await readFile(fingerprintPath), stored);
       assert.deepEqual((await readdir(join(root, "runtime-configs"), { recursive: true })).filter(path => path.endsWith(".json")), []);
       const available = createServer(); await new Promise((done, reject) => { available.once("error", reject); available.listen(port, "127.0.0.1", done); });
       await new Promise(done => available.close(done));
     }
-    assert.equal((await api.request("/v1/fingerprints/fingerprint-1", { method: "PATCH", body: { fingerprint: { schema: { capabilities: { permissions: [] } } } } })).status, 200);
-    const launch = await api.request("/v1/profiles/profile-1/launch", { method: "POST", body: {} }); running = launch.body.profile?.status === "running";
-    assert.equal(launch.status, 202, JSON.stringify(launch.body));
-    assert.equal((await api.request("/v1/profiles/profile-1/browser-control", { method: "POST", body: { action: "navigate", url: `${fixture.origin}/?tag=rollback` } })).status, 200);
+    assert.equal((await api.request(`/v1/fingerprints/${profile.fp}`, { method: "PATCH", body: { fingerprint: { schema: { capabilities: { permissions: [] } } } } })).status, 200);
+    uncertainLaunch = true;
+    const launch = await api.request(`/v1/profiles/${profile.id}/launch`, { method: "POST", body: {} });
+    assert.equal(launch.status, 202, JSON.stringify(launch.body)); assert.equal(launch.body.profile?.id, profile.id); assert.equal(launch.body.profile.status, "running"); running = true; uncertainLaunch = false;
+    assert.equal((await api.request(`/v1/profiles/${profile.id}/browser-control`, { method: "POST", body: { action: "navigate", url: `${fixture.origin}/?tag=rollback` } })).status, 200);
     assert.equal((await fixture.observed("rollback")).state, "prompt");
-    assert.equal((await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} })).status, 202); running = false;
+    await stopPermissionProfile(api, root, profile.id); running = false;
     console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API native permission failure/retry", unsupportedDescriptorRejected: true,
       opaqueOriginRejected: true, partialLaunchClosed: true, nativePortReleased: true, generatedConfigurationReleased: true, fingerprintBytesUnchanged: true,
       failedProfileRetry: true, nativePermissionRollback: true, formalDesktopProven: false }));
-  } finally {
-    if (running) await api?.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }).catch(() => {});
-    await api?.stop(); await fixture.close(); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch (error) { failure = error; throw error; }
+  finally {
+    await cleanupNativeFixture({ root, prefix: "maskpilot-permission-rejection-", failure, retainReason: uncertainLaunch ? "launch-outcome-unconfirmed" : undefined, operations: [
+      () => archivePermissionCase("rejection", observations), async () => { if (running || uncertainLaunch) await stopPermissionProfile(api, root, profile.id); },
+      () => api?.stop(), () => fixture.close()
+    ] });
   }
 });
 
@@ -222,16 +267,17 @@ test("native permission authorization retains launched snapshots independent Pro
   const fixture = await createPermissionObservationServer();
   const listener = createServer(); await new Promise(done => listener.listen(0, "127.0.0.1", done));
   const port = listener.address().port; await new Promise(done => listener.close(done));
-  const first = { id: "profile-1", fp: "fingerprint-1", settings: "runtime-settings-1" }, other = { id: "permission-independent", fp: "permission-independent-fp", settings: "permission-independent-settings" };
-  const running = new Set(); let api, connection, sequence = 0;
+  let first, other; const running = new Set(), uncertain = new Set(), observations = []; let api, connection, failure, sequence = 0;
   async function configure(profile, state) {
     const response = await api.request(`/v1/fingerprints/${profile.fp}`, { method: "PATCH", body: { fingerprint: { schema: { capabilities: {
       permissions: [{ name: "geolocation", state, origin: fixture.origin }]
     } } } } }); assert.equal(response.status, 200);
   }
   async function launch(profile) {
+    uncertain.add(profile.id);
     const response = await api.request(`/v1/profiles/${profile.id}/launch`, { method: "POST", body: {} });
-    if (response.body.profile?.status === "running") running.add(profile.id); assert.equal(response.status, 202, JSON.stringify(response.body));
+    observations.push({ phase: "launch", profileId: profile.id, status: response.status, profileState: response.body.profile?.status });
+    assert.equal(response.status, 202, JSON.stringify(response.body)); assert.equal(response.body.profile?.id, profile.id); assert.equal(response.body.profile.status, "running"); running.add(profile.id); uncertain.delete(profile.id);
     if (profile.id === first.id) {
       connection = await connectChromiumPage(port);
       await connection.send("Emulation.setGeolocationOverride", { latitude: 51.5, longitude: 7.5, accuracy: 5 });
@@ -244,12 +290,12 @@ test("native permission authorization retains launched snapshots independent Pro
   }
   async function stop(profile) {
     if (profile.id === first.id) { connection?.close(); connection = undefined; }
-    assert.equal((await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} })).status, 202); running.delete(profile.id);
+    if (!running.has(profile.id) && !uncertain.has(profile.id)) return;
+    await stopPermissionProfile(api, root, profile.id); running.delete(profile.id); uncertain.delete(profile.id);
   }
   try {
     api = await startLocalApi(root);
-    assert.equal((await api.request("/v1/profiles", { method: "POST", body: { profile: { id: other.id, name: "Independent permissions", fingerprintId: other.fp,
-      browserStorageId: "permission-independent-storage", proxyId: "permission-independent-proxy", runtimeSettingsId: other.settings } } })).status, 201);
+    first = await createPermissionProfile(api, root, "authorization"); other = await createPermissionProfile(api, root, "independent");
     for (const profile of [first, other]) assert.equal((await api.request(`/v1/runtime-settings/${profile.settings}`, { method: "PATCH", body: { runtimeSettings: {
       mode: "headless", ...(profile.id === first.id ? { launchArgs: { allowlist: ["--remote-debugging-port=*"], extraArgs: [`--remote-debugging-port=${port}`] } } : {})
     } } })).status, 200);
@@ -271,9 +317,11 @@ test("native permission authorization retains launched snapshots independent Pro
     console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API/Profile/native permission authorization", controlledCoordinates: true,
       nativeGrantedAndDenied: true, immutableRunningSnapshot: true, profileIsolation: true, persistedApiRestart: true, nativeOverridesNotPersisted: true,
       cookieAndLocalStorageRetained: true, headful: true, fixtureSupport: "CDP for controlled geolocation and site state only", physicalLocationOrPromptOrDesktopProven: false }));
-  } finally {
-    connection?.close();
-    for (const id of running) await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
-    await api?.stop(); await fixture.close(); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch (error) { failure = error; throw error; }
+  finally {
+    await cleanupNativeFixture({ root, prefix: "maskpilot-permission-state-", failure, retainReason: uncertain.size ? "launch-outcome-unconfirmed" : undefined, operations: [
+      () => archivePermissionCase("authorization", observations), () => connection?.close(),
+      ...[...new Set([...running, ...uncertain])].map(id => () => stop({ id })), () => api?.stop(), () => fixture.close()
+    ] });
   }
 });

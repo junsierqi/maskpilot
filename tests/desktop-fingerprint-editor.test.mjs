@@ -13,6 +13,9 @@ const editor = scope.window.MaskPilotFingerprintEditor;
 const plain = value => JSON.parse(JSON.stringify(value));
 
 const saved = {
+  graphicsConstraints: { webglLimits: {}, webglDisabledExtensions: [], webgpuLimits: {}, webgpuDisabledFeatures: [] },
+  privacy: { doNotTrack: "native" },
+  mediaMetadata: { deviceLabels: {}, voiceNames: [] },
   browser: { browserFamily: "chromium", majorVersion: 126, userAgent: "Saved UA", clientHintsPlatform: "Windows", clientHintsMobile: false,
     clientHintsArchitecture: "x86", clientHintsBitness: "64", clientHintsBrands: [{ brand: "Chromium", version: "126" }] },
   locale: { locale: "fr-FR", languages: ["fr-FR", "fr"], timezone: "Europe/Paris" },
@@ -79,6 +82,21 @@ test("one changed field creates a sparse typed patch; copying preserves all othe
   assert.equal(JSON.stringify(saved), original, "Submission must not mutate the saved source projection");
 });
 
+test("GPU controls project whole maps/lists and correlate local and owner errors without precision editing", () => {
+  const fields = editor.project(saved), form = new Map(Object.entries(fields));
+  form.set("webglLimits", '{"MAX_TEXTURE_SIZE":2048}'); form.set("webglDisabledExtensions", '["OES_texture_float"]');
+  form.set("webgpuLimits", '{"maxBufferSize":268435456}'); form.set("webgpuDisabledFeatures", '["timestamp-query"]');
+  assert.deepEqual(plain(editor.patch(form, fields)), { graphicsConstraints: { webglLimits: { MAX_TEXTURE_SIZE: 2048 },
+    webglDisabledExtensions: ["OES_texture_float"], webgpuLimits: { maxBufferSize: 268435456 }, webgpuDisabledFeatures: ["timestamp-query"] } });
+  for (const name of ["webglLimits", "webglDisabledExtensions", "webgpuLimits", "webgpuDisabledFeatures"]) {
+    assert.throws(() => editor.patch(new Map([[name, "{invalid"]]), fields), error => error.field === name);
+    assert.equal(editor.errorField({ status: 400, details: { issues: [{ path: `schema.graphicsConstraints.${name}[0]` }] } }), name);
+  }
+  assert.equal(editor.errorField({ status: 400, details: { field: "schema.graphicsConstraints.webglLimits.MAX_TEXTURE_SIZE" } }), "webglLimits");
+  assert.equal(editor.errorField({ status: 400, details: { field: "schema.graphicsConstraints" } }), "webglLimits");
+  assert.equal(editor.fields.some(field => /precision/iu.test(field.path)), false);
+});
+
 test("JSON/optional/boolean input retains explicit intent and rejects invalid representation without defaults", () => {
   const fields = editor.project(saved), form = new Map(Object.entries(fields));
   form.set("fonts", JSON.stringify(saved.fontText.expectedFamilies, null, 2));
@@ -90,6 +108,8 @@ test("JSON/optional/boolean input retains explicit intent and rejects invalid re
   }
   const field = editor.errorField({ status: 400, details: { field: "schema.display.width" } });
   assert.equal(field, "screenWidth");
+  assert.equal(editor.errorField({ status: 400, details: { issues: [{ path: "schema.mediaMetadata.voiceNames[0].voiceURI" }] } }), "voiceNames");
+  assert.equal(editor.errorField({ status: 400, details: { issues: [{ path: "schema.mediaMetadata.voiceNamesUnexpected[0]" }] } }), undefined);
   assert.equal(editor.errorField({ status: 503, details: { field: "schema.display.width" } }), undefined);
 });
 

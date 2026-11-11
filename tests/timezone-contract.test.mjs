@@ -15,7 +15,8 @@ test("native timezone readiness requires an isolated supported matching acknowle
     server.on("upgrade",(request,socket,head)=>sockets.handleUpgrade(request,socket,head,client=>sockets.emit("connection",client)));
     sockets.on("connection",socket=>socket.on("message",raw=>{
       const message=JSON.parse(String(raw));let result;
-      if(message.method==="Page.getFrameTree")result={frameTree:{frame:{id:"frame"}}};
+      if(message.method==="Inspector.enable")result={};
+      else if(message.method==="Page.getFrameTree")result={frameTree:{frame:{id:"frame"}}};
       else if(message.method==="Page.createIsolatedWorld") {assert.equal(message.params.frameId,"frame");result=missingWorld?{}:{executionContextId:7};}
       else {assert.equal(message.method,"Runtime.evaluate");assert.equal(message.params.contextId,7);assert.equal(message.params.allowUnsafeEvalBlockedByCSP,false);evaluations++;result=exception?{exceptionDetails:{text:"Unavailable native Intl"}}:{result:{value}};}
       socket.send(JSON.stringify({id:message.id,result}));

@@ -1,0 +1,58 @@
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { connectChromiumEndpoint, readChromiumInventory, type ChromiumConnection } from "./chromium-connection.js";
+import { assertChromiumCookieStoreReady } from "./chromium-cookie-store.js";
+import { getAvailablePort, waitForChromiumReady, waitForChromiumExit, terminateChromiumProcess } from "./chromium-process.js";
+import { buildChromiumLaunchArgs } from "./launch-arguments.js";
+import { COOKIE_STORE_RUNTIME_CONTRACT, MEDIA_METADATA_RUNTIME_CONTRACT } from "../browser-carriers/index.js";
+import { readChromiumMediaMetadataState } from "./chromium-media-metadata.js";
+import { readChromiumGraphicsConstraintsState } from "./chromium-graphics-constraints.js";
+import { GPU_CONSTRAINTS_RUNTIME_CONTRACT } from "../browser-carriers/index.js";
+
+/** Build-time native capability probe. It never opens an existing Profile directory. */
+export async function probeChromiumPackage(executablePath: string): Promise<{ readonly engineProduct: string; readonly contracts: readonly string[] }> {
+  const directory = await mkdtemp(join(tmpdir(), "maskpilot-package-probe-"));
+  const profileId = randomUUID();
+  const configPath = join(directory, "runtime.json");
+  let child: ReturnType<typeof spawn> | undefined;
+  let connection: ChromiumConnection | undefined;
+  let completed = false;
+  try {
+    await writeFile(configPath, JSON.stringify({ schemaVersion: 1, profileId, fingerprint: {} }), { flag: "wx", mode: 0o600 });
+    const port = await getAvailablePort();
+    child = spawn(resolve(executablePath), [...buildChromiumLaunchArgs({ profileId, userDataDir: join(directory, "profile"),
+      cdpPort: port, runtimeConfigPath: configPath, startupUrl: "about:blank", extraArgs: ["--headless=new"] })],
+      { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+    const spawnFailure = new Promise<never>((_, reject) => child!.once("error", reject));
+    await Promise.race([waitForChromiumReady(child, port), spawnFailure]);
+    const origin = new URL(`http://127.0.0.1:${port}`);
+    const version = await readChromiumInventory(origin, "/json/version") as { webSocketDebuggerUrl?: unknown };
+    connection = await connectChromiumEndpoint(origin, version.webSocketDebuggerUrl, "browser");
+    if (await assertChromiumCookieStoreReady(connection) !== "ready") throw new Error("Package probe requires a ready persistent Cookie store.");
+    const capabilities = await readChromiumMediaMetadataState(connection);
+    if (!capabilities.contracts.includes(MEDIA_METADATA_RUNTIME_CONTRACT) || !capabilities.mediaMetadataValid ||
+        capabilities.deviceLabelKinds !== 0 || capabilities.voiceNameAliases !== 0) throw new Error("Package probe requires native media metadata support and a valid empty configuration.");
+    const gpu = await readChromiumGraphicsConstraintsState(connection);
+    if (!gpu.contracts.includes(GPU_CONSTRAINTS_RUNTIME_CONTRACT) || !gpu.gpuConstraintsValid || gpu.gpuConstraintRules !== 0) {
+      throw new Error("Package probe requires native GPU constraint support and a valid empty configuration.");
+    }
+    const actual = await connection.send<{ product?: unknown }>("Browser.getVersion");
+    if (typeof actual.product !== "string" || !/^(?:Chrome|Chromium)\/[1-9][0-9]*(?:\.[0-9]+){3}$/u.test(actual.product)) {
+      throw new Error("Package probe returned an invalid native engine version.");
+    }
+    try { await connection.send("Browser.close"); }
+    catch { /* The browser can close the connection before acknowledging Browser.close. */ }
+    if (!await waitForChromiumExit(child) || child.exitCode !== 0) throw new Error("Package probe did not exit normally.");
+    completed = true;
+    return { engineProduct: actual.product, contracts: [COOKIE_STORE_RUNTIME_CONTRACT, ...capabilities.contracts] };
+  } finally {
+    connection?.close();
+    // A failed probe cannot publish a manifest. Retain its directory for diagnosis.
+    if (child && child.exitCode === null && child.signalCode === null && child.pid) await terminateChromiumProcess(child);
+    if (completed) await rm(directory, { recursive: true, maxRetries: 10, retryDelay: 300 });
+    else console.error(`Native package probe failed; temporary evidence retained at ${directory}`);
+  }
+}

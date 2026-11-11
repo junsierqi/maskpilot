@@ -157,24 +157,72 @@ export interface RuntimeExecutionBridge {
 export class RuntimeAdapterError extends Error {
   constructor(
     message: string,
-    readonly issues: readonly string[]
+    readonly issues: readonly string[],
+    options?: ErrorOptions
   ) {
-    super(message);
+    super(message, options);
     this.name = "RuntimeAdapterError";
   }
 }
 
-export class RuntimeNativeConfigurationError extends RuntimeAdapterError {
-  readonly requirementId = "locale.timezone";
-  readonly code: string;
+/** Package integrity and compatibility are distinct from an initialized Cookie store. */
+export class RuntimeArtifactVerificationError extends RuntimeAdapterError {
+  readonly code = "MP_RUNTIME_ARTIFACT_UNVERIFIED";
 
-  constructor(readonly reason: "unsupported" | "mismatch" | "unavailable") {
-    const failure = {
+  constructor(options?: ErrorOptions) {
+    super("The selected browser package could not be verified. Select a complete, compatible MaskPilot package.",
+      ["native package verification failed"], options);
+    this.name = "RuntimeArtifactVerificationError";
+  }
+}
+
+export class RuntimeCookieStoreUnavailableError extends RuntimeAdapterError {
+  readonly code: "MP_RUNTIME_COOKIE_STORE_UNSUPPORTED" | "MP_RUNTIME_COOKIE_STORE_UNAVAILABLE";
+
+  constructor(readonly reason: "unsupported" | "unavailable", options?: ErrorOptions) {
+    super(reason === "unsupported"
+      ? "The selected browser package does not provide the required Cookie store contract. Select a compatible MaskPilot package."
+      : "Native Cookie storage readiness could not be confirmed. Check browser configuration and storage access before retrying.",
+    ["native Cookie store readiness was not confirmed"], options);
+    this.name = "RuntimeCookieStoreUnavailableError";
+    this.code = reason === "unsupported" ? "MP_RUNTIME_COOKIE_STORE_UNSUPPORTED" : "MP_RUNTIME_COOKIE_STORE_UNAVAILABLE";
+  }
+}
+
+const nativeConfigurationFailures = {
+  "graphics.constraints": {
+    unsupported: { code: "MP_RUNTIME_GPU_CONSTRAINTS_UNSUPPORTED", message: "The selected Chromium runtime does not support native GPU constraints." },
+    mismatch: { code: "MP_RUNTIME_GPU_CONSTRAINTS_MISMATCH", message: "Native GPU constraint configuration does not match this launch." },
+    unavailable: { code: "MP_RUNTIME_GPU_CONSTRAINTS_UNAVAILABLE", message: "Native GPU constraint configuration could not be confirmed." }
+  },
+  "privacy.doNotTrack": {
+      unsupported: { code: "MP_RUNTIME_DNT_UNSUPPORTED", message: "The selected Chromium runtime does not support the configured Do Not Track policy." },
+      mismatch: { code: "MP_RUNTIME_DNT_MISMATCH", message: "The configured Do Not Track policy did not apply in the selected Chromium runtime." },
+      unavailable: { code: "MP_RUNTIME_DNT_UNAVAILABLE", message: "The selected Chromium runtime could not confirm its configured Do Not Track policy." }
+  },
+  "locale.timezone": {
       unsupported: { code: "MP_RUNTIME_TIMEZONE_UNSUPPORTED", message: "The selected Chromium runtime does not support the configured timezone. Choose a supported timezone." },
       mismatch: { code: "MP_RUNTIME_TIMEZONE_MISMATCH", message: "The configured timezone did not apply in the selected Chromium runtime." },
       unavailable: { code: "MP_RUNTIME_TIMEZONE_UNAVAILABLE", message: "The selected Chromium runtime could not confirm its configured timezone. Check the runtime before retrying." }
-    }[reason];
-    super(failure.message, ["native timezone configuration acknowledgement failed"]);
+  },
+  "media.deviceLabels": {
+    unsupported: { code: "MP_RUNTIME_MEDIA_LABELS_UNSUPPORTED", message: "The selected Chromium runtime does not support native device label aliases." },
+    mismatch: { code: "MP_RUNTIME_MEDIA_LABELS_MISMATCH", message: "Native device label configuration does not match this launch." },
+    unavailable: { code: "MP_RUNTIME_MEDIA_LABELS_UNAVAILABLE", message: "Native device label configuration could not be confirmed." }
+  },
+  "media.voiceNames": {
+    unsupported: { code: "MP_RUNTIME_VOICE_NAMES_UNSUPPORTED", message: "The selected Chromium runtime does not support native voice name aliases." },
+    mismatch: { code: "MP_RUNTIME_VOICE_NAMES_MISMATCH", message: "Native voice name configuration does not match this launch." },
+    unavailable: { code: "MP_RUNTIME_VOICE_NAMES_UNAVAILABLE", message: "Native voice name configuration could not be confirmed." }
+  }
+} as const;
+
+export class RuntimeNativeConfigurationError extends RuntimeAdapterError {
+  readonly code: string;
+
+  constructor(readonly reason: "unsupported" | "mismatch" | "unavailable", readonly requirementId: keyof typeof nativeConfigurationFailures = "locale.timezone") {
+    const failure = nativeConfigurationFailures[requirementId][reason];
+    super(failure.message, [`native ${requirementId} configuration acknowledgement failed`]);
     this.code = failure.code;
     this.name = "RuntimeNativeConfigurationError";
   }

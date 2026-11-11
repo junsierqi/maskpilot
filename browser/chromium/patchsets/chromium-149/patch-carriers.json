@@ -1,0 +1,1869 @@
+{
+  "module": "Browser Carriers",
+  "carrierKind": "patch",
+  "versionScopedPathPattern": "browser/chromium/patchsets/chromium-{chromiumMajor}/",
+  "target": {
+    "browserFamily": "chromium",
+    "majorVersion": 149,
+    "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+  },
+  "versionPolicy": {
+    "isPermanentProductLock": false,
+    "meaning": "Chromium 149 and Chromium 122 are independent version-scoped targets, not permanent product locks. Each selected package requires its own queue, build and runtime acceptance; task-specific evidence and remaining limits belong in the task ledger."
+  },
+  "migratedAssets": {
+    "series": "browser/chromium/patchsets/chromium-149/series",
+    "overlayPath": "browser/chromium/overlay/components/maskpilot/",
+    "scriptPath": "scripts/chromium/",
+    "configExamplePath": "config/chromium/",
+    "overlayRole": "Chromium122 helper snapshot; this target series installs its canonical native sources."
+  },
+  "records": [
+    {
+      "id": "chromium-149-runtime-config-component",
+      "capability": "Shared MaskPilot runtime config component and switches",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Config Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium build with runtime config switches and config file path support before source-level carriers can read profile-owned runtime values.",
+      "diagnosticsEvidence": [
+        "runtime config marker",
+        "config loaded status",
+        "config valid status"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0001-maskpilot-components-runtime-config.patch",
+        "0002-maskpilot-runtime-config-marker.patch"
+      ],
+      "reopenCondition": "Reopen when Chromium component layering, base JSON parsing, command line switch handling, or build target structure changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja -C out/MaskPilot components/maskpilot:maskpilot",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run MaskPilot Chromium 149 runtime marker diagnostics",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
+          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-ua-client-hints-native",
+      "capability": "User agent and Client Hints native paths",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Identity Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium 149 build containing identity source carriers before native identity behavior can be accepted.",
+      "diagnosticsEvidence": [
+        "navigator.userAgent",
+        "navigator.userAgentData",
+        "request user agent header",
+        "Client Hints request headers"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0003-maskpilot-user-agent-client-hints-override.patch"
+      ],
+      "reopenCondition": "Reopen when Chromium identity or Client Hints native behavior changes, or when worker/header observations diverge from the profile.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja -C out/MaskPilot chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run MaskPilot Chromium 149 browser diagnostics for identity and Client Hints",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
+          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-locale-time-native",
+      "capability": "Accept-Language, navigator languages, timezone, and Date native paths",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Locale/Time Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium 149 build containing locale and timezone source carriers before locale/time behavior can be accepted.",
+      "diagnosticsEvidence": [
+        "HTTP Accept-Language",
+        "navigator.language",
+        "navigator.languages",
+        "Intl timezone",
+        "Date offset",
+        "worker locale and timezone samples"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0004-maskpilot-accept-language-locale-override.patch",
+        "0005-maskpilot-timezone-intl-override.patch"
+      ],
+      "reopenCondition": "Reopen when Chromium locale, renderer preferences, timezone startup, ICU, or V8 Date behavior changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja -C out/MaskPilot chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run MaskPilot Chromium 149 browser diagnostics for language and timezone",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
+          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-webgl-canvas-native",
+      "capability": "WebGL parameters and canvas readback or encoding native paths",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Graphics Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium 149 build containing graphics source carriers before native graphics behavior can be accepted.",
+      "diagnosticsEvidence": [
+        "WebGL unmasked GPU vendor and renderer with native extension semantics",
+        "WebGL parameters",
+        "canvas getImageData hash",
+        "canvas encoding hash",
+        "float ImageData readback hash"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0006-maskpilot-webgl-parameter-override.patch",
+        "0007-maskpilot-canvas-getimagedata-noise.patch",
+        "0008-maskpilot-canvas-encoding-noise.patch",
+        "0010-maskpilot-canvas-float-imagedata-noise.patch"
+      ],
+      "reopenCondition": "Reopen when Chromium graphics, GPU, canvas readback, ImageData storage, or encoding paths change or bypass source carriers.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja -C out/MaskPilot chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run MaskPilot Chromium 149 browser diagnostics for WebGL and canvas",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
+          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-font-worker-native",
+      "capability": "Font availability and worker or service worker navigator inheritance native paths",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Font/Text Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium 149 build containing font and worker source carriers before native font or worker behavior can be accepted.",
+      "diagnosticsEvidence": [
+        "font availability",
+        "text metrics",
+        "Element DOMRect",
+        "Range DOMRect",
+        "worker navigator sample",
+        "service worker navigator sample"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0009-maskpilot-worker-service-navigator-override.patch",
+        "0011-maskpilot-font-allowlist-native.patch"
+      ],
+      "reopenCondition": "Reopen when Chromium font fallback, layout metrics, worker navigator, or service worker behavior changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja -C out/MaskPilot chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run MaskPilot Chromium 149 browser diagnostics for fonts, text metrics, workers, and service workers",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
+          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-screen-metrics-native",
+      "capability": "Native logical screen metadata and device media query consistency",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Config Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter serializes the screen requirement and maps the paired viewport requirement into native window and device scale launch arguments. Content viewport and layout retain native behavior.",
+      "diagnosticsEvidence": [
+        "screen width and height",
+        "available bounds",
+        "devicePixelRatio",
+        "device-width and device-height media queries",
+        "resolution media queries",
+        "page and iframe propagation",
+        "headless and headful observations"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0012-maskpilot-native-screen-metrics.patch"
+      ],
+      "reopenCondition": "Reopen when Chromium ScreenInfo propagation, device media queries, window sizing, device scale or renderer configuration changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run native Profile screen and device media observations",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
+          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-webrtc-block-native",
+      "capability": "Native Profile WebRTC connection creation blocking",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Network Identity Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter delivers the Bridge-derived native configuration; block rejects PeerConnection creation before backend allocation, without page scripts or global machine policy.",
+      "diagnosticsEvidence": [
+        "native standard and legacy constructor errors",
+        "default versus blocked controlled STUN endpoint traffic",
+        "headless page iframe and popup propagation",
+        "independent Profile isolation and persisted relaunch"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0013-maskpilot-native-webrtc-block.patch"
+      ],
+      "reopenCondition": "Reopen when Chromium PeerConnection construction, aliases or renderer config propagation changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run native Profile WebRTC block and controlled STUN endpoint observations",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "local-unit",
+          "command": "gn check configured-build //third_party/blink/renderer/modules/peerconnection:peerconnection",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "local-unit",
+          "command": "gn check configured-build //components/maskpilot:maskpilot",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
+          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-webgpu-policy-native",
+      "capability": "Native Profile WebGPU adapter allocation policy",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Graphics Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter delivers the Bridge-derived disabled policy; the shared native GPU requestAdapter path resolves null before Dawn adapter allocation while preserving the native API and other graphics paths.",
+      "diagnosticsEvidence": [
+        "controlled usable software Vulkan adapter and buffer roundtrip",
+        "disabled normal fallback and preference requests",
+        "headless page iframe popup and applicable worker observations",
+        "native Promise and IDL validation",
+        "independent Profile isolation and persistent relaunch"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0014-maskpilot-native-webgpu-policy.patch"
+      ],
+      "reopenCondition": "Reopen when Chromium GPU requestAdapter, worker exposure, Dawn initialization or renderer configuration propagation changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "local-unit",
+          "command": "gn check configured-build //third_party/blink/renderer/modules/webgpu:webgpu",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "local-unit",
+          "command": "gn check configured-build //components/maskpilot:maskpilot",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run native Profile WebGPU policy with usable controlled Vulkan backend",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
+          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-hardware-numbers-native",
+      "capability": "Native fractional device memory and unsigned concurrency",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Capability Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter delivers Bridge-projected native numeric values; native hardware parsing preserves positive float32 memory and unsigned concurrency without clamping invalid values into invented hardware.",
+      "diagnosticsEvidence": [
+        "fractional and decimal memory",
+        "unsigned concurrency boundaries",
+        "strict isolated-reader diagnostics",
+        "page frame and worker propagation",
+        "persisted relaunch and invalid native numeric input"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0015-maskpilot-native-hardware-numbers.patch"
+      ],
+      "reopenCondition": "Reopen when native hardware types, numeric parsing, renderer propagation or browser-observable precision changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "local-unit",
+          "command": "gn check configured-build //components/maskpilot:maskpilot",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run native Profile hardware and DPR numeric observations",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
+          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-audio-policy-native",
+      "capability": "Native stable generated audio and analyser sample policy",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Graphics Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter delivers the Bridge-derived audio policy and stable Fingerprint seed through native configuration; no JavaScript audio accessor replacement or realtime graph write is introduced.",
+      "diagnosticsEvidence": [
+        "positive OfflineAudioContext signal",
+        "stable repeated generated-buffer reads",
+        "native mutable buffer and copy semantics",
+        "float and byte analyser coherence",
+        "independent resources and persisted relaunch"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0016-maskpilot-native-audio-policy.patch"
+      ],
+      "reopenCondition": "Reopen when native rendered-buffer completion, analyser sample processing, float/byte conversion or audio policy propagation changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "local-unit",
+          "command": "gn check configured-build //third_party/blink/renderer/modules/webaudio:webaudio",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run actual native Profile generated audio and analyser policy observations",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
+          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-native-proxy-authentication",
+      "capability": "Native HTTP Basic proxy challenge authentication from protected launch input",
+      "inputOwner": "Proxy Core",
+      "bridgeGroup": "Network Identity Bridge",
+      "sourceImplementationLevel": "chromium-source",
+      "runtimeAdapterImpact": "Resolve a separate plan-bound credential snapshot before spawn, write an exclusive protected browser-only file, retain no secrets in fingerprint/public output, and clean launch resources on rejection, Stop and native exit. Browser startup consumes the validated file and holds an immutable memory snapshot independently of its manager.",
+      "diagnosticsEvidence": [
+        "Actual controlled native proxy challenge and authenticated request",
+        "HTTP/HTTPS proxy routing, CONNECT and context evidence distinct from endpoint checker results",
+        "Wrong/absent credentials and origin challenge isolation",
+        "Protected-input bindings, consumption, lifecycle cleanup and redacted public output"
+      ],
+      "patchFiles": [
+        "0017-maskpilot-native-proxy-authentication.patch"
+      ],
+      "reopenCondition": "Reopen when Chromium proxy challenges, LoginDelegate callback lifetime, Basic authentication, browser-client startup, native proxy routing or launch-input protection changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "node --test tests/local-api-proxy-auth-product.mjs",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
+          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-native-speech-voices",
+      "capability": "Existing empty speech voice enumeration policy at the native catalog boundary",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Capability Bridge",
+      "sourceImplementationLevel": "chromium-source",
+      "runtimeAdapterImpact": "Map the existing exact empty policy into native media configuration and renderer forwarding; retain native initialization, getter, events and speech playback implementation.",
+      "diagnosticsEvidence": [
+        "Positive installed native catalog versus empty after real catalog updates",
+        "Native page/frame/popup object, sequence, brand and event compatibility",
+        "Independent Profiles, immutable running configuration, default restoration and persisted relaunch",
+        "Absent and malformed optional native policy behavior, including media-only forwarding"
+      ],
+      "patchFiles": [
+        "0018-maskpilot-native-speech-voices.patch"
+      ],
+      "reopenCondition": "Reopen when SpeechSynthesis native catalog updates, bindings/events, speech backend initialization, Window exposure or renderer policy propagation changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "node --test tests/local-api-speech-product.mjs",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
+          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-native-pdf-policy",
+      "capability": "Existing plugin and PDF visibility through native PDF capability",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Capability Bridge",
+      "sourceImplementationLevel": "chromium-source",
+      "runtimeAdapterImpact": "Map Bridge effective PDF visibility to browser-only native configuration; no persistent user preference mutation.",
+      "diagnosticsEvidence": [
+        "Native positive and hidden plugin/MIME/PDF capability across page/frame/popup",
+        "Valid PDF native inline versus external/download navigation",
+        "Independent Profiles, running snapshots, restart and ephemeral preference override",
+        "Malformed optional native PDF policies retain default capability"
+      ],
+      "patchFiles": [
+        "0019-maskpilot-native-pdf-policy.patch"
+      ],
+      "reopenCondition": "Reopen when native command-line preference precedence, PDF interception, PluginPrefs or plugin/MIME bindings change.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "node --test tests/local-api-pdf-product.mjs",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
+          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-native-media-devices",
+      "capability": "Existing empty native media-device enumeration policy",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Capability Bridge",
+      "sourceImplementationLevel": "chromium-source",
+      "runtimeAdapterImpact": "Map existing exact empty enumeration policy into merged media configuration and renderer forwarding; retain backend request/permission/error/promise flow.",
+      "diagnosticsEvidence": [
+        "Positive controlled native device backend versus empty enumeration across native Window contexts",
+        "Native object/promise/sequence/concurrency/error and query-only permission observations",
+        "Independent Profiles, combined media controls, running snapshots and persisted relaunch",
+        "Malformed optional native policies preserve baseline; media-only renderer propagation"
+      ],
+      "patchFiles": [
+        "0020-maskpilot-native-media-devices.patch"
+      ],
+      "reopenCondition": "Reopen when MediaDevices callback lifecycle, enumeration filtering, native Promise bindings, permissions or renderer media propagation change.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "node --test tests/local-api-media-devices-product.mjs",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
+          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-native-client-rects",
+      "capability": "Resource-stable native public ClientRects policy",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Font/Text Bridge",
+      "sourceImplementationLevel": "chromium-source",
+      "runtimeAdapterImpact": "Runtime Adapter consumes the existing plan/configuration; no script replacement or new launch switch. The owned package must include the native public geometry carrier.",
+      "diagnosticsEvidence": [
+        "Nonempty Element/Range bounds and fragment lists against native control",
+        "Early page/same/cross frames, popup, scroll/transform/empty/collapsed geometry",
+        "Resource stability, independent resources, native contracts and immutable running snapshots",
+        "Native layout/hit testing and direct parser/default restoration"
+      ],
+      "patchFiles": [
+        "0021-maskpilot-native-client-rects.patch"
+      ],
+      "reopenCondition": "Reopen when public Element/Range binding entry points, native DOMRect allocation, renderer configuration, coordinate precision or resource-seed propagation change.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "node --test tests/local-api-client-rects-product.mjs",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
+          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-native-local-port-guard",
+      "capability": "Canonical localhost HTTP and WebSocket port policy",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Network Identity Bridge",
+      "runtimeAdapterImpact": "Managed native configuration carries the compact allowlist; Runtime Adapter protects the derived network utility binding and retains normal Profile lifecycle.",
+      "diagnosticsEvidence": [
+        "actual controlled HTTP and WebSocket payloads",
+        "excluded-port target request and connection counts",
+        "native errors and allowed-port restoration",
+        "utility binding, available contexts, independent Profiles and persisted relaunch",
+        "sandbox-enabled Windows native and mapped-loopback broker parity",
+        "iframe detach and WebSocket reporter lifetime with native dangling-pointer checks retained"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0022-maskpilot-native-local-port-guard.patch",
+        "0035-maskpilot-windows-mapped-address-broker.patch",
+        "0036-maskpilot-websocket-reporter-lifetime.patch"
+      ],
+      "reopenCondition": "Reopen when canonical localhost classification, effective ports, network request delegation, utility process forwarding or actual endpoint/context evidence changes. Do not infer arbitrary-hostname DNS rebinding or all-protocol filtering.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches -- -Worktree -Reverse",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "node --test tests/local-api-port-guard-product.mjs",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
+          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-native-optional-hardware-visibility",
+      "capability": "Bounded native Bluetooth HID Serial and USB visibility",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Capability Bridge",
+      "runtimeAdapterImpact": "Read-only isolated presence inventory; native renderer configuration owns visibility before contexts.",
+      "diagnosticsEvidence": [
+        "isolated current-page presence",
+        "native navigator and constructor exposure across applicable contexts",
+        "default and override controls with Profile lifecycle"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0023-maskpilot-native-optional-hardware-visibility.patch"
+      ],
+      "reopenCondition": "Reopen when the Core catalog, native runtime feature names, renderer initialization order, worker exposure or constructor bindings change.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches -- -Worktree -Reverse",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "node --test tests/local-api-high-signal-product.mjs",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
+          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-identity-presence-and-platform",
+      "capability": "Explicit empty Client Hints values and independent navigator platform",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Identity Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter transports Bridge-owned identity values through the native configuration before launch; no page getter injection.",
+      "diagnosticsEvidence": [
+        "native low/high entropy values and accepted request headers",
+        "explicit navigator platform across page and worker contexts",
+        "owner expected-versus-observed diagnostics and launch snapshots"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0024-maskpilot-identity-presence-and-platform.patch"
+      ],
+      "reopenCondition": "Reopen when metadata presence semantics, browser metadata propagation, NavigatorBase or renderer configuration change.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "run owned Chromium identity presence/platform context and default Desktop acceptance",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
+          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-fixed-geolocation",
+      "capability": "Permission-preserving native fixed WGS84 location",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Locale/Time Bridge",
+      "runtimeAdapterImpact": "Pass browser-only location configuration; passive reads require native fixed-provider gate and retained explicit permission grant.",
+      "diagnosticsEvidence": [
+        "native fixed-provider local safety gate",
+        "actual W3C position and error callbacks",
+        "native query/watch, permission, context and lifecycle controls"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0025-maskpilot-fixed-geolocation.patch"
+      ],
+      "reopenCondition": "Reopen when native geolocation provider/context binding, permission revocation, config parsing or passive observation safety changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "npm run chromium:verify-patches",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "npm run chromium:build -- -Offline",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "owned-native/default Desktop fixed geolocation acceptance",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
+          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-api-compatibility",
+      "capability": "Chromium149 native type, JSON, build target and precise-permission compatibility",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Config Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium build with runtime config switches and config file path support before source-level carriers can read profile-owned runtime values.",
+      "diagnosticsEvidence": [
+        "runtime config marker",
+        "config loaded status",
+        "config valid status"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0026-maskpilot-chromium149-api-compatibility.patch"
+      ],
+      "reopenCondition": "Reopen when upstream native types, target boundaries or precision permission lifecycle changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium149 clean/worktree reverse queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Final current-source acceptance artifacts are not present yet.",
+          "reason": "Version-scoped sources/queue and strict syntax are validated; final immutable149 build/package and actual native/formal verification are pending."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-native-identity-coherence",
+      "capability": "Unambiguous complete UA token and native full-version Client Hints coherence",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Identity Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter reads complete native Client Hints in its isolated reader; Diagnostics compares declared full-version expectations without substituting the running engine version.",
+      "diagnosticsEvidence": [
+        "actual UA and uaFullVersion",
+        "fullVersionList and negotiated request headers",
+        "declared full-version coherence diagnostics"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0027-maskpilot-native-identity-coherence.patch"
+      ],
+      "reopenCondition": "Reopen for token boundaries, malformed or ambiguous declarations, native string encoding, Client Hints or context changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium149 clean/worktree reverse queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Final current-source acceptance artifacts are not present yet.",
+          "reason": "Version-scoped sources/queue and strict syntax are validated; final immutable149 build/package and actual native/formal verification are pending."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-unicode-renderer-configuration",
+      "capability": "Lossless Unicode renderer configuration and native identity/graphics strings",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Config Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter launches the selected owned kernel; native child snapshots preserve Unicode config and independent identity/graphics observations retain exact configured text.",
+      "diagnosticsEvidence": [
+        "ASCII JSON child snapshot and Unicode roundtrip",
+        "native Unicode platform and GPU strings",
+        "context and lifecycle isolation"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0028-maskpilot-unicode-renderer-configuration.patch"
+      ],
+      "reopenCondition": "Reopen for renderer snapshot encoding, native string decoding, identity/graphics values, context propagation or kernel changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium149 clean/worktree reverse queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Final current-source acceptance artifacts are not present yet.",
+          "reason": "Version-scoped sources/queue and strict syntax are validated; final immutable149 build/package and actual native/formal verification are pending."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-native-json-compatibility",
+      "capability": "Explicit bounded native JSON extension compatibility",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Config Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium build with runtime config switches and config file path support before source-level carriers can read profile-owned runtime values.",
+      "diagnosticsEvidence": [
+        "native config marker and parsed platform",
+        "valid standard and extended file controls",
+        "malformed native file rejection"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0029-maskpilot-native-json-compatibility.patch"
+      ],
+      "reopenCondition": "Reopen when Chromium component layering, base JSON parsing, command line switch handling, or build target structure changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "patch-apply",
+          "command": "configured149 clean/worktree reverse queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "node --test tests/local-api-identity-product.mjs",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "149 parser build and actual compatibility evidence is not present yet.",
+          "reason": "Final updated149 native build and standard/extended/invalid Runtime Adapter controls are pending."
+        },
+        {
+          "fact": "Arbitrary unescaped control-character compatibility with122 is not implemented.",
+          "reason": "Upstream149 removed the broad option; canonical generated JSON escapes these characters and needs no permissive preprocessing."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-requesting-origin-permission-scope",
+      "capability": "Explicit managed requesting-origin permission override isolation",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Capability Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter launches the selected owned kernel and records independent native observations; prepared configuration alone is not application evidence.",
+      "diagnosticsEvidence": [
+        "native per-origin permission query and watch revocation",
+        "unchanged native scope with no derived flag",
+        "parent/child isolation, lifetime and restart"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0030-maskpilot-requesting-origin-permission-scope.patch"
+      ],
+      "reopenCondition": "Reopen for native protocol, precision, origin scope, configuration, context, permissions or kernel changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium149 clean/worktree reverse queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Final current-source acceptance artifacts are not present yet.",
+          "reason": "Final current-source scope build and native configured/default/invalid token controls are pending."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-float-canvas-coherence",
+      "capability": "Precision-preserving float Canvas readback and lossless export noise",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Graphics Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter launches the selected owned kernel and records independent native observations; prepared configuration alone is not application evidence.",
+      "diagnosticsEvidence": [
+        "independent Float16/Float32 native readback and PNG pixels",
+        "HDR/nonfinite/negative-zero and unchanged component bits",
+        "page/frame/workers, source preservation and restart"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0031-maskpilot-float-canvas-coherence.patch"
+      ],
+      "reopenCondition": "Reopen for native protocol, precision, origin scope, configuration, context, permissions or kernel changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium149 clean/worktree reverse queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Final current-source acceptance artifacts are not present yet.",
+          "reason": "Final float carrier build, all-sample/native context/PNG and formal regressions are pending."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-native-cookie-schema-upgrade",
+      "capability": "Owned native Cookie schema21/22 upgrade through existing23/24 encryption migration",
+      "inputOwner": "Browser Storage",
+      "bridgeGroup": "Runtime Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter launches the selected owned kernel and records independent native observations; prepared configuration alone is not application evidence.",
+      "diagnosticsEvidence": [
+        "same Profile owned122->149 HTTP Cookie persistence",
+        "native metadata migration, typed storage and Profile isolation",
+        "failed/retry and normal API restart"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0032-maskpilot-native-cookie-schema-upgrade.patch"
+      ],
+      "reopenCondition": "Reopen for native protocol, precision, origin scope, configuration, context, permissions or kernel changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium149 clean/worktree reverse queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Final current-source acceptance artifacts are not present yet.",
+          "reason": "Owned native schema migration build, negative controls and actual upward Profile acceptance are pending."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-managed-startup-before-session-restore",
+      "capability": "Managed startup selection precedes native session restoration",
+      "inputOwner": "Runtime Settings",
+      "bridgeGroup": "Runtime Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter launches the selected owned kernel and records independent native observations; prepared configuration alone is not application evidence.",
+      "diagnosticsEvidence": [
+        "no restored/pinned early target traffic",
+        "first target Cookie and explicit permission after carriers",
+        "default blank, explicit restore argument, normal Stop/relaunch"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0033-maskpilot-managed-startup-before-session-restore.patch"
+      ],
+      "reopenCondition": "Reopen for native protocol, precision, origin scope, configuration, context, permissions or kernel changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium149 clean/worktree reverse queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Final current-source acceptance artifacts are not present yet.",
+          "reason": "Native startup barrier build and actual HTTP/page-inventory red-green, formal and source regression are pending."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-cookie-store-readiness",
+      "capability": "Scoped native Cookie store initialization evidence and preserved unavailable data",
+      "inputOwner": "Browser Storage",
+      "bridgeGroup": "Runtime Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter launches the selected owned kernel and records independent native observations; prepared configuration alone is not application evidence.",
+      "diagnosticsEvidence": [
+        "native scoped persistent ready/unavailable/memory-only state",
+        "locked, malformed and crypto failure preserve data before traffic",
+        "startup and live Cookie unavailable results, retry and independent Profile"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0034-maskpilot-cookie-store-readiness-and-preservation.patch"
+      ],
+      "reopenCondition": "Reopen for native protocol, precision, origin scope, configuration, context, permissions or kernel changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium149 clean/worktree reverse queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Current Cookie store readiness contract is not yet accepted.",
+          "reason": "Native typed IPC/protocol, preservation hooks, both-kernel builds and actual startup/live negative acceptance remain pending."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-native-do-not-track",
+      "capability": "Native Do Not Track preference overlay with coherent headers and navigator",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Network Identity Bridge",
+      "runtimeAdapterImpact": "Plan-derived immutable native configuration; preserve persisted browser preferences and native request/renderer propagation.",
+      "diagnosticsEvidence": [
+        "isolated native navigator.doNotTrack",
+        "actual first-request and context request headers",
+        "normal state isolation, preference preservation and restart"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0037-maskpilot-native-do-not-track.patch"
+      ],
+      "reopenCondition": "Native preference precedence, renderer preferences, worker requests or header behavior changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium149 queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Do Not Track native configuration is not yet accepted.",
+          "reason": "Current-source native build/package, actual header/context/state and formal Desktop validation are pending."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-native-media-metadata",
+      "capability": "Native display-only device labels and voice names with original selection and backend binding",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Capability Bridge",
+      "runtimeAdapterImpact": "Require observed media-metadata/v1 artifact and native parser receipt before configured startup; preserve native device/group IDs and synthesis source.",
+      "diagnosticsEvidence": [
+        "permission-revealed native catalog aliases",
+        "local physical capture Track labels and original selection",
+        "native voice URI and actual selected backend metadata trace",
+        "passive partial/mismatch without capture or speech"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0038-maskpilot-native-media-metadata.patch"
+      ],
+      "reopenCondition": "Reopen for native catalog/permissions/track types, voice backend, protocol or renderer configuration changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium149 queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Native media alias release acceptance remains incomplete.",
+          "reason": "Current native builds, complete artifact probes, actual capture/source/voice/context/state tests and formal Desktop validation are pending."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-geolocation-service-boundary",
+      "capability": "Native fixed geolocation uses permitted device-service factory boundary",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Locale/Time Bridge",
+      "runtimeAdapterImpact": "Preserve isolated fixed-provider behavior through the existing device-service target; do not expose private geolocation implementation.",
+      "diagnosticsEvidence": [
+        "actual content-owner GN include check",
+        "current native fixed geolocation behavior"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0039-maskpilot-geolocation-service-boundary.patch"
+      ],
+      "reopenCondition": "Reopen when content geolocation target ownership or include path changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium149 queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Current fixed-provider service boundary is not yet qualified.",
+          "reason": "Permitted owner GN checks, both native release builds and fixed-provider runtime regression remain pending."
+        }
+      ]
+    },
+    {
+      "id": "chromium-149-native-gpu-constraints",
+      "capability": "Bounded native GPU constraints and real shader precision diagnostics",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Graphics Bridge",
+      "runtimeAdapterImpact": "Require compiled gpu-constraints/v2 and atomic native parser readiness before configured navigation; preserve real backend precision.",
+      "diagnosticsEvidence": [
+        "native scalar/extension and adapter/feature/limit observations",
+        "actual allocation/requestDevice negative and positive controls",
+        "unchanged real backend shader precision"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0040-maskpilot-native-gpu-constraints.patch"
+      ],
+      "reopenCondition": "Reopen when native limits, dependent feature enabling, allocation, requestDevice, precision or renderer propagation changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium149 queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Native bounded GPU restrictions are not yet qualified.",
+          "reason": "Current native build, package, API/operation/context/lifecycle and formal Desktop acceptance remain pending."
+        }
+      ]
+    }
+  ]
+}

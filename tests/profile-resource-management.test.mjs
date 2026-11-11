@@ -1,3 +1,4 @@
+import { cleanupNativeApiFixture } from "./helpers/native-fixture-cleanup.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, readFile, writeFile, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -86,9 +87,9 @@ test("independent Local APIs keep Profile/Proxy bindings consistent and serializ
 });
 
 test("a missing configured Proxy fails the actual launch path without preparing a browser directory", { timeout: 45000 }, async () => {
-  const root = await mkdtemp(join(tmpdir(), "maskpilot-missing-proxy-"));let api;
+  const root = await mkdtemp(join(tmpdir(), "maskpilot-missing-proxy-"));let api;let fixtureFailure;
   try {
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     const profile = (await api.request("/v1/profiles")).body.profiles.find(row => row.id === "profile-1");
     const settings = (await api.request("/v1/runtime-settings")).body.runtimeSettings.find(row => row.id === profile.references.runtimeSettingsId);
     const file = join(root, "persistence", "proxies.json");
@@ -99,8 +100,7 @@ test("a missing configured Proxy fails the actual launch path without preparing 
     assert.equal(await access(settings.paths.userDataRoot).then(() => true, () => false), false, "resource resolution must fail before Native runtime setup");
     assert.equal((await api.request("/v1/profiles/profile-1", { method: "PATCH", body: { profile: { proxyMode: "direct" } } })).status, 200);
     assert.equal((await api.request("/v1/profiles")).body.profiles.find(row => row.id === "profile-1").proxyType, "direct");
-  } finally {
-    await api?.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }).catch(() => {});
-    await api?.stop();await rm(root, { recursive: true, force: true });
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-missing-proxy-",api,failure:fixtureFailure});
   }
 });

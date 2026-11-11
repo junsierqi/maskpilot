@@ -1,3 +1,4 @@
+import { cleanupNativeApiFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
@@ -51,7 +52,7 @@ test("Profile Diagnose records passive native automation facts with bounded comm
   }
   async function stop(profile) {
     running.get(profile.id)?.close();
-    assert.equal((await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} })).status, 202);
+    assertProfileStopAcknowledged(await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} }), profile.id);
     running.delete(profile.id);
   }
   async function state(page) {
@@ -99,9 +100,10 @@ test("Profile Diagnose records passive native automation facts with bounded comm
     samples.push({ profile: profile.id, tag, rows, diagnosticStatus: report.status });
     return report;
   }
+  let fixtureFailure;
   try {
     await new Promise(complete => server.listen(0, "127.0.0.1", complete));
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     assert.equal((await api.request("/v1/profiles", { method: "POST", body: { profile: {
       id: independent.id, name: "Independent automation evidence", fingerprintId: "automation-independent-fingerprint",
       browserStorageId: "automation-independent-storage", proxyId: "automation-independent-proxy", runtimeSettingsId: independent.settings
@@ -132,7 +134,7 @@ test("Profile Diagnose records passive native automation facts with bounded comm
     await diagnose(primary, "stopped", undefined, false, true);
     await stop(independent);
     const retained = [...savedReports.values()].filter(value => value.profileId === primary.id);
-    await api.stop(); api = await startLocalApi(root);
+    await api.stop(); api = await startLocalApi(root, { ipc: true });
     const history = (await api.request(`/v1/profiles/${primary.id}/diagnostics`)).body.reports;
     for (const saved of retained) {
       const stored = history.find(report => report.reportId === saved.report.reportId);
@@ -148,13 +150,10 @@ test("Profile Diagnose records passive native automation facts with bounded comm
       isolatedNativeRead: true, pageAndSettingsPreserved: true, nativePrivateArgumentPositiveControl: true,
       noRawCommandDataPublished: true, nativeDefaultVisibilityRespected: true, persistedEvidenceAndBrowserState: true,
       fingerprintExpectationOrAutomationResistanceProven: false, formalDesktopWorkflowProven: false, samples }));
-  } finally {
-    for (const [id, page] of running) {
-      page?.close();
-      await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
-    }
-    await api?.stop();
-    if (server.listening) await new Promise(complete => server.close(complete));
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-automation-product-",api,failure:fixtureFailure,before:[
+      ...[...running.values()].map(page=>()=>page?.close()),
+      ...[...running.keys()].map(id=>async()=>assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`,{method:"POST",body:{}}),id))
+    ],after:[()=>server.listening?new Promise(done=>server.close(done)):undefined]});
   }
 });

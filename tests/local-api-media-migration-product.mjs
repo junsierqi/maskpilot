@@ -19,7 +19,15 @@ test("API boolean media input reaches canonical native policy with explicit prec
     assert.match(await f.getConnection(candidate).evaluate("document.cookie"), /migration=retained/);
     assert.equal(await f.getConnection(candidate).evaluate('localStorage.getItem("migration")'), "retained"); await f.stop(candidate);
     for (const [mediaDevicesEnabled, mediaDevices] of [[true, "empty"], [false, "real"], [false, "metadata"]]) {
-      const result = await f.patch(candidate, { mediaDevicesEnabled, mediaDevices }); assert.equal(result.status, 200);
+      if (mediaDevices === "metadata") {
+        const beforeMissing = await readFile(f.fingerprintPath);
+        assert.equal((await f.patch(candidate, { mediaDevicesEnabled, mediaDevices })).status, 400);
+        assert.deepEqual(await readFile(f.fingerprintPath), beforeMissing);
+      }
+      const result = await f.request(`/v1/fingerprints/${candidate.fp}`, { method: "PATCH", body: { fingerprint: { schema: {
+        media: { mediaDevicesEnabled, mediaDevices },
+        ...(mediaDevices === "metadata" ? { mediaMetadata: { deviceLabels: { audioinput: "Native microphone alias" } } } : {})
+      } } } }); assert.equal(result.status, 200);
       assert.equal(result.body.fingerprint.schema.media.mediaDevices, mediaDevices);
       if (mediaDevices !== "metadata") { await f.launch(candidate); await f.observe(candidate, mediaDevices); await f.stop(candidate); }
     }
@@ -49,6 +57,8 @@ test("stored missing media policy restores through API and native launch without
       ["explicit", false, "real"], ["invalid-boolean", "false", undefined], ["invalid-policy", false, "invalid"], ["invalid-timezone", true, "real"]];
     const profiles = [];
     for (const [suffix, enabled, policy] of definitions) profiles.push({ ...await f.create(`stored-media-${suffix}`, {}), suffix, enabled, policy });
+    // Establish owned directories through a valid native launch before corrupting stopped records.
+    for (const profile of profiles.filter(value => value.suffix.startsWith("invalid"))) { await f.launch(profile); await f.stop(profile); }
     await f.stopApi();
     const records = JSON.parse(await readFile(f.fingerprintPath, "utf8"));
     for (const profile of profiles) {

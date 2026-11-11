@@ -54,3 +54,39 @@ test("protected proxy carrier binds secrets to its declared plan and preserves n
     } finally {await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:100});}
   `], { encoding: "utf8", windowsHide: true, timeout: 20000 });
 });
+
+
+test("explicit direct Proxy intent bypasses inherited routing while unspecified native plans remain unchanged", () => {
+  execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", String.raw`
+    import assert from "node:assert/strict";
+    import {createFingerprint} from "./src/fingerprint-core/index.ts";
+    import {createExecutionPlan,validateExecutionPlan} from "./src/browser-bridge/index.ts";
+    import {createProxyConfig,toProxyBridgeInput} from "./src/proxy-core/index.ts";
+    import {buildChromiumLaunchArgs,proxyLaunchArgs} from "./src/runtime-adapter/index.ts";
+    const fingerprint=createFingerprint({id:"proxy-routing",name:"Proxy routing"});
+    const planFor=proxy=>createExecutionPlan({profileId:"profile",fingerprint,proxy:toProxyBridgeInput(proxy),runtimeSettings:{id:"settings",target:"chromium",headless:true}});
+    const direct=planFor(createProxyConfig({id:"direct",type:"direct",host:"",port:0}));
+    const directRequirement=direct.requirements.find(row=>row.id==="network.proxy");
+    assert.ok(directRequirement,"Explicit direct resource must remain an executable Bridge requirement");
+    assert.equal(directRequirement.expectedValue.mode,"none");assert.equal(directRequirement.kind,"args");
+    const directInput={profileId:"profile",fingerprint,proxy:toProxyBridgeInput(createProxyConfig({id:"direct",type:"direct",host:"",port:0})),runtimeSettings:{id:"settings",target:"chromium",headless:true}};
+    assert.deepEqual(validateExecutionPlan(directInput,direct),[]);
+    assert.ok(validateExecutionPlan({...directInput,proxy:undefined},direct).some(issue=>issue.path.includes("network.proxy")));
+    for(const change of [{proxyId:"other"},{mode:"http"},{endpoint:"http://proxy.example:8080"},{authentication:"native-http-basic"}]){
+      const invalid={...direct,requirements:direct.requirements.map(row=>row.id==="network.proxy"?{...row,expectedValue:{...row.expectedValue,...change}}:row)};
+      assert.ok(validateExecutionPlan(directInput,invalid).some(issue=>issue.path.includes("network.proxy")));
+    }
+    const wrongOwner={...direct,requirements:direct.requirements.map(row=>row.id==="network.proxy"?{...row,owner:"Fingerprint Core"}:row)};
+    assert.ok(validateExecutionPlan(directInput,wrongOwner).some(issue=>issue.path.includes("network.proxy")));
+    assert.deepEqual(proxyLaunchArgs(direct),["--no-proxy-server"]);
+    assert.ok(buildChromiumLaunchArgs({plan:direct,profileId:"profile",userDataDir:"owned",cdpPort:1234,startupUrl:"about:blank"}).includes("--no-proxy-server"));
+    assert.deepEqual(proxyLaunchArgs(undefined),[]);
+    assert.deepEqual(proxyLaunchArgs({...direct,requirements:direct.requirements.filter(row=>row.id!=="network.proxy")}),[]);
+    for(const [type,port] of [["http",8080],["https",443],["socks5",1080]]){
+      const explicit=planFor(createProxyConfig({id:type,type,host:"proxy.example",port}));
+      assert.equal(proxyLaunchArgs(explicit).length,1);assert.ok(proxyLaunchArgs(explicit)[0].startsWith("--proxy-server="));
+      assert.equal(proxyLaunchArgs(explicit).includes("--no-proxy-server"),false);
+    }
+    assert.throws(()=>createProxyConfig({id:"invalid",type:"http",host:"",port:8080}));
+  `], {encoding:"utf8",windowsHide:true,timeout:20000});
+});

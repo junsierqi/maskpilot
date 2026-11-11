@@ -3,12 +3,13 @@ import { execFile, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { createServer as createNetServer } from "node:net";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { WebSocketServer } from "ws";
+import { cleanupNativeFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage, connectChromiumWebSocket } from "./helpers/chromium-cdp.mjs";
 import { observeLocalPorts, observePortContext } from "./helpers/local-port-observation.mjs";
@@ -87,7 +88,7 @@ test("Profile local port policy blocks native HTTP and WebSocket traffic with ex
     const url = new URL(request.url, "http://127.0.0.1");
     if (url.pathname === "/port-service.js") {
       response.writeHead(200, { "content-type": "text/javascript", "service-worker-allowed": "/", "cache-control": "no-store" });
-      response.end(`const probe=${observeLocalPorts.toString()};addEventListener('install',event=>event.waitUntil(skipWaiting()));addEventListener('activate',event=>event.waitUntil(clients.claim()));addEventListener('message',event=>event.waitUntil(probe(event.data.targets).then(value=>event.ports[0].postMessage(value))));`);
+      response.end(`const probe=${observeLocalPorts.toString()};addEventListener('install',event=>event.waitUntil(skipWaiting()));addEventListener('activate',event=>event.waitUntil(clients.claim()));addEventListener('message',event=>event.waitUntil(probe(event.data.targets).then(value=>event.ports[0].postMessage({value}),error=>event.ports[0].postMessage({probeError:{name:error.name,message:error.message,stack:error.stack}}))));`);
       return;
     }
     if (url.pathname === "/redirect") {
@@ -100,13 +101,15 @@ test("Profile local port policy blocks native HTTP and WebSocket traffic with ex
       ? `<!doctype html><title>Native early local port policy</title><script>globalThis.earlyPortTag=${JSON.stringify(url.searchParams.get("tag"))};globalThis.earlyPortObservation=(${observeLocalPorts.toString()})(${JSON.stringify(targets)});</script>`
       : "<!doctype html><title>Native local port policy</title>");
   });
-  let api, proxy;
+  let api, proxy, failure;
   const running = new Map();
   const primary = { id: "profile-1", fingerprint: "fingerprint-1", settings: "runtime-settings-1" };
   const independent = { id: "port-independent", fingerprint: "port-independent-fp", settings: "port-independent-settings" };
   let targets = [];
   const samples = [];
   async function launch(profile, navigate = true) {
+    // Own a pending launch before its response can be lost.
+    running.set(profile.id,undefined);
     const result = await api.request(`/v1/profiles/${profile.id}/launch`, { method: "POST", body: {} });
     if (result.body.profile?.status === "running") running.set(profile.id, undefined);
     assert.equal(result.status, 202, JSON.stringify(result.body));
@@ -122,7 +125,7 @@ test("Profile local port policy blocks native HTTP and WebSocket traffic with ex
   }
   async function stop(profile) {
     running.get(profile.id)?.close();
-    assert.equal((await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} })).status, 202);
+    assertProfileStopAcknowledged(await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} }),profile.id);
     running.delete(profile.id);
   }
   async function policy(profile, value, portAllowlist) {
@@ -144,11 +147,15 @@ test("Profile local port policy blocks native HTTP and WebSocket traffic with ex
       assert.equal(started, true, "The controlled parser-time probe must actually execute.");
       observed = await page.evaluate("globalThis.earlyPortObservation");
     } else {
-      const result = await page.send("Runtime.evaluate", { expression: `(${observePortContext.toString()})(${JSON.stringify(context)},${JSON.stringify(observeLocalPorts.toString())},${JSON.stringify(targets)},${JSON.stringify(`${tag}-${context}`)})`, awaitPromise: true, returnByValue: true, userGesture: true });
+      let result;
+      try {result = await page.send("Runtime.evaluate", { expression: `(${observePortContext.toString()})(${JSON.stringify(context)},${JSON.stringify(observeLocalPorts.toString())},${JSON.stringify(targets)},${JSON.stringify(`${tag}-${context}`)})`, awaitPromise: true, returnByValue: true, userGesture: true });}
+      catch(error){const evidence={tag,context,error:{name:error.name,message:error.message}};try{evidence.progress=await page.evaluate("globalThis.__maskpilotPortProbe");}catch(secondary){evidence.progressError=secondary.message;}try{await writeFile(join(root,"worker-failure.json"),JSON.stringify(evidence,null,2));}catch(writeError){throw new AggregateError([error,writeError],"Native port failure evidence could not be retained");}throw error;}
       assert.equal(result.exceptionDetails, undefined, JSON.stringify(result.exceptionDetails));
       observed = result.result.value;
     }
-    if (observed.applicable === false) { samples.push({ tag, profile: profile.id, context, ...observed }); return; }
+    samples.push({tag,profile:profile.id,context,...observed});
+    await writeFile(join(root,"port-observations.json"),JSON.stringify({samples,counters,providerFailures:providerFailures.map(error=>error.message)},null,2));
+    if (observed.applicable === false) return;
     assert.equal(observed.nativeFetch, true);
     assert.equal(observed.invalidFetch, "TypeError");
     if (observed.webSocketAvailable) { assert.equal(observed.nativeWebSocket, true); assert.equal(observed.invalidWebSocket, "SyntaxError"); }
@@ -165,7 +172,6 @@ test("Profile local port policy blocks native HTTP and WebSocket traffic with ex
     }
     if (blocked) assert.deepEqual(counters, before, "Blocked ports must not receive HTTP, WebSocket or TCP connections.");
     else { assert.ok(counters.http > before.http); if (observed.webSocketAvailable) assert.ok(counters.upgrade > before.upgrade); }
-    samples.push({ tag, profile: profile.id, context, ...observed });
   }
   async function optionalTarget(name, port, host, tls = false) {
     const server = tls ? createHttpsServer({ key: pem, cert: pem }, serve) : createServer(serve);
@@ -244,6 +250,7 @@ test("Profile local port policy blocks native HTTP and WebSocket traffic with ex
     ];
     await launch(independent, false);
     await observe(independent, "independent-default", "page", false);
+    await stop(independent);
     for (const [tag, policy, allowed] of [
       ["off", "off", false], ["excluded", "block-localhost", false], ["allowed", "block-localhost", true], ["restored", "off", false]
     ]) {
@@ -256,13 +263,15 @@ test("Profile local port policy blocks native HTTP and WebSocket traffic with ex
         await observe(primary, tag, context, tag === "excluded");
       }
       if (tag === "excluded") {
+        await launch(independent, false);
         await observe(independent, "independent-while-blocked", "page", false);
+        // Shared negative traffic counters require exclusive ownership of the endpoints.
+        await stop(independent);
         await policyUpdate("off", []);
         await observe(primary, "running-snapshot", "page", true);
       }
       await stop(primary);
     }
-    await stop(independent);
     const allPorts = Array.from({ length: 65535 }, (_, index) => index + 1);
     await policyUpdate("block-localhost", allPorts);
     await launch(primary);
@@ -328,17 +337,15 @@ test("Profile local port policy blocks native HTTP and WebSocket traffic with ex
       unavailableFixtures, samples }));
     for (const diagnostics of secureDiagnostics) assert.deepEqual(diagnostics.failures, []);
     assert.deepEqual(providerFailures, []);
-  } finally {
-    for (const [id, page] of running) {
-      page?.close();
-      await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
-    }
-    await api?.stop();
-    await proxy?.close();
-    for (const server of sockets) { for (const socket of server.clients) socket.terminate(); await new Promise(complete => server.close(complete)); }
-    for (const socket of liveSecureSockets) socket.destroy();
-    for (const server of [...targetServers, origin]) if (server.listening) await new Promise(complete => server.close(complete));
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error){failure=error;throw error;}finally {
+    await cleanupNativeFixture({root,prefix:"maskpilot-port-product-",failure,operations:[
+      ...[...running.values()].map(page=>()=>page?.close()),
+      ...[...running.keys()].map(id=>async()=>assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`,{method:"POST",body:{}}),id)),
+      ()=>api?.stop(),()=>proxy?.close(),
+      ...sockets.map(server=>async()=>{for(const socket of server.clients)socket.terminate();await new Promise(done=>server.close(done));}),
+      ...[...liveSecureSockets].map(socket=>()=>socket.destroy()),
+      ...[...targetServers,origin].map(server=>async()=>{if(server.listening)await new Promise(done=>server.close(done));})
+    ]});
   }
 
   async function policyUpdate(value, ports) { await policy(primary, value, ports); }

@@ -1,0 +1,275 @@
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index dc43f05b3500d..1e05da19cde51 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -1,5 +1,7 @@
+ #include "components/maskpilot/runtime_config.h"
+ 
++#include <algorithm>
++
+ #include "base/command_line.h"
+ #include "base/files/file_util.h"
+ #include "base/json/json_reader.h"
+@@ -32,6 +34,12 @@ WebGlParameterOverride& WebGlParameterOverride::operator=(
+     const WebGlParameterOverride& other) = default;
+ WebGlParameterOverride::~WebGlParameterOverride() = default;
+ 
++CanvasNoiseConfig::CanvasNoiseConfig() = default;
++CanvasNoiseConfig::CanvasNoiseConfig(const CanvasNoiseConfig& other) = default;
++CanvasNoiseConfig& CanvasNoiseConfig::operator=(
++    const CanvasNoiseConfig& other) = default;
++CanvasNoiseConfig::~CanvasNoiseConfig() = default;
++
+ RuntimeConfig::RuntimeConfig() = default;
+ RuntimeConfig::RuntimeConfig(const RuntimeConfig& other) = default;
+ RuntimeConfig& RuntimeConfig::operator=(const RuntimeConfig& other) = default;
+@@ -165,6 +173,25 @@ void LoadWebGl(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+   }
+ }
+ 
++void LoadCanvas(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
++  const base::Value::Dict* canvas = fingerprint.FindDict("canvas");
++  if (!canvas) {
++    return;
++  }
++
++  absl::optional<double> noise_seed = canvas->FindDouble("noiseSeed");
++  absl::optional<int> noise_amplitude = canvas->FindInt("noiseAmplitude");
++  if (!noise_seed.has_value() || !noise_amplitude.has_value()) {
++    return;
++  }
++
++  config->canvas_noise.present = true;
++  config->canvas_noise.noise_seed =
++      static_cast<uint32_t>(std::max(0.0, noise_seed.value()));
++  config->canvas_noise.noise_amplitude =
++      std::max(0, std::min(3, noise_amplitude.value()));
++}
++
+ void LoadRendererConfigSwitch(const base::CommandLine* command_line,
+                               RuntimeConfig* config) {
+   std::string renderer_config_json =
+@@ -186,6 +213,7 @@ void LoadRendererConfigSwitch(const base::CommandLine* command_line,
+   }
+ 
+   LoadWebGl(*fingerprint, config);
++  LoadCanvas(*fingerprint, config);
+ }
+ 
+ RuntimeConfig LoadRuntimeConfig() {
+@@ -237,6 +265,7 @@ RuntimeConfig LoadRuntimeConfig() {
+   }
+   LoadClientHints(*fingerprint, &config);
+   LoadLocale(*fingerprint, &config);
++  LoadCanvas(*fingerprint, &config);
+   LoadWebGl(*fingerprint, &config);
+ 
+   return config;
+@@ -294,6 +323,14 @@ absl::optional<std::string> GetTimezoneOverride() {
+   return config.locale_timezone;
+ }
+ 
++absl::optional<CanvasNoiseConfig> GetCanvasNoiseConfig() {
++  const RuntimeConfig& config = GetRuntimeConfig();
++  if (!config.canvas_noise.present || config.canvas_noise.noise_amplitude <= 0) {
++    return absl::nullopt;
++  }
++  return config.canvas_noise;
++}
++
+ absl::optional<WebGlParameterOverride> GetWebGlParameterOverride(
+     const std::string& name) {
+   const RuntimeConfig& config = GetRuntimeConfig();
+@@ -308,33 +345,43 @@ absl::optional<WebGlParameterOverride> GetWebGlParameterOverride(
+ 
+ std::string GetRendererConfigSwitchValue() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+-  if (config.webgl_parameter_overrides.empty()) {
++  if (config.webgl_parameter_overrides.empty() &&
++      !config.canvas_noise.present) {
+     return std::string();
+   }
+ 
+-  base::Value::Dict expected_parameters;
+-  for (const WebGlParameterOverride& override :
+-       config.webgl_parameter_overrides) {
+-    switch (override.type) {
+-      case WebGlParameterOverride::Type::kBool:
+-        expected_parameters.Set(override.name, override.bool_value);
+-        break;
+-      case WebGlParameterOverride::Type::kDouble:
+-        expected_parameters.Set(override.name, override.double_value);
+-        break;
+-      case WebGlParameterOverride::Type::kInt:
+-        expected_parameters.Set(override.name, override.int_value);
+-        break;
+-      case WebGlParameterOverride::Type::kString:
+-        expected_parameters.Set(override.name, override.string_value);
+-        break;
++  base::Value::Dict fingerprint;
++  if (!config.webgl_parameter_overrides.empty()) {
++    base::Value::Dict expected_parameters;
++    for (const WebGlParameterOverride& override :
++         config.webgl_parameter_overrides) {
++      switch (override.type) {
++        case WebGlParameterOverride::Type::kBool:
++          expected_parameters.Set(override.name, override.bool_value);
++          break;
++        case WebGlParameterOverride::Type::kDouble:
++          expected_parameters.Set(override.name, override.double_value);
++          break;
++        case WebGlParameterOverride::Type::kInt:
++          expected_parameters.Set(override.name, override.int_value);
++          break;
++        case WebGlParameterOverride::Type::kString:
++          expected_parameters.Set(override.name, override.string_value);
++          break;
++      }
+     }
++    base::Value::Dict webgl;
++    webgl.Set("expectedParameters", std::move(expected_parameters));
++    fingerprint.Set("webgl", std::move(webgl));
++  }
++
++  if (config.canvas_noise.present) {
++    base::Value::Dict canvas;
++    canvas.Set("noiseSeed", static_cast<double>(config.canvas_noise.noise_seed));
++    canvas.Set("noiseAmplitude", config.canvas_noise.noise_amplitude);
++    fingerprint.Set("canvas", std::move(canvas));
+   }
+ 
+-  base::Value::Dict webgl;
+-  webgl.Set("expectedParameters", std::move(expected_parameters));
+-  base::Value::Dict fingerprint;
+-  fingerprint.Set("webgl", std::move(webgl));
+   base::Value::Dict root;
+   root.Set("fingerprint", std::move(fingerprint));
+ 
+@@ -360,6 +407,7 @@ void LogRuntimeConfigMarker() {
+             << " client_hints_override=" << config.client_hints.present
+             << " locale_override=" << !config.locale_languages.empty()
+             << " timezone_override=" << !config.locale_timezone.empty()
++            << " canvas_noise=" << config.canvas_noise.present
+             << " webgl_parameter_overrides="
+             << config.webgl_parameter_overrides.size();
+ }
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+index 9f9a90a62118b..ff2244c0b5433 100644
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -1,6 +1,7 @@
+ #ifndef COMPONENTS_MASKPILOT_RUNTIME_CONFIG_H_
+ #define COMPONENTS_MASKPILOT_RUNTIME_CONFIG_H_
+ 
++#include <cstdint>
+ #include <string>
+ #include <vector>
+ 
+@@ -57,6 +58,17 @@ struct WebGlParameterOverride {
+   std::string string_value;
+ };
+ 
++struct CanvasNoiseConfig {
++  CanvasNoiseConfig();
++  CanvasNoiseConfig(const CanvasNoiseConfig& other);
++  CanvasNoiseConfig& operator=(const CanvasNoiseConfig& other);
++  ~CanvasNoiseConfig();
++
++  bool present = false;
++  uint32_t noise_seed = 0;
++  int noise_amplitude = 0;
++};
++
+ struct RuntimeConfig {
+   RuntimeConfig();
+   RuntimeConfig(const RuntimeConfig& other);
+@@ -72,6 +84,7 @@ struct RuntimeConfig {
+   std::string locale_language;
+   std::vector<std::string> locale_languages;
+   std::string locale_timezone;
++  CanvasNoiseConfig canvas_noise;
+   std::vector<WebGlParameterOverride> webgl_parameter_overrides;
+ };
+ 
+@@ -82,6 +95,7 @@ absl::optional<UserAgentClientHintsConfig> GetUserAgentClientHintsOverride();
+ absl::optional<std::string> GetLocaleLanguageOverride();
+ absl::optional<std::string> GetAcceptLanguagesOverride();
+ absl::optional<std::string> GetTimezoneOverride();
++absl::optional<CanvasNoiseConfig> GetCanvasNoiseConfig();
+ absl::optional<WebGlParameterOverride> GetWebGlParameterOverride(
+     const std::string& name);
+ std::string GetRendererConfigSwitchValue();
+diff --git a/third_party/blink/renderer/modules/canvas/BUILD.gn b/third_party/blink/renderer/modules/canvas/BUILD.gn
+index b341a6e15902b..8ea669fd3bf67 100644
+--- a/third_party/blink/renderer/modules/canvas/BUILD.gn
++++ b/third_party/blink/renderer/modules/canvas/BUILD.gn
+@@ -58,6 +58,7 @@ blink_modules_sources("canvas") {
+   ]
+ 
+   deps = [
++    "//components/maskpilot",
+     "//third_party/blink/renderer/modules/webcodecs",
+     "//third_party/blink/renderer/modules/webgpu",
+   ]
+diff --git a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+index f70db1a4b9d2f..cdbf241351cff 100644
+--- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
++++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+@@ -22,6 +22,7 @@
+ #include "base/numerics/safe_conversions.h"
+ #include "base/task/single_thread_task_runner.h"
+ #include "base/time/time.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "cc/paint/paint_canvas.h"
+ #include "cc/paint/paint_flags.h"
+ #include "cc/paint/paint_image.h"
+@@ -110,6 +111,41 @@
+ 
+ namespace blink {
+ 
++int MaskPilotClampCanvasByte(int value) {
++  return std::max(0, std::min(255, value));
++}
++
++void MaskPilotApplyCanvasNoise(ImageData* image_data) {
++  std::optional<maskpilot::CanvasNoiseConfig> config =
++      maskpilot::GetCanvasNoiseConfig();
++  if (!config.has_value() || !image_data ||
++      image_data->GetSkPixmap().colorType() != kRGBA_8888_SkColorType) {
++    return;
++  }
++
++  SkPixmap pixmap = image_data->GetSkPixmap();
++  if (!pixmap.writable_addr() || pixmap.width() <= 0 || pixmap.height() <= 0) {
++    return;
++  }
++
++  const int amplitude = config->noise_amplitude;
++  const uint32_t seed = config->noise_seed;
++  const int span = amplitude * 2 + 1;
++  for (int y = 0; y < pixmap.height(); ++y) {
++    uint8_t* row = static_cast<uint8_t*>(pixmap.writable_addr(0, y));
++    for (int x = 0; x < pixmap.width(); ++x) {
++      const uint32_t byte_index =
++          static_cast<uint32_t>((y * pixmap.width() + x) * 4);
++      const int delta =
++          static_cast<int>((seed + byte_index) % span) - amplitude;
++      row[x * 4] = static_cast<uint8_t>(
++          MaskPilotClampCanvasByte(static_cast<int>(row[x * 4]) + delta));
++    }
++  }
++}
++
++
++
+ class MemoryManagedPaintCanvas;
+ 
+ namespace {
+@@ -534,6 +570,7 @@ ImageData* BaseRenderingContext2D::getImageDataInternal(
+     }
+   }
+ 
++  MaskPilotApplyCanvasNoise(image_data);
+   return image_data;
+ }
+ 

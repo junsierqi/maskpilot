@@ -1,0 +1,445 @@
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -2,6 +2,7 @@
+ #define COMPONENTS_MASKPILOT_RUNTIME_CONFIG_H_
+ 
+ #include <cstdint>
++#include <map>
+ #include <string>
+ #include <vector>
+ 
+@@ -123,6 +124,9 @@
+   bool web_gpu_disabled = false;
+   bool empty_speech_voices = false;
+   bool empty_media_devices = false;
++  bool media_metadata_valid = true;
++  std::map<std::string, std::string> device_label_overrides;
++  std::map<std::string, std::string> voice_name_overrides;
+   bool pdf_viewer_hidden = false;
+   std::optional<bool> do_not_track;
+   bool high_signal_apis_hidden = false;
+@@ -142,6 +146,8 @@
+ bool IsWebGpuDisabled();
+ bool ShouldHideSpeechVoices();
+ bool ShouldHideMediaDevices();
++std::optional<std::string> GetMediaDeviceLabelOverride(const std::string& kind);
++std::optional<std::string> GetVoiceNameOverride(const std::string& voice_uri);
+ bool ShouldHidePdfViewer();
+ std::optional<bool> GetDoNotTrackOverride();
+ bool ShouldHideHighSignalApis();
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -88,12 +88,88 @@
+   }
+ }
+ 
++bool IsMediaAliasText(const std::string& value) {
++  if (value.empty() || value.size() > 4096 || !base::IsStringUTF8(value)) {
++    return false;
++  }
++  const auto text = base::UTF8ToUTF16(value);
++  std::u16string trimmed;
++  base::TrimWhitespace(text, base::TRIM_ALL, &trimmed);
++  if (text.size() > 512 || trimmed.empty()) {
++    return false;
++  }
++  return std::none_of(value.begin(), value.end(), [](unsigned char c) {
++    return c < 0x20 || c == 0x7f;
++  });
++}
++
++void LoadMediaMetadata(const base::DictValue& media, bool devices, bool voices,
++                       RuntimeConfig* config) {
++  config->device_label_overrides.clear();
++  config->voice_name_overrides.clear();
++  config->media_metadata_valid = true;
++  std::map<std::string, std::string> labels;
++  std::map<std::string, std::string> names;
++  size_t text_units = 0;
++  if (devices) {
++    const auto* input = media.FindDict("deviceLabels");
++    if (!input || input->empty() || input->size() > 3) {
++      config->media_metadata_valid = false;
++      return;
++    }
++    for (const auto item : *input) {
++      if ((item.first != "audioinput" && item.first != "videoinput" &&
++           item.first != "audiooutput") || !item.second.is_string() ||
++          !IsMediaAliasText(item.second.GetString())) {
++        config->media_metadata_valid = false;
++        return;
++      }
++      text_units += base::UTF8ToUTF16(item.second.GetString()).size();
++      if (text_units > 2048) {
++        config->media_metadata_valid = false;
++        return;
++      }
++      labels.emplace(item.first, item.second.GetString());
++    }
++  }
++  if (voices) {
++    const auto* input = media.FindList("voiceNames");
++    if (!input || input->empty() || input->size() > 32) {
++      config->media_metadata_valid = false;
++      return;
++    }
++    for (const auto& item : *input) {
++      const auto* alias = item.GetIfDict();
++      const auto* uri = alias ? alias->FindString("voiceURI") : nullptr;
++      const auto* name = alias ? alias->FindString("name") : nullptr;
++      if (!alias || alias->size() != 2 || !uri || !name ||
++          !IsMediaAliasText(*uri) || !IsMediaAliasText(*name) ||
++          !names.emplace(*uri, *name).second) {
++        config->media_metadata_valid = false;
++        return;
++      }
++      text_units += base::UTF8ToUTF16(*uri).size() +
++                    base::UTF8ToUTF16(*name).size();
++      if (text_units > 2048) {
++        config->media_metadata_valid = false;
++        return;
++      }
++    }
++  }
++  config->device_label_overrides = std::move(labels);
++  config->voice_name_overrides = std::move(names);
++}
++
+ void LoadMedia(const base::DictValue& fingerprint, RuntimeConfig* config) {
+   const auto* media = fingerprint.FindDict("media");
+   const auto* speech = media ? media->FindString("speechVoices") : nullptr;
+   config->empty_speech_voices = speech && *speech == "empty";
+   const auto* devices = media ? media->FindString("mediaDevices") : nullptr;
+   config->empty_media_devices = devices && *devices == "empty";
++  if (media) {
++    LoadMediaMetadata(*media, devices && *devices == "metadata",
++                      speech && *speech == "custom", config);
++  }
+   const auto* pdf = media ? media->FindString("pdfViewer") : nullptr;
+   config->pdf_viewer_hidden = pdf && *pdf == "hidden";
+   const auto* optional_apis =
+@@ -549,6 +625,26 @@
+   return GetRuntimeConfig().empty_speech_voices;
+ }
+ 
++std::optional<std::string> GetMediaDeviceLabelOverride(const std::string& kind) {
++  const auto& config = GetRuntimeConfig();
++  const auto found = config.device_label_overrides.find(kind);
++  if (!IsEnabled() || !config.media_metadata_valid ||
++      found == config.device_label_overrides.end()) {
++    return std::nullopt;
++  }
++  return found->second;
++}
++
++std::optional<std::string> GetVoiceNameOverride(const std::string& voice_uri) {
++  const auto& config = GetRuntimeConfig();
++  const auto found = config.voice_name_overrides.find(voice_uri);
++  if (!IsEnabled() || !config.media_metadata_valid ||
++      found == config.voice_name_overrides.end()) {
++    return std::nullopt;
++  }
++  return found->second;
++}
++
+ bool ShouldHideMediaDevices() {
+   return GetRuntimeConfig().empty_media_devices;
+ }
+@@ -739,6 +835,8 @@
+       config.font_expected_families.empty() && !config.web_rtc_blocked &&
+       !config.web_gpu_disabled && !config.audio_noise_seed &&
+       !config.empty_speech_voices && !config.empty_media_devices &&
++      config.device_label_overrides.empty() &&
++      config.voice_name_overrides.empty() &&
+       !config.client_rects_noise_seed && !config.high_signal_apis_hidden) {
+     // Keep a managed child from falling back to the full browser input file.
+     if (!config.config_path.empty()) {
+@@ -749,7 +847,8 @@
+ 
+   base::DictValue fingerprint;
+   if (config.empty_speech_voices || config.empty_media_devices ||
+-      config.high_signal_apis_hidden) {
++      !config.device_label_overrides.empty() ||
++      !config.voice_name_overrides.empty() || config.high_signal_apis_hidden) {
+     base::DictValue media;
+     if (config.empty_speech_voices) {
+       media.Set("speechVoices", "empty");
+@@ -759,6 +858,25 @@
+     }
+     if (config.high_signal_apis_hidden) {
+       media.Set("highSignalApis", "hidden");
++    }
++    if (!config.device_label_overrides.empty()) {
++      media.Set("mediaDevices", "metadata");
++      base::DictValue labels;
++      for (const auto& item : config.device_label_overrides) {
++        labels.Set(item.first, item.second);
++      }
++      media.Set("deviceLabels", std::move(labels));
++    }
++    if (!config.voice_name_overrides.empty()) {
++      media.Set("speechVoices", "custom");
++      base::ListValue names;
++      for (const auto& item : config.voice_name_overrides) {
++        base::DictValue alias;
++        alias.Set("voiceURI", item.first);
++        alias.Set("name", item.second);
++        names.Append(std::move(alias));
++      }
++      media.Set("voiceNames", std::move(names));
+     }
+     fingerprint.Set("media", std::move(media));
+   }
+diff --git a/content/browser/devtools/protocol/browser_handler.h b/content/browser/devtools/protocol/browser_handler.h
+--- a/content/browser/devtools/protocol/browser_handler.h
++++ b/content/browser/devtools/protocol/browser_handler.h
+@@ -60,6 +60,12 @@
+       const std::string& in_name,
+       std::optional<bool> in_delta,
+       std::unique_ptr<Browser::Histogram>* out_histogram) override;
++
++  Response GetMaskPilotCapabilities(
++      std::unique_ptr<protocol::Array<std::string>>* contracts,
++      bool* media_metadata_valid,
++      int* device_label_kinds,
++      int* voice_name_aliases) override;
+ 
+   Response GetBrowserCommandLine(
+       std::unique_ptr<protocol::Array<std::string>>* arguments) override;
+diff --git a/content/browser/devtools/protocol/browser_handler.cc b/content/browser/devtools/protocol/browser_handler.cc
+--- a/content/browser/devtools/protocol/browser_handler.cc
++++ b/content/browser/devtools/protocol/browser_handler.cc
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
+ 
+ #include "content/browser/devtools/protocol/browser_handler.h"
++
++#include "components/maskpilot/runtime_config.h"
+ 
+ #include <string.h>
+ 
+@@ -671,6 +673,23 @@
+   return Response::Success();
+ }
+ 
++Response BrowserHandler::GetMaskPilotCapabilities(
++    std::unique_ptr<protocol::Array<std::string>>* contracts,
++    bool* media_metadata_valid,
++    int* device_label_kinds,
++    int* voice_name_aliases) {
++  if (!maskpilot::IsEnabled()) {
++    return Response::ServerError("Owned runtime configuration is required.");
++  }
++  const auto& config = maskpilot::GetRuntimeConfig();
++  *contracts = std::make_unique<protocol::Array<std::string>>();
++  (*contracts)->emplace_back("media-metadata/v1");
++  *media_metadata_valid = config.config_file_valid && config.media_metadata_valid;
++  *device_label_kinds = static_cast<int>(config.device_label_overrides.size());
++  *voice_name_aliases = static_cast<int>(config.voice_name_overrides.size());
++  return Response::Success();
++}
++
+ Response BrowserHandler::GetBrowserCommandLine(
+     std::unique_ptr<protocol::Array<std::string>>* arguments) {
+   *arguments = std::make_unique<protocol::Array<std::string>>();
+diff --git a/content/browser/speech/tts_win.cc b/content/browser/speech/tts_win.cc
+--- a/content/browser/speech/tts_win.cc
++++ b/content/browser/speech/tts_win.cc
+@@ -25,8 +25,10 @@
+ #include "base/task/thread_pool.h"
+ #include "base/thread_annotations.h"
+ #include "base/threading/sequence_bound.h"
++#include "base/trace_event/trace_event.h"
+ #include "base/values.h"
+ #include "base/win/scoped_co_mem.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "content/browser/speech/tts_platform_impl.h"
+ #include "content/browser/speech/tts_win_utils.h"
+ #include "content/public/browser/browser_task_traits.h"
+@@ -333,6 +335,21 @@
+   HRESULT result = speech_synthesizer_->Speak(merged_utterance.c_str(),
+                                               SPF_ASYNC, &stream_number_);
+   bool success = (result == S_OK);
++  if (maskpilot::IsEnabled() &&
++      !maskpilot::GetRuntimeConfig().voice_name_overrides.empty()) {
++    Microsoft::WRL::ComPtr<ISpObjectToken> selected;
++    base::win::ScopedCoMem<wchar_t> description;
++    const bool selected_voice_known =
++        speech_synthesizer_->GetVoice(&selected) == S_OK && selected &&
++        SpGetDescription(selected.Get(), &description) == S_OK;
++    const std::string selected_name =
++        selected_voice_known ? base::WideToUTF8(description.get()) : "";
++    // Bounded metadata only: no utterance text, URLs or captured audio.
++    TRACE_EVENT_INSTANT2("audio",
++                         "MaskPilot.NativeVoiceOutput", TRACE_EVENT_SCOPE_THREAD,
++                         "nativeVoiceName", TRACE_STR_COPY(selected_name.c_str()),
++                         "speakAccepted", success && selected_voice_known);
++  }
+   GetUIThreadTaskRunner({})->PostTask(
+       FROM_HERE, base::BindOnce(std::move(on_speak_finished), success));
+ }
+diff --git a/third_party/blink/renderer/modules/mediastream/media_device_info.cc b/third_party/blink/renderer/modules/mediastream/media_device_info.cc
+--- a/third_party/blink/renderer/modules/mediastream/media_device_info.cc
++++ b/third_party/blink/renderer/modules/mediastream/media_device_info.cc
+@@ -25,6 +25,7 @@
+ 
+ #include "third_party/blink/renderer/modules/mediastream/media_device_info.h"
+ 
++#include "components/maskpilot/runtime_config.h"
+ #include "third_party/blink/public/mojom/mediastream/media_devices.mojom-blink.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_value.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_object_builder.h"
+@@ -62,7 +63,26 @@
+ }
+ 
+ String MediaDeviceInfo::label() const {
+-  return label_;
++  // Empty permission-hidden labels must stay empty.
++  if (label_.empty()) {
++    return label_;
++  }
++  const char* kind = nullptr;
++  switch (device_type_) {
++    case mojom::blink::MediaDeviceType::kMediaAudioInput:
++      kind = "audioinput";
++      break;
++    case mojom::blink::MediaDeviceType::kMediaVideoInput:
++      kind = "videoinput";
++      break;
++    case mojom::blink::MediaDeviceType::kMediaAudioOutput:
++      kind = "audiooutput";
++      break;
++    case mojom::blink::MediaDeviceType::kNumMediaDeviceTypes:
++      return label_;
++  }
++  const auto alias = maskpilot::GetMediaDeviceLabelOverride(kind);
++  return alias ? String::FromUtf8(*alias) : label_;
+ }
+ 
+ String MediaDeviceInfo::groupId() const {
+diff --git a/third_party/blink/renderer/modules/mediastream/media_stream_track_impl.cc b/third_party/blink/renderer/modules/mediastream/media_stream_track_impl.cc
+--- a/third_party/blink/renderer/modules/mediastream/media_stream_track_impl.cc
++++ b/third_party/blink/renderer/modules/mediastream/media_stream_track_impl.cc
+@@ -26,6 +26,8 @@
+ #include "third_party/blink/renderer/modules/mediastream/media_stream_track_impl.h"
+ 
+ #include <memory>
++
++#include "components/maskpilot/runtime_config.h"
+ 
+ #include "base/check_op.h"
+ #include "base/functional/callback_helpers.h"
+@@ -335,7 +337,23 @@
+ }
+ 
+ String MediaStreamTrackImpl::label() const {
+-  return component_->GetSourceName();
++  const auto label = component_->GetSourceName();
++  const auto* source = component_->Source();
++  // Preserve remote, canvas, display and other non-device track semantics.
++  if (label.empty() || component_->Remote() || !source->GetPlatformSource()) {
++    return label;
++  }
++  const auto type = source->GetPlatformSource()->device().type;
++  const char* kind = type == mojom::blink::MediaStreamType::DEVICE_AUDIO_CAPTURE
++                         ? "audioinput"
++                     : type == mojom::blink::MediaStreamType::DEVICE_VIDEO_CAPTURE
++                         ? "videoinput"
++                         : nullptr;
++  if (!kind) {
++    return label;
++  }
++  const auto alias = maskpilot::GetMediaDeviceLabelOverride(kind);
++  return alias ? String::FromUtf8(*alias) : label;
+ }
+ 
+ bool MediaStreamTrackImpl::enabled() const {
+diff --git a/third_party/blink/renderer/modules/speech/speech_synthesis_voice.h b/third_party/blink/renderer/modules/speech/speech_synthesis_voice.h
+--- a/third_party/blink/renderer/modules/speech/speech_synthesis_voice.h
++++ b/third_party/blink/renderer/modules/speech/speech_synthesis_voice.h
+@@ -42,13 +42,16 @@
+   ~SpeechSynthesisVoice() override;
+ 
+   const String& voiceURI() const { return mojom_voice_->voice_uri; }
+-  const String& name() const { return mojom_voice_->name; }
++  const String& name() const { return display_name_; }
++  // Not exposed through IDL: synthesis keeps the original backend identity.
++  const String& NativeNameForSynthesis() const { return mojom_voice_->name; }
+   const String& lang() const { return mojom_voice_->lang; }
+   bool localService() const { return mojom_voice_->is_local_service; }
+   bool isDefault() const { return mojom_voice_->is_default; }
+ 
+  private:
+   mojom::blink::SpeechSynthesisVoicePtr mojom_voice_;
++  String display_name_;
+ };
+ 
+ }  // namespace blink
+diff --git a/third_party/blink/renderer/modules/speech/speech_synthesis_voice.cc b/third_party/blink/renderer/modules/speech/speech_synthesis_voice.cc
+--- a/third_party/blink/renderer/modules/speech/speech_synthesis_voice.cc
++++ b/third_party/blink/renderer/modules/speech/speech_synthesis_voice.cc
+@@ -25,11 +25,19 @@
+ 
+ #include "third_party/blink/renderer/modules/speech/speech_synthesis_voice.h"
+ 
++#include "components/maskpilot/runtime_config.h"
++
+ namespace blink {
+ 
+ SpeechSynthesisVoice::SpeechSynthesisVoice(
+     mojom::blink::SpeechSynthesisVoicePtr mojom_voice)
+-    : mojom_voice_(std::move(mojom_voice)) {}
++    : mojom_voice_(std::move(mojom_voice)), display_name_(mojom_voice_->name) {
++  const auto alias =
++      maskpilot::GetVoiceNameOverride(mojom_voice_->voice_uri.Utf8());
++  if (alias) {
++    display_name_ = String::FromUtf8(*alias);
++  }
++}
+ 
+ SpeechSynthesisVoice::~SpeechSynthesisVoice() = default;
+ 
+diff --git a/third_party/blink/renderer/modules/speech/speech_synthesis_utterance.cc b/third_party/blink/renderer/modules/speech/speech_synthesis_utterance.cc
+--- a/third_party/blink/renderer/modules/speech/speech_synthesis_utterance.cc
++++ b/third_party/blink/renderer/modules/speech/speech_synthesis_utterance.cc
+@@ -74,7 +74,7 @@
+   // voice in the read property.
+   voice_ = voice;
+ 
+-  mojom_utterance_->voice = voice_ ? voice_->name() : String();
++  mojom_utterance_->voice = voice_ ? voice_->NativeNameForSynthesis() : String();
+ }
+ 
+ float SpeechSynthesisUtterance::volume() const {
+diff --git a/third_party/blink/public/devtools_protocol/domains/Browser.pdl b/third_party/blink/public/devtools_protocol/domains/Browser.pdl
+--- a/third_party/blink/public/devtools_protocol/domains/Browser.pdl
++++ b/third_party/blink/public/devtools_protocol/domains/Browser.pdl
+@@ -220,6 +220,14 @@
+ 
+   # Returns the command line switches for the browser process if, and only if
+   # --enable-automation is on the commandline.
++  experimental command getMaskPilotCapabilities
++    returns
++      # Compiled owned runtime support, not application or device evidence.
++      array of string contracts
++      boolean mediaMetadataValid
++      integer deviceLabelKinds
++      integer voiceNameAliases
++
+   experimental command getBrowserCommandLine
+     returns
+       # Commandline parameters
+diff --git a/content/browser/devtools/protocol_config.json b/content/browser/devtools/protocol_config.json
+--- a/content/browser/devtools/protocol_config.json
++++ b/content/browser/devtools/protocol_config.json
+@@ -19,7 +19,7 @@
+             },
+             {
+                 "domain": "Browser",
+-                "include": ["getVersion", "getHistograms", "getHistogram", "getBrowserCommandLine", "grantPermissions", "setDownloadBehavior", "cancelDownload", "resetPermissions", "crash", "crashGpuProcess", "setPermission",
++                "include": ["getVersion", "getMaskPilotCapabilities", "getHistograms", "getHistogram", "getBrowserCommandLine", "grantPermissions", "setDownloadBehavior", "cancelDownload", "resetPermissions", "crash", "crashGpuProcess", "setPermission",
+                 "addPrivacySandboxCoordinatorKeyConfig"],
+                 "async": ["addPrivacySandboxCoordinatorKeyConfig", "grantPermissions", "resetPermissions", "setPermission"]
+             },

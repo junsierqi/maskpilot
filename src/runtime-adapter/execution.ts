@@ -1,4 +1,4 @@
-import { type RuntimeAdapter, RuntimeAdapterError, RuntimeNativeConfigurationError, type RuntimeControlPort, type RuntimeControlResult, type RuntimeEvent, type RuntimeEventKind, type RuntimeEventSink, type RuntimeExecutionBridge, type RuntimeLaunchRequest, type RuntimeLaunchResult, type RuntimeSession, type RuntimeSessionId, type RuntimeSessionRepository } from "./model.js";
+import { type RuntimeAdapter, RuntimeAdapterError, RuntimeNativeConfigurationError, RuntimeCookieStoreUnavailableError, type RuntimeControlPort, type RuntimeControlResult, type RuntimeEvent, type RuntimeEventKind, type RuntimeEventSink, type RuntimeExecutionBridge, type RuntimeLaunchRequest, type RuntimeLaunchResult, type RuntimeSession, type RuntimeSessionId, type RuntimeSessionRepository } from "./model.js";
 import { failRuntimeSession, markRuntimeSessionRunning, runtimeEvent } from "./sessions.js";
 import { type CarrierExecutorRegistry, createCarrierResult, type BrowserCarrierRuntimePort, type CarrierExecutionContext, executeCarrierRequirements } from "../browser-carriers/index.js";
 import { assertBrowserControlExecutionPlan, type ExecutionPlan, type BrowserControlExecutionPlan } from "../browser-bridge/index.js";
@@ -34,7 +34,7 @@ export function createRuntimeExecutionBridge(input: {
     async launch(request) {
       const launchStarted = runtimeEventFromRequest(request, "launch-started", "info", "MaskPilot runtime launch started.");
       await input.events?.record(launchStarted);
-      const deferStartup = input.adapter.completeLaunch && request.plan.requirements.some(requirement => requirement.kind === "cdp" || requirement.kind === "patch");
+      const deferStartup = Boolean(input.adapter.completeLaunch);
       const launched = await input.adapter.launch({ ...request, ...(deferStartup ? { deferStartupUntilCarriers: true } : {}) });
       assertRuntimeSessionMatchesRequest(launched, request);
       await input.sessions.save(launched);
@@ -57,8 +57,9 @@ export function createRuntimeExecutionBridge(input: {
           const requirement = error instanceof RuntimeNativeConfigurationError
             ? request.plan.requirements.find(requirement => requirement.id === error.requirementId) : undefined;
           const nativeError = requirement && error instanceof RuntimeNativeConfigurationError ? error : undefined;
-          const message = nativeError?.message ?? "Product startup navigation failed.";
-          const failed = failRuntimeSession(result.session, { reason: "failed-start", message, code: nativeError?.code ?? "MP_RUNTIME_STARTUP_FAILED" });
+          const storageError = error instanceof RuntimeCookieStoreUnavailableError ? error : undefined;
+          const message = nativeError?.message ?? storageError?.message ?? "Product startup navigation failed.";
+          const failed = failRuntimeSession(result.session, { reason: "failed-start", message, code: nativeError?.code ?? storageError?.code ?? "MP_RUNTIME_STARTUP_FAILED" });
           const carrierResults = requirement && nativeError
             ? [...result.carrierResults.filter(row => row.requirementId !== requirement.id), createCarrierResult(requirement, "failed", { error: message })]
             : result.carrierResults;

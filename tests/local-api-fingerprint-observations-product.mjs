@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
-import { cleanupNativeFixture } from "./helpers/native-fixture-cleanup.mjs";
+import { cleanupNativeFixture,assertProfileStopped } from "./helpers/native-fixture-cleanup.mjs";
 import { connectChromiumPage, navigateChromiumFixture } from "./helpers/chromium-cdp.mjs";
 
 const backendArgs = ["--use-gl=angle", "--use-angle=swiftshader", "--max-active-webgl-contexts=1", "--enable-unsafe-webgpu",
@@ -30,7 +30,7 @@ async function fixture() {
   const request = async (path, method = "GET", body, status = 200) => {
     const result = await api.request(path, { method, body }); assert.equal(result.status, status, JSON.stringify(result.body)); return result.body;
   };
-  const stop = async () => { page?.close(); page = undefined; await request("/v1/profiles/profile-1/stop", "POST", {}, 202); running = false; };
+  const stop = async () => { page?.close(); page = undefined; assertProfileStopped((await request("/v1/profiles/profile-1/stop", "POST", {}, 202)).profile,"profile-1"); running = false; };
   const launch = async (path = "/control") => {
     uncertainLaunch = true;
     await request("/v1/profiles/profile-1/launch", "POST", {}, 202); running = true; uncertainLaunch = false; page = await connectChromiumPage(port);
@@ -39,7 +39,7 @@ async function fixture() {
   const patch = schema => request("/v1/fingerprints/fingerprint-1", "PATCH", { fingerprint: { schema } });
   const close = failure => cleanupNativeFixture({ root, prefix: "maskpilot-native-observations-", failure,
     retainReason: uncertainLaunch ? "launch-outcome-unconfirmed" : undefined, operations: [
-    async () => { if (running || uncertainLaunch) await request("/v1/profiles/profile-1/stop", "POST", {}, 202); },
+    async () => { if (running || uncertainLaunch) assertProfileStopped((await request("/v1/profiles/profile-1/stop", "POST", {}, 202)).profile,"profile-1"); },
     () => page?.close(), () => api?.stop(),
     () => { server.closeAllConnections(); return new Promise((done, reject) => server.close(error => error && error.code !== "ERR_SERVER_NOT_RUNNING" ? reject(error) : done())); }
   ] });
@@ -187,9 +187,11 @@ test("native Diagnose retains field-specific CSP geometry font and selection lim
     const bounded = await f.diagnose();
     assert.equal(observed(bounded, "fontText.expectedFamilies").status, "partial"); assert.equal(observed(bounded, "fontText.expectedFamilies").actual.length, 16);
     assert.equal(observed(bounded, "capabilities.permissions").status, "partial"); assert.equal(observed(bounded, "capabilities.permissions").actual.entries.length, 32);
-    await f.patch({ media: { mediaDevices: "metadata", speechVoices: "custom" } });
+    await f.patch({ media: { mediaDevices: "metadata", speechVoices: "custom" },
+      mediaMetadata: { deviceLabels: { audioinput: "Configured microphone alias" }, voiceNames: [{ voiceURI: "MaskPilot definitely unavailable native voice", name: "Configured voice alias" }] } });
     const custom = await f.diagnose();
-    for (const id of ["media.mediaDevices", "media.speechVoices"]) { assert.equal(observed(custom, id)?.status, "unverified"); assert.match(observed(custom, id).message, /contract/iu); }
+    for (const id of ["media.mediaDevices", "media.speechVoices", "media.deviceLabels", "media.voiceNames"]) assert.equal(observed(custom, id)?.status, "partial");
+    assert.match(observed(custom, "media.voiceNames").message, /Missing|loading/u);
     assert.equal(observed(custom, "network.portGuard").status, "partial"); assert.match(observed(custom, "network.portGuard").message, /endpoint/iu);
     await f.stop();
     console.log(JSON.stringify({ validationType: "real product-path", entry: "Profile Diagnose/native document and capability boundaries",

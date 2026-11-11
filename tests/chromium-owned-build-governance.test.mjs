@@ -58,7 +58,7 @@ test("current chromium patchset baseline is version-scoped and not a permanent p
     .map((entry) => entry.name);
   const metadata = JSON.parse(readProjectFile("browser", "chromium", "patchsets", "chromium-122", "patch-carriers.json"));
 
-  assert.deepEqual(patchsetDirs, ["chromium-122"]);
+  assert.deepEqual(patchsetDirs.sort(), ["chromium-122", "chromium-149"]);
   assert.equal(metadata.versionScopedPathPattern, "browser/chromium/patchsets/chromium-{chromiumMajor}/");
   assert.equal(metadata.target.majorVersion, 122);
   assert.equal(metadata.versionPolicy.isPermanentProductLock, false);

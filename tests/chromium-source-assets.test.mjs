@@ -18,10 +18,10 @@ test("chromium 122 patch queue is migrated with an ordered series", () => {
     .filter(Boolean);
   const patchFiles = readdirSync(patchsetRoot).filter((name) => name.endsWith(".patch")).sort();
 
-  assert.equal(series.length, 25);
+  assert.equal(series.length, 33);
   assert.deepEqual(series, patchFiles);
   assert.equal(series[0], "0001-maskpilot-components-runtime-config.patch");
-  assert.equal(series.at(-1), "0025-maskpilot-fixed-geolocation.patch");
+  assert.equal(series.at(-1), "0033-maskpilot-native-gpu-constraints.patch");
 });
 
 test("chromium patch metadata references every migrated patch file exactly once", () => {
@@ -52,6 +52,8 @@ test("chromium overlay component is migrated and preserves maskpilot helper boun
   const runtimeConfig = readText("browser", "chromium", "overlay", "components", "maskpilot", "runtime_config.cc");
 
   assert.match(readme, /maskpilot::/);
+  assert.match(readme, /Chromium122 helper snapshot/);
+  assert.match(readme, /canonical source/);
   assert.match(runtimeConfig, /namespace maskpilot/);
   assert.match(runtimeConfig, /kMaskPilotRuntimeConfig/);
 });
@@ -108,6 +110,10 @@ test("chromium scripts and config examples are migrated without committed local 
 test("chromium package scripts copy runtime assets, not only the executable", () => {
   const powershellPackage = readText("scripts", "chromium", "package-chromium.ps1");
   const shellPackage = readText("scripts", "chromium", "package-chromium.sh");
+  assert.match(powershellPackage, /assert-package-roots\.mjs/);
+  assert.match(powershellPackage, /copy-runtime-dependencies\.mjs/);
+  assert.match(shellPackage, /copy-runtime-dependencies\.mjs/);
+  assert.match(shellPackage, /assert-package-roots\.mjs/);
 
   for (const source of [powershellPackage, shellPackage]) {
     assert.match(source, /locales/);
@@ -117,7 +123,13 @@ test("chromium package scripts copy runtime assets, not only the executable", ()
   }
 
   assert.match(powershellPackage, /\*\.dll/);
-  assert.match(shellPackage, /\*\.dll/);
+  assert.match(shellPackage, /powershell\.exe -NoProfile.*package-chromium\.ps1/);
+  assert.match(powershellPackage, /Enable-ChromiumInstallationAccess/);
+  assert.match(powershellPackage, /Publish-PackageDirectory/);
+  for (const source of [powershellPackage, shellPackage]) {
+    assert.match(source, /vk_swiftshader_icd\.json/);
+    assert.doesNotMatch(source, /\*\.json/);
+  }
 });
 
 test("chromium runtime verifier covers worker propagation contexts", () => {
@@ -141,4 +153,32 @@ test("chromium runtime verifier covers worker propagation contexts", () => {
   const workletProbe = readText("scripts", "chromium", "worklet-observation.mjs");
   assert.match(workletProbe, /notApplicable\.navigator/);
   assert.doesNotMatch(runtimeVerifier, /AudioWorklet navigator unavailable/);
+});
+
+
+test("version-scoped149 queue owns every candidate carrier without inheriting122 verification", () => {
+  const root = join(repoRoot, "browser", "chromium", "patchsets", "chromium-149");
+  const names = readFileSync(join(root, "series"), "utf8").trim().split(/\r?\n/u);
+  const manifest = JSON.parse(readFileSync(join(root, "patch-carriers.json"), "utf8"));
+  assert.equal(names.length, 40);
+  assert.deepEqual(names, readdirSync(root).filter(name => name.endsWith(".patch")).sort());
+  assert.deepEqual(manifest.records.flatMap(record => record.patchFiles).sort(), [...names].sort());
+  const broker=readFileSync(join(root,"0035-maskpilot-windows-mapped-address-broker.patch"),"utf8");
+  const lifetime=readFileSync(join(root,"0036-maskpilot-websocket-reporter-lifetime.patch"),"utf8");
+  assert.match(broker,/ConvertIPv4MappedIPv6ToIPv4/);
+  assert.match(broker,/MappedLoopback/);
+  assert.match(lifetime,/^\+.*SharedRemote<.*ExtensionWebRequestReporter/mu);
+  assert.match(lifetime,/ReporterOutlivesProvider/);
+  assert.match(lifetime,/ReleaseAfterProvider/);
+  assert.doesNotMatch(lifetime,/^\+.*(?:DanglingUntriaged|DisableDanglingPtrDetection)/mu);
+  assert.equal(manifest.target.majorVersion, 149);
+  assert.equal(manifest.versionPolicy.isPermanentProductLock, false);
+  for (const record of manifest.records) {
+    assert.equal(record.target.majorVersion, 149);
+    assert.equal(record.target.patchsetPath, "browser/chromium/patchsets/chromium-149/");
+    assert.equal(record.sourceImplementationLevel, "chromium-source");
+    assert.ok(record.verification.every(item => ["passed", "unverified"].includes(item.status)));
+    if (record.verification.some(item => item.status === "unverified")) assert.ok(record.unverifiedFacts.length > 0);
+    else assert.deepEqual(record.unverifiedFacts, []);
+  }
 });

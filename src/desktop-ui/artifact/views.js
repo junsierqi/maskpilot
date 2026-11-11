@@ -30,15 +30,16 @@
       { title: "ui.fingerprint.section.identity", fields: ["assetBrowserMajor", "userAgent", "clientHintsPlatform", "clientHintsPlatformVersion", "clientHintsArchitecture", "clientHintsBitness", "clientHintsMobile", "clientHintsBrands"] },
       { title: "ui.fingerprint.section.locale", fields: ["assetLanguage", "assetLanguages", "assetTimezone", "geolocationMode", "geolocationLatitude", "geolocationLongitude", "geolocationAccuracy"] },
       { title: "ui.fingerprint.section.hardware", fields: ["screenWidth", "screenHeight", "assetDeviceScale", "cpuCores", "memoryGb", "hardwarePlatform"] },
-      { title: "ui.fingerprint.section.graphics", fields: ["assetWebglVendor", "assetWebglRenderer", "canvasNoiseSeed", "canvasNoise", "audioNoise", "webgpuMode", "fonts", "clientRectsNoise"] },
-      { title: "ui.fingerprint.section.capabilities", fields: ["pluginsPolicy", "pdfViewerPolicy", "mediaDevicesMode", "speechOverride", "highSignalApisPolicy", "webrtc", "portGuard", "portGuardAllowlist", "permissionsJson"] }
+      { title: "ui.fingerprint.section.graphics", fields: ["assetWebglVendor", "assetWebglRenderer", "canvasNoiseSeed", "canvasNoise", "audioNoise", "webgpuMode", "webglLimits", "webglDisabledExtensions", "webgpuLimits", "webgpuDisabledFeatures", "fonts", "clientRectsNoise"] },
+      { title: "ui.fingerprint.section.capabilities", fields: ["pluginsPolicy", "pdfViewerPolicy", "mediaDevicesMode", "deviceLabels", "speechOverride", "voiceNames", "highSignalApisPolicy", "doNotTrack", "webrtc", "portGuard", "portGuardAllowlist", "permissionsJson"] }
     ];
     const fingerprintChoices = {
+      doNotTrack: ["native", "enabled", "disabled"],
       geolocationMode: ["native", "override"],
       clientHintsArchitecture: ["", "x86", "arm"], clientHintsBitness: ["", "32", "64"], clientHintsMobile: ["true", "false"],
       canvasNoise: ["off", "stable"], audioNoise: ["off", "stable"], webgpuMode: ["disabled", "report-only"],
       clientRectsNoise: ["native", "stable-noise", "diagnostic-only"], pluginsPolicy: ["real", "hidden"], pdfViewerPolicy: ["real", "hidden"],
-      mediaDevicesMode: ["real", "empty"], speechOverride: ["real", "empty"], highSignalApisPolicy: ["real", "hidden", "diagnostic-only"],
+      mediaDevicesMode: ["real", "empty", "metadata"], speechOverride: ["real", "empty", "custom"], highSignalApisPolicy: ["real", "hidden", "diagnostic-only"],
       webrtc: ["default", "block", "relay-only"], portGuard: ["off", "block-localhost"]
     };
 
@@ -1392,7 +1393,9 @@
       const savedValue = binding.path.split(".").reduce((value, key) => value?.[key], state.drawer.originalFingerprintSchema);
       const emptyChoice = binding.emptyChoice && savedValue === undefined
         ? `<label><span>${escapeHtml(label)}: ${escapeHtml(t("ui.fingerprint.unsetBlank"))}</span><select name="${escapeHtml(fieldId)}Empty" ${isEditorSaving() ? "disabled" : ""}><option value="false" ${fields[`${fieldId}Empty`] !== "true" ? "selected" : ""}>${escapeHtml(t("ui.fingerprint.leaveUnset"))}</option><option value="true" ${fields[`${fieldId}Empty`] === "true" ? "selected" : ""}>${escapeHtml(t("ui.fingerprint.saveEmpty"))}</option></select></label>` : "";
-      return `<label class="${binding.type === "json" ? "span-2" : ""}"><span>${escapeHtml(label)}</span>${control}${invalid ? `<span class="field-error" id="editor-${escapeHtml(fieldId)}-error">${escapeHtml(t("ui.validation.fieldInvalid"))}</span>` : ""}</label>${emptyChoice}`;
+      const aliasHelp = ["deviceLabels", "voiceNames"].includes(fieldId) ? `<small>${escapeHtml(t("ui.fingerprint.mediaAliasesHelp"))}</small>` : "";
+      const gpuHelp = ["webglLimits", "webglDisabledExtensions", "webgpuLimits", "webgpuDisabledFeatures"].includes(fieldId) ? `<small>${escapeHtml(t("ui.fingerprint.gpuConstraintsHelp"))}</small>` : "";
+      return `<label class="${binding.type === "json" ? "span-2" : ""}"><span>${escapeHtml(label)}</span>${control}${aliasHelp}${gpuHelp}${invalid ? `<span class="field-error" id="editor-${escapeHtml(fieldId)}-error">${escapeHtml(t("ui.validation.fieldInvalid"))}</span>` : ""}</label>${emptyChoice}`;
     }
 
     function renderActionButton(actionId) {

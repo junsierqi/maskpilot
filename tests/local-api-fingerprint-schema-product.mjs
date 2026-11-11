@@ -1,3 +1,4 @@
+import { cleanupNativeApiFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -12,8 +13,9 @@ test("Fingerprint API rejects malformed schema roots groups and leaves without p
   const root = await mkdtemp(join(tmpdir(), "maskpilot-schema-validation-"));
   assert.equal(dirname(resolve(root)), resolve(tmpdir())); assert.ok(basename(root).startsWith("maskpilot-schema-validation-"));
   let api;
+  let fixtureFailure;
   try {
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     const path = join(root, "persistence", "fingerprints.json");
     for (const { tag, schema } of invalidFingerprintSchemaInputs) {
       const before = await readFile(path);
@@ -31,7 +33,11 @@ test("Fingerprint API rejects malformed schema roots groups and leaves without p
     assert.equal(listed.body.fingerprints.length, 1);
     console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API create/update/read/persistence", invalidInputs: invalidFingerprintSchemaInputs.length,
       typedRejection: true, exactByteRollback: true, noGhostRecords: true, nativeBrowserOrFormalDesktopProven: false }));
-  } finally { await api?.stop(); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); }
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-schema-validation-",api,failure:fixtureFailure,before:[
+
+    ],after:[]});
+  }
 });
 
 test("valid partial schema edits preserve native locale snapshots and persisted browser state", { timeout: 90000 }, async () => {
@@ -58,9 +64,10 @@ test("valid partial schema edits preserve native locale snapshots and persisted 
   async function observe() {
     return connection.evaluate("({language:navigator.language,languages:Array.from(navigator.languages),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,cookie:document.cookie,storage:localStorage.getItem('schema-state')})");
   }
-  async function stop() { connection?.close(); connection = undefined; assert.equal((await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} })).status, 202); running = false; }
+  async function stop() { connection?.close(); connection = undefined; assertProfileStopAcknowledged(await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }), "profile-1"); running = false; }
+  let fixtureFailure;
   try {
-    await new Promise(done => server.listen(0, "127.0.0.1", done)); api = await startLocalApi(root);
+    await new Promise(done => server.listen(0, "127.0.0.1", done)); api = await startLocalApi(root, { ipc: true });
     const baseline = await patch({ locale: { locale: "fr-FR", languages: ["fr-FR", "en-US"], timezone: "Europe/Paris" },
       network: { portAllowlist: [80, 443] }, capabilities: { permissions: [] }, media: { auditMarker: "kept" } });
     const noSchema = await api.request("/v1/fingerprints/fingerprint-1", { method: "PATCH", body: { fingerprint: { name: "Schema state" } } });
@@ -81,7 +88,7 @@ test("valid partial schema edits preserve native locale snapshots and persisted 
     const mismatch = await api.request("/v1/profiles/profile-1/diagnostics", { method: "POST", body: {} }); assert.equal(mismatch.status, 202);
     const row = mismatch.body.report.rows.find(row => row.kind === "observed" && row.requirementId === "locale.timezone");
     assert.equal(row.status, "failed"); assert.equal(row.actual, "Europe/Paris"); assert.equal(row.expected, "Asia/Tokyo");
-    await stop(); await api.stop(); api = await startLocalApi(root);
+    await stop(); await api.stop(); api = await startLocalApi(root, { ipc: true });
     const records = await api.request("/v1/fingerprints"); assert.equal(records.status, 200);
     assert.deepEqual(records.body.fingerprints.find(record => record.id === "fingerprint-1").schema, updated.schema);
     await launch(); const persisted = await observe(); assert.equal(persisted.timezone, "Asia/Tokyo");
@@ -96,9 +103,10 @@ test("valid partial schema edits preserve native locale snapshots and persisted 
       extensionMetadataRetained: true, invalidLiveRollback: true, runningSnapshot: true, explicitAllowedEmptyLists: true,
       persistedApiRestart: true, nativeCookieAndLocalStoragePreserved: true,
       fixtureSupport: "CDP for controlled site state and native reads, not Browser Control query acceptance", formalDesktopProven: false }));
-  } finally {
-    connection?.close();
-    if (running) await api?.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }).catch(() => {});
-    await api?.stop(); await new Promise(done => server.close(done)); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-schema-runtime-",api,failure:fixtureFailure,before:[
+      ()=>connection?.close(),
+      ...(running?[async()=>assertProfileStopAcknowledged(await api.request("/v1/profiles/profile-1/stop",{method:"POST",body:{}}),"profile-1")]:[])
+    ],after:[()=>new Promise(done=>server.close(done))]});
   }
 });

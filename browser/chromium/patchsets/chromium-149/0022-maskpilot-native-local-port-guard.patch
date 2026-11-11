@@ -1,0 +1,273 @@
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 42043dda35b86..39605afe9f267 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -2839,6 +2839,15 @@ void ChromeContentBrowserClient::AppendExtraCommandLineSwitches(
+       command_line->GetSwitchValueASCII(switches::kProcessType);
+   const base::CommandLine& browser_command_line =
+       *base::CommandLine::ForCurrentProcess();
++  if (process_type == switches::kUtilityProcess &&
++      command_line->GetSwitchValueASCII(switches::kUtilitySubType) ==
++          network::mojom::NetworkService::Name_) {
++    std::string network_config = maskpilot::GetNetworkConfigSwitchValue();
++    if (!network_config.empty()) {
++      command_line->AppendSwitchASCII(
++          maskpilot::switches::kMaskPilotNetworkConfig, network_config);
++    }
++  }
+   if (process_type == switches::kRendererProcess) {
+     if (browser_command_line.HasSwitch(
+             maskpilot::switches::kMaskPilotProfileId)) {
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index 0821035253742..0fc8b188463a9 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -4,6 +4,7 @@
+ #include <cmath>
+ #include <limits>
+ 
++#include "base/base64.h"
+ #include "base/command_line.h"
+ #include "base/files/file_util.h"
+ #include "base/json/json_reader.h"
+@@ -56,6 +57,7 @@ RuntimeConfig::~RuntimeConfig() = default;
+ namespace {
+ 
+ constexpr size_t kMaxRuntimeConfigBytes = 1024 * 1024;
++constexpr size_t kLocalPortBitmapBytes = 65536 / 8;
+ 
+ std::string TrimConfigString(const std::string& value) {
+   return std::string(base::TrimWhitespaceASCII(value, base::TRIM_ALL));
+@@ -65,6 +67,22 @@ void LoadNetwork(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+   const base::Value::Dict* network = fingerprint.FindDict("network");
+   const std::string* policy = network ? network->FindString("webRtc") : nullptr;
+   config->web_rtc_blocked = policy && *policy == "block";
++  config->local_port_guard_enabled = false;
++  config->local_port_allowlist_bits.clear();
++  const auto* guard = network ? network->FindDict("portGuard") : nullptr;
++  const auto* guard_policy = guard ? guard->FindString("policy") : nullptr;
++  if (!guard_policy || *guard_policy != "block-localhost") {
++    return;
++  }
++  config->local_port_guard_enabled = true;
++  const auto* bitmap = guard->FindString("allowlistBitmap");
++  std::string decoded;
++  if (bitmap && bitmap->size() == ((kLocalPortBitmapBytes + 2) / 3) * 4 &&
++      base::Base64Decode(*bitmap, &decoded) &&
++      decoded.size() == kLocalPortBitmapBytes &&
++      (static_cast<uint8_t>(decoded[0]) & 1) == 0) {
++    config->local_port_allowlist_bits = std::move(decoded);
++  }
+ }
+ 
+ void LoadMedia(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+@@ -345,6 +363,20 @@ void LoadRendererConfigSwitch(const base::CommandLine* command_line,
+   LoadMedia(*fingerprint, config);
+ }
+ 
++void LoadNetworkConfigSwitch(const base::CommandLine* command_line,
++                             RuntimeConfig* config) {
++  const std::string json =
++      command_line->GetSwitchValueASCII(switches::kMaskPilotNetworkConfig);
++  if (json.empty()) {
++    return;
++  }
++  auto root = base::JSONReader::ReadDict(json);
++  const auto* fingerprint = root ? root->FindDict("fingerprint") : nullptr;
++  if (fingerprint) {
++    LoadNetwork(*fingerprint, config);
++  }
++}
++
+ RuntimeConfig LoadRuntimeConfig() {
+   const base::CommandLine* command_line =
+       base::CommandLine::ForCurrentProcess();
+@@ -355,6 +387,7 @@ RuntimeConfig LoadRuntimeConfig() {
+   config.config_path =
+       command_line->GetSwitchValuePath(switches::kMaskPilotRuntimeConfig);
+   LoadRendererConfigSwitch(command_line, &config);
++  LoadNetworkConfigSwitch(command_line, &config);
+ 
+   if (config.config_path.empty()) {
+     return config;
+@@ -423,6 +456,20 @@ bool IsWebRtcBlocked() {
+   return GetRuntimeConfig().web_rtc_blocked;
+ }
+ 
++bool IsLocalPortBlocked(int port) {
++  const RuntimeConfig& config = GetRuntimeConfig();
++  if (!config.local_port_guard_enabled) {
++    return false;
++  }
++  if (port < 1 || port > 65535 ||
++      config.local_port_allowlist_bits.size() != kLocalPortBitmapBytes) {
++    return true;
++  }
++  const auto byte =
++      static_cast<uint8_t>(config.local_port_allowlist_bits[port >> 3]);
++  return (byte & (1u << (port & 7))) == 0;
++}
++
+ bool IsWebGpuDisabled() {
+   return GetRuntimeConfig().web_gpu_disabled;
+ }
+@@ -725,6 +772,30 @@ std::string GetRendererConfigSwitchValue() {
+   return json;
+ }
+ 
++std::string GetNetworkConfigSwitchValue() {
++  const RuntimeConfig& config = GetRuntimeConfig();
++  if (!config.local_port_guard_enabled) {
++    return {};
++  }
++  const std::string bits = config.local_port_allowlist_bits.empty()
++                               ? std::string(kLocalPortBitmapBytes, '\0')
++                               : config.local_port_allowlist_bits;
++  base::Value::Dict guard;
++  guard.Set("policy", "block-localhost");
++  guard.Set("allowlistBitmap", base::Base64Encode(bits));
++  base::Value::Dict network;
++  network.Set("portGuard", std::move(guard));
++  base::Value::Dict fingerprint;
++  fingerprint.Set("network", std::move(network));
++  base::Value::Dict root;
++  root.Set("fingerprint", std::move(fingerprint));
++  std::string json;
++  if (!base::JSONWriter::Write(root, &json)) {
++    return {};
++  }
++  return json;
++}
++
+ void LogRuntimeConfigMarker() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   if (config.profile_id.empty() && config.config_path.empty()) {
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+index e077850cb15ed..9678491706bb4 100644
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -105,6 +105,8 @@ struct RuntimeConfig {
+   HardwareConfig hardware;
+   DisplayConfig display;
+   bool web_rtc_blocked = false;
++  bool local_port_guard_enabled = false;
++  std::string local_port_allowlist_bits;
+   bool web_gpu_disabled = false;
+   bool empty_speech_voices = false;
+   bool empty_media_devices = false;
+@@ -119,6 +121,7 @@ struct RuntimeConfig {
+ const RuntimeConfig& GetRuntimeConfig();
+ bool IsEnabled();
+ bool IsWebRtcBlocked();
++bool IsLocalPortBlocked(int port);
+ bool IsWebGpuDisabled();
+ bool ShouldHideSpeechVoices();
+ bool ShouldHideMediaDevices();
+@@ -140,6 +143,7 @@ bool IsFontFamilyAllowed(const std::string& family);
+ absl::optional<WebGlParameterOverride> GetWebGlParameterOverride(
+     const std::string& name);
+ std::string GetRendererConfigSwitchValue();
++std::string GetNetworkConfigSwitchValue();
+ void LogRuntimeConfigMarker();
+ 
+ }  // namespace maskpilot
+diff --git a/components/maskpilot/switches.cc b/components/maskpilot/switches.cc
+index a93ed83a42794..f812b32053282 100644
+--- a/components/maskpilot/switches.cc
++++ b/components/maskpilot/switches.cc
+@@ -3,6 +3,7 @@
+ namespace maskpilot::switches {
+ 
+ const char kMaskPilotProfileId[] = "maskpilot-profile-id";
++const char kMaskPilotNetworkConfig[] = "maskpilot-network-config";
+ const char kMaskPilotRendererConfig[] = "maskpilot-renderer-config";
+ const char kMaskPilotRuntimeConfig[] = "maskpilot-runtime-config";
+ const char kMaskPilotProxyAuthConfig[] = "maskpilot-proxy-auth-config";
+diff --git a/components/maskpilot/switches.h b/components/maskpilot/switches.h
+index 1bdfa0f04949e..7af83e2309786 100644
+--- a/components/maskpilot/switches.h
++++ b/components/maskpilot/switches.h
+@@ -4,6 +4,7 @@
+ namespace maskpilot::switches {
+ 
+ extern const char kMaskPilotProfileId[];
++extern const char kMaskPilotNetworkConfig[];
+ extern const char kMaskPilotRendererConfig[];
+ extern const char kMaskPilotRuntimeConfig[];
+ extern const char kMaskPilotProxyAuthConfig[];
+diff --git a/services/network/BUILD.gn b/services/network/BUILD.gn
+index 9c439db5a86d0..e931c2f5c4a13 100644
+--- a/services/network/BUILD.gn
++++ b/services/network/BUILD.gn
+@@ -351,6 +351,7 @@ component("network_service") {
+   configs += [ "//build/config/compiler:wexit_time_destructors" ]
+ 
+   deps = [
++    "//components/maskpilot",
+     "//base",
+     "//base:build_time",
+     "//build:chromecast_buildflags",
+diff --git a/services/network/DEPS b/services/network/DEPS
+index 25a091838e4d3..af8c3bc288a76 100644
+--- a/services/network/DEPS
++++ b/services/network/DEPS
+@@ -1,4 +1,5 @@
+ include_rules = [
++  "+components/maskpilot",
+   "+components/certificate_transparency",
+   "+components/content_settings/core/common",
+   "+components/cookie_config",
+diff --git a/services/network/network_service_network_delegate.cc b/services/network/network_service_network_delegate.cc
+index 23495e7c92cbd..b1162675d5ee1 100644
+--- a/services/network/network_service_network_delegate.cc
++++ b/services/network/network_service_network_delegate.cc
+@@ -15,6 +15,9 @@
+ #include "base/types/optional_ref.h"
+ #include "base/types/optional_util.h"
+ #include "build/build_config.h"
++#include "components/maskpilot/runtime_config.h"
++#include "net/base/ip_address.h"
++#include "net/base/url_util.h"
+ #include "components/domain_reliability/monitor.h"
+ #include "net/base/features.h"
+ #include "net/base/isolation_info.h"
+@@ -41,6 +44,25 @@
+ #endif
+ 
+ namespace network {
++namespace {
++
++bool IsLocalPortGuardAddress(const GURL& url) {
++  if (net::IsLocalhost(url)) {
++    return true;
++  }
++  net::IPAddress address;
++  if (!address.AssignFromIPLiteral(url.HostNoBracketsPiece())) {
++    return false;
++  }
++  if (address.IsIPv4MappedIPv6()) {
++    address = net::ConvertIPv4MappedIPv6ToIPv4(address);
++  }
++  return address.IsLoopback() || address.IsZero();
++}
++
++}  // namespace
++
++
+ 
+ namespace {
+ // Returns the permissions policy saved for the request in the loader. The
+@@ -101,6 +123,13 @@ int NetworkServiceNetworkDelegate::OnBeforeURLRequest(
+     effective_url = &request->url();
+   }
+ 
++  if ((effective_url->SchemeIsHTTPOrHTTPS() || effective_url->SchemeIs("ws") ||
++       effective_url->SchemeIs("wss")) &&
++      IsLocalPortGuardAddress(*effective_url) &&
++      maskpilot::IsLocalPortBlocked(effective_url->EffectiveIntPort())) {
++    return net::ERR_BLOCKED_BY_CLIENT;
++  }
++
+   MaybeTruncateReferrer(request, *effective_url);
+ 
+   NetworkService* network_service = network_context_->network_service();

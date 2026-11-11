@@ -1,3 +1,4 @@
+import { cleanupNativeApiFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:net";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -27,8 +28,9 @@ test("Local API rejects native binding overrides before writing supplied paths o
   const root = await temporaryRoot();
   let api;
   const running = new Set();
+  let fixtureFailure;
   try {
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     const replacement = join(root, "replacement.json");
     const bytes = JSON.stringify({ schemaVersion: 1, profileId: "replacement", fingerprint: { userAgent: "Controlled-Alternate/1.0" } });
     await writeFile(replacement, bytes);
@@ -62,10 +64,10 @@ test("Local API rejects native binding overrides before writing supplied paths o
       }
     }
     console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API", rejectedNativeBindingVariants: count, generatedConfigurationsReleased: true, suppliedPathsUntouched: true }));
-  } finally {
-    for (const id of running) await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
-    await api?.stop();
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-launch-bindings-",api,failure:fixtureFailure,before:[
+      ...[...running].map(id=>async()=>assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`,{method:"POST",body:{}}),id))
+    ],after:[]});
   }
 });
 
@@ -90,8 +92,9 @@ test("owned native bindings preserve independent Cookies and requested debugging
     assert.equal(typeof await page.evaluate("navigator.userAgent"), "string");
     page.close(); page = undefined;
   }
+  let fixtureFailure;
   try {
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     for (const id of ids) {
       await createProfile(api, id);
       await launch(id);
@@ -100,19 +103,19 @@ test("owned native bindings preserve independent Cookies and requested debugging
     }
     for (const id of ids) {
       assert.equal((await storage(id, "export-cookies")).body.result.cookies.find(cookie => cookie.name === "owned-persistent")?.value, id);
-      assert.equal((await api.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} })).status, 202);
+      assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }), id);
       running.delete(id);
     }
-    await api.stop(); api = await startLocalApi(root);
+    await api.stop(); api = await startLocalApi(root, { ipc: true });
     for (const id of ids) {
       await launch(id);
       assert.equal((await storage(id, "export-cookies")).body.result.cookies.find(cookie => cookie.name === "owned-persistent")?.value, id);
     }
     console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API", independentNativeCookiePersistence: true, apiRestart: true, requestedDebuggingPort: true, unrelatedExtraArgument: true }));
-  } finally {
-    page?.close();
-    for (const id of running) await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
-    await api?.stop();
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-launch-bindings-",api,failure:fixtureFailure,before:[
+      ()=>page?.close(),
+      ...[...running].map(id=>async()=>assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`,{method:"POST",body:{}}),id))
+    ],after:[]});
   }
 });

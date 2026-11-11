@@ -1,0 +1,67 @@
+diff --git a/chrome/browser/prefs/chrome_command_line_pref_store.cc b/chrome/browser/prefs/chrome_command_line_pref_store.cc
+index 3c7f117b8f78a..58ec54b572b5b 100644
+--- a/chrome/browser/prefs/chrome_command_line_pref_store.cc
++++ b/chrome/browser/prefs/chrome_command_line_pref_store.cc
+@@ -20,6 +20,7 @@
+ #include "build/build_config.h"
+ #include "chrome/common/chrome_switches.h"
+ #include "chrome/common/pref_names.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "components/browser_sync/browser_sync_switches.h"
+ #include "components/language/core/browser/pref_names.h"
+ #include "components/proxy_config/proxy_config_dictionary.h"
+@@ -113,6 +114,10 @@ ChromeCommandLinePrefStore::ChromeCommandLinePrefStore(
+   ApplySSLSwitches();
+   ApplyBackgroundModeSwitches();
+   ApplyExplicitlyAllowedPortSwitch();
++  if (maskpilot::ShouldHidePdfViewer()) {
++    SetValue(prefs::kPluginsAlwaysOpenPdfExternally, base::Value(true),
++             WriteablePrefStore::DEFAULT_PREF_WRITE_FLAGS);
++  }
+ }
+ 
+ ChromeCommandLinePrefStore::~ChromeCommandLinePrefStore() = default;
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index bc803e29c3a3f..81113c16dadaa 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -71,6 +71,8 @@ void LoadMedia(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+   const auto* media = fingerprint.FindDict("media");
+   const auto* speech = media ? media->FindString("speechVoices") : nullptr;
+   config->empty_speech_voices = speech && *speech == "empty";
++  const auto* pdf = media ? media->FindString("pdfViewer") : nullptr;
++  config->pdf_viewer_hidden = pdf && *pdf == "hidden";
+ }
+ 
+ void LoadWebGpu(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+@@ -420,6 +422,10 @@ bool ShouldHideSpeechVoices() {
+   return GetRuntimeConfig().empty_speech_voices;
+ }
+ 
++bool ShouldHidePdfViewer() {
++  return GetRuntimeConfig().pdf_viewer_hidden;
++}
++
+ bool HasAudioNoise() {
+   return GetRuntimeConfig().audio_noise_seed.has_value();
+ }
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+index dc04300bbedc1..24e3898f5a536 100644
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -107,6 +107,7 @@ struct RuntimeConfig {
+   bool web_rtc_blocked = false;
+   bool web_gpu_disabled = false;
+   bool empty_speech_voices = false;
++  bool pdf_viewer_hidden = false;
+   absl::optional<uint32_t> audio_noise_seed;
+   CanvasNoiseConfig canvas_noise;
+   std::vector<std::string> font_expected_families;
+@@ -118,6 +119,7 @@ bool IsEnabled();
+ bool IsWebRtcBlocked();
+ bool IsWebGpuDisabled();
+ bool ShouldHideSpeechVoices();
++bool ShouldHidePdfViewer();
+ bool HasAudioNoise();
+ float PerturbAudioSample(float value, uint32_t sample_index);
+ absl::optional<std::string> GetUserAgentOverride();

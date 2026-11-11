@@ -25,6 +25,18 @@ const taskSectionTitles = [
 ];
 const taskSectionTitleSet = new Set(taskSectionTitles);
 
+test("Unicode source editing and evidence rules stay in their owning documents", () => {
+  const development = readFileSync("docs/engineering/03-development-rules.md", "utf8");
+  const acceptance = readFileSync("docs/engineering/04-testing-and-acceptance.md", "utf8");
+  assert.match(development, /Source edits must preserve Unicode end to end/u);
+  assert.match(development, /UTF-8 for every native pipeline boundary/u);
+  assert.match(development, /expected match count/u);
+  assert.match(development, /Read back changed multilingual text and non-BMP fixtures as actual code points/u);
+  assert.match(acceptance, /Unicode acceptance must establish the actual input code points/u);
+  assert.match(acceptance, /encoding-loss trials cannot count as Unicode coverage/u);
+  assert.match(acceptance, /Source-editing mechanics and replacement\/readback requirements belong to `03-development-rules\.md`/u);
+});
+
 function parseTasks(markdown) {
   const currentTasks = markdown.slice(markdown.indexOf("## Current Tasks"));
   const taskMatches = [...currentTasks.matchAll(/^### (MP-\d{3}) .+$/gm)];
@@ -2543,6 +2555,16 @@ test("validation progress cannot hide early failures behind tail output", () => 
   assert.match(acceptance, /complete staged submission, including previously untracked new files/i);
   assert.match(acceptance, /git diff --cached --check.*staged file list and index contents/i);
   assert.match(acceptance, /attempt-specific snapshot with content hashes/i);
+  assert.match(acceptance, /native crash symbolization.*matching PDB or symbols.*before a rebuild/i);
+  assert.match(acceptance, /Recovered matching symbols.*binary and CodeView identity checks/i);
+  assert.match(acceptance, /independent DevTools connections have no cross-connection execution-order guarantee/i);
+  assert.match(acceptance, /Save phase evidence before assertions/i);
+  assert.match(acceptance, /reacquire its ready private API connection/i);
+  assert.match(acceptance, /Native parser baseline comparisons.*actual runtime mode/i);
+  assert.match(acceptance, /test:product-speech-playback/);
+  assert.match(acceptance, /missing output or native synthesis errors must fail, not skip/i);
+  assert.match(acceptance, /archive write failure must not skip any owned resource release/i);
+  assert.match(acceptance, /different physical monitor is not evidence.*invalid display override/i);
   assert.match(acceptance, /copied test source as non-discoverable text.*\.source\.txt/i);
   assert.match(acceptance, /successful run must not silently replace evidence for an earlier claim/i);
   assert.match(acceptance, /original artifact is already lost.*historical fact as unverified/i);

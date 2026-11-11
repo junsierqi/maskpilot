@@ -1,4 +1,8 @@
 import type { CarrierRequirement, CarrierRequirementKind } from "../browser-bridge/index.js";
+export { RUNTIME_ARTIFACT_MANIFEST, COOKIE_STORE_RUNTIME_CONTRACT, MEDIA_METADATA_RUNTIME_CONTRACT, GPU_CONSTRAINTS_RUNTIME_CONTRACT, CHROMIUM_CAPABILITIES_METHOD, parseRuntimeArtifactManifest, type RuntimeArtifactManifest } from "./runtime-artifact.js";
+export { chromiumMediaMetadataConfiguration, type ChromiumMediaMetadataConfiguration } from "./chromium-media-metadata.js";
+export { chromiumGraphicsConstraintsConfiguration, chromiumDisabledWebGpuFeatures, CHROMIUM_WEBGPU_FEATURE_DEPENDENCIES, type ChromiumGraphicsConstraintsConfiguration } from "./chromium-graphics-constraints.js";
+export { requiredChromiumRuntimeContracts } from "./chromium-runtime-contracts.js";
 import { chromiumPermissionCommands, type ChromiumPermissionCommand } from "./chromium-permissions.js";
 export { chromiumPermissionCommands } from "./chromium-permissions.js";
 export { chromiumCanvasSeed, chromiumAudioSeed, chromiumClientRectsSeed } from "./chromium-noise-seeds.js";
@@ -206,6 +210,8 @@ export function createBaselineCarrierExecutor(
 
 export function createNativeConfigurationCarrierExecutor(): CarrierExecutor {
   const nativeRequirements = new Set([
+    "graphics.constraints",
+    "privacy.doNotTrack",
     "identity.clientHintsMetadata",
     "identity.clientHintsPlatform",
     "locale.primary",
@@ -218,6 +224,8 @@ export function createNativeConfigurationCarrierExecutor(): CarrierExecutor {
     "graphics.webgpu",
     "graphics.audioNoise",
     "media.speechVoices",
+    "media.deviceLabels",
+    "media.voiceNames",
     "media.highSignalApis",
     "media.plugins",
     "media.pdfViewer",

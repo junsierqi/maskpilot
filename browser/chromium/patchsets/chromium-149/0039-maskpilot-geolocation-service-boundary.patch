@@ -1,0 +1,53 @@
+diff --git a/content/browser/geolocation/geolocation_service_impl.cc b/content/browser/geolocation/geolocation_service_impl.cc
+--- a/content/browser/geolocation/geolocation_service_impl.cc
++++ b/content/browser/geolocation/geolocation_service_impl.cc
+@@ -10,7 +10,7 @@
+ #include "base/metrics/histogram_macros_local.h"
+ #include "base/time/time.h"
+ #include "components/maskpilot/runtime_config.h"
+-#include "services/device/geolocation/geolocation_context.h"
++#include "services/device/device_service.h"
+ #include "base/functional/bind.h"
+ #include "components/content_settings/core/common/content_settings.h"
+ #include "components/content_settings/core/common/features.h"
+@@ -204,7 +204,7 @@
+       position->accuracy = fixed->accuracy;
+       position->timestamp = base::Time::Now();
+       position->is_precise = true;
+-      device::GeolocationContext::CreateWithFixedOverride(
++      device::CreateFixedGeolocationContext(
+           fixed_geolocation_context_.BindNewPipeAndPassReceiver(),
+           device::mojom::GeopositionResult::NewPosition(std::move(position)));
+     }
+diff --git a/services/device/device_service.h b/services/device/device_service.h
+--- a/services/device/device_service.h
++++ b/services/device/device_service.h
+@@ -114,6 +114,11 @@
+ #endif  // BUILDFLAG(IS_ANDROID)
+ };
+ 
++// Creates an isolated fixed provider without exposing private implementation types.
++void CreateFixedGeolocationContext(
++    mojo::PendingReceiver<mojom::GeolocationContext> receiver,
++    mojom::GeopositionResultPtr position);
++
+ std::unique_ptr<DeviceService> CreateDeviceService(
+     std::unique_ptr<DeviceServiceParams> params,
+     mojo::PendingReceiver<mojom::DeviceService> receiver);
+diff --git a/services/device/device_service.cc b/services/device/device_service.cc
+--- a/services/device/device_service.cc
++++ b/services/device/device_service.cc
+@@ -53,6 +53,13 @@
+ 
+ DeviceServiceParams::~DeviceServiceParams() = default;
+ 
++void CreateFixedGeolocationContext(
++    mojo::PendingReceiver<mojom::GeolocationContext> receiver,
++    mojom::GeopositionResultPtr position) {
++  GeolocationContext::CreateWithFixedOverride(std::move(receiver),
++                                             std::move(position));
++}
++
+ std::unique_ptr<DeviceService> CreateDeviceService(
+     std::unique_ptr<DeviceServiceParams> params,
+     mojo::PendingReceiver<mojom::DeviceService> receiver) {

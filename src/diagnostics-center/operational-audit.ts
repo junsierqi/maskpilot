@@ -1,3 +1,5 @@
+import { CHROMIUM_IDENTITY_TEXT_FIELDS } from "../browser-bridge/index.js";
+
 const profileActions = ["create", "launch", "stop", "failure", "recovery"] as const;
 const profileStatuses = ["created", "ready", "starting", "running", "stopping", "stopped", "failed", "crashed", "archived"];
 const proxyActions = ["proxy.create", "proxy.update", "proxy.delete", "proxy.check", "profile.proxy.bind", "profile.proxy.unbind"];
@@ -12,7 +14,7 @@ export interface OperationalAuditRecord {
   readonly status: string;
   readonly occurredAt: Date;
   readonly errorCode?: string;
-  readonly context?: { readonly binding?: string; readonly reason?: string; readonly notice?: "existing-directory-not-adopted" };
+  readonly context?: { readonly field?: string; readonly binding?: string; readonly reason?: string; readonly notice?: "existing-directory-not-adopted" };
 }
 
 /** Persist metadata only. Free-form errors, resource snapshots and action input never enter this format. */
@@ -62,14 +64,18 @@ function parseContext(data: Record<string, unknown>): OperationalAuditRecord["co
   if (data.context === undefined) return undefined;
   if (data.kind !== "profile-operation" || !data.context || typeof data.context !== "object" || Array.isArray(data.context)) invalid();
   const context = data.context as Record<string, unknown>;
-  if (Object.keys(context).some(key => !["binding", "reason", "notice"].includes(key))) invalid();
+  if (Object.keys(context).some(key => !["binding", "reason", "notice", "field"].includes(key))) invalid();
+  if (context.field !== undefined && (data.errorCode !== "MP_BRIDGE_IDENTITY_TEXT_UNSUPPORTED" || data.action !== "failure" || data.status !== "failed" || !member(context.field, CHROMIUM_IDENTITY_TEXT_FIELDS))) invalid();
   if (context.binding !== undefined && (data.errorCode !== "MP_RUNTIME_OWNED_ARGUMENT" || !member(context.binding, ownedBindings))) invalid();
   if (context.reason !== undefined && (data.errorCode !== "MP_RUNTIME_PROFILE_DIRECTORY" || !member(context.reason, ["ownership", "linked", "unavailable"]))) invalid();
   if (context.notice !== undefined && (context.notice !== "existing-directory-not-adopted" || data.action !== "launch" || data.status !== "running")) invalid();
-  return { ...(context.binding === undefined ? {} : { binding: context.binding as string }), ...(context.reason === undefined ? {} : { reason: context.reason as string }),
+  return { ...(context.field === undefined ? {} : { field: context.field as string }), ...(context.binding === undefined ? {} : { binding: context.binding as string }), ...(context.reason === undefined ? {} : { reason: context.reason as string }),
     ...(context.notice === undefined ? {} : { notice: "existing-directory-not-adopted" }) };
 }
 function operationalMessage(event: OperationalAuditRecord): string {
+  if (event.errorCode === "MP_BRIDGE_IDENTITY_TEXT_UNSUPPORTED") return event.context?.field
+    ? `Chromium cannot apply fingerprint field ${event.context.field} consistently. Remove unsupported text before starting.`
+    : "Chromium cannot apply configured fingerprint text consistently. Edit the browser identity fields before starting.";
   if (event.errorCode === "MP_RUNTIME_OWNED_ARGUMENT") return `Runtime-owned Profile binding${event.context?.binding ? ` --${event.context.binding}` : ""} cannot be replaced. Remove this extra launch argument.`;
   if (event.errorCode === "MP_RUNTIME_PROFILE_DIRECTORY") {
     if (event.context?.reason === "ownership") return "Profile directory ownership is conflicting or unknown. Preserve the existing data and resolve its ownership before launching.";
@@ -83,9 +89,24 @@ function operationalMessage(event: OperationalAuditRecord): string {
     MP_PROFILE_RUNTIME_STOP_FAILED: "Profile runtime stop was unavailable or failed.",
     MP_RUNTIME_CARRIER_FAILED: "Browser Carrier execution failed.",
     MP_RUNTIME_STARTUP_FAILED: "Product startup navigation failed.",
+    MP_RUNTIME_ARTIFACT_UNVERIFIED: "The selected browser package could not be verified. Select a complete, compatible MaskPilot package.",
+    MP_RUNTIME_COOKIE_STORE_UNSUPPORTED: "The selected browser package does not provide the required Cookie store contract. Select a compatible MaskPilot package.",
+    MP_RUNTIME_COOKIE_STORE_UNAVAILABLE: "Native Cookie storage readiness could not be confirmed. Check browser configuration and storage access before retrying.",
     MP_RUNTIME_TIMEZONE_UNSUPPORTED: "This Chromium build does not support the configured timezone. Choose a supported named timezone before starting again.",
     MP_RUNTIME_TIMEZONE_MISMATCH: "The configured timezone was not applied by Chromium. Check the configuration and browser build before starting again.",
     MP_RUNTIME_TIMEZONE_UNAVAILABLE: "Chromium timezone readiness could not be verified. Check browser availability before starting again.",
+    MP_RUNTIME_DNT_UNSUPPORTED: "The selected Chromium runtime does not support the configured Do Not Track policy.",
+    MP_RUNTIME_DNT_MISMATCH: "The configured Do Not Track policy was not applied. Check browser configuration and package before retrying.",
+    MP_RUNTIME_DNT_UNAVAILABLE: "Chromium Do Not Track readiness could not be verified. Check browser availability before retrying.",
+    MP_RUNTIME_GPU_CONSTRAINTS_UNSUPPORTED: "The selected Chromium runtime does not support native GPU constraints.",
+    MP_RUNTIME_GPU_CONSTRAINTS_MISMATCH: "Native GPU constraint configuration does not match this launch.",
+    MP_RUNTIME_GPU_CONSTRAINTS_UNAVAILABLE: "Native GPU constraint configuration could not be confirmed.",
+    MP_RUNTIME_MEDIA_LABELS_UNSUPPORTED: "The selected Chromium runtime does not support native device label aliases.",
+    MP_RUNTIME_MEDIA_LABELS_MISMATCH: "Native device label configuration does not match this launch.",
+    MP_RUNTIME_MEDIA_LABELS_UNAVAILABLE: "Native device label configuration could not be confirmed.",
+    MP_RUNTIME_VOICE_NAMES_UNSUPPORTED: "The selected Chromium runtime does not support native voice name aliases.",
+    MP_RUNTIME_VOICE_NAMES_MISMATCH: "Native voice name configuration does not match this launch.",
+    MP_RUNTIME_VOICE_NAMES_UNAVAILABLE: "Native voice name configuration could not be confirmed.",
     MP_RUNTIME_PERMISSION_CONNECTION_LOST: "Native permission connection was lost.",
     MP_PROFILE_MANAGER_SESSION_LOST: "The previous manager session has no matching native product process. Profile resources and browser data were retained for a new Start."
   };

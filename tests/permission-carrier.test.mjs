@@ -1,6 +1,27 @@
 import { execFileSync } from "node:child_process";
 import test from "node:test";
 
+test("native permission scope derives only from effective scoped Bridge commands without rewriting Core data", () => {
+  execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    import assert from 'node:assert/strict';
+    import {createFingerprint} from './src/fingerprint-core/index.ts';
+    import {createExecutionPlan} from './src/browser-bridge/index.ts';
+    import {buildChromiumRuntimeConfiguration} from './src/browser-carriers/chromium-runtime-config.ts';
+    for(const [permissions,enabled] of [
+      [[],false],[[{name:'geolocation',state:'granted'}],false],
+      [[{name:'geolocation',state:'default',origin:'https://scope.example/a'}],false],
+      [[{name:'geolocation',state:'denied',origin:'https://scope.example/a'}],true],
+      [[{name:'geolocation',state:'granted',origin:'https://scope.example/a'},{name:'geolocation',state:'default',origin:'https://scope.example/b'}],false]
+    ]){
+      const fingerprint=createFingerprint({id:'scope',name:'Scope',schema:{capabilities:{permissions}}});
+      const before=JSON.stringify(fingerprint);const freeze=value=>{if(value&&typeof value==='object'){Object.values(value).forEach(freeze);Object.freeze(value);}return value;};freeze(fingerprint);
+      const plan=createExecutionPlan({profileId:'profile',fingerprint,runtimeSettings:{id:'settings',target:'chromium',headless:true}});
+      assert.deepEqual(buildChromiumRuntimeConfiguration(plan).fingerprint.permissions,enabled?{originScope:'requesting-origin'}:undefined);
+      assert.equal(JSON.stringify(fingerprint),before);
+    }
+  `], { encoding: "utf8", windowsHide: true, timeout: 20000 });
+});
+
 test("native permission carrier retains defaults and maps explicit origin commands without unsafe fallback", () => {
   execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
     import assert from "node:assert/strict";
@@ -37,20 +58,21 @@ test("runtime completion applies carriers before startup and cleans up carrier a
     import {createFingerprint} from "./src/fingerprint-core/index.ts";
     import {createExecutionPlan} from "./src/browser-bridge/index.ts";
     import {createDefaultCarrierExecutorRegistry} from "./src/browser-carriers/index.ts";
-    import {createRuntimeExecutionBridge,createInMemoryRuntimeSessionRepository,createRuntimeSession,markRuntimeSessionRunning,RuntimeNativeConfigurationError} from "./src/runtime-adapter/index.ts";
+    import {createRuntimeExecutionBridge,createInMemoryRuntimeSessionRepository,createRuntimeSession,markRuntimeSessionRunning,RuntimeNativeConfigurationError,RuntimeCookieStoreUnavailableError} from "./src/runtime-adapter/index.ts";
     const plan=createExecutionPlan({profileId:"profile",fingerprint:createFingerprint({id:"fp",name:"Permissions",schema:{capabilities:{permissions:[{name:"geolocation",state:"denied"}]}}}),runtimeSettings:{id:"settings",target:"chromium",headless:true}});
-    for(const failure of ["none","carrier","startup","native-readiness","no-completion","native-plan"]) {
+    for(const failure of ["none","carrier","startup","native-readiness","no-completion","native-plan","empty-plan","cookie-readiness"]) {
       const nativePlan={...plan,requirements:plan.requirements.filter(row=>row.kind!=="cdp")};
-      const steps=[],sessions=createInMemoryRuntimeSessionRepository(),request={sessionId:"session",plan:failure==="native-plan"?nativePlan:plan,adapterKind:"chromium",startupUrl:"https://startup.test",requestedAt:new Date()};
+      const steps=[],sessions=createInMemoryRuntimeSessionRepository(),request={sessionId:"session",plan:failure==="empty-plan"?{...plan,requirements:[]}:failure==="native-plan"?nativePlan:plan,adapterKind:"chromium",startupUrl:"https://startup.test",requestedAt:new Date()};
       const adapter={kind:"chromium",launch:async input=>{steps.push("launch");assert.equal(input.deferStartupUntilCarriers,failure==="no-completion"?undefined:true);assert.equal(input.startupUrl,request.startupUrl);return markRuntimeSessionRunning(createRuntimeSession({request:input}));},
         carrierRuntime:()=>({setPermission:async()=>{steps.push("permission");if(failure==="carrier")throw Error("transport");}}),
         shutdown:async()=>{steps.push("shutdown");},status:async()=>undefined,attachCdp:async()=>{},
-        ...(failure==="no-completion"?{}:{completeLaunch:async()=>{steps.push("startup");if(failure==="startup")throw Error("navigation");if(failure==="native-readiness")throw new RuntimeNativeConfigurationError("unsupported");}})};
+        ...(failure==="no-completion"?{}:{completeLaunch:async()=>{steps.push("startup");if(failure==="startup")throw Error("navigation");if(failure==="cookie-readiness")throw new RuntimeCookieStoreUnavailableError("unavailable");if(failure==="native-readiness")throw new RuntimeNativeConfigurationError("unsupported");}})};
       const result=await createRuntimeExecutionBridge({adapter,carrierRegistry:createDefaultCarrierExecutorRegistry(),sessions}).launch(request);
       if(failure==="carrier") {assert.equal(result.session.status,"failed");assert.deepEqual(steps,["launch","permission","shutdown"]);}
       else if(failure==="startup") {assert.equal(result.session.failure.code,"MP_RUNTIME_STARTUP_FAILED");assert.deepEqual(steps,["launch","permission","startup","shutdown"]);assert.equal(result.carrierResults.find(row=>row.requirementId==="capabilities.permissions").status,"applied");}
+      else if(failure==="cookie-readiness") {assert.equal(result.session.status,"failed");assert.equal(result.session.failure.code,"MP_RUNTIME_COOKIE_STORE_UNAVAILABLE");assert.deepEqual(steps,["launch","permission","startup","shutdown"]);assert.equal(result.carrierResults.find(row=>row.requirementId==="capabilities.permissions").status,"applied");}
       else if(failure==="native-readiness") {assert.equal(result.session.status,"failed");assert.equal(result.session.failure.code,"MP_RUNTIME_TIMEZONE_UNSUPPORTED");assert.equal(result.carrierResults.find(row=>row.requirementId==="locale.timezone").status,"failed");assert.deepEqual(steps,["launch","permission","startup","shutdown"]);}
-      else {assert.equal(result.session.status,"running");assert.deepEqual(steps,failure==="none"?["launch","permission","startup"]:failure==="native-plan"?["launch","startup"]:["launch","permission"]);}
+      else {assert.equal(result.session.status,"running");assert.deepEqual(steps,failure==="none"?["launch","permission","startup"]:["native-plan","empty-plan"].includes(failure)?["launch","startup"]:["launch","permission"]);}
       assert.equal((await sessions.read("session")).status,result.session.status);
     }
   `], { stdio: "pipe" });

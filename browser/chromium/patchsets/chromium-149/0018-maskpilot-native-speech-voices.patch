@@ -1,0 +1,122 @@
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index f01fa2a7157a1..bc803e29c3a3f 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -67,6 +67,12 @@ void LoadNetwork(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+   config->web_rtc_blocked = policy && *policy == "block";
+ }
+ 
++void LoadMedia(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
++  const auto* media = fingerprint.FindDict("media");
++  const auto* speech = media ? media->FindString("speechVoices") : nullptr;
++  config->empty_speech_voices = speech && *speech == "empty";
++}
++
+ void LoadWebGpu(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+   const base::Value::Dict* webgpu = fingerprint.FindDict("webgpu");
+   const std::string* policy = webgpu ? webgpu->FindString("policy") : nullptr;
+@@ -325,6 +331,7 @@ void LoadRendererConfigSwitch(const base::CommandLine* command_line,
+   LoadNetwork(*fingerprint, config);
+   LoadWebGpu(*fingerprint, config);
+   LoadAudio(*fingerprint, config);
++  LoadMedia(*fingerprint, config);
+ }
+ 
+ RuntimeConfig LoadRuntimeConfig() {
+@@ -381,6 +388,7 @@ RuntimeConfig LoadRuntimeConfig() {
+   LoadNetwork(*fingerprint, &config);
+   LoadWebGpu(*fingerprint, &config);
+   LoadAudio(*fingerprint, &config);
++  LoadMedia(*fingerprint, &config);
+   LoadCanvas(*fingerprint, &config);
+   LoadFonts(*fingerprint, &config);
+   LoadWebGl(*fingerprint, &config);
+@@ -408,6 +416,10 @@ bool IsWebGpuDisabled() {
+   return GetRuntimeConfig().web_gpu_disabled;
+ }
+ 
++bool ShouldHideSpeechVoices() {
++  return GetRuntimeConfig().empty_speech_voices;
++}
++
+ bool HasAudioNoise() {
+   return GetRuntimeConfig().audio_noise_seed.has_value();
+ }
+@@ -545,11 +557,17 @@ std::string GetRendererConfigSwitchValue() {
+       config.locale_timezone.empty() && !config.hardware.present &&
+       !config.client_hints.present && !config.display.present &&
+       config.font_expected_families.empty() && !config.web_rtc_blocked &&
+-      !config.web_gpu_disabled && !config.audio_noise_seed) {
++      !config.web_gpu_disabled && !config.audio_noise_seed &&
++      !config.empty_speech_voices) {
+     return std::string();
+   }
+ 
+   base::Value::Dict fingerprint;
++  if (config.empty_speech_voices) {
++    base::Value::Dict media;
++    media.Set("speechVoices", "empty");
++    fingerprint.Set("media", std::move(media));
++  }
+   if (config.audio_noise_seed) {
+     base::Value::Dict audio;
+     audio.Set("policy", "stable");
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+index e00ce134badd1..dc04300bbedc1 100644
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -106,6 +106,7 @@ struct RuntimeConfig {
+   DisplayConfig display;
+   bool web_rtc_blocked = false;
+   bool web_gpu_disabled = false;
++  bool empty_speech_voices = false;
+   absl::optional<uint32_t> audio_noise_seed;
+   CanvasNoiseConfig canvas_noise;
+   std::vector<std::string> font_expected_families;
+@@ -116,6 +117,7 @@ const RuntimeConfig& GetRuntimeConfig();
+ bool IsEnabled();
+ bool IsWebRtcBlocked();
+ bool IsWebGpuDisabled();
++bool ShouldHideSpeechVoices();
+ bool HasAudioNoise();
+ float PerturbAudioSample(float value, uint32_t sample_index);
+ absl::optional<std::string> GetUserAgentOverride();
+diff --git a/third_party/blink/renderer/modules/speech/BUILD.gn b/third_party/blink/renderer/modules/speech/BUILD.gn
+index e49c0234d1651..c1fccabebc625 100644
+--- a/third_party/blink/renderer/modules/speech/BUILD.gn
++++ b/third_party/blink/renderer/modules/speech/BUILD.gn
+@@ -40,6 +40,7 @@ blink_modules_sources("speech") {
+   ]
+ 
+   deps = [
++    "//components/maskpilot",
+     "//media",
+     "//media/mojo/mojom:speech_recognition_audio_forwarder_blink",
+     "//third_party/blink/renderer/modules/mediastream",
+diff --git a/third_party/blink/renderer/modules/speech/speech_synthesis.cc b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
+index a631d4f2b1c25..c33f00959443d 100644
+--- a/third_party/blink/renderer/modules/speech/speech_synthesis.cc
++++ b/third_party/blink/renderer/modules/speech/speech_synthesis.cc
+@@ -28,6 +28,7 @@
+ #include <tuple>
+ 
+ #include "build/build_config.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "third_party/blink/public/common/thread_safe_browser_interface_broker_proxy.h"
+ #include "third_party/blink/public/platform/browser_interface_broker_proxy.h"
+ #include "third_party/blink/public/platform/platform.h"
+@@ -85,9 +86,11 @@ SpeechSynthesis::SpeechSynthesis(LocalDOMWindow& window)
+ void SpeechSynthesis::OnSetVoiceList(
+     Vector<mojom::blink::SpeechSynthesisVoicePtr> mojom_voices) {
+   voice_list_.clear();
+-  for (auto& mojom_voice : mojom_voices) {
+-    voice_list_.push_back(
+-        MakeGarbageCollected<SpeechSynthesisVoice>(std::move(mojom_voice)));
++  if (!maskpilot::ShouldHideSpeechVoices()) {
++    for (auto& mojom_voice : mojom_voices) {
++      voice_list_.push_back(
++          MakeGarbageCollected<SpeechSynthesisVoice>(std::move(mojom_voice)));
++    }
+   }
+   VoicesDidChange();
+ }

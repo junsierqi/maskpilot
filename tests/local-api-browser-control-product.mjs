@@ -1,3 +1,4 @@
+import { cleanupNativeApiFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -35,10 +36,11 @@ test("Local API bounded Browser Control executes nine native actions with isolat
   let api;
   const running = new Set();
   const completed = new Set();
+  let fixtureFailure;
   try {
     await new Promise(complete => server.listen(0, "127.0.0.1", complete));
     const origin = `http://127.0.0.1:${server.address().port}`;
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     const second = await api.request("/v1/profiles", { method: "POST", body: { profile: {
       id: "control-profile-2", name: "Isolated browser action Profile", fingerprintId: "control-fp-2",
       browserStorageId: "control-storage-2", proxyId: "control-proxy-2", runtimeSettingsId: "control-settings-2"
@@ -174,10 +176,10 @@ test("Local API bounded Browser Control executes nine native actions with isolat
     await expectSubmissions(3);
     const pending = raw({ action: "waitForSelector", selector: "#never-created", timeoutMs: 20000 });
     await new Promise(complete => setTimeout(complete, 100));
-    assert.equal((await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} })).body.profile.status, "stopped"); running.delete("profile-1");
+    assertProfileStopAcknowledged(await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }), "profile-1"); running.delete("profile-1");
     assert.equal((await pending).status, 503);
     assert.equal((await raw({ action: "pageState" })).status, 503);
-    assert.equal((await api.request("/v1/profiles/control-profile-2/stop", { method: "POST", body: {} })).body.profile.status, "stopped"); running.delete("control-profile-2");
+    assertProfileStopAcknowledged(await api.request("/v1/profiles/control-profile-2/stop", { method: "POST", body: {} }), "control-profile-2"); running.delete("control-profile-2");
     const audits = (await api.request("/v1/profiles/profile-1/audit-events")).body.auditEvents.filter(row => row.category === "browser-control");
     assert.ok(audits.some(row => row.status === "completed") && audits.some(row => row.status === "failed"));
     for (const row of audits.filter(row => row.status === "completed")) {
@@ -186,13 +188,13 @@ test("Local API bounded Browser Control executes nine native actions with isolat
     }
     const finalAudit = await readFile(auditPath, "utf8");
     privateContentAbsent(JSON.parse(finalAudit));
-    await api.stop(); api = await startLocalApi(root);
+    await api.stop(); api = await startLocalApi(root, { ipc: true });
     assert.deepEqual((await api.request("/v1/profiles/profile-1/audit-events")).body.auditEvents.filter(row => row.category === "browser-control"), audits);
     assert.equal(completed.size, 9);
     console.log(JSON.stringify({ validationType: "real product-path", actions: [...completed], profileIsolation: true, durableSafeAudit: true, nativeInput: true, shutdownCancellation: true }));
-  } finally {
-    for (const id of running) await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
-    await api?.stop(); await new Promise(complete => server.close(complete));
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-browser-control-",api,failure:fixtureFailure,before:[
+      ...[...running].map(id=>async()=>assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`,{method:"POST",body:{}}),id))
+    ],after:[()=>new Promise(done=>server.close(done))]});
   }
 });

@@ -25,6 +25,8 @@ export {
   type RuntimeExecutionBridge,
   RuntimeAdapterError,
   RuntimeNativeConfigurationError,
+  RuntimeCookieStoreUnavailableError,
+  RuntimeArtifactVerificationError,
   RuntimeLaunchBindingError,
 } from "./model.js";
 export {
@@ -50,3 +52,6 @@ export {
 export {
   RuntimeProfileDirectoryError,
 } from "./profile-directory.js";
+
+export { probeChromiumPackage } from "./chromium-package-probe.js";
+export { verifyChromiumRuntimeArtifact } from "./chromium-runtime-artifact.js";

@@ -5,9 +5,9 @@ export async function nativeHistogramCount(connection, name) {
   let result;
   try { result = await connection.send("Browser.getHistogram", { name, delta: false }); }
   catch (error) {
-    let protocol;
-    try { protocol = JSON.parse(error.message); } catch { throw error; }
-    if (protocol?.code === -32602 && protocol.message === `Cannot find histogram: ${name}`) return 0;
+    // Only a correlated native missing-counter response establishes zero samples.
+    if (error?.method === "Browser.getHistogram" && error.protocolCode === -32602 &&
+        error.protocolMessage === `Cannot find histogram: ${name}`) return 0;
     throw error;
   }
   assert.ok(Number.isSafeInteger(result?.histogram?.count) && result.histogram.count >= 0,

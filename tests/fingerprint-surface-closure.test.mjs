@@ -1,5 +1,6 @@
 import { readModuleSource } from "./helpers/module-sources.mjs";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
@@ -93,4 +94,22 @@ test("fingerprint surface closure remains product metadata, not implementation c
   for (const forbiddenTerm of forbiddenImplementationTerms) {
     assert.equal(source.includes(forbiddenTerm), false, `Fingerprint Core must not implement ${forbiddenTerm}`);
   }
+});
+
+
+test("qualified desktop closure states retain explicit kernel and broader-scope boundaries", () => {
+  execFileSync(process.execPath,["--import","tsx","--input-type=module","-e",`
+    import assert from 'node:assert/strict';
+    import {fingerprintSurfaceClosures,fingerprintSurfaceClosuresByAcceptance} from './src/fingerprint-core/index.ts';
+    for(const id of ['identity.ua-client-hints','locale.time']) {
+      const record=fingerprintSurfaceClosures.find(row=>row.id===id);
+      assert.equal(record.acceptanceState,'passed');assert.match(record.reopenCondition,/122/);assert.match(record.reopenCondition,/149/);
+      assert.match(record.reopenCondition,/desktop/);assert.match(record.reopenCondition,/mobile/);assert.match(record.reopenCondition,/Reopen/);
+      assert.ok(fingerprintSurfaceClosuresByAcceptance('passed').includes(record));
+      assert.equal(fingerprintSurfaceClosuresByAcceptance('unverified').includes(record),false);
+      if(id==='locale.time'){assert.match(record.schemaPath,/schema[.]location/);assert.ok(record.diagnosticsExpectations.includes('native geolocation position and permission state'));}
+    }
+    assert.equal(fingerprintSurfaceClosuresByAcceptance('passed').length,2);
+    assert.equal(fingerprintSurfaceClosuresByAcceptance('unverified').length,7);
+  `],{encoding:"utf8",windowsHide:true,timeout:20000});
 });

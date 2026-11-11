@@ -39,9 +39,23 @@ export type WebRtcPolicy = "default" | "block" | "relay-only";
 
 export type PortGuardPolicy = "off" | "block-localhost";
 
+export type DoNotTrackPolicy = "native" | "enabled" | "disabled";
+
 export type MediaDevicesPolicy = "real" | "empty" | "metadata";
 
 export type SpeechVoicesPolicy = "real" | "empty" | "custom";
+
+export type MediaDeviceLabelKind = "audioinput" | "videoinput" | "audiooutput";
+
+export interface MediaVoiceNameAlias {
+  readonly voiceURI: string;
+  readonly name: string;
+}
+
+export interface MediaMetadataProfile {
+  readonly deviceLabels: Readonly<Partial<Record<MediaDeviceLabelKind, string>>>;
+  readonly voiceNames: readonly MediaVoiceNameAlias[];
+}
 
 export type PermissionPolicyState = "default" | "granted" | "denied" | "prompt";
 
@@ -101,6 +115,17 @@ export interface GraphicsProfile {
   readonly webgpu: WebGpuPolicy;
 }
 
+export type WebGlLimitName = "MAX_TEXTURE_SIZE" | "MAX_CUBE_MAP_TEXTURE_SIZE" | "MAX_RENDERBUFFER_SIZE";
+export type WebGpuLimitName = "maxTextureDimension1D" | "maxTextureDimension2D" | "maxTextureDimension3D" | "maxTextureArrayLayers" |
+  "maxUniformBufferBindingSize" | "maxStorageBufferBindingSize" | "maxBufferSize";
+
+export interface GraphicsConstraintsProfile {
+  readonly webglLimits: Readonly<Partial<Record<WebGlLimitName, number>>>;
+  readonly webglDisabledExtensions: readonly string[];
+  readonly webgpuLimits: Readonly<Partial<Record<WebGpuLimitName, number>>>;
+  readonly webgpuDisabledFeatures: readonly string[];
+}
+
 export interface MediaProfile {
   readonly pluginsEnabled: boolean;
   readonly pdfViewerEnabled: boolean;
@@ -126,6 +151,7 @@ export interface NetworkProfile {
 export interface PermissionProfile {
   readonly name: string;
   readonly state: PermissionPolicyState;
+  // Explicit overrides use the requesting origin; omission applies to all origins.
   readonly origin?: string;
 }
 
@@ -133,7 +159,14 @@ export interface CapabilityProfile {
   readonly permissions: readonly PermissionProfile[];
 }
 
+export interface PrivacyProfile {
+  readonly doNotTrack: DoNotTrackPolicy;
+}
+
 export interface FingerprintSchema {
+  readonly graphicsConstraints: GraphicsConstraintsProfile;
+  readonly privacy: PrivacyProfile;
+  readonly mediaMetadata: MediaMetadataProfile;
   readonly browser: BrowserVersionProfile;
   readonly locale: LocaleProfile;
   readonly location: LocationProfile;

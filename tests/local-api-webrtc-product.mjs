@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { createSocket } from "node:dgram";
+import { startStunObserver } from "./helpers/stun-observer.mjs";
+import { cleanupNativeFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 import { createServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -22,13 +23,8 @@ test("Profile WebRTC block prevents native connections and controlled STUN traff
   const root = await mkdtemp(join(tmpdir(), "maskpilot-webrtc-product-"));
   assert.equal(dirname(resolve(root)), resolve(tmpdir()));
   assert.ok(basename(root).startsWith("maskpilot-webrtc-product-"));
-  const endpoint = createSocket("udp4");
+  let endpoint;
   let bindingRequests = 0;
-  endpoint.on("message", message => {
-    // Observe RFC 8489 binding headers only; no address data or public endpoint is needed.
-    if (message.length >= 20 && message.readUInt16BE(0) === 1 && message.readUInt32BE(4) === 0x2112a442) bindingRequests++;
-  });
-  await new Promise(complete => endpoint.bind(0, "127.0.0.1", complete));
   const http = createServer((request, response) => {
     response.writeHead(200, { "content-type": "text/html" });
     response.end("<!doctype html><title>Controlled native WebRTC observation</title>");
@@ -38,9 +34,11 @@ test("Profile WebRTC block prevents native connections and controlled STUN traff
     { id: "profile-1", fingerprint: "fingerprint-1", settings: "runtime-settings-1", policy: "default" },
     { id: "blocked", fingerprint: "blocked-fp", settings: "blocked-settings", policy: "block" }
   ];
-  let api;
+  let api, failure;
   const running = new Set(), connections = new Map();
   async function launch(profile) {
+    // Own a pending launch before its response can be lost.
+    running.add(profile.id);
     const response = await api.request(`/v1/profiles/${profile.id}/launch`, { method: "POST", body: {} });
     if (response.body.profile?.status === "running") running.add(profile.id);
     assert.equal(response.status, 202, JSON.stringify(response.body));
@@ -55,11 +53,12 @@ test("Profile WebRTC block prevents native connections and controlled STUN traff
   async function stop(profile) {
     connections.get(profile.id)?.close(); connections.delete(profile.id);
     const response = await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} });
-    assert.equal(response.status, 202); running.delete(profile.id);
+    assertProfileStopAcknowledged(response,profile.id); running.delete(profile.id);
   }
   async function observe(profile, blocked) {
+    endpoint.assertHealthy?.();
     const before = bindingRequests;
-    const expression = `(${observeContexts.toString()})(${JSON.stringify(`stun:127.0.0.1:${endpoint.address().port}`)},${JSON.stringify(observeRtc.toString())})`;
+    const expression = `(${observeContexts.toString()})(${JSON.stringify(endpoint.url)},${JSON.stringify(observeRtc.toString())})`;
     const response = await connections.get(profile.id).send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true, userGesture: true });
     assert.equal(response.exceptionDetails, undefined, JSON.stringify(response.exceptionDetails));
     const contexts = response.result.value;
@@ -71,11 +70,13 @@ test("Profile WebRTC block prevents native connections and controlled STUN traff
       assert.equal(contexts[name].malformedConfiguration, blocked ? "NotSupportedError" : "SyntaxError", name);
     }
     await new Promise(complete => setTimeout(complete, 200));
+    endpoint.assertHealthy?.();
     if (blocked) assert.equal(bindingRequests, before, "Blocked native construction must not contact the controlled STUN endpoint");
     else assert.ok(bindingRequests > before, "Default native connection must actually contact the controlled STUN endpoint");
     return contexts;
   }
   try {
+    endpoint=await startStunObserver(()=>bindingRequests++);
     api = await startLocalApi(root);
     assert.equal((await api.request("/v1/profiles", { method: "POST", body: { profile: {
       id: "blocked", name: "Blocked WebRTC", fingerprintId: "blocked-fp", browserStorageId: "blocked-storage", proxyId: "blocked-proxy", runtimeSettingsId: "blocked-settings"
@@ -104,12 +105,12 @@ test("Profile WebRTC block prevents native connections and controlled STUN traff
       nativeConstructorsPreserved: true, defaultStunRequestsObserved: bindingRequests, blockedStunRequests: 0,
       profileIsolation: true, runningConfigurationImmutable: true, returnToDefault: true, persistedBlockRelaunch: true,
       relayDnsTlsQuicProven: false }));
-  } finally {
-    for (const connection of connections.values()) connection.close();
-    for (const id of running) await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
-    await api?.stop();
-    await new Promise(complete => http.close(complete)); endpoint.close();
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error){failure=error;throw error;}finally {
+    await cleanupNativeFixture({root,prefix:"maskpilot-webrtc-product-",failure,operations:[
+      ...[...connections.values()].map(connection=>()=>connection.close()),
+      ...[...running].map(id=>async()=>assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`,{method:"POST",body:{}}),id)),
+      ()=>api?.stop(),()=>endpoint?.stop(),()=>new Promise(done=>http.close(done))
+    ]});
   }
 });
 

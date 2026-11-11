@@ -1,0 +1,198 @@
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index 7b486405c4606..1c0223f658d1b 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -1,6 +1,8 @@
+ #include "components/maskpilot/runtime_config.h"
+ 
+ #include <algorithm>
++#include <cmath>
++#include <limits>
+ 
+ #include "base/command_line.h"
+ #include "base/files/file_util.h"
+@@ -59,6 +61,29 @@ std::string TrimConfigString(const std::string& value) {
+   return std::string(base::TrimWhitespaceASCII(value, base::TRIM_ALL));
+ }
+ 
++void LoadDisplay(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
++  const base::Value::Dict* display = fingerprint.FindDict("display");
++  if (!display) {
++    return;
++  }
++  const auto width = display->FindInt("width");
++  const auto height = display->FindInt("height");
++  const auto scale = display->FindDouble("deviceScaleFactor");
++  if (!width || !height || !scale || *width <= 0 || *height <= 0 ||
++      !std::isfinite(*scale) || *scale <= 0 ||
++      !std::isfinite(static_cast<float>(*scale)) ||
++      static_cast<float>(*scale) <= 0 ||
++      *width * *scale > std::numeric_limits<int>::max() ||
++      *height * *scale > std::numeric_limits<int>::max()) {
++    LOG(WARNING) << "MaskPilot display configuration is invalid";
++    return;
++  }
++  config->display.present = true;
++  config->display.width = *width;
++  config->display.height = *height;
++  config->display.device_scale_factor = *scale;
++}
++
+ void LoadLocale(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+   const base::Value::Dict* locale = fingerprint.FindDict("locale");
+   if (!locale) {
+@@ -274,6 +299,7 @@ void LoadRendererConfigSwitch(const base::CommandLine* command_line,
+   LoadClientHints(*fingerprint, config);
+   LoadLocale(*fingerprint, config);
+   LoadHardware(*fingerprint, config);
++  LoadDisplay(*fingerprint, config);
+ }
+ 
+ RuntimeConfig LoadRuntimeConfig() {
+@@ -326,6 +352,7 @@ RuntimeConfig LoadRuntimeConfig() {
+   LoadClientHints(*fingerprint, &config);
+   LoadLocale(*fingerprint, &config);
+   LoadHardware(*fingerprint, &config);
++  LoadDisplay(*fingerprint, &config);
+   LoadCanvas(*fingerprint, &config);
+   LoadFonts(*fingerprint, &config);
+   LoadWebGl(*fingerprint, &config);
+@@ -459,7 +486,8 @@ std::string GetRendererConfigSwitchValue() {
+       !config.canvas_noise.present && config.user_agent.empty() &&
+       config.locale_language.empty() && config.locale_languages.empty() &&
+       config.locale_timezone.empty() && !config.hardware.present &&
+-      !config.client_hints.present && config.font_expected_families.empty()) {
++      !config.client_hints.present && !config.display.present &&
++      config.font_expected_families.empty()) {
+     return std::string();
+   }
+ 
+@@ -484,6 +512,13 @@ std::string GetRendererConfigSwitchValue() {
+     locale.Set("languages", std::move(languages));
+     fingerprint.Set("locale", std::move(locale));
+   }
++  if (config.display.present) {
++    base::Value::Dict display;
++    display.Set("width", config.display.width);
++    display.Set("height", config.display.height);
++    display.Set("deviceScaleFactor", config.display.device_scale_factor);
++    fingerprint.Set("display", std::move(display));
++  }
+   if (config.hardware.present) {
+     base::Value::Dict hardware;
+     if (config.hardware.cpu_cores > 0) {
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+index 208b60c43b6e7..92aaf9a8d2254 100644
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -80,6 +80,13 @@ struct HardwareConfig {
+   int memory_gb = 0;
+ };
+ 
++struct DisplayConfig {
++  bool present = false;
++  int width = 0;
++  int height = 0;
++  double device_scale_factor = 1;
++};
++
+ struct RuntimeConfig {
+   RuntimeConfig();
+   RuntimeConfig(const RuntimeConfig& other);
+@@ -96,6 +103,7 @@ struct RuntimeConfig {
+   std::vector<std::string> locale_languages;
+   std::string locale_timezone;
+   HardwareConfig hardware;
++  DisplayConfig display;
+   CanvasNoiseConfig canvas_noise;
+   std::vector<std::string> font_expected_families;
+   std::vector<WebGlParameterOverride> webgl_parameter_overrides;
+diff --git a/third_party/blink/renderer/core/page/chrome_client_impl.cc b/third_party/blink/renderer/core/page/chrome_client_impl.cc
+index 40fc4ff0b8842..3be4783241a1d 100644
+--- a/third_party/blink/renderer/core/page/chrome_client_impl.cc
++++ b/third_party/blink/renderer/core/page/chrome_client_impl.cc
+@@ -31,6 +31,7 @@
+ 
+ #include "third_party/blink/renderer/core/page/chrome_client_impl.h"
+ 
++#include <algorithm>
+ #include <memory>
+ #include <optional>
+ #include <utility>
+@@ -41,6 +42,8 @@
+ #include "cc/animation/animation_timeline.h"
+ #include "cc/layers/picture_layer.h"
+ #include "cc/trees/paint_holding_reason.h"
++#include "components/maskpilot/runtime_config.h"
++#include <optional>
+ #include "third_party/blink/public/common/page/page_zoom.h"
+ #include "third_party/blink/public/common/widget/constants.h"
+ #include "third_party/blink/public/mojom/input/focus_type.mojom-blink.h"
+@@ -624,12 +627,45 @@ float ChromeClientImpl::WindowToViewportScalar(LocalFrame* frame,
+ 
+ const display::ScreenInfo& ChromeClientImpl::GetScreenInfo(
+     LocalFrame& frame) const {
+-  return frame.GetWidgetForLocalRoot()->GetScreenInfo();
++  if (!maskpilot::GetRuntimeConfig().display.present) {
++    return frame.GetWidgetForLocalRoot()->GetScreenInfo();
++  }
++  return GetScreenInfos(frame).current();
+ }
+ 
+ const display::ScreenInfos& ChromeClientImpl::GetScreenInfos(
+     LocalFrame& frame) const {
+-  return frame.GetWidgetForLocalRoot()->GetScreenInfos();
++  const auto& original = frame.GetWidgetForLocalRoot()->GetScreenInfos();
++  const auto& configured = maskpilot::GetRuntimeConfig().display;
++  if (!configured.present) {
++    return original;
++  }
++
++  // Keep screen JS and device media queries on the same native metadata.
++  // Preserve monitor IDs, origins, permissions and color information.
++  maskpilot_screen_infos_ = original;
++  auto& screen = maskpilot_screen_infos_.mutable_current();
++  const gfx::Rect previous = screen.rect;
++  const gfx::Rect available = screen.available_rect;
++  const int left =
++      std::clamp(available.x() - previous.x(), 0, configured.width - 1);
++  const int top =
++      std::clamp(available.y() - previous.y(), 0, configured.height - 1);
++  const int right = std::clamp(previous.right() - available.right(), 0,
++                               configured.width - left - 1);
++  const int bottom = std::clamp(previous.bottom() - available.bottom(), 0,
++                                configured.height - top - 1);
++  screen.rect.set_size(gfx::Size(configured.width, configured.height));
++  if (!available.IsEmpty()) {
++    screen.available_rect = gfx::Rect(
++        screen.rect.x() + left, screen.rect.y() + top,
++        configured.width - left - right, configured.height - top - bottom);
++  }
++  screen.device_scale_factor =
++      static_cast<float>(configured.device_scale_factor);
++  // Let Chromium derive orientation from the virtual bounds and native angle.
++  screen.orientation_type = display::mojom::ScreenOrientation::kUndefined;
++  return maskpilot_screen_infos_;
+ }
+ 
+ const display::ScreenInfo& ChromeClientImpl::GetOriginalScreenInfo(
+diff --git a/third_party/blink/renderer/core/page/chrome_client_impl.h b/third_party/blink/renderer/core/page/chrome_client_impl.h
+index 21e280ace9a0b..a226bd4c8e47a 100644
+--- a/third_party/blink/renderer/core/page/chrome_client_impl.h
++++ b/third_party/blink/renderer/core/page/chrome_client_impl.h
+@@ -45,6 +45,7 @@
+ #include "third_party/blink/renderer/platform/graphics/touch_action.h"
+ #include "third_party/blink/renderer/platform/heap/collection_support/heap_hash_set.h"
+ #include "ui/base/cursor/cursor.h"
++#include "ui/display/screen_infos.h"
+ 
+ namespace ui {
+ class Cursor;
+@@ -356,6 +357,7 @@ class CORE_EXPORT ChromeClientImpl final : public ChromeClient {
+       LocalFrame& frame,
+       int minimum_size = blink::kMinimumWindowSize);
+ 
++  mutable display::ScreenInfos maskpilot_screen_infos_;
+   WebViewImpl* web_view_;  // Weak pointer.
+   HeapHashSet<WeakMember<PopupOpeningObserver>> popup_opening_observers_;
+   Vector<scoped_refptr<FileChooser>> file_chooser_queue_;

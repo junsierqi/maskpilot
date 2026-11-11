@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
+import { createServer as createHttpServer } from "node:http";
+import { releaseNativeResources } from "../../tests/helpers/native-fixture-cleanup.mjs";
+import { connectChromiumPage } from "../../tests/helpers/chromium-cdp.mjs";
 import { join } from "node:path";
 import { closeWindowsWithUserAction } from "./native-desktop-controls.mjs";
 
@@ -64,10 +67,60 @@ export async function acceptDiagnosticSummary(context) {
   assert.ok(closeWindowsWithUserAction(getDesktop().pid) > 0); await normalExit();
   await startDesktop(); assert.equal((await profile()).status, "failed");
   assert.ok(closeWindowsWithUserAction(getDesktop().pid) > 0); await normalExit();
+  setStep("native renderer fault and real Diagnose retain unavailable page evidence, then recover");
+  const site=createHttpServer((_request,response)=>{response.writeHead(200,{"content-type":"text/html"});response.end("<!doctype html><title>Formal renderer lifecycle</title>");});
+  let native,faultFailure;
+  const rendererFaultEvidence={};
+  const recordRendererPhase=()=>writeFile(join(appData,"native-renderer-lifecycle-observations.json"),JSON.stringify(rendererFaultEvidence,null,2));
+  try{
+    await new Promise(done=>site.listen(0,"127.0.0.1",done));const nativePort=await unusedPort();
+    await startDesktop();rendererFaultEvidence.phase="default-desktop-ready";await recordRendererPhase();
+    assert.equal((await request("/v1/runtime-settings/runtime-settings-1","PATCH",{runtimeSettings:{startupUrl:`http://127.0.0.1:${site.address().port}/`,launchArgs:{allowlist:["--remote-debugging-port=*"],extraArgs:[`--remote-debugging-port=${nativePort}`]}}})).status,200);
+    await clickControl(debugPort,start);await state("running",stop);
+    const before=await latestReport();rendererFaultEvidence.beforeReport={reportId:before.reportId,status:before.status,timezone:sample(before,"locale.timezone")};await recordRendererPhase();assert.equal(sample(before,"locale.timezone")?.status,"passed",JSON.stringify(rendererFaultEvidence.beforeReport));
+    native=await connectChromiumPage(nativePort);
+    rendererFaultEvidence.beforeFault={phase:"controlled-page-ready",endpoint:native.endpoint,product:(await native.send("Browser.getVersion")).product,page:await native.evaluate("({url:location.href,title:document.title})")};
+    await recordRendererPhase();
+    assert.equal(rendererFaultEvidence.beforeFault.page.url,`http://127.0.0.1:${site.address().port}/`);assert.equal(rendererFaultEvidence.beforeFault.page.title,"Formal renderer lifecycle");
+    let nativeCrash=false;native.on("Inspector.targetCrashed",()=>{nativeCrash=true;});
+    rendererFaultEvidence.nativeFault=await native.send("Page.crash").then(()=>({unexpectedCompletion:true}),error=>({error:error.message}));
+    rendererFaultEvidence.phase="renderer-crash-observed";rendererFaultEvidence.nativeCrashEvent=nativeCrash;await recordRendererPhase();
+    assert.equal(nativeCrash,true);native.close();native=undefined;
+    assert.equal((await request("/v1/profiles/profile-1/runtime-status")).body.status,"running");
+    await diagnose();const unavailable=await latestReport();assert.notEqual(unavailable.reportId,before.reportId);
+    const row=sample(unavailable,"locale.timezone");assert.equal(row?.status,"unverified",JSON.stringify(row));assert.equal(row.actual,undefined);assert.match(row.message,/renderer crashed/u);assert.doesNotMatch(row.message,/timed out/u);
+    assert.equal(await evaluateBoolean(debugPort,"document.querySelector('[data-observed-requirement=\"locale.timezone\"]')?.textContent.includes('Unverified')"),true);
+    await captureTimezoneRow("native-renderer-crash-unverified.png","unverified");
+    rendererFaultEvidence.reportIds={before:before.reportId,unavailable:unavailable.reportId};rendererFaultEvidence.unavailableRow=row;await recordRendererPhase();
+    await clickControl(debugPort,'[data-view-target="profiles"]');await refresh();await state("running",stop);await assertSummary();
+    await clickControl(debugPort,stop);await state("stopped",start);assert.deepEqual(rootPids(),[]);
+    await clickControl(debugPort,start);await state("running",stop);await diagnose();const recovered=await latestReport();
+    rendererFaultEvidence.reportIds.recovered=recovered.reportId;rendererFaultEvidence.phase="native-recovery-observed";rendererFaultEvidence.recoveredReportStatus=recovered.status;rendererFaultEvidence.recoveredRow=sample(recovered,"locale.timezone");await recordRendererPhase();
+    assert.equal(rendererFaultEvidence.recoveredRow?.status,"passed",JSON.stringify(rendererFaultEvidence.recoveredRow));
+    await captureTimezoneRow("native-renderer-recovery-passed.png","ready");
+    await clickControl(debugPort,'[data-view-target="profiles"]');await refresh();await clickControl(debugPort,stop);await state("stopped",start);assert.deepEqual(rootPids(),[]);
+    assert.ok(closeWindowsWithUserAction(getDesktop().pid)>0);await normalExit();
+  }catch(error){faultFailure=error;throw error;}finally{
+    await releaseNativeResources({failure:faultFailure,operations:[()=>native?.close(),async()=>{
+      site.closeAllConnections();if(site.listening)await new Promise((done,reject)=>site.close(error=>error?reject(error):done()));
+    }]});
+  }
   return { nativeMissingSummaryHonest: true, nativeDiagnoseLatestReport: true, realErrorPageRunningWithFailedSummary: true,
     normalReopenRetainsLatestSummary: true, replacementMatchesActualReport: true, otherProfileDoesNotLeak: true,
     actualUnavailableSummaryPreservesKnownRowsAndDisablesActions: true, disabledPointer, sourceIsSavedReportNotRuntimeStatus: true,
-    actualStopAndFailedStartRetainKnownResultsUnderSummaryFailure: true, displayedCoreStateAndActionOutcomeMatchKnownResult: true, unavailableSummaryNeverBecomesUnverified: true, knownFailureSurvivesNormalReopen: true };
+    actualStopAndFailedStartRetainKnownResultsUnderSummaryFailure: true, displayedCoreStateAndActionOutcomeMatchKnownResult: true, unavailableSummaryNeverBecomesUnverified: true, knownFailureSurvivesNormalReopen: true, rendererFaultEvidence };
+
+  async function captureTimezoneRow(name,status){
+    const selector='[data-observed-requirement="locale.timezone"]';
+    await controls.evaluate(debugPort,`document.querySelector(${JSON.stringify(selector)}).scrollIntoView({block:'center',behavior:'instant'})`);
+    const observed=await controls.evaluateJson(debugPort,`(()=>{const row=document.querySelector(${JSON.stringify(selector)}),rect=row.getBoundingClientRect();return {status:row.querySelector('[data-status]')?.dataset.status,top:rect.top,bottom:rect.bottom,height:innerHeight}})()`);
+    rendererFaultEvidence.visibleRows??={};rendererFaultEvidence.visibleRows[status]=observed;await recordRendererPhase();
+    assert.equal(observed.status,status);assert.ok(observed.top>=0&&observed.bottom<=observed.height,"The observed timezone card must be visible in the native capture");
+    await capture(name);
+  }
+  function sample(report,id){return report.rows.find(row=>row.kind==="observed"&&row.requirementId===id);}
+  async function latestReport(){const response=await request("/v1/profiles/profile-1/diagnostics");assert.equal(response.status,200);return [...response.body.reports].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)||(a.reportId<b.reportId?1:a.reportId>b.reportId?-1:0))[0];}
+  async function diagnose(){await clickControl(debugPort,'[data-inline-row="profile-1"][data-inline-action="profile.diagnose"]');await waitFor(()=>evaluateBoolean(debugPort,"Boolean(document.querySelector('.view.active[data-view=\"diagnostics\"]')) && !document.querySelector('.view.active .status-line-inline')"),"native crash/recovery Diagnose report",60000);}
 
   async function unavailableCommand(action, expected, control, nextControl) {
     const preserved = await readFile(file), corrupt = "{controlled-command-summary-unavailable";

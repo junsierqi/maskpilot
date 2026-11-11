@@ -1,0 +1,246 @@
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+index aaad79caa1946..ca828b530000c 100644
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -829,6 +829,7 @@ static_library("browser") {
+     "//chrome/browser/memory:impl",
+     "//chrome/browser/metrics",
+     "//components/maskpilot",
++    "//components/maskpilot:proxy_authentication",
+     "//chrome/browser/metrics:expired_histograms_array",
+     "//chrome/browser/metrics:impl",
+     "//chrome/browser/metrics/structured",
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 43fa5406edbad..42043dda35b86 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -264,6 +264,7 @@
+ #include "components/lens/buildflags.h"
+ #include "components/live_caption/caption_util.h"
+ #include "components/maskpilot/runtime_config.h"
++#include "components/maskpilot/proxy_authentication.h"
+ #include "components/maskpilot/switches.h"
+ #include "components/media_device_salt/media_device_salt_service.h"
+ #include "components/media_router/browser/presentation/controller_presentation_service_delegate_impl.h"
+@@ -1469,6 +1470,7 @@ ChromeContentBrowserClient::GetPopupNavigationDelegateFactoryForTesting() {
+ }
+ 
+ ChromeContentBrowserClient::ChromeContentBrowserClient() {
++  maskpilot::InitializeProxyAuthentication();
+ #if BUILDFLAG(ENABLE_PLUGINS)
+   extra_parts_.push_back(
+       std::make_unique<ChromeContentBrowserClientPluginsPart>());
+@@ -7139,6 +7141,10 @@ ChromeContentBrowserClient::CreateLoginDelegate(
+     bool first_auth_attempt,
+     content::GuestPageHolder* guest,
+     content::LoginDelegate::LoginAuthRequiredCallback auth_required_callback) {
++  if (auto delegate = maskpilot::CreateProxyAuthenticationDelegate(
++          auth_info, first_auth_attempt, auth_required_callback)) {
++    return delegate;
++  }
+ #if BUILDFLAG(IS_CHROMEOS)
+   // Negotiate challenge is handled via GSSAPI library, which can not receive
+   // external credentials. However, on ChromeOS we can suggest the user to
+diff --git a/components/maskpilot/BUILD.gn b/components/maskpilot/BUILD.gn
+index 4eb22bcb2eccc..ecb9269f5b739 100644
+--- a/components/maskpilot/BUILD.gn
++++ b/components/maskpilot/BUILD.gn
+@@ -6,7 +6,19 @@ source_set("maskpilot") {
+     "switches.h",
+   ]
+ 
++  deps = [ "//base" ]
++}
++
++source_set("proxy_authentication") {
++  sources = [
++    "proxy_authentication.cc",
++    "proxy_authentication.h",
++  ]
+   deps = [
++    ":maskpilot",
+     "//base",
++    "//content/public/browser",
++    "//net",
++    "//url",
+   ]
+ }
+diff --git a/components/maskpilot/proxy_authentication.cc b/components/maskpilot/proxy_authentication.cc
+new file mode 100644
+index 0000000000000..ee69dcfb0da19
+--- /dev/null
++++ b/components/maskpilot/proxy_authentication.cc
+@@ -0,0 +1,123 @@
++#include "components/maskpilot/proxy_authentication.h"
++
++#include <optional>
++#include <utility>
++
++#include "base/command_line.h"
++#include "base/files/file_util.h"
++#include "base/functional/bind.h"
++#include "base/json/json_reader.h"
++#include "base/memory/weak_ptr.h"
++#include "base/no_destructor.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/task/single_thread_task_runner.h"
++#include "components/maskpilot/switches.h"
++#include "url/gurl.h"
++#include "url/scheme_host_port.h"
++
++namespace maskpilot {
++namespace {
++
++struct ProxyAuthentication {
++  url::SchemeHostPort endpoint;
++  net::AuthCredentials credentials;
++};
++
++std::optional<ProxyAuthentication> LoadProxyAuthentication() {
++  const auto* command_line = base::CommandLine::ForCurrentProcess();
++  if (command_line->HasSwitch("type")) {
++    return std::nullopt;
++  }
++  const base::FilePath path =
++      command_line->GetSwitchValuePath(switches::kMaskPilotProxyAuthConfig);
++  if (path.empty()) {
++    return std::nullopt;
++  }
++  std::string json;
++  if (!base::ReadFileToStringWithMaxSize(path, &json, 64 * 1024)) {
++    return std::nullopt;
++  }
++  auto root = base::JSONReader::ReadDict(json);
++  if (!root || root->FindInt("schemaVersion") != 1) {
++    return std::nullopt;
++  }
++  const std::string* profile = root->FindString("profileId");
++  const std::string* plan = root->FindString("planId");
++  const std::string* proxy = root->FindString("proxyId");
++  const std::string* endpoint = root->FindString("endpoint");
++  const std::string* username = root->FindString("username");
++  const std::string* password = root->FindString("password");
++  if (!profile || profile->empty() || !plan || plan->empty() || !proxy ||
++      proxy->empty() || !endpoint || !username || !password ||
++      (username->empty() && password->empty()) ||
++      username->find(':') != std::string::npos ||
++      *profile !=
++          command_line->GetSwitchValuePath(switches::kMaskPilotProfileId)
++              .AsUTF8Unsafe()) {
++    return std::nullopt;
++  }
++  const GURL endpoint_url(*endpoint);
++  if (!endpoint_url.is_valid() || !endpoint_url.SchemeIsHTTPOrHTTPS() ||
++      endpoint_url.has_username() || endpoint_url.has_password()) {
++    return std::nullopt;
++  }
++  ProxyAuthentication authentication{
++      url::SchemeHostPort(endpoint_url),
++      net::AuthCredentials(base::UTF8ToUTF16(*username),
++                           base::UTF8ToUTF16(*password))};
++  // The browser keeps its launch snapshot in memory, independently of its
++  // manager. Consume only a validated launch file; the adapter also cleans
++  // every terminal path.
++  base::DeleteFile(path);
++  return authentication;
++}
++
++const std::optional<ProxyAuthentication>& GetProxyAuthentication() {
++  static const base::NoDestructor<std::optional<ProxyAuthentication>>
++      authentication(LoadProxyAuthentication());
++  return *authentication;
++}
++
++class ProxyLoginDelegate final : public content::LoginDelegate {
++ public:
++  ProxyLoginDelegate(std::optional<net::AuthCredentials> credentials,
++                     LoginAuthRequiredCallback callback)
++      : credentials_(std::move(credentials)), callback_(std::move(callback)) {
++    base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
++        FROM_HERE, base::BindOnce(&ProxyLoginDelegate::Complete,
++                                  weak_factory_.GetWeakPtr()));
++  }
++
++ private:
++  void Complete() { std::move(callback_).Run(credentials_); }
++
++  const std::optional<net::AuthCredentials> credentials_;
++  LoginAuthRequiredCallback callback_;
++  base::WeakPtrFactory<ProxyLoginDelegate> weak_factory_{this};
++};
++
++}  // namespace
++
++void InitializeProxyAuthentication() {
++  GetProxyAuthentication();
++}
++
++std::unique_ptr<content::LoginDelegate> CreateProxyAuthenticationDelegate(
++    const net::AuthChallengeInfo& challenge,
++    bool first_auth_attempt,
++    content::LoginDelegate::LoginAuthRequiredCallback& callback) {
++  const auto& authentication = GetProxyAuthentication();
++  if (!authentication || !challenge.is_proxy ||
++      challenge.challenger.host() != authentication->endpoint.host() ||
++      challenge.challenger.port() != authentication->endpoint.port()) {
++    return nullptr;
++  }
++  std::optional<net::AuthCredentials> credentials;
++  if (first_auth_attempt && challenge.scheme == "basic") {
++    credentials = authentication->credentials;
++  }
++  return std::make_unique<ProxyLoginDelegate>(std::move(credentials),
++                                              std::move(callback));
++}
++
++}  // namespace maskpilot
+diff --git a/components/maskpilot/proxy_authentication.h b/components/maskpilot/proxy_authentication.h
+new file mode 100644
+index 0000000000000..457f4f718ba56
+--- /dev/null
++++ b/components/maskpilot/proxy_authentication.h
+@@ -0,0 +1,21 @@
++#ifndef COMPONENTS_MASKPILOT_PROXY_AUTHENTICATION_H_
++#define COMPONENTS_MASKPILOT_PROXY_AUTHENTICATION_H_
++
++#include <memory>
++
++#include "content/public/browser/login_delegate.h"
++#include "net/base/auth.h"
++
++namespace maskpilot {
++
++// Called during browser-client construction, before network challenges arrive.
++void InitializeProxyAuthentication();
++
++std::unique_ptr<content::LoginDelegate> CreateProxyAuthenticationDelegate(
++    const net::AuthChallengeInfo& challenge,
++    bool first_auth_attempt,
++    content::LoginDelegate::LoginAuthRequiredCallback& callback);
++
++}  // namespace maskpilot
++
++#endif  // COMPONENTS_MASKPILOT_PROXY_AUTHENTICATION_H_
+diff --git a/components/maskpilot/switches.cc b/components/maskpilot/switches.cc
+index b764efc5a3e14..a93ed83a42794 100644
+--- a/components/maskpilot/switches.cc
++++ b/components/maskpilot/switches.cc
+@@ -5,5 +5,6 @@ namespace maskpilot::switches {
+ const char kMaskPilotProfileId[] = "maskpilot-profile-id";
+ const char kMaskPilotRendererConfig[] = "maskpilot-renderer-config";
+ const char kMaskPilotRuntimeConfig[] = "maskpilot-runtime-config";
++const char kMaskPilotProxyAuthConfig[] = "maskpilot-proxy-auth-config";
+ 
+ }  // namespace maskpilot::switches
+diff --git a/components/maskpilot/switches.h b/components/maskpilot/switches.h
+index 45168aad582e5..1bdfa0f04949e 100644
+--- a/components/maskpilot/switches.h
++++ b/components/maskpilot/switches.h
+@@ -6,6 +6,7 @@ namespace maskpilot::switches {
+ extern const char kMaskPilotProfileId[];
+ extern const char kMaskPilotRendererConfig[];
+ extern const char kMaskPilotRuntimeConfig[];
++extern const char kMaskPilotProxyAuthConfig[];
+ 
+ }  // namespace maskpilot::switches
+ 

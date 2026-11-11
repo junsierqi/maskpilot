@@ -1,6 +1,9 @@
 import { type FingerprintSchema } from "./model.js";
 
 export const defaultSchema: FingerprintSchema = {
+  graphicsConstraints: { webglLimits: {}, webglDisabledExtensions: [], webgpuLimits: {}, webgpuDisabledFeatures: [] },
+  privacy: { doNotTrack: "native" },
+  mediaMetadata: { deviceLabels: {}, voiceNames: [] },
   browser: {
     browserFamily: "chromium",
     majorVersion: 126,

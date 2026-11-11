@@ -1,0 +1,744 @@
+diff --git a/components/maskpilot/BUILD.gn b/components/maskpilot/BUILD.gn
+--- a/components/maskpilot/BUILD.gn
++++ b/components/maskpilot/BUILD.gn
+@@ -1,5 +1,7 @@
+ source_set("maskpilot") {
+   sources = [
++    "gpu_constraints.cc",
++    "gpu_constraints.h",
+     "runtime_config.cc",
+     "runtime_config.h",
+     "switches.cc",
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -3,11 +3,12 @@
+ 
+ #include <cstdint>
+ #include <map>
++#include <optional>
+ #include <string>
+ #include <vector>
+ 
+ #include "base/files/file_path.h"
+-#include <optional>
++#include "components/maskpilot/gpu_constraints.h"
+ 
+ namespace maskpilot {
+ 
+@@ -124,6 +125,7 @@
+   bool web_gpu_disabled = false;
+   bool empty_speech_voices = false;
+   bool empty_media_devices = false;
++  GpuConstraintsConfig gpu_constraints;
+   bool media_metadata_valid = true;
+   std::map<std::string, std::string> device_label_overrides;
+   std::map<std::string, std::string> voice_name_overrides;
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -470,6 +470,7 @@
+   LoadWebGpu(*fingerprint, config);
+   LoadAudio(*fingerprint, config);
+   LoadMedia(*fingerprint, config);
++  config->gpu_constraints = ParseGpuConstraints(*fingerprint);
+ }
+ 
+ void LoadNetworkConfigSwitch(const base::CommandLine* command_line,
+@@ -559,6 +560,7 @@
+   LoadWebGpu(*fingerprint, &config);
+   LoadAudio(*fingerprint, &config);
+   LoadMedia(*fingerprint, &config);
++  config.gpu_constraints = ParseGpuConstraints(*fingerprint);
+   LoadCanvas(*fingerprint, &config);
+   LoadFonts(*fingerprint, &config);
+   LoadWebGl(*fingerprint, &config);
+@@ -827,7 +829,8 @@
+ 
+ std::string GetRendererConfigSwitchValue() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+-  if (config.webgl_parameter_overrides.empty() &&
++  if (!config.gpu_constraints.RuleCount() &&
++      config.webgl_parameter_overrides.empty() &&
+       !config.canvas_noise.present && config.user_agent.empty() &&
+       config.locale_language.empty() && config.locale_languages.empty() &&
+       config.locale_timezone.empty() && !config.hardware.present &&
+@@ -836,8 +839,8 @@
+       !config.web_gpu_disabled && !config.audio_noise_seed &&
+       !config.empty_speech_voices && !config.empty_media_devices &&
+       config.device_label_overrides.empty() &&
+-      config.voice_name_overrides.empty() &&
+-      !config.client_rects_noise_seed && !config.high_signal_apis_hidden) {
++      config.voice_name_overrides.empty() && !config.client_rects_noise_seed &&
++      !config.high_signal_apis_hidden) {
+     // Keep a managed child from falling back to the full browser input file.
+     if (!config.config_path.empty()) {
+       return R"({"fingerprint":{}})";
+@@ -987,6 +990,7 @@
+   }
+ 
+   base::DictValue root;
++  SerializeGpuConstraints(config.gpu_constraints, &fingerprint);
+   root.Set("fingerprint", std::move(fingerprint));
+ 
+   std::string json;
+diff --git a/components/maskpilot/gpu_constraints.h b/components/maskpilot/gpu_constraints.h
+new file mode 100644
+--- /dev/null
++++ b/components/maskpilot/gpu_constraints.h
+@@ -0,0 +1,43 @@
++#ifndef COMPONENTS_MASKPILOT_GPU_CONSTRAINTS_H_
++#define COMPONENTS_MASKPILOT_GPU_CONSTRAINTS_H_
++
++#include <cstdint>
++#include <map>
++#include <string>
++#include <vector>
++
++#include "base/values.h"
++
++namespace maskpilot {
++
++struct GpuConstraintsConfig {
++  GpuConstraintsConfig();
++  GpuConstraintsConfig(const GpuConstraintsConfig& other);
++  GpuConstraintsConfig& operator=(const GpuConstraintsConfig& other);
++  GpuConstraintsConfig(GpuConstraintsConfig&& other);
++  GpuConstraintsConfig& operator=(GpuConstraintsConfig&& other);
++  ~GpuConstraintsConfig();
++
++  bool valid = true;
++  std::map<std::string, uint64_t> webgl_limits;
++  std::vector<std::string> webgl_disabled_extensions;
++  std::map<std::string, uint64_t> webgpu_limits;
++  std::vector<std::string> webgpu_disabled_features;
++
++  size_t RuleCount() const {
++    return webgl_limits.size() + webgl_disabled_extensions.size() +
++           webgpu_limits.size() + webgpu_disabled_features.size();
++  }
++};
++
++GpuConstraintsConfig ParseGpuConstraints(const base::DictValue& fingerprint);
++void SerializeGpuConstraints(const GpuConstraintsConfig& config,
++                             base::DictValue* fingerprint);
++uint64_t ConstrainWebGlLimit(const std::string& name, uint64_t native_value);
++uint64_t ConstrainWebGpuLimit(const std::string& name, uint64_t native_value);
++bool IsWebGlExtensionDisabled(const std::string& name);
++bool IsWebGpuFeatureDisabled(const std::string& name);
++
++}  // namespace maskpilot
++
++#endif  // COMPONENTS_MASKPILOT_GPU_CONSTRAINTS_H_
+diff --git a/components/maskpilot/gpu_constraints.cc b/components/maskpilot/gpu_constraints.cc
+new file mode 100644
+--- /dev/null
++++ b/components/maskpilot/gpu_constraints.cc
+@@ -0,0 +1,259 @@
++#include "components/maskpilot/gpu_constraints.h"
++
++#include <algorithm>
++#include <cmath>
++#include <iterator>
++#include <set>
++
++#include "base/strings/string_util.h"
++#include "components/maskpilot/runtime_config.h"
++
++namespace maskpilot {
++
++GpuConstraintsConfig::GpuConstraintsConfig() = default;
++GpuConstraintsConfig::GpuConstraintsConfig(const GpuConstraintsConfig& other) =
++    default;
++GpuConstraintsConfig& GpuConstraintsConfig::operator=(
++    const GpuConstraintsConfig& other) = default;
++GpuConstraintsConfig::GpuConstraintsConfig(GpuConstraintsConfig&& other) =
++    default;
++GpuConstraintsConfig& GpuConstraintsConfig::operator=(
++    GpuConstraintsConfig&& other) = default;
++GpuConstraintsConfig::~GpuConstraintsConfig() = default;
++
++namespace {
++
++struct LimitSpec {
++  const char* name;
++  uint64_t minimum;
++  uint64_t maximum;
++};
++
++constexpr LimitSpec kWebGlLimits[] = {
++    {"MAX_TEXTURE_SIZE", 2048, 32768},
++    {"MAX_CUBE_MAP_TEXTURE_SIZE", 2048, 32768},
++    {"MAX_RENDERBUFFER_SIZE", 2048, 32768}};
++constexpr LimitSpec kWebGpuLimits[] = {
++    {"maxTextureDimension1D", 8192, 32768},
++    {"maxTextureDimension2D", 8192, 32768},
++    {"maxTextureDimension3D", 2048, 32768},
++    {"maxTextureArrayLayers", 256, 65536},
++    {"maxUniformBufferBindingSize", 65536, 1073741824ULL},
++    {"maxStorageBufferBindingSize", 134217728, 1099511627776ULL},
++    {"maxBufferSize", 268435456, 1099511627776ULL}};
++constexpr const char* kOptionalFeatures[] = {
++    "depth-clip-control",       "depth32float-stencil8",
++    "texture-compression-bc",   "texture-compression-etc2",
++    "texture-compression-astc", "timestamp-query",
++    "indirect-first-instance",  "shader-f16",
++    "rg11b10ufloat-renderable", "bgra8unorm-storage",
++    "float32-filterable"};
++
++template <size_t N>
++bool ReadLimits(const base::DictValue* input,
++                const LimitSpec (&specs)[N],
++                bool power_of_two,
++                std::map<std::string, uint64_t>* limits) {
++  if (!input || input->size() > N) {
++    return false;
++  }
++  for (const auto item : *input) {
++    const auto spec = std::find_if(
++        std::begin(specs), std::end(specs),
++        [&](const LimitSpec& value) { return item.first == value.name; });
++    if (spec == std::end(specs)) {
++      return false;
++    }
++    const double number = item.second.is_int()      ? item.second.GetInt()
++                          : item.second.is_double() ? item.second.GetDouble()
++                                                    : -1;
++    if (!std::isfinite(number) || number < spec->minimum ||
++        number > spec->maximum || std::floor(number) != number) {
++      return false;
++    }
++    const auto value = static_cast<uint64_t>(number);
++    if (power_of_two && (value & (value - 1))) {
++      return false;
++    }
++    limits->emplace(item.first, value);
++  }
++  return true;
++}
++
++bool IsExtensionName(const std::string& name) {
++  constexpr const char* prefixes[] = {"ANGLE_", "EXT_", "KHR_",
++                                      "OES_",   "OVR_", "WEBGL_"};
++  if (name.empty() || name.size() > 128 ||
++      !std::all_of(name.begin(), name.end(), [](char c) {
++        return base::IsAsciiAlpha(c) || base::IsAsciiDigit(c) || c == '_';
++      })) {
++    return false;
++  }
++  return std::any_of(
++      std::begin(prefixes), std::end(prefixes), [&](const char* prefix) {
++        return base::StartsWith(name, prefix) &&
++               name.size() > std::char_traits<char>::length(prefix);
++      });
++}
++
++bool ReadNames(const base::ListValue* input,
++               bool extensions,
++               std::vector<std::string>* names) {
++  if (!input || input->size() > 64) {
++    return false;
++  }
++  std::set<std::string> seen;
++  for (const auto& item : *input) {
++    if (!item.is_string()) {
++      return false;
++    }
++    const auto& name = item.GetString();
++    const bool valid = extensions
++                           ? IsExtensionName(name)
++                           : std::find(std::begin(kOptionalFeatures),
++                                       std::end(kOptionalFeatures),
++                                       name) != std::end(kOptionalFeatures);
++    if (!valid || !seen.insert(base::ToLowerASCII(name)).second) {
++      return false;
++    }
++    names->push_back(name);
++  }
++  return true;
++}
++
++}  // namespace
++
++GpuConstraintsConfig ParseGpuConstraints(const base::DictValue& fingerprint) {
++  GpuConstraintsConfig result;
++  if (!fingerprint.Find("graphicsConstraints")) {
++    return result;
++  }
++  const auto* input = fingerprint.FindDict("graphicsConstraints");
++  const auto invalid = [] {
++    GpuConstraintsConfig value;
++    value.valid = false;
++    return value;
++  };
++  if (!input || input->size() != 4 ||
++      !ReadLimits(input->FindDict("webglLimits"), kWebGlLimits, true,
++                  &result.webgl_limits) ||
++      !ReadLimits(input->FindDict("webgpuLimits"), kWebGpuLimits, false,
++                  &result.webgpu_limits) ||
++      !ReadNames(input->FindList("webglDisabledExtensions"), true,
++                 &result.webgl_disabled_extensions) ||
++      !ReadNames(input->FindList("webgpuDisabledFeatures"), false,
++                 &result.webgpu_disabled_features)) {
++    return invalid();
++  }
++  const auto buffer = result.webgpu_limits.find("maxBufferSize");
++  if (buffer != result.webgpu_limits.end()) {
++    for (const char* key :
++         {"maxUniformBufferBindingSize", "maxStorageBufferBindingSize"}) {
++      const auto binding = result.webgpu_limits.find(key);
++      if (binding != result.webgpu_limits.end() &&
++          binding->second > buffer->second) {
++        return invalid();
++      }
++    }
++  }
++  return result;
++}
++
++void SerializeGpuConstraints(const GpuConstraintsConfig& config,
++                             base::DictValue* fingerprint) {
++  if (!config.valid || !config.RuleCount()) {
++    return;
++  }
++  base::DictValue value;
++  const auto limits = [&](const char* key, const auto& items) {
++    base::DictValue map;
++    for (const auto& item : items) {
++      map.Set(item.first, static_cast<double>(item.second));
++    }
++    value.Set(key, std::move(map));
++  };
++  const auto names = [&](const char* key, const auto& items) {
++    base::ListValue list;
++    for (const auto& item : items) {
++      list.Append(item);
++    }
++    value.Set(key, std::move(list));
++  };
++  limits("webglLimits", config.webgl_limits);
++  limits("webgpuLimits", config.webgpu_limits);
++  names("webglDisabledExtensions", config.webgl_disabled_extensions);
++  names("webgpuDisabledFeatures", config.webgpu_disabled_features);
++  fingerprint->Set("graphicsConstraints", std::move(value));
++}
++
++uint64_t ConstrainWebGlLimit(const std::string& name, uint64_t native_value) {
++  const auto& config = GetRuntimeConfig().gpu_constraints;
++  if (!IsEnabled() || !config.valid) {
++    return native_value;
++  }
++  const auto found = config.webgl_limits.find(name);
++  return found == config.webgl_limits.end()
++             ? native_value
++             : std::min(native_value, found->second);
++}
++
++uint64_t ConstrainWebGpuLimit(const std::string& name, uint64_t native_value) {
++  const auto& config = GetRuntimeConfig().gpu_constraints;
++  if (!IsEnabled() || !config.valid) {
++    return native_value;
++  }
++  const auto found = config.webgpu_limits.find(name);
++  uint64_t value = found == config.webgpu_limits.end()
++                       ? native_value
++                       : std::min(native_value, found->second);
++  if (name == "maxUniformBufferBindingSize" ||
++      name == "maxStorageBufferBindingSize") {
++    const auto buffer = config.webgpu_limits.find("maxBufferSize");
++    if (buffer != config.webgpu_limits.end()) {
++      value = std::min(value, buffer->second);
++    }
++  }
++  return value;
++}
++
++bool IsWebGlExtensionDisabled(const std::string& name) {
++  const auto& config = GetRuntimeConfig().gpu_constraints;
++  return IsEnabled() && config.valid &&
++         std::any_of(config.webgl_disabled_extensions.begin(),
++                     config.webgl_disabled_extensions.end(),
++                     [&](const std::string& disabled) {
++                       return base::EqualsCaseInsensitiveASCII(name, disabled);
++                     });
++}
++
++bool IsWebGpuFeatureDisabled(const std::string& name) {
++  const auto& config = GetRuntimeConfig().gpu_constraints;
++  if (!IsEnabled() || !config.valid) {
++    return false;
++  }
++  const auto blocked = [&](const std::string& feature) {
++    return std::find(config.webgpu_disabled_features.begin(),
++                     config.webgpu_disabled_features.end(),
++                     feature) != config.webgpu_disabled_features.end();
++  };
++  struct FeatureDependency {
++    const char* feature;
++    const char* parent;
++  };
++  // Some native features expose or implicitly enable their parent capability.
++  constexpr FeatureDependency dependencies[] = {
++      {"chromium-experimental-timestamp-query-inside-passes",
++       "timestamp-query"},
++      {"texture-compression-bc-sliced-3d", "texture-compression-bc"},
++      {"texture-compression-astc-sliced-3d", "texture-compression-astc"},
++      {"texture-formats-tier1", "rg11b10ufloat-renderable"},
++      {"texture-formats-tier2", "rg11b10ufloat-renderable"}};
++  return blocked(name) ||
++         std::any_of(std::begin(dependencies), std::end(dependencies),
++                     [&](const FeatureDependency& dependency) {
++                       return name == dependency.feature &&
++                              blocked(dependency.parent);
++                     });
++}
++
++}  // namespace maskpilot
+diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+--- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
++++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+@@ -1481,11 +1481,16 @@
+ 
+   max_texture_size_ = 0;
+   ContextGL()->GetIntegerv(GL_MAX_TEXTURE_SIZE, &max_texture_size_);
++  max_texture_size_ = static_cast<GLint>(
++      maskpilot::ConstrainWebGlLimit("MAX_TEXTURE_SIZE", max_texture_size_));
+   max_texture_level_ =
+       WebGLTexture::ComputeLevelCount(max_texture_size_, max_texture_size_, 1);
+   max_cube_map_texture_size_ = 0;
+   ContextGL()->GetIntegerv(GL_MAX_CUBE_MAP_TEXTURE_SIZE,
+                            &max_cube_map_texture_size_);
++  max_cube_map_texture_size_ =
++      static_cast<GLint>(maskpilot::ConstrainWebGlLimit(
++          "MAX_CUBE_MAP_TEXTURE_SIZE", max_cube_map_texture_size_));
+   max3d_texture_size_ = 0;
+   max3d_texture_level_ = 0;
+   max_array_texture_layers_ = 0;
+@@ -1500,6 +1505,8 @@
+       max_cube_map_texture_size_, max_cube_map_texture_size_, 1);
+   max_renderbuffer_size_ = 0;
+   ContextGL()->GetIntegerv(GL_MAX_RENDERBUFFER_SIZE, &max_renderbuffer_size_);
++  max_renderbuffer_size_ = static_cast<GLint>(maskpilot::ConstrainWebGlLimit(
++      "MAX_RENDERBUFFER_SIZE", max_renderbuffer_size_));
+ 
+   // These two values from EXT_draw_buffers are lazily queried.
+   max_draw_buffers_ = 0;
+@@ -3738,8 +3745,10 @@
+     return false;
+   if (!tracker->Supported(this))
+     return false;
+-  if (disabled_extensions_.Contains(String(tracker->ExtensionName())))
+-    return false;
++  if (maskpilot::IsWebGlExtensionDisabled(tracker->ExtensionName()) ||
++      disabled_extensions_.Contains(String(tracker->ExtensionName()))) {
++    return false;
++  }
+   return true;
+ }
+ 
+@@ -3979,6 +3988,15 @@
+                                                     GLenum pname) {
+   if (isContextLost())
+     return ScriptValue::CreateNull(script_state->GetIsolate());
++  if (pname == GL_MAX_TEXTURE_SIZE) {
++    return WebGLAny(script_state, max_texture_size_);
++  }
++  if (pname == GL_MAX_CUBE_MAP_TEXTURE_SIZE) {
++    return WebGLAny(script_state, max_cube_map_texture_size_);
++  }
++  if (pname == GL_MAX_RENDERBUFFER_SIZE) {
++    return WebGLAny(script_state, max_renderbuffer_size_);
++  }
+   const bool is_debug_renderer_parameter =
+       pname == WebGLDebugRendererInfo::kUnmaskedVendorWebgl ||
+       pname == WebGLDebugRendererInfo::kUnmaskedRendererWebgl;
+@@ -5433,6 +5451,15 @@
+   }
+   if (!ValidateSize(function_name, width, height))
+     return;
++  const uint64_t configured_maximum =
++      maskpilot::ConstrainWebGlLimit("MAX_RENDERBUFFER_SIZE", UINT64_MAX);
++  if (static_cast<uint64_t>(width) > configured_maximum ||
++      static_cast<uint64_t>(height) > configured_maximum) {
++    SynthesizeGLError(GL_INVALID_VALUE, function_name,
++                      "dimensions exceed the configured maximum");
++    return;
++  }
++
+   RenderbufferStorageImpl(target, 0, internalformat, width, height,
+                           function_name);
+   ApplyDepthAndStencilTest();
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc b/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
+--- a/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu_adapter.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "third_party/blink/renderer/modules/webgpu/gpu_adapter.h"
+ 
++#include "components/maskpilot/gpu_constraints.h"
+ #include "services/metrics/public/cpp/ukm_builders.h"
+ #include "third_party/blink/renderer/bindings/core/v8/script_promise_resolver.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_object_builder.h"
+@@ -42,10 +43,14 @@
+   for (const auto& f : features_span) {
+     auto feature_name_enum_optional =
+         GPUSupportedFeatures::ToV8FeatureNameEnum(f);
+-    if (feature_name_enum_optional) {
++    if (feature_name_enum_optional &&
++        !maskpilot::IsWebGpuFeatureDisabled(
++            V8GPUFeatureName(feature_name_enum_optional.value())
++                .AsString()
++                .Utf8())) {
+       features->AddFeatureName(
+           V8GPUFeatureName(feature_name_enum_optional.value()));
+-      }
++    }
+   }
+   return features;
+ }
+@@ -263,6 +268,63 @@
+                                       descriptor->requiredLimits(), resolver)) {
+       return promise;
+     }
++    if (required_limits.maxTextureDimension1D != wgpu::kLimitU32Undefined &&
++        required_limits.maxTextureDimension1D >
++            limits_->maxTextureDimension1D()) {
++      resolver->RejectWithDOMException(
++          DOMExceptionCode::kOperationError,
++          "Required GPU limit exceeds the effective adapter limit.");
++      return promise;
++    }
++    if (required_limits.maxTextureDimension2D != wgpu::kLimitU32Undefined &&
++        required_limits.maxTextureDimension2D >
++            limits_->maxTextureDimension2D()) {
++      resolver->RejectWithDOMException(
++          DOMExceptionCode::kOperationError,
++          "Required GPU limit exceeds the effective adapter limit.");
++      return promise;
++    }
++    if (required_limits.maxTextureDimension3D != wgpu::kLimitU32Undefined &&
++        required_limits.maxTextureDimension3D >
++            limits_->maxTextureDimension3D()) {
++      resolver->RejectWithDOMException(
++          DOMExceptionCode::kOperationError,
++          "Required GPU limit exceeds the effective adapter limit.");
++      return promise;
++    }
++    if (required_limits.maxTextureArrayLayers != wgpu::kLimitU32Undefined &&
++        required_limits.maxTextureArrayLayers >
++            limits_->maxTextureArrayLayers()) {
++      resolver->RejectWithDOMException(
++          DOMExceptionCode::kOperationError,
++          "Required GPU limit exceeds the effective adapter limit.");
++      return promise;
++    }
++    if (required_limits.maxUniformBufferBindingSize !=
++            wgpu::kLimitU64Undefined &&
++        required_limits.maxUniformBufferBindingSize >
++            limits_->maxUniformBufferBindingSize()) {
++      resolver->RejectWithDOMException(
++          DOMExceptionCode::kOperationError,
++          "Required GPU limit exceeds the effective adapter limit.");
++      return promise;
++    }
++    if (required_limits.maxStorageBufferBindingSize !=
++            wgpu::kLimitU64Undefined &&
++        required_limits.maxStorageBufferBindingSize >
++            limits_->maxStorageBufferBindingSize()) {
++      resolver->RejectWithDOMException(
++          DOMExceptionCode::kOperationError,
++          "Required GPU limit exceeds the effective adapter limit.");
++      return promise;
++    }
++    if (required_limits.maxBufferSize != wgpu::kLimitU64Undefined &&
++        required_limits.maxBufferSize > limits_->maxBufferSize()) {
++      resolver->RejectWithDOMException(
++          DOMExceptionCode::kOperationError,
++          "Required GPU limit exceeds the effective adapter limit.");
++      return promise;
++    }
+   }
+ 
+   // Use a set to prevent duplicate features.
+diff --git a/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.cc b/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.cc
+--- a/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.cc
++++ b/third_party/blink/renderer/modules/webgpu/gpu_supported_limits.cc
+@@ -7,6 +7,7 @@
+ #include <algorithm>
+ 
+ #include "base/numerics/checked_math.h"
++#include "components/maskpilot/gpu_constraints.h"
+ #include "third_party/blink/renderer/bindings/core/v8/v8_union_undefined_unsignedlonglongenforcerange.h"
+ #include "third_party/blink/renderer/bindings/modules/v8/v8_gpu_extent_3d_dict.h"
+ #include "third_party/blink/renderer/core/dom/dom_exception.h"
+@@ -72,6 +73,36 @@
+ 
+ GPUSupportedLimits::GPUSupportedLimits(const ComboLimits& limits) {
+   limits.UnlinkedCopyTo(&limits_);
++  limits_.maxTextureDimension1D =
++      static_cast<decltype(limits_.maxTextureDimension1D)>(
++          maskpilot::ConstrainWebGpuLimit("maxTextureDimension1D",
++                                          limits_.maxTextureDimension1D));
++  limits_.maxTextureDimension2D =
++      static_cast<decltype(limits_.maxTextureDimension2D)>(
++          maskpilot::ConstrainWebGpuLimit("maxTextureDimension2D",
++                                          limits_.maxTextureDimension2D));
++  limits_.maxTextureDimension3D =
++      static_cast<decltype(limits_.maxTextureDimension3D)>(
++          maskpilot::ConstrainWebGpuLimit("maxTextureDimension3D",
++                                          limits_.maxTextureDimension3D));
++  limits_.maxTextureArrayLayers =
++      static_cast<decltype(limits_.maxTextureArrayLayers)>(
++          maskpilot::ConstrainWebGpuLimit("maxTextureArrayLayers",
++                                          limits_.maxTextureArrayLayers));
++  limits_.maxUniformBufferBindingSize =
++      static_cast<decltype(limits_.maxUniformBufferBindingSize)>(
++          maskpilot::ConstrainWebGpuLimit("maxUniformBufferBindingSize",
++                                          limits_.maxUniformBufferBindingSize));
++  limits_.maxStorageBufferBindingSize =
++      static_cast<decltype(limits_.maxStorageBufferBindingSize)>(
++          maskpilot::ConstrainWebGpuLimit("maxStorageBufferBindingSize",
++                                          limits_.maxStorageBufferBindingSize));
++  limits_.maxBufferSize = static_cast<decltype(limits_.maxBufferSize)>(
++      maskpilot::ConstrainWebGpuLimit("maxBufferSize", limits_.maxBufferSize));
++  limits_.maxUniformBufferBindingSize = std::min<uint64_t>(
++      limits_.maxUniformBufferBindingSize, limits_.maxBufferSize);
++  limits_.maxStorageBufferBindingSize = std::min<uint64_t>(
++      limits_.maxStorageBufferBindingSize, limits_.maxBufferSize);
+ }
+ 
+ // static
+diff --git a/content/browser/devtools/protocol/browser_handler.h b/content/browser/devtools/protocol/browser_handler.h
+--- a/content/browser/devtools/protocol/browser_handler.h
++++ b/content/browser/devtools/protocol/browser_handler.h
+@@ -65,7 +65,9 @@
+       std::unique_ptr<protocol::Array<std::string>>* contracts,
+       bool* media_metadata_valid,
+       int* device_label_kinds,
+-      int* voice_name_aliases) override;
++      int* voice_name_aliases,
++      bool* gpu_constraints_valid,
++      int* gpu_constraint_rules) override;
+ 
+   Response GetBrowserCommandLine(
+       std::unique_ptr<protocol::Array<std::string>>* arguments) override;
+diff --git a/content/browser/devtools/protocol/browser_handler.cc b/content/browser/devtools/protocol/browser_handler.cc
+--- a/content/browser/devtools/protocol/browser_handler.cc
++++ b/content/browser/devtools/protocol/browser_handler.cc
+@@ -677,16 +677,22 @@
+     std::unique_ptr<protocol::Array<std::string>>* contracts,
+     bool* media_metadata_valid,
+     int* device_label_kinds,
+-    int* voice_name_aliases) {
++    int* voice_name_aliases,
++    bool* gpu_constraints_valid,
++    int* gpu_constraint_rules) {
+   if (!maskpilot::IsEnabled()) {
+     return Response::ServerError("Owned runtime configuration is required.");
+   }
+   const auto& config = maskpilot::GetRuntimeConfig();
+   *contracts = std::make_unique<protocol::Array<std::string>>();
+   (*contracts)->emplace_back("media-metadata/v1");
++  (*contracts)->emplace_back("gpu-constraints/v2");
+   *media_metadata_valid = config.config_file_valid && config.media_metadata_valid;
+   *device_label_kinds = static_cast<int>(config.device_label_overrides.size());
+   *voice_name_aliases = static_cast<int>(config.voice_name_overrides.size());
++  *gpu_constraints_valid =
++      config.config_file_valid && config.gpu_constraints.valid;
++  *gpu_constraint_rules = static_cast<int>(config.gpu_constraints.RuleCount());
+   return Response::Success();
+ }
+ 
+diff --git a/third_party/blink/public/devtools_protocol/domains/Browser.pdl b/third_party/blink/public/devtools_protocol/domains/Browser.pdl
+--- a/third_party/blink/public/devtools_protocol/domains/Browser.pdl
++++ b/third_party/blink/public/devtools_protocol/domains/Browser.pdl
+@@ -218,8 +218,7 @@
+       # V8 version.
+       string jsVersion
+ 
+-  # Returns the command line switches for the browser process if, and only if
+-  # --enable-automation is on the commandline.
++  # Returns compiled owned support and atomic native parser readiness.
+   experimental command getMaskPilotCapabilities
+     returns
+       # Compiled owned runtime support, not application or device evidence.
+@@ -227,7 +226,11 @@
+       boolean mediaMetadataValid
+       integer deviceLabelKinds
+       integer voiceNameAliases
+-
++      boolean gpuConstraintsValid
++      integer gpuConstraintRules
++
++  # Returns the command line switches for the browser process if, and only if
++  # --enable-automation is on the commandline.
+   experimental command getBrowserCommandLine
+     returns
+       # Commandline parameters
+diff --git a/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc
+--- a/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc
++++ b/third_party/blink/renderer/modules/webgl/webgl2_rendering_context_base.cc
+@@ -10,6 +10,7 @@
+ #include "base/containers/heap_array.h"
+ #include "base/numerics/checked_math.h"
+ #include "base/numerics/safe_conversions.h"
++#include "components/maskpilot/gpu_constraints.h"
+ #include "gpu/command_buffer/client/gles2_interface.h"
+ #include "third_party/blink/public/platform/web_graphics_context_3d_provider.h"
+ #include "third_party/blink/renderer/bindings/modules/v8/webgl_any.h"
+@@ -1088,6 +1089,15 @@
+   }
+   if (!ValidateSize("renderbufferStorage", width, height))
+     return;
++  const uint64_t configured_maximum =
++      maskpilot::ConstrainWebGlLimit("MAX_RENDERBUFFER_SIZE", UINT64_MAX);
++  if (static_cast<uint64_t>(width) > configured_maximum ||
++      static_cast<uint64_t>(height) > configured_maximum) {
++    SynthesizeGLError(GL_INVALID_VALUE, function_name,
++                      "dimensions exceed the configured maximum");
++    return;
++  }
++
+   if (samples < 0) {
+     SynthesizeGLError(GL_INVALID_VALUE, function_name, "samples < 0");
+     return;
+@@ -1849,6 +1859,22 @@
+     return;
+   }
+ 
++  if ((target == GL_TEXTURE_2D || target == GL_TEXTURE_CUBE_MAP) &&
++      (static_cast<uint64_t>(std::max(width, 0)) >
++           maskpilot::ConstrainWebGlLimit(target == GL_TEXTURE_CUBE_MAP
++                                              ? "MAX_CUBE_MAP_TEXTURE_SIZE"
++                                              : "MAX_TEXTURE_SIZE",
++                                          UINT64_MAX) ||
++       static_cast<uint64_t>(std::max(height, 0)) >
++           maskpilot::ConstrainWebGlLimit(target == GL_TEXTURE_CUBE_MAP
++                                              ? "MAX_CUBE_MAP_TEXTURE_SIZE"
++                                              : "MAX_TEXTURE_SIZE",
++                                          UINT64_MAX))) {
++    SynthesizeGLError(GL_INVALID_VALUE, "texStorage2D",
++                      "dimensions exceed the configured maximum");
++    return;
++  }
++
+   ContextGL()->TexStorage2DEXT(target, levels, internalformat, width, height);
+ }
+ 
+@@ -1874,6 +1900,16 @@
+   if (tex && tex->IsOpaqueTexture()) {
+     SynthesizeGLError(GL_INVALID_OPERATION, "texStorage3D",
+                       "cannot invoke function with an opaque texture");
++    return;
++  }
++
++  if (target == GL_TEXTURE_2D_ARRAY &&
++      (static_cast<uint64_t>(std::max(width, 0)) >
++           maskpilot::ConstrainWebGlLimit("MAX_TEXTURE_SIZE", UINT64_MAX) ||
++       static_cast<uint64_t>(std::max(height, 0)) >
++           maskpilot::ConstrainWebGlLimit("MAX_TEXTURE_SIZE", UINT64_MAX))) {
++    SynthesizeGLError(GL_INVALID_VALUE, "texStorage3D",
++                      "dimensions exceed the configured maximum");
+     return;
+   }
+ 

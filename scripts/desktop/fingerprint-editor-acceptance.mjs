@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { readFile, rename, mkdir, rm } from "node:fs/promises";
 import { join, dirname, resolve } from "node:path";
 import { createServer } from "node:http";
+import { nativeGraphicsBackendArgs } from "../../tests/helpers/native-graphics-backend.mjs";
 import { closeWindowsWithUserAction } from "./native-desktop-controls.mjs";
+import { acceptMediaMetadataEditor } from "./media-metadata-editor-acceptance.mjs";
+import { acceptGpuConstraintsEditor } from "./gpu-constraints-editor-acceptance.mjs";
 
 export async function acceptFingerprintEditor(context) {
   const { appData, debugPort, controls, startDesktop, request, normalExit, capture, waitFor, getDesktop, setStep } = context;
@@ -13,7 +16,10 @@ export async function acceptFingerprintEditor(context) {
   let storageFault = false;
   const positionFacts = [];
   const timezoneFacts = [];
+  const doNotTrackRequests = [];
   const server = createServer(async (request, response) => {
+    const tag = new URL(request.url, "http://fixture.invalid").searchParams.get("tag");
+    if (tag?.startsWith("dnt-")) doNotTrackRequests.push({ tag, header: request.headers.dnt ?? null });
     if (request.method === "POST" && request.url === "/timezone-facts") {
       let body = ""; for await (const chunk of request) { body += chunk; assert.ok(body.length <= 8192); }
       timezoneFacts.push(JSON.parse(body)); response.writeHead(204); response.end(); return;
@@ -96,7 +102,7 @@ export async function acceptFingerprintEditor(context) {
   const emptyText = await source(); assert.equal(emptyText.schema.browser.clientHintsPlatformVersion, ""); assert.equal(emptyText.schema.graphics.canvasNoiseSeed, "");
   await edit(); await value("clientHintsPlatformVersion", ""); await section("graphics"); await value("canvasNoiseSeed", ""); await closeDraft(drawer);
   setStep("real saved Fingerprint setup and reference-only native Profile wizard");
-  const gpuArgs = ["--use-gl=angle", "--use-angle=swiftshader"];
+  const gpuArgs = [...nativeGraphicsBackendArgs];
   assert.equal((await request("/v1/runtime-settings/runtime-settings-1", "PATCH", { runtimeSettings: { mode: "headless", launchArgs: { allowlist: gpuArgs, extraArgs: gpuArgs } } })).status, 200);
   assert.equal((await request("/v1/profiles/profile-1", "PATCH", { profile: { startupUrl: origin } })).status, 200);
   assert.equal((await request("/v1/fingerprints/fingerprint-1", "PATCH", { fingerprint: { templateId: "desktop_windows_chrome_us", schema: {
@@ -248,14 +254,45 @@ export async function acceptFingerprintEditor(context) {
   await clickControl(debugPort, save); await waitFor(() => evaluateBoolean(debugPort, "!document.querySelector('#asset-drawer.open')"), "native identity and alias configuration saved", 10000);
   await runtime("start"); const identityReport = await nativeReport();
   const identityRow = id => identityReport.rows.find(row => row.kind === "observed" && row.requirementId === id);
-  for (const id of ["identity.platform", "identity.clientHintsMetadata", "identity.browserMajor", "locale.timezone"]) assert.equal(identityRow(id)?.status, "passed", id);
+  for (const id of ["identity.platform", "identity.clientHintsMetadata", "identity.clientHintsFullVersions", "identity.browserMajor", "locale.timezone"]) assert.equal(identityRow(id)?.status, "passed", id);
   assert.equal(identityRow("identity.platform").actual, "MacIntel"); assert.equal(identityRow("identity.browserMajor").actual, 127);
   assert.equal(identityRow("identity.clientHintsMetadata").actual.platformVersion, ""); assert.equal(identityRow("identity.clientHintsMetadata").actual.architecture, ""); assert.equal(identityRow("identity.clientHintsMetadata").actual.bitness, "");
   assert.equal(identityRow("locale.timezone").actual, "America/New_York"); assert.equal((await source()).schema.locale.timezone, "US/Eastern");
   assert.equal(identityRow("fontText.expectedFamilies").status, "failed", "Missing configured local family must be a genuine observed failure");
   assert.equal(identityRow("context.propagation").status, "partial");
   assert.equal(identityRow("network.webRtc").status, "unverified");
-  await capture("fingerprint-native-identity-diagnostics.png"); await runtime("stop");
+  assert.equal(identityRow("identity.clientHintsFullVersions").actual.uaFullVersion,"127.0.0.0");
+  await capture("fingerprint-native-identity-diagnostics.png");
+  setStep("native same-major UA edit exposes full-version mismatch until Stop and relaunch");
+  await edit(); await section("identity");
+  const nextUa=macUa.replace("Chrome/127.0.0.0","Chrome/127.7.8.9");assert.notEqual(nextUa,macUa);
+  await replaceInputText(debugPort, `${drawer} [name="userAgent"]`, nextUa);
+  await clickControl(debugPort, save);await waitFor(()=>evaluateBoolean(debugPort,"!document.querySelector('#asset-drawer.open')"),"native same-major version saved",10000);
+  await clickControl(debugPort, '[data-view-target="profiles"]');await settled();
+  const fullMismatch=(await nativeReport()).rows.find(row=>row.kind==="observed"&&row.requirementId==="identity.clientHintsFullVersions");
+  assert.equal(fullMismatch.status,"failed");assert.equal(fullMismatch.expected.uaFullVersion,"127.7.8.9");assert.equal(fullMismatch.actual.uaFullVersion,"127.0.0.0");
+  assert.equal(await evaluateBoolean(debugPort,"Boolean(document.querySelector('[data-observed-requirement=\"identity.clientHintsFullVersions\"]'))"),true);
+  await capture("fingerprint-native-full-version-mismatch.png");
+  await runtime("stop");await runtime("start");
+  const fullRestored=(await nativeReport()).rows.find(row=>row.kind==="observed"&&row.requirementId==="identity.clientHintsFullVersions");
+  assert.equal(fullRestored.status,"passed");assert.equal(fullRestored.actual.uaFullVersion,"127.7.8.9");
+  await capture("fingerprint-native-full-version-relaunched.png");await runtime("stop");
+  assert.ok(closeWindowsWithUserAction(getDesktop().pid)>0);await normalExit();await startDesktop();await edit();
+  await value("userAgent",nextUa);await closeDraft(drawer);
+  await runtime("start");
+  assert.equal((await nativeReport()).rows.find(row=>row.kind==="observed"&&row.requirementId==="identity.clientHintsFullVersions")?.status,"passed");
+  await runtime("stop");
+  setStep("native Unicode platform input survives child transport, Diagnose and normal relaunch");
+  const unicodePlatform="Configured \u5e73\u53f0 \u{1f680}";
+  await edit();await section("hardware");await replaceInputText(debugPort, `${drawer} [name="hardwarePlatform"]`, unicodePlatform);
+  await clickControl(debugPort,save);await waitFor(()=>evaluateBoolean(debugPort,"!document.querySelector('#asset-drawer.open')"),"native Unicode platform saved",10000);
+  assert.equal((await source()).schema.hardware.platform,unicodePlatform);await runtime("start");
+  const unicodeRow=(await nativeReport()).rows.find(row=>row.kind==="observed"&&row.requirementId==="identity.platform");
+  assert.equal(unicodeRow.status,"passed");assert.equal(unicodeRow.actual,unicodePlatform);
+  await capture("fingerprint-native-unicode-platform.png");await runtime("stop");
+  await edit();await section("hardware");await value("hardwarePlatform",unicodePlatform);
+  await replaceInputText(debugPort, `${drawer} [name="hardwarePlatform"]`, "MacIntel");await clickControl(debugPort,save);
+  await waitFor(()=>evaluateBoolean(debugPort,"!document.querySelector('#asset-drawer.open')"),"native platform restored",10000);
   setStep("native configured samples and truthful scoped Diagnose after local font repair");
   await edit(); await section("graphics");
   await replaceInputText(debugPort, `${drawer} [name="fonts"]`, '["Arial"]');
@@ -352,19 +389,61 @@ export async function acceptFingerprintEditor(context) {
   assert.equal(timezoneFacts.find(row => row.tag === "repaired-timezone").zone, "America/New_York");
   assert.equal((await nativeReport()).rows.find(row => row.kind === "observed" && row.requirementId === "locale.timezone").status, "passed");
   await runtime("stop");
+  setStep("native Do Not Track field cancellation and coherent browser/header transitions");
+  const beforeDnt = await readFile(fingerprintPath);
+  await edit(); await section("capabilities"); await value("doNotTrack", "native");
+  await selectOptionWithKeys(debugPort, `${drawer} [name="doNotTrack"]`, "enabled");
+  await closeDraft(drawer); assert.deepEqual(await readFile(fingerprintPath), beforeDnt);
+  let nativeDnt;
+  for (const [index, policy] of ["native", "enabled", "disabled", "native"].entries()) {
+    const beforePolicy = await source();
+    if (index !== 0) {
+      await edit(); await section("capabilities");
+      await selectOptionWithKeys(debugPort, `${drawer} [name="doNotTrack"]`, policy);
+      await clickControl(debugPort, save); await waitFor(() => evaluateBoolean(debugPort, "!document.querySelector('#asset-drawer.open')"), "native Do Not Track choice saved", 10000);
+      assert.deepEqual((await source()).schema, { ...beforePolicy.schema, privacy: { ...beforePolicy.schema.privacy, doNotTrack: policy } });
+    }
+    const tag = "dnt-" + index;
+    assert.equal((await request("/v1/profiles/profile-1", "PATCH", { profile: { startupUrl: origin + "/?tag=" + tag } })).status, 200);
+    await runtime("start");
+    const actualReply = await request("/v1/profiles/profile-1/browser-control", "POST", { action: "evaluateJson", expression: "({value:navigator.doNotTrack})" });
+    assert.equal(actualReply.status, 200); const actual = actualReply.body.evaluation.value.value;
+    if (index === 0) { assert.ok(actual === null || actual === "1"); nativeDnt = actual; }
+    const expected = policy === "native" ? nativeDnt : policy === "enabled" ? "1" : null;
+    assert.equal(actual, expected);
+    await waitFor(() => doNotTrackRequests.some(row => row.tag === tag), "native first Do Not Track request", 5000);
+    assert.equal(doNotTrackRequests.find(row => row.tag === tag).header, expected);
+    const dntReport = (await nativeReport()).rows.find(row => row.kind === "observed" && row.requirementId === "privacy.doNotTrack");
+    assert.equal(dntReport.status, policy === "native" ? "partial" : "passed"); assert.equal(dntReport.actual, expected);
+    if (policy === "enabled") {
+      await edit(); await section("capabilities"); await selectOptionWithKeys(debugPort, `${drawer} [name="doNotTrack"]`, "disabled");
+      await clickControl(debugPort, save); await waitFor(() => evaluateBoolean(debugPort, "!document.querySelector('#asset-drawer.open')"), "running Do Not Track edit saved", 10000);
+      await clickControl(debugPort, '[data-view-target="profiles"]'); await settled();
+      const mismatch = (await nativeReport()).rows.find(row => row.kind === "observed" && row.requirementId === "privacy.doNotTrack");
+      assert.equal(mismatch.status, "failed"); assert.equal(mismatch.actual, "1");
+      await capture("fingerprint-native-dnt-live-mismatch.png");
+      await edit(); await section("capabilities"); await selectOptionWithKeys(debugPort, `${drawer} [name="doNotTrack"]`, "enabled");
+      await clickControl(debugPort, save); await waitFor(() => evaluateBoolean(debugPort, "!document.querySelector('#asset-drawer.open')"), "Do Not Track explicit intent restored", 10000);
+    }
+    await runtime("stop");
+  }
+  const mediaAcceptance = await acceptMediaMetadataEditor(context, { edit, section, runtime, nativeReport, source, fingerprints, settled, closeDraft, value, origin });
+  const gpuAcceptance = await acceptGpuConstraintsEditor(context, { edit, section, runtime, nativeReport, source, fingerprints, settled, closeDraft, value, origin });
   assert.ok(closeWindowsWithUserAction(getDesktop().pid) > 0); await normalExit(); await startDesktop(); await edit();
   await value("hardwarePlatform", "MacIntel"); await value("clientHintsArchitecture", ""); await value("clientHintsBitness", ""); await value("assetTimezone", "US/Eastern");
   await value("geolocationMode", "native"); await value("geolocationLatitude", ""); await value("geolocationLongitude", ""); await value("geolocationAccuracy", "");
+  await section("capabilities"); await value("doNotTrack", "native");
   assert.deepEqual((await read()).find(row => row.id === nativeCopy.id).schema, nativeCopy.schema);
   await closeDraft(drawer); assert.ok(closeWindowsWithUserAction(getDesktop().pid) > 0); await normalExit();
   return { savedFieldProjection: true, sparsePatchAndNewerDraftFocus: true, ownerAndLocalInvalidNoWrites: true, duplicatePreservesSourceSchemaAndTemplate: true,
     referenceOnlyWizard: true, nativeConfiguredValues: true, immutableRunningConfiguration: true, stopRelaunchAppliesSavedChange: true, nativeDiagnosticScreenMatches: true, normalReopenPreservesExactValues: true, nativeFieldInputInventory: typedFields,
-    unsetToExplicitEmpty: true, invalidTimezoneNoWrite: true, independentPlatformAndEmptyMetadataObserved: true, canonicalAliasAndDeclaredVersionDiagnosed: true,
+    unsetToExplicitEmpty: true, invalidTimezoneNoWrite: true, independentPlatformAndEmptyMetadataObserved: true, canonicalAliasAndDeclaredVersionDiagnosed: true, nativeFullVersionMismatchAndRelaunch: true, nativeUnicodePlatformRoundtrip: true,
     nativeCalibratedSamplesDiagnosed: true, actualMissingFontFailureAndNativeRepair: true, unsupportedPassiveContextsAndWebRtcExplicit: true, softwareGpuControlNotPhysicalIdentity: true,
     unsafeIntegerRejectedWithoutWrites: true, opaqueMetadataPreservedAndExplained: true, storageFailureRetainsDraftAndUncertainReceipt: true, restoredStorageNativeSave: true,
     fixedLocationNativeControlsAndCallbacks: true, locationInvalidAndCancelNoWrite: true, nativeLocationRestoredWithoutPhysicalRead: true,
     duplicateNativeLocationResetAndReopen: true, numericTimezoneOffsetRejectedWithoutWrites: true,
-    nativeTimezoneCapabilityBranchAndCorrectiveRetry: true, nativeNewerTimezoneSupported: newerSupported };
+    nativeTimezoneCapabilityBranchAndCorrectiveRetry: true, nativeNewerTimezoneSupported: newerSupported,
+    nativeDoNotTrackCancelSaveFirstHeaderGetterLiveMismatchStopAndReopen: true, doNotTrackRequests, ...mediaAcceptance, ...gpuAcceptance };
   } finally {
     if (storageFault) {
       assert.equal(dirname(resolve(fingerprintPath)), resolve(appData, "persistence"));

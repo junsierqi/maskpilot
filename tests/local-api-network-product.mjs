@@ -1,3 +1,4 @@
+import { cleanupNativeApiFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 import assert from "node:assert/strict";
 import { createServer, isIP } from "node:net";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -19,8 +20,9 @@ async function withNetworkProfile(proxyUrl, run) {
   const root = await mkdtemp(join(tmpdir(), "maskpilot-network-product-"));
   let api, page;
   let launched = false;
+  let fixtureFailure;
   try {
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     const proxy = new URL(proxyUrl);
     assert.equal(proxy.protocol, "http:");
     assert.ok(!proxy.username && !proxy.password, "Network test credentials must not be embedded in the endpoint");
@@ -32,11 +34,11 @@ async function withNetworkProfile(proxyUrl, run) {
     assert.equal(launch.status, 202, JSON.stringify(launch.body));
     page = await connectChromiumPage(port);
     await run(page, api);
-  } finally {
-    page?.close();
-    if (launched) await api?.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }).catch(() => {});
-    await api?.stop();
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-network-product-",api,failure:fixtureFailure,before:[
+      ()=>page?.close(),
+      ...(launched?[async()=>assertProfileStopAcknowledged(await api.request("/v1/profiles/profile-1/stop",{method:"POST",body:{}}),"profile-1")]:[])
+    ],after:[]});
   }
 }
 

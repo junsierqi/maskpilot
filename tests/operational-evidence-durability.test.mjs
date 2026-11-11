@@ -52,7 +52,7 @@ test("Core intent evidence failure preserves state and runtime; terminal failure
 test("actual independent APIs persist acknowledged facts before viewing, preserve concurrency and report corrupt storage", async () => {
   const root = await mkdtemp(join(tmpdir(), "maskpilot-operational-evidence-"));
   assert.equal(dirname(resolve(root)), resolve(tmpdir()));
-  let first, second, reopened;
+  let first, second, reopened, failure;
   try {
     first = await startLocalApi(root); second = await startLocalApi(root);
     const ids = Array.from({ length: 12 }, (_, index) => `evidence-profile-${index}`);
@@ -92,5 +92,13 @@ test("actual independent APIs persist acknowledged facts before viewing, preserv
     await writeFile(file, JSON.stringify(extra)); const allowlisted = await reopened.request("/v1/audit-events"); assert.equal(allowlisted.status,200); assert.equal(JSON.stringify(allowlisted.body).includes("injected-secret-"),false); await writeFile(file,durable);
     assert.equal((await reopened.request("/v1/audit-events")).body.items.length, records.length);
     console.log(JSON.stringify({ validationType: "real product-path", entry: "independent authenticated Local API -> Profile/Proxy Core -> Diagnostics Center -> file persistence", concurrentProfiles: ids.length, noViewBeforeRestart: true, safeStableFacts: true, corruptStore503AndUncertainSavedResult: true, nativeLaunchProven: false, formalDesktopLogsProven: false }));
-  } finally { await first?.stop(); await second?.stop(); await reopened?.stop(); await rm(root, { recursive: true, force: true }); }
+  } catch (error) { failure = error; throw error; }
+  finally {
+    const cleanup = await Promise.allSettled([first?.stop(), second?.stop(), reopened?.stop()]);
+    const errors = cleanup.filter(result => result.status === "rejected").map(result => result.reason);
+    if (failure || errors.length) console.log(JSON.stringify({ operationalFixture: "temporary-data-retained", root,
+      reason: errors.length ? "cleanup-unconfirmed" : "acceptance-failed" }));
+    else await rm(root, { recursive: true, force: true });
+    if (errors.length) throw new AggregateError([...(failure ? [failure] : []), ...errors], "Operational fixture cleanup failed; evidence retained.");
+  }
 });

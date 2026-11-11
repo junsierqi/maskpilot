@@ -1,15 +1,17 @@
 /** Execute native browser APIs against controlled endpoints; no request API is replaced. */
-export async function observeLocalPorts(targets) {
+export async function observeLocalPorts(targets, report = () => {}) {
   const result = {
     nativeFetch: Function.prototype.toString.call(fetch).includes("[native code]"),
     webSocketAvailable: typeof WebSocket === "function",
     requests: []
   };
   if (result.webSocketAvailable) result.nativeWebSocket = Function.prototype.toString.call(WebSocket).includes("[native code]");
+  report({phase:"before-invalid-fetch"});
   try { await fetch("http://["); } catch (error) { result.invalidFetch = error.name; }
   if (result.webSocketAvailable) {
-    try { new WebSocket("not a valid URL"); } catch (error) { result.invalidWebSocket = error.name; }
+    try { const socket=new WebSocket("ws://["); socket.close(); result.invalidWebSocket="created"; } catch (error) { result.invalidWebSocket = error.name; }
   }
+  report({phase:"invalid-inputs-complete"});
   result.requests = await Promise.all(targets.map(async target => {
     if (!target.url.startsWith("ws")) {
       try {
@@ -72,24 +74,26 @@ export async function observePortContext(context, source, targets, tag) {
       try {
         return await new Promise((complete, reject) => {
           const timeout = setTimeout(() => reject(new Error("Controlled service worker probe timed out.")), probeTimeoutMs);
-          channel.port1.onmessage = event => { clearTimeout(timeout); complete(event.data); };
+          channel.port1.onmessage = event => { clearTimeout(timeout);if(event.data.probeError)reject(new Error("Native port service-worker probe failed: "+JSON.stringify(event.data.probeError)));else complete(event.data.value); };
           worker.postMessage({ targets }, [channel.port2]);
         });
       } finally { channel.port1.close(); channel.port2.close(); }
     } finally { await registration.unregister(); }
   }
+  const progress={context,tag,events:[]};globalThis.__maskpilotPortProbe=progress;
   const shared = context === "shared-worker";
   if (typeof (shared ? globalThis.SharedWorker : globalThis.Worker) !== "function") return { applicable: false, reason: "Native worker constructor is absent." };
+  const workerExpression=`(${source})(${JSON.stringify(targets)},value=>${shared?"port":"self"}.postMessage({progress:value}))`;
   const script = shared
-    ? `onconnect=event=>{const port=event.ports[0];port.onmessage=async()=>{port.postMessage(await ${expression});port.close();close();};port.start();};`
-    : `onmessage=async()=>{postMessage(await ${expression});close();};`;
+    ? `onconnect=event=>{const port=event.ports[0];port.onmessage=async()=>{try{port.postMessage({value:await ${workerExpression}});}catch(error){port.postMessage({probeError:{name:error.name,message:error.message,stack:error.stack}});}finally{port.close();close();}};port.start();};`
+    : `onmessage=async()=>{try{postMessage({value:await ${workerExpression}});}catch(error){postMessage({probeError:{name:error.name,message:error.message,stack:error.stack}});}finally{close();}};`;
   const url = URL.createObjectURL(new Blob([script], { type: "text/javascript" }));
   const worker = shared ? new SharedWorker(url) : new Worker(url);
   const port = shared ? worker.port : worker;
   try {
     return await new Promise((complete, reject) => {
       const timeout = setTimeout(() => reject(new Error("Controlled worker probe timed out.")), probeTimeoutMs);
-      port.onmessage = event => { clearTimeout(timeout); complete(event.data); };
+      port.onmessage = event => { if(event.data.progress){progress.events.push(event.data.progress);return;}clearTimeout(timeout);if(event.data.probeError)reject(new Error("Native port worker probe failed: "+JSON.stringify(event.data.probeError)));else complete(event.data.value); };
       worker.onerror = () => { clearTimeout(timeout); reject(new Error("Controlled worker probe failed.")); };
       if (shared) port.start();
       port.postMessage("run");

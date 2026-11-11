@@ -7,6 +7,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage } from "./helpers/chromium-cdp.mjs";
+import { assertProfileStopAcknowledged, cleanupNativeFixture } from "./helpers/native-fixture-cleanup.mjs";
 
 async function captureProbe(options) {
   window.captureProbeStage = "permissions";
@@ -66,8 +67,8 @@ test("native camera and microphone permissions govern synthetic capture across c
     { id: "profile-1", fingerprint: "fingerprint-1", settings: "runtime-settings-1" },
     { id: "capture-independent", fingerprint: "capture-fingerprint", settings: "capture-settings" }
   ];
-  const contexts = ["page", "same", "cross"], running = new Set(), observations = [];
-  let api;
+  const contexts = ["page", "same", "cross"], running = new Set(), uncertain = new Set(), observations = [];
+  let api, failure;
   async function configure(profile, state, mediaDevices = "real") {
     const permissions = origins.flatMap(origin => ["camera", "microphone"].map(name => ({ name, state, origin })));
     const response = await api.request(`/v1/fingerprints/${profile.fingerprint}`, { method: "PATCH", body: {
@@ -76,9 +77,14 @@ test("native camera and microphone permissions govern synthetic capture across c
     assert.equal(response.status, 200, JSON.stringify(response.body));
   }
   async function launch(profile) {
+    uncertain.add(profile.id);
+    observations.push({ phase: "launch-request", profileId: profile.id, at: new Date().toISOString() });
+    await writeFile(join(root, "observations.json"), JSON.stringify(observations, null, 2));
     const response = await api.request(`/v1/profiles/${profile.id}/launch`, { method: "POST", body: {} });
     if (response.body.profile?.status === "running") running.add(profile.id);
+    observations.push({ phase: "launch-response", profileId: profile.id, response });
     assert.equal(response.status, 202, JSON.stringify(response.body));
+    assert.equal(response.body.profile?.id, profile.id); assert.equal(response.body.profile?.status, "running"); uncertain.delete(profile.id);
     profile.page = await connectChromiumPage(profile.port);
     const navigation = await api.request(`/v1/profiles/${profile.id}/browser-control`, { method: "POST", body: { action: "navigate", url: `${origins[0]}/` } });
     assert.equal(navigation.status, 200, JSON.stringify(navigation.body));
@@ -89,8 +95,8 @@ test("native camera and microphone permissions govern synthetic capture across c
   async function stop(profile) {
     profile.page?.close(); profile.page = undefined;
     const stopped = await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} });
-    assert.equal(stopped.status, 202); assert.equal(stopped.body.profile.status, "stopped");
-    running.delete(profile.id);
+    assertProfileStopAcknowledged(stopped, profile.id);
+    running.delete(profile.id); uncertain.delete(profile.id);
   }
   async function observe(profile, context, options) {
     const actual = context === "page"
@@ -202,12 +208,16 @@ test("native camera and microphone permissions govern synthetic capture across c
       profileIsolation: true, emptyEnumerationKeepsNativeAuthorization: true, persistedPermissionAndBrowserState: true,
       stopWhileCapturingClosesOwnedProcessAndAllowsRecapture: true, simultaneousCameraSharingProven: false,
       physicalCaptureOrAudioSamplesOrPromptOrFormalDesktopProven: false }));
-  } finally {
-    for (const profile of profiles) profile.page?.close();
-    for (const id of running) await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
-    await api?.stop(); await new Promise(done => server.close(done));
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
-    await writeFile(`runtime/mp-078-i37-capture-observations-${process.pid}.json`, JSON.stringify(observations, null, 2));
+  } catch (error) { failure = error; throw error; }
+  finally {
+    await cleanupNativeFixture({ root, prefix: "maskpilot-capture-permissions-", failure,
+      retainReason: uncertain.size ? "launch-outcome-unconfirmed" : undefined, operations: [
+        () => writeFile(`runtime/mp-078-i37-capture-observations-${process.pid}.json`, JSON.stringify(observations, null, 2)),
+        ...profiles.map(profile => () => profile.page?.close()),
+        ...profiles.map(profile => () => (running.has(profile.id) || uncertain.has(profile.id)) ? stop(profile) : undefined),
+        () => api?.stop(),
+        () => new Promise((done, reject) => { server.closeAllConnections(); server.close(error => error && error.code !== "ERR_SERVER_NOT_RUNNING" ? reject(error) : done()); })
+      ] });
   }
 });
 
@@ -306,7 +316,7 @@ test("native synthetic audio delivers PCM across media policies and owned lifecy
       const probe=${probeSyntheticAudioInput.toString()};document.getElementById('run').onclick=()=>{window.syntheticAudioPromise=probe(window.syntheticAudioOptions);};</script>`);
   });
   const observations = [];
-  let api, page, running = false, errors, origin, port;
+  let api, page, running = false, uncertain = false, failure, errors, origin, port;
   async function configure(permission, devices, optional) {
     const result = await api.request("/v1/fingerprints/fingerprint-1", { method: "PATCH", body: { fingerprint: { schema: {
       capabilities: { permissions: [{ name: "microphone", state: permission, origin }] },
@@ -315,8 +325,12 @@ test("native synthetic audio delivers PCM across media policies and owned lifecy
     assert.equal(result.status, 200, JSON.stringify(result.body));
   }
   async function launch() {
+    uncertain = true;
+    observations.push({ phase: "launch-request", at: new Date().toISOString() });
+    await writeFile(join(root, "observations.json"), JSON.stringify(observations, null, 2));
     const result = await api.request("/v1/profiles/profile-1/launch", { method: "POST", body: {} });
-    running = result.body.profile?.status === "running"; assert.equal(result.status, 202, JSON.stringify(result.body));
+    running = result.body.profile?.status === "running"; observations.push({ phase: "launch-response", result });
+    assert.equal(result.status, 202, JSON.stringify(result.body)); assert.equal(result.body.profile?.id, "profile-1"); assert.equal(running, true); uncertain = false;
     page = await connectChromiumPage(port); errors = [];
     page.on("Runtime.exceptionThrown", event => errors.push(event.exceptionDetails.text)); await page.send("Runtime.enable");
     const navigate = await api.request("/v1/profiles/profile-1/browser-control", { method: "POST", body: { action: "navigate", url: origin + "/" } });
@@ -325,7 +339,7 @@ test("native synthetic audio delivers PCM across media policies and owned lifecy
   async function stop() {
     page?.close(); page = undefined;
     const result = await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} });
-    assert.equal(result.status, 202); assert.equal(result.body.profile.status, "stopped"); running = false;
+    assertProfileStopAcknowledged(result, "profile-1"); running = false; uncertain = false;
   }
   async function observe(tag, permission, devices, optional, holdOpen = false) {
     await page.evaluate(`window.syntheticAudioOptions=${JSON.stringify({ holdOpen })}`);
@@ -403,10 +417,13 @@ test("native synthetic audio delivers PCM across media policies and owned lifecy
       enumerationAndOptionalDevicePoliciesRemainIndependent: true, immutableLivePermissionPcm: true,
       stopClosesActivePcmProcess: true, persistedPermissionAndBrowserState: true, nativeRecapture: true,
       physicalMicrophoneSamplesOrReleaseOrPromptOrFormalDesktopProven: false }));
-  } finally {
-    page?.close(); if (running) await api?.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} }).catch(() => {});
-    await api?.stop(); await new Promise(done => server.close(done));
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
-    await writeFile(`runtime/mp-078-i39-synthetic-audio-observations-${process.pid}.json`, JSON.stringify(observations, null, 2));
+  } catch (error) { failure = error; throw error; }
+  finally {
+    await cleanupNativeFixture({ root, prefix: "maskpilot-synthetic-audio-", failure,
+      retainReason: uncertain ? "launch-outcome-unconfirmed" : undefined, operations: [
+        () => writeFile(`runtime/mp-078-i39-synthetic-audio-observations-${process.pid}.json`, JSON.stringify(observations, null, 2)),
+        () => page?.close(), () => (running || uncertain) ? stop() : undefined, () => api?.stop(),
+        () => new Promise((done, reject) => { server.closeAllConnections(); server.close(error => error && error.code !== "ERR_SERVER_NOT_RUNNING" ? reject(error) : done()); })
+      ] });
   }
 });

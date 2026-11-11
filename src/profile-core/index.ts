@@ -90,6 +90,7 @@ export interface ProfileStopIntent {
 }
 
 export interface ProfileOperationContext {
+  readonly field?: string;
   readonly binding?: string;
   readonly reason?: string;
   readonly notice?: "existing-directory-not-adopted";

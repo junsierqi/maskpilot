@@ -15,7 +15,8 @@
     "series": "browser/chromium/patchsets/chromium-122/series",
     "overlayPath": "browser/chromium/overlay/components/maskpilot/",
     "scriptPath": "scripts/chromium/",
-    "configExamplePath": "config/chromium/"
+    "configExamplePath": "config/chromium/",
+    "overlayRole": "Chromium122 helper snapshot; this target series installs its canonical native sources."
   },
   "records": [
     {
@@ -1016,6 +1017,462 @@
         }
       ],
       "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-122-native-identity-coherence",
+      "capability": "Unambiguous complete UA token and native full-version Client Hints coherence",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Identity Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter reads complete native Client Hints in its isolated reader; Diagnostics compares declared full-version expectations without substituting the running engine version.",
+      "diagnosticsEvidence": [
+        "actual UA and uaFullVersion",
+        "fullVersionList and negotiated request headers",
+        "declared full-version coherence diagnostics"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0026-maskpilot-native-identity-coherence.patch"
+      ],
+      "reopenCondition": "Reopen for token boundaries, malformed or ambiguous declarations, native string encoding, Client Hints or context changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium122 clean/worktree reverse queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Final current-source acceptance artifacts are not present yet.",
+          "reason": "Build10/package9, frozen70 and formal122 evidence are retained; final same-kernel verification after acceptance review is pending."
+        }
+      ]
+    },
+    {
+      "id": "chromium-122-unicode-renderer-configuration",
+      "capability": "Lossless Unicode renderer configuration and native identity/graphics strings",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Config Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter launches the selected owned kernel; native child snapshots preserve Unicode config and independent identity/graphics observations retain exact configured text.",
+      "diagnosticsEvidence": [
+        "ASCII JSON child snapshot and Unicode roundtrip",
+        "native Unicode platform and GPU strings",
+        "context and lifecycle isolation"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0027-maskpilot-unicode-renderer-configuration.patch"
+      ],
+      "reopenCondition": "Reopen for renderer snapshot encoding, native string decoding, identity/graphics values, context propagation or kernel changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium122 clean/worktree reverse queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Final current-source acceptance artifacts are not present yet.",
+          "reason": "Build10/package9, frozen70 and formal122 evidence are retained; final same-kernel verification after acceptance review is pending."
+        }
+      ]
+    },
+    {
+      "id": "chromium-122-cookie-store-readiness",
+      "capability": "Scoped native Cookie store initialization evidence and preserved unavailable data",
+      "inputOwner": "Browser Storage",
+      "bridgeGroup": "Runtime Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter launches the selected owned kernel and records independent native observations; prepared configuration alone is not application evidence.",
+      "diagnosticsEvidence": [
+        "native scoped persistent ready/unavailable/memory-only state",
+        "locked, malformed and crypto failure preserve data before traffic",
+        "startup and live Cookie unavailable results, retry and independent Profile"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0028-maskpilot-cookie-store-readiness-and-preservation.patch"
+      ],
+      "reopenCondition": "Reopen for native protocol, precision, origin scope, configuration, context, permissions or kernel changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium122 clean/worktree reverse queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Current122 readiness/startup port is not yet accepted.",
+          "reason": "Independent current-source native build, generated bindings, failure and real product acceptance are pending."
+        }
+      ]
+    },
+    {
+      "id": "chromium-122-managed-startup-before-session-restore",
+      "capability": "Managed startup selection precedes native session restoration",
+      "inputOwner": "Runtime Settings",
+      "bridgeGroup": "Runtime Bridge",
+      "runtimeAdapterImpact": "Runtime Adapter launches the selected owned kernel and records independent native observations; prepared configuration alone is not application evidence.",
+      "diagnosticsEvidence": [
+        "no restored/pinned early target traffic",
+        "first target Cookie and explicit permission after carriers",
+        "default blank, explicit restore argument, normal Stop/relaunch"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0029-maskpilot-managed-startup-before-session-restore.patch"
+      ],
+      "reopenCondition": "Reopen for native protocol, precision, origin scope, configuration, context, permissions or kernel changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium122 clean/worktree reverse queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Current122 readiness/startup port is not yet accepted.",
+          "reason": "Independent current-source native build, generated bindings, failure and real product acceptance are pending."
+        }
+      ]
+    },
+    {
+      "id": "chromium-122-native-do-not-track",
+      "capability": "Native Do Not Track preference overlay with coherent headers and navigator",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Network Identity Bridge",
+      "runtimeAdapterImpact": "Plan-derived immutable native configuration; preserve persisted browser preferences and native request/renderer propagation.",
+      "diagnosticsEvidence": [
+        "isolated native navigator.doNotTrack",
+        "actual first-request and context request headers",
+        "normal state isolation, preference preservation and restart"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0030-maskpilot-native-do-not-track.patch"
+      ],
+      "reopenCondition": "Native preference precedence, renderer preferences, worker requests or header behavior changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium122 queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Do Not Track native configuration is not yet accepted.",
+          "reason": "Current-source native build/package, actual header/context/state and formal Desktop validation are pending."
+        }
+      ]
+    },
+    {
+      "id": "chromium-122-native-media-metadata",
+      "capability": "Native display-only device labels and voice names with original selection and backend binding",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Capability Bridge",
+      "runtimeAdapterImpact": "Require observed media-metadata/v1 artifact and native parser receipt before configured startup; preserve native device/group IDs and synthesis source.",
+      "diagnosticsEvidence": [
+        "permission-revealed native catalog aliases",
+        "local physical capture Track labels and original selection",
+        "native voice URI and actual selected backend metadata trace",
+        "passive partial/mismatch without capture or speech"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0031-maskpilot-native-media-metadata.patch"
+      ],
+      "reopenCondition": "Reopen for native catalog/permissions/track types, voice backend, protocol or renderer configuration changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium122 queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Native media alias release acceptance remains incomplete.",
+          "reason": "Current native builds, complete artifact probes, actual capture/source/voice/context/state tests and formal Desktop validation are pending."
+        }
+      ]
+    },
+    {
+      "id": "chromium-122-geolocation-service-boundary",
+      "capability": "Native fixed geolocation uses permitted device-service factory boundary",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Locale/Time Bridge",
+      "runtimeAdapterImpact": "Preserve isolated fixed-provider behavior through the existing device-service target; do not expose private geolocation implementation.",
+      "diagnosticsEvidence": [
+        "actual content-owner GN include check",
+        "current native fixed geolocation behavior"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0032-maskpilot-geolocation-service-boundary.patch"
+      ],
+      "reopenCondition": "Reopen when content geolocation target ownership or include path changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium122 queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Current fixed-provider service boundary is not yet qualified.",
+          "reason": "Permitted owner GN checks, both native release builds and fixed-provider runtime regression remain pending."
+        }
+      ]
+    },
+    {
+      "id": "chromium-122-native-gpu-constraints",
+      "capability": "Bounded native GPU constraints and real shader precision diagnostics",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Graphics Bridge",
+      "runtimeAdapterImpact": "Require compiled gpu-constraints/v2 and atomic native parser readiness before configured navigation; preserve real backend precision.",
+      "diagnosticsEvidence": [
+        "native scalar/extension and adapter/feature/limit observations",
+        "actual allocation/requestDevice negative and positive controls",
+        "unchanged real backend shader precision"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0033-maskpilot-native-gpu-constraints.patch"
+      ],
+      "reopenCondition": "Reopen when native limits, dependent feature enabling, allocation, requestDevice, precision or renderer propagation changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium122 queue verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "npm run test:product-runtime",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Native bounded GPU restrictions are not yet qualified.",
+          "reason": "Current native build, package, API/operation/context/lifecycle and formal Desktop acceptance remain pending."
+        }
+      ]
     }
   ]
 }

@@ -57,8 +57,13 @@ export function buildChromiumLaunchArgs(input: {
 }
 
 export function proxyLaunchArgs(plan: ExecutionPlan | undefined): readonly string[] {
-  const requirement = plan?.requirements.find((entry) => entry.id === "network.proxy" && entry.kind === "proxy");
-  const endpoint = proxyEndpointFromRequirement(requirement?.expectedValue);
+  const requirement = plan?.requirements.find((entry) => entry.id === "network.proxy" && (entry.kind === "proxy" || entry.kind === "args"));
+  const value = requirement?.expectedValue;
+  // Explicit direct intent must override inherited host proxy configuration.
+  if (value && typeof value === "object" && !Array.isArray(value) && "mode" in value && value.mode === "none") {
+    return ["--no-proxy-server"];
+  }
+  const endpoint = proxyEndpointFromRequirement(value);
   return endpoint ? [`--proxy-server=${endpoint}`] : [];
 }
 

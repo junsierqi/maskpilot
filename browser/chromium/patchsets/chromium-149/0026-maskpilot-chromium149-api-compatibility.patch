@@ -1,0 +1,921 @@
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+index 39605afe9f267..16b88584eec3b 100644
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -2868,11 +2868,6 @@ void ChromeContentBrowserClient::AppendExtraCommandLineSwitches(
+       command_line->AppendSwitchASCII(
+           maskpilot::switches::kMaskPilotRendererConfig, renderer_config);
+     }
+-    if (absl::optional<std::string> timezone =
+-            maskpilot::GetTimezoneOverride()) {
+-      command_line->AppendSwitchASCII(switches::kTimeZoneForTesting,
+-                                      timezone.value());
+-    }
+   }
+ 
+   static const char* const kCommonSwitchNames[] = {
+@@ -3236,7 +3231,7 @@ std::string ChromeContentBrowserClient::GetApplicationLocale() {
+ 
+ std::string ChromeContentBrowserClient::GetAcceptLangs(
+     content::BrowserContext* context) {
+-  if (absl::optional<std::string> accept_languages =
++  if (std::optional<std::string> accept_languages =
+           maskpilot::GetAcceptLanguagesOverride()) {
+     return accept_languages.value();
+   }
+diff --git a/chrome/browser/net/BUILD.gn b/chrome/browser/net/BUILD.gn
+index 609cb922dd4c3..71e7f0e1f9c83 100644
+--- a/chrome/browser/net/BUILD.gn
++++ b/chrome/browser/net/BUILD.gn
+@@ -152,6 +152,7 @@ source_set("impl") {
+   ]
+ 
+   deps = [
++    "//components/maskpilot",
+     ":key_pinning_proto",
+     "//base:build_time",
+     "//chrome/browser:browser_features",
+diff --git a/chrome/browser/prefs/BUILD.gn b/chrome/browser/prefs/BUILD.gn
+index 092d14266ad90..36984a56f5f84 100644
+--- a/chrome/browser/prefs/BUILD.gn
++++ b/chrome/browser/prefs/BUILD.gn
+@@ -58,6 +58,7 @@ source_set("impl") {
+   ]
+ 
+   deps = [
++    "//components/maskpilot",
+     ":prefs",
+     ":util",
+     "//chrome/browser:browser_process",
+diff --git a/components/maskpilot/proxy_authentication.cc b/components/maskpilot/proxy_authentication.cc
+index ee69dcfb0da19..95a2bf0e6b4f1 100644
+--- a/components/maskpilot/proxy_authentication.cc
++++ b/components/maskpilot/proxy_authentication.cc
+@@ -37,7 +37,7 @@ std::optional<ProxyAuthentication> LoadProxyAuthentication() {
+   if (!base::ReadFileToStringWithMaxSize(path, &json, 64 * 1024)) {
+     return std::nullopt;
+   }
+-  auto root = base::JSONReader::ReadDict(json);
++  auto root = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
+   if (!root || root->FindInt("schemaVersion") != 1) {
+     return std::nullopt;
+   }
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index d2a0b7a7eb6dd..002c9b694f933 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -64,8 +64,8 @@ std::string TrimConfigString(const std::string& value) {
+   return std::string(base::TrimWhitespaceASCII(value, base::TRIM_ALL));
+ }
+ 
+-void LoadNetwork(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+-  const base::Value::Dict* network = fingerprint.FindDict("network");
++void LoadNetwork(const base::DictValue& fingerprint, RuntimeConfig* config) {
++  const base::DictValue* network = fingerprint.FindDict("network");
+   const std::string* policy = network ? network->FindString("webRtc") : nullptr;
+   config->web_rtc_blocked = policy && *policy == "block";
+   config->local_port_guard_enabled = false;
+@@ -86,7 +86,7 @@ void LoadNetwork(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+   }
+ }
+ 
+-void LoadMedia(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
++void LoadMedia(const base::DictValue& fingerprint, RuntimeConfig* config) {
+   const auto* media = fingerprint.FindDict("media");
+   const auto* speech = media ? media->FindString("speechVoices") : nullptr;
+   config->empty_speech_voices = speech && *speech == "empty";
+@@ -99,23 +99,23 @@ void LoadMedia(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+   config->high_signal_apis_hidden = optional_apis && *optional_apis == "hidden";
+ }
+ 
+-void LoadWebGpu(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+-  const base::Value::Dict* webgpu = fingerprint.FindDict("webgpu");
++void LoadWebGpu(const base::DictValue& fingerprint, RuntimeConfig* config) {
++  const base::DictValue* webgpu = fingerprint.FindDict("webgpu");
+   const std::string* policy = webgpu ? webgpu->FindString("policy") : nullptr;
+   config->web_gpu_disabled = policy && *policy == "disabled";
+ }
+ 
+-void LoadAudio(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
++void LoadAudio(const base::DictValue& fingerprint, RuntimeConfig* config) {
+   const auto* audio = fingerprint.FindDict("audio");
+   const auto* policy = audio ? audio->FindString("policy") : nullptr;
+-  const auto seed = audio ? audio->FindInt("noiseSeed") : absl::nullopt;
++  const auto seed = audio ? audio->FindInt("noiseSeed") : std::nullopt;
+   if (policy && *policy == "stable" && seed && *seed >= 0) {
+     config->audio_noise_seed = static_cast<uint32_t>(*seed);
+   }
+ }
+ 
+-void LoadDisplay(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+-  const base::Value::Dict* display = fingerprint.FindDict("display");
++void LoadDisplay(const base::DictValue& fingerprint, RuntimeConfig* config) {
++  const base::DictValue* display = fingerprint.FindDict("display");
+   if (!display) {
+     return;
+   }
+@@ -137,8 +137,8 @@ void LoadDisplay(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+   config->display.device_scale_factor = *scale;
+ }
+ 
+-void LoadLocale(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+-  const base::Value::Dict* locale = fingerprint.FindDict("locale");
++void LoadLocale(const base::DictValue& fingerprint, RuntimeConfig* config) {
++  const base::DictValue* locale = fingerprint.FindDict("locale");
+   if (!locale) {
+     return;
+   }
+@@ -150,7 +150,7 @@ void LoadLocale(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+     config->locale_timezone = TrimConfigString(*timezone);
+   }
+ 
+-  if (const base::Value::List* languages = locale->FindList("languages")) {
++  if (const base::ListValue* languages = locale->FindList("languages")) {
+     for (const base::Value& language_value : *languages) {
+       const std::string* language = language_value.GetIfString();
+       if (!language) {
+@@ -169,18 +169,18 @@ void LoadLocale(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+   }
+ }
+ 
+-void LoadClientHints(const base::Value::Dict& fingerprint,
++void LoadClientHints(const base::DictValue& fingerprint,
+                      RuntimeConfig* config) {
+-  const base::Value::Dict* client_hints = fingerprint.FindDict("clientHints");
++  const base::DictValue* client_hints = fingerprint.FindDict("clientHints");
+   if (!client_hints) {
+     return;
+   }
+ 
+   config->client_hints.present = true;
+ 
+-  if (const base::Value::List* brands = client_hints->FindList("brands")) {
++  if (const base::ListValue* brands = client_hints->FindList("brands")) {
+     for (const base::Value& brand_value : *brands) {
+-      const base::Value::Dict* brand_dict = brand_value.GetIfDict();
++      const base::DictValue* brand_dict = brand_value.GetIfDict();
+       if (!brand_dict) {
+         continue;
+       }
+@@ -215,15 +215,15 @@ void LoadClientHints(const base::Value::Dict& fingerprint,
+     config->client_hints.bitness = *bitness;
+     config->client_hints.has_bitness = true;
+   }
+-  absl::optional<bool> mobile = client_hints->FindBool("mobile");
++  std::optional<bool> mobile = client_hints->FindBool("mobile");
+   if (mobile.has_value()) {
+     config->client_hints.mobile = mobile.value();
+     config->client_hints.has_mobile = true;
+   }
+ }
+ 
+-void LoadHardware(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+-  const base::Value::Dict* hardware = fingerprint.FindDict("hardware");
++void LoadHardware(const base::DictValue& fingerprint, RuntimeConfig* config) {
++  const base::DictValue* hardware = fingerprint.FindDict("hardware");
+   if (!hardware) {
+     return;
+   }
+@@ -249,9 +249,9 @@ void LoadHardware(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+                              !config->hardware.platform.empty();
+ }
+ 
+-void LoadFixedLocation(const base::Value::Dict& fingerprint,
++void LoadFixedLocation(const base::DictValue& fingerprint,
+                        RuntimeConfig* config) {
+-  const base::Value::Dict* location = fingerprint.FindDict("location");
++  const base::DictValue* location = fingerprint.FindDict("location");
+   if (!location || !location->FindString("mode") ||
+       *location->FindString("mode") != "override") {
+     return;
+@@ -268,13 +268,13 @@ void LoadFixedLocation(const base::Value::Dict& fingerprint,
+       FixedLocationConfig{*latitude, *longitude, *accuracy};
+ }
+ 
+-void LoadWebGl(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+-  const base::Value::Dict* webgl = fingerprint.FindDict("webgl");
++void LoadWebGl(const base::DictValue& fingerprint, RuntimeConfig* config) {
++  const base::DictValue* webgl = fingerprint.FindDict("webgl");
+   if (!webgl) {
+     return;
+   }
+ 
+-  const base::Value::Dict* expected_parameters =
++  const base::DictValue* expected_parameters =
+       webgl->FindDict("expectedParameters");
+   if (!expected_parameters) {
+     return;
+@@ -306,14 +306,14 @@ void LoadWebGl(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+   }
+ }
+ 
+-void LoadCanvas(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+-  const base::Value::Dict* canvas = fingerprint.FindDict("canvas");
++void LoadCanvas(const base::DictValue& fingerprint, RuntimeConfig* config) {
++  const base::DictValue* canvas = fingerprint.FindDict("canvas");
+   if (!canvas) {
+     return;
+   }
+ 
+-  absl::optional<double> noise_seed = canvas->FindDouble("noiseSeed");
+-  absl::optional<int> noise_amplitude = canvas->FindInt("noiseAmplitude");
++  std::optional<double> noise_seed = canvas->FindDouble("noiseSeed");
++  std::optional<int> noise_amplitude = canvas->FindInt("noiseAmplitude");
+   if (!noise_seed.has_value() || !noise_amplitude.has_value()) {
+     return;
+   }
+@@ -325,20 +325,20 @@ void LoadCanvas(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+       std::max(0, std::min(3, noise_amplitude.value()));
+ }
+ 
+-void LoadFonts(const base::Value::Dict& fingerprint, RuntimeConfig* config) {
+-  const base::Value::Dict* fonts = fingerprint.FindDict("fonts");
++void LoadFonts(const base::DictValue& fingerprint, RuntimeConfig* config) {
++  const base::DictValue* fonts = fingerprint.FindDict("fonts");
+   if (!fonts) {
+     return;
+   }
+ 
+   const auto* rects = fonts->FindDict("clientRects");
+   const auto* policy = rects ? rects->FindString("policy") : nullptr;
+-  const auto seed = rects ? rects->FindInt("noiseSeed") : absl::nullopt;
++  const auto seed = rects ? rects->FindInt("noiseSeed") : std::nullopt;
+   if (policy && *policy == "stable-noise" && seed && *seed >= 0) {
+     config->client_rects_noise_seed = static_cast<uint32_t>(*seed);
+   }
+ 
+-  const base::Value::List* expected_families =
++  const base::ListValue* expected_families =
+       fonts->FindList("expectedFamilies");
+   if (!expected_families) {
+     return;
+@@ -365,14 +365,14 @@ void LoadRendererConfigSwitch(const base::CommandLine* command_line,
+     return;
+   }
+ 
+-  absl::optional<base::Value::Dict> root =
+-      base::JSONReader::ReadDict(renderer_config_json);
++  std::optional<base::DictValue> root =
++      base::JSONReader::ReadDict(renderer_config_json, base::JSON_PARSE_RFC);
+   if (!root.has_value()) {
+     LOG(WARNING) << "MaskPilot renderer config JSON parse failed";
+     return;
+   }
+ 
+-  const base::Value::Dict* fingerprint = root->FindDict("fingerprint");
++  const base::DictValue* fingerprint = root->FindDict("fingerprint");
+   if (!fingerprint) {
+     return;
+   }
+@@ -401,7 +401,7 @@ void LoadNetworkConfigSwitch(const base::CommandLine* command_line,
+   if (json.empty()) {
+     return;
+   }
+-  auto root = base::JSONReader::ReadDict(json);
++  auto root = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
+   const auto* fingerprint = root ? root->FindDict("fingerprint") : nullptr;
+   if (fingerprint) {
+     LoadNetwork(*fingerprint, config);
+@@ -435,7 +435,7 @@ RuntimeConfig LoadRuntimeConfig() {
+     return config;
+   }
+ 
+-  absl::optional<base::Value::Dict> root = base::JSONReader::ReadDict(json);
++  std::optional<base::DictValue> root = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
+   if (!root.has_value()) {
+     LOG(WARNING) << "MaskPilot runtime config JSON parse failed path="
+                  << config.config_path.AsUTF8Unsafe();
+@@ -449,7 +449,7 @@ RuntimeConfig LoadRuntimeConfig() {
+     config.profile_id = *profile_id;
+   }
+ 
+-  const base::Value::Dict* fingerprint = root->FindDict("fingerprint");
++  const base::DictValue* fingerprint = root->FindDict("fingerprint");
+   if (!fingerprint) {
+     return config;
+   }
+@@ -565,53 +565,53 @@ double ClientRectsNoiseScale(bool vertical) {
+          ((static_cast<double>(hash & 0xffffu) + 0.5) / 65536 - 0.5) * 0.000003;
+ }
+ 
+-absl::optional<std::string> GetUserAgentOverride() {
++std::optional<std::string> GetUserAgentOverride() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   if (config.user_agent.empty()) {
+-    return absl::nullopt;
++    return std::nullopt;
+   }
+   return config.user_agent;
+ }
+ 
+-absl::optional<UserAgentClientHintsConfig> GetUserAgentClientHintsOverride() {
++std::optional<UserAgentClientHintsConfig> GetUserAgentClientHintsOverride() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   if (!config.client_hints.present) {
+-    return absl::nullopt;
++    return std::nullopt;
+   }
+   return config.client_hints;
+ }
+ 
+-absl::optional<std::string> GetLocaleLanguageOverride() {
++std::optional<std::string> GetLocaleLanguageOverride() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   if (config.locale_language.empty()) {
+-    return absl::nullopt;
++    return std::nullopt;
+   }
+   return config.locale_language;
+ }
+ 
+-absl::optional<std::string> GetAcceptLanguagesOverride() {
++std::optional<std::string> GetAcceptLanguagesOverride() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   if (config.locale_languages.empty()) {
+-    return absl::nullopt;
++    return std::nullopt;
+   }
+   return base::JoinString(config.locale_languages, ",");
+ }
+ 
+-absl::optional<std::string> GetTimezoneOverride() {
++std::optional<std::string> GetTimezoneOverride() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   if (config.locale_timezone.empty()) {
+-    return absl::nullopt;
++    return std::nullopt;
+   }
+   return config.locale_timezone;
+ }
+ 
+-absl::optional<std::string> GetNavigatorPlatformOverride() {
++std::optional<std::string> GetNavigatorPlatformOverride() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   if (!config.hardware.platform.empty()) {
+     return config.hardware.platform;
+   }
+   if (config.client_hints.platform.empty()) {
+-    return absl::nullopt;
++    return std::nullopt;
+   }
+   if (config.client_hints.platform == "Windows") {
+     return std::string("Win32");
+@@ -619,23 +619,23 @@ absl::optional<std::string> GetNavigatorPlatformOverride() {
+   return config.client_hints.platform;
+ }
+ 
+-absl::optional<HardwareConfig> GetHardwareConfig() {
++std::optional<HardwareConfig> GetHardwareConfig() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   if (!config.hardware.present) {
+-    return absl::nullopt;
++    return std::nullopt;
+   }
+   return config.hardware;
+ }
+ 
+-absl::optional<FixedLocationConfig> GetFixedLocationConfig() {
++std::optional<FixedLocationConfig> GetFixedLocationConfig() {
+   return GetRuntimeConfig().fixed_location;
+ }
+ 
+-absl::optional<CanvasNoiseConfig> GetCanvasNoiseConfig() {
++std::optional<CanvasNoiseConfig> GetCanvasNoiseConfig() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   if (!config.canvas_noise.present ||
+       config.canvas_noise.noise_amplitude <= 0) {
+-    return absl::nullopt;
++    return std::nullopt;
+   }
+   return config.canvas_noise;
+ }
+@@ -668,7 +668,7 @@ bool IsFontFamilyAllowed(const std::string& family) {
+   return false;
+ }
+ 
+-absl::optional<WebGlParameterOverride> GetWebGlParameterOverride(
++std::optional<WebGlParameterOverride> GetWebGlParameterOverride(
+     const std::string& name) {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   for (const WebGlParameterOverride& override :
+@@ -677,7 +677,7 @@ absl::optional<WebGlParameterOverride> GetWebGlParameterOverride(
+       return override;
+     }
+   }
+-  return absl::nullopt;
++  return std::nullopt;
+ }
+ 
+ std::string GetRendererConfigSwitchValue() {
+@@ -698,10 +698,10 @@ std::string GetRendererConfigSwitchValue() {
+     return std::string();
+   }
+ 
+-  base::Value::Dict fingerprint;
++  base::DictValue fingerprint;
+   if (config.empty_speech_voices || config.empty_media_devices ||
+       config.high_signal_apis_hidden) {
+-    base::Value::Dict media;
++    base::DictValue media;
+     if (config.empty_speech_voices) {
+       media.Set("speechVoices", "empty");
+     }
+@@ -714,18 +714,18 @@ std::string GetRendererConfigSwitchValue() {
+     fingerprint.Set("media", std::move(media));
+   }
+   if (config.audio_noise_seed) {
+-    base::Value::Dict audio;
++    base::DictValue audio;
+     audio.Set("policy", "stable");
+     audio.Set("noiseSeed", static_cast<int>(*config.audio_noise_seed));
+     fingerprint.Set("audio", std::move(audio));
+   }
+   if (config.web_gpu_disabled) {
+-    base::Value::Dict webgpu;
++    base::DictValue webgpu;
+     webgpu.Set("policy", "disabled");
+     fingerprint.Set("webgpu", std::move(webgpu));
+   }
+   if (config.web_rtc_blocked) {
+-    base::Value::Dict network;
++    base::DictValue network;
+     network.Set("webRtc", "block");
+     fingerprint.Set("network", std::move(network));
+   }
+@@ -733,16 +733,16 @@ std::string GetRendererConfigSwitchValue() {
+     fingerprint.Set("userAgent", config.user_agent);
+   }
+   if (config.client_hints.present) {
+-    base::Value::Dict client_hints;
++    base::DictValue client_hints;
+     client_hints.Set("platform", config.client_hints.platform);
+     fingerprint.Set("clientHints", std::move(client_hints));
+   }
+   if (!config.locale_language.empty() || !config.locale_languages.empty() ||
+       !config.locale_timezone.empty()) {
+-    base::Value::Dict locale;
++    base::DictValue locale;
+     locale.Set("language", config.locale_language);
+     locale.Set("timezone", config.locale_timezone);
+-    base::Value::List languages;
++    base::ListValue languages;
+     for (const std::string& language : config.locale_languages) {
+       languages.Append(language);
+     }
+@@ -750,14 +750,14 @@ std::string GetRendererConfigSwitchValue() {
+     fingerprint.Set("locale", std::move(locale));
+   }
+   if (config.display.present) {
+-    base::Value::Dict display;
++    base::DictValue display;
+     display.Set("width", config.display.width);
+     display.Set("height", config.display.height);
+     display.Set("deviceScaleFactor", config.display.device_scale_factor);
+     fingerprint.Set("display", std::move(display));
+   }
+   if (config.hardware.present) {
+-    base::Value::Dict hardware;
++    base::DictValue hardware;
+     if (config.hardware.cpu_cores > 0) {
+       hardware.Set("cpuCores", static_cast<double>(config.hardware.cpu_cores));
+     }
+@@ -771,7 +771,7 @@ std::string GetRendererConfigSwitchValue() {
+   }
+ 
+   if (!config.webgl_parameter_overrides.empty()) {
+-    base::Value::Dict expected_parameters;
++    base::DictValue expected_parameters;
+     for (const WebGlParameterOverride& override :
+          config.webgl_parameter_overrides) {
+       switch (override.type) {
+@@ -789,13 +789,13 @@ std::string GetRendererConfigSwitchValue() {
+           break;
+       }
+     }
+-    base::Value::Dict webgl;
++    base::DictValue webgl;
+     webgl.Set("expectedParameters", std::move(expected_parameters));
+     fingerprint.Set("webgl", std::move(webgl));
+   }
+ 
+   if (config.canvas_noise.present) {
+-    base::Value::Dict canvas;
++    base::DictValue canvas;
+     canvas.Set("noiseSeed",
+                static_cast<double>(config.canvas_noise.noise_seed));
+     canvas.Set("noiseAmplitude", config.canvas_noise.noise_amplitude);
+@@ -804,14 +804,14 @@ std::string GetRendererConfigSwitchValue() {
+ 
+   if (!config.font_expected_families.empty() ||
+       config.client_rects_noise_seed) {
+-    base::Value::Dict fonts;
+-    base::Value::List expected_families;
++    base::DictValue fonts;
++    base::ListValue expected_families;
+     for (const std::string& family : config.font_expected_families) {
+       expected_families.Append(family);
+     }
+     fonts.Set("expectedFamilies", std::move(expected_families));
+     if (config.client_rects_noise_seed) {
+-      base::Value::Dict rects;
++      base::DictValue rects;
+       rects.Set("policy", "stable-noise");
+       rects.Set("noiseSeed", static_cast<int>(*config.client_rects_noise_seed));
+       fonts.Set("clientRects", std::move(rects));
+@@ -819,7 +819,7 @@ std::string GetRendererConfigSwitchValue() {
+     fingerprint.Set("fonts", std::move(fonts));
+   }
+ 
+-  base::Value::Dict root;
++  base::DictValue root;
+   root.Set("fingerprint", std::move(fingerprint));
+ 
+   std::string json;
+@@ -837,14 +837,14 @@ std::string GetNetworkConfigSwitchValue() {
+   const std::string bits = config.local_port_allowlist_bits.empty()
+                                ? std::string(kLocalPortBitmapBytes, '\0')
+                                : config.local_port_allowlist_bits;
+-  base::Value::Dict guard;
++  base::DictValue guard;
+   guard.Set("policy", "block-localhost");
+   guard.Set("allowlistBitmap", base::Base64Encode(bits));
+-  base::Value::Dict network;
++  base::DictValue network;
+   network.Set("portGuard", std::move(guard));
+-  base::Value::Dict fingerprint;
++  base::DictValue fingerprint;
+   fingerprint.Set("network", std::move(network));
+-  base::Value::Dict root;
++  base::DictValue root;
+   root.Set("fingerprint", std::move(fingerprint));
+   std::string json;
+   if (!base::JSONWriter::Write(root, &json)) {
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+index 4c17acaa0c481..6a82a6cfef2d5 100644
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -6,7 +6,7 @@
+ #include <vector>
+ 
+ #include "base/files/file_path.h"
+-#include "third_party/abseil-cpp/absl/types/optional.h"
++#include <optional>
+ 
+ namespace maskpilot {
+ 
+@@ -113,7 +113,7 @@ struct RuntimeConfig {
+   std::vector<std::string> locale_languages;
+   std::string locale_timezone;
+   HardwareConfig hardware;
+-  absl::optional<FixedLocationConfig> fixed_location;
++  std::optional<FixedLocationConfig> fixed_location;
+   DisplayConfig display;
+   bool web_rtc_blocked = false;
+   bool local_port_guard_enabled = false;
+@@ -123,15 +123,15 @@ struct RuntimeConfig {
+   bool empty_media_devices = false;
+   bool pdf_viewer_hidden = false;
+   bool high_signal_apis_hidden = false;
+-  absl::optional<uint32_t> audio_noise_seed;
+-  absl::optional<uint32_t> client_rects_noise_seed;
++  std::optional<uint32_t> audio_noise_seed;
++  std::optional<uint32_t> client_rects_noise_seed;
+   CanvasNoiseConfig canvas_noise;
+   std::vector<std::string> font_expected_families;
+   std::vector<WebGlParameterOverride> webgl_parameter_overrides;
+ };
+ 
+ const RuntimeConfig& GetRuntimeConfig();
+-absl::optional<FixedLocationConfig> GetFixedLocationConfig();
++std::optional<FixedLocationConfig> GetFixedLocationConfig();
+ bool IsEnabled();
+ bool IsWebRtcBlocked();
+ bool IsLocalPortBlocked(int port);
+@@ -144,17 +144,17 @@ bool HasAudioNoise();
+ float PerturbAudioSample(float value, uint32_t sample_index);
+ bool HasClientRectsNoise();
+ double ClientRectsNoiseScale(bool vertical);
+-absl::optional<std::string> GetUserAgentOverride();
+-absl::optional<UserAgentClientHintsConfig> GetUserAgentClientHintsOverride();
+-absl::optional<std::string> GetLocaleLanguageOverride();
+-absl::optional<std::string> GetAcceptLanguagesOverride();
+-absl::optional<std::string> GetTimezoneOverride();
+-absl::optional<std::string> GetNavigatorPlatformOverride();
+-absl::optional<HardwareConfig> GetHardwareConfig();
+-absl::optional<CanvasNoiseConfig> GetCanvasNoiseConfig();
++std::optional<std::string> GetUserAgentOverride();
++std::optional<UserAgentClientHintsConfig> GetUserAgentClientHintsOverride();
++std::optional<std::string> GetLocaleLanguageOverride();
++std::optional<std::string> GetAcceptLanguagesOverride();
++std::optional<std::string> GetTimezoneOverride();
++std::optional<std::string> GetNavigatorPlatformOverride();
++std::optional<HardwareConfig> GetHardwareConfig();
++std::optional<CanvasNoiseConfig> GetCanvasNoiseConfig();
+ bool HasFontAllowlist();
+ bool IsFontFamilyAllowed(const std::string& family);
+-absl::optional<WebGlParameterOverride> GetWebGlParameterOverride(
++std::optional<WebGlParameterOverride> GetWebGlParameterOverride(
+     const std::string& name);
+ std::string GetRendererConfigSwitchValue();
+ std::string GetNetworkConfigSwitchValue();
+diff --git a/content/browser/geolocation/geolocation_service_impl.cc b/content/browser/geolocation/geolocation_service_impl.cc
+index ea96cca2f7797..0cf6e60af2b12 100644
+--- a/content/browser/geolocation/geolocation_service_impl.cc
++++ b/content/browser/geolocation/geolocation_service_impl.cc
+@@ -203,6 +203,7 @@ void GeolocationServiceImpl::CreateGeolocationWithPermissionResult(
+       position->longitude = fixed->longitude;
+       position->accuracy = fixed->accuracy;
+       position->timestamp = base::Time::Now();
++      position->is_precise = true;
+       device::GeolocationContext::CreateWithFixedOverride(
+           fixed_geolocation_context_.BindNewPipeAndPassReceiver(),
+           device::mojom::GeopositionResult::NewPosition(std::move(position)));
+diff --git a/content/renderer/BUILD.gn b/content/renderer/BUILD.gn
+index a99405158fbec..94a531f05100a 100644
+--- a/content/renderer/BUILD.gn
++++ b/content/renderer/BUILD.gn
+@@ -228,6 +228,7 @@ target(link_target_type, "renderer") {
+   ]
+ 
+   deps = [
++    "//components/maskpilot",
+     "//base",
+     "//base:i18n",
+     "//build:chromecast_buildflags",
+diff --git a/content/renderer/renderer_main.cc b/content/renderer/renderer_main.cc
+index 33c60cab00af2..2f77d393db444 100644
+--- a/content/renderer/renderer_main.cc
++++ b/content/renderer/renderer_main.cc
+@@ -31,6 +31,8 @@
+ #include "base/timer/hi_res_timer_manager.h"
+ #include "base/trace_event/trace_event.h"
+ #include "build/build_config.h"
++#include "components/maskpilot/runtime_config.h"
++#include "third_party/icu/source/i18n/unicode/timezone.h"
+ #include "components/performance_manager/scenario_api/performance_scenario_memory.h"
+ #include "content/child/memory_coordinator/child_memory_coordinator.h"
+ #include "content/common/content_constants_internal.h"
+@@ -177,6 +179,12 @@ int RendererMain(MainFunctionParams parameters) {
+   chromeos::system::EnableCoreSchedulingIfAvailable();
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+ 
++  // Seed the managed renderer before any script or worker creates a time cache.
++  if (auto timezone = maskpilot::GetTimezoneOverride()) {
++    icu::TimeZone::adoptDefault(icu::TimeZone::createTimeZone(
++        icu::UnicodeString::fromUTF8(*timezone)));
++  }
++
+   InitializeSkia();
+ 
+ #if !BUILDFLAG(IS_WIN) && !BUILDFLAG(IS_LINUX) && !BUILDFLAG(IS_CHROMEOS)
+diff --git a/services/device/geolocation/geolocation_impl.cc b/services/device/geolocation/geolocation_impl.cc
+index 5274f0db38cc1..d55f595cb1b1b 100644
+--- a/services/device/geolocation/geolocation_impl.cc
++++ b/services/device/geolocation/geolocation_impl.cc
+@@ -169,11 +169,24 @@ void GeolocationImpl::OnPermissionUpdated(
+   } else {
+     has_precise_permission_ =
+         (permission_level == mojom::GeolocationPermissionLevel::kPrecise);
++    if (refresh_override_) {
++      fixed_refresh_timer_.Stop();
++      ScheduleFixedPosition();
++      return;
++    }
+     StartListeningForUpdates();
+   }
+ }
+ 
+ void GeolocationImpl::ScheduleFixedPosition() {
++  if (!has_precise_permission_ && !position_callback_.is_null()) {
++    current_result_ = mojom::GeopositionResult::NewError(
++        mojom::GeopositionError::New(
++            mojom::GeopositionErrorCode::kPositionUnavailable,
++            "Fixed location requires precise geolocation permission.", ""));
++    ReportCurrentPosition();
++    return;
++  }
+   if (position_callback_.is_null()) {
+     return;
+   }
+diff --git a/third_party/blink/renderer/core/frame/navigator_device_memory.cc b/third_party/blink/renderer/core/frame/navigator_device_memory.cc
+index dec1982d7b801..d25e9b3aef00d 100644
+--- a/third_party/blink/renderer/core/frame/navigator_device_memory.cc
++++ b/third_party/blink/renderer/core/frame/navigator_device_memory.cc
+@@ -13,7 +13,7 @@
+ namespace blink {
+ 
+ float NavigatorDeviceMemory::deviceMemory() const {
+-  if (absl::optional<maskpilot::HardwareConfig> hardware =
++  if (std::optional<maskpilot::HardwareConfig> hardware =
+           maskpilot::GetHardwareConfig();
+       hardware.has_value() && hardware->memory_gb > 0) {
+     return static_cast<float>(hardware->memory_gb);
+diff --git a/third_party/blink/renderer/core/timezone/timezone_controller.cc b/third_party/blink/renderer/core/timezone/timezone_controller.cc
+index 48eb8d2fbdcf5..7b8dcb11d17b9 100644
+--- a/third_party/blink/renderer/core/timezone/timezone_controller.cc
++++ b/third_party/blink/renderer/core/timezone/timezone_controller.cc
+@@ -5,6 +5,7 @@
+ #include "third_party/blink/renderer/core/timezone/timezone_controller.h"
+ 
+ #include "base/feature_list.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "mojo/public/cpp/bindings/pending_remote.h"
+ #include "mojo/public/cpp/bindings/remote.h"
+ #include "third_party/blink/public/common/thread_safe_browser_interface_broker_proxy.h"
+@@ -91,7 +92,9 @@ void NotifyTimezoneChangeOnMainThread() {
+ 
+ }  // namespace
+ 
+-TimeZoneController::TimeZoneController() {
++TimeZoneController::TimeZoneController()
++    : profile_timezone_id_(String::FromUtf8(
++          maskpilot::GetTimezoneOverride().value_or(std::string()))) {
+   DCHECK(IsMainThread());
+   if (!base::FeatureList::IsEnabled(kLazyBlinkTimezoneInit)) {
+     host_timezone_id_ = GetCurrentTimezoneId();
+@@ -249,12 +252,19 @@ void TimeZoneController::OnTimeZoneChange(const String& timezone_id) {
+   // override is removed.
+   instance().host_timezone_id_ = timezone_id;
+ 
+-  if (!HasTimeZoneOverride())
+-    SetIcuTimeZoneAndNotifyV8(timezone_id);
++  if (!HasTimeZoneOverride()) {
++    if (profile_timezone_id_.empty()) {
++      SetIcuTimeZoneAndNotifyV8(timezone_id);
++    } else if (!CanonicalEquals(profile_timezone_id_, GetCurrentTimezoneId())) {
++      SetIcuTimeZoneAndNotifyV8(profile_timezone_id_);
++    }
++  }
+ }
+ 
+ const String& TimeZoneController::GetHostTimezoneId() {
+   lock_.AssertAcquired();
++  // Transient native overrides restore the configured base, not physical host time.
++  if (!profile_timezone_id_.empty()) return profile_timezone_id_;
+   if (host_timezone_id_.IsNull()) {
+     CHECK(base::FeatureList::IsEnabled(kLazyBlinkTimezoneInit));
+     host_timezone_id_ = GetCurrentTimezoneId();
+diff --git a/third_party/blink/renderer/core/timezone/timezone_controller.h b/third_party/blink/renderer/core/timezone/timezone_controller.h
+index 3a64ead085154..f9f37c2296fed 100644
+--- a/third_party/blink/renderer/core/timezone/timezone_controller.h
++++ b/third_party/blink/renderer/core/timezone/timezone_controller.h
+@@ -100,6 +100,9 @@ class CORE_EXPORT TimeZoneController final
+ 
+   String host_timezone_id_ GUARDED_BY(lock_);
+   String override_timezone_id_ GUARDED_BY(lock_);
++
++  // The immutable managed base; temporary DevTools overrides retain native lifetime.
++  const String profile_timezone_id_;
+ };
+ 
+ }  // namespace blink
+diff --git a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+index 9ee328c26dd9a..9899133396bc4 100644
+--- a/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
++++ b/third_party/blink/renderer/modules/canvas/canvas2d/base_rendering_context_2d.cc
+@@ -25,6 +25,7 @@
+ #include <vector>
+ #include "base/time/time.h"
+ #include "components/maskpilot/runtime_config.h"
++#include "third_party/blink/renderer/bindings/core/v8/v8_union_float16array_float32array_uint8clampedarray.h"
+ #include "cc/paint/paint_canvas.h"
+ #include "cc/paint/paint_flags.h"
+ #include "cc/paint/paint_image.h"
+@@ -119,42 +120,44 @@ int MaskPilotClampCanvasByte(int value) {
+ 
+ void MaskPilotApplyCanvasNoise(ImageData* image_data) {
+   auto config = maskpilot::GetCanvasNoiseConfig();
+-  if (!config || !image_data) return;
++  if (!config || !image_data || image_data->IsBufferBaseDetached()) return;
+   SkPixmap pixmap = image_data->GetSkPixmap();
+-  if (!pixmap.writable_addr() || pixmap.width() <= 0 || pixmap.height() <= 0) return;
++  if (pixmap.width() <= 0 || pixmap.height() <= 0) return;
++  const size_t row_components = static_cast<size_t>(pixmap.width()) * 4;
++  const size_t components = row_components * static_cast<size_t>(pixmap.height());
+   const int amplitude = config->noise_amplitude;
+   const int span = amplitude * 2 + 1;
+-  const auto delta = [&](int x, int y) {
+-    const uint32_t index = static_cast<uint32_t>(y * pixmap.width() + x) * 4;
+-    return static_cast<int>((config->noise_seed + index) % span) - amplitude;
++  const auto delta = [&](size_t component) {
++    return static_cast<int>((config->noise_seed + static_cast<uint32_t>(component)) % span) - amplitude;
+   };
+   if (pixmap.colorType() == kRGBA_8888_SkColorType) {
+-    for (int y = 0; y < pixmap.height(); ++y) {
+-      auto* row = static_cast<uint8_t*>(pixmap.writable_addr(0, y));
+-      for (int x = 0; x < pixmap.width(); ++x)
+-        row[x * 4] = MaskPilotClampCanvasByte(row[x * 4] + delta(x, y));
+-    }
++    auto data = image_data->data()->GetAsUint8ClampedArray()->AsSpan();
++    if (data.size() < components) return;
++    for (size_t i = 0; i < components; i += 4)
++      data[i] = MaskPilotClampCanvasByte(data[i] + delta(i));
+   } else if (pixmap.colorType() == kRGBA_F32_SkColorType) {
+-    for (int y = 0; y < pixmap.height(); ++y) {
+-      auto* row = static_cast<float*>(pixmap.writable_addr(0, y));
+-      for (int x = 0; x < pixmap.width(); ++x)
+-        row[x * 4] = std::clamp(row[x * 4] + delta(x, y) / 255.0f, 0.0f, 1.0f);
+-    }
++    auto data = image_data->data()->GetAsFloat32Array()->AsSpan();
++    if (data.size() < components) return;
++    for (size_t i = 0; i < components; i += 4)
++      data[i] = std::clamp(data[i] + delta(i) / 255.0f, 0.0f, 1.0f);
+   } else if (pixmap.colorType() == kRGBA_F16_SkColorType) {
++    auto data = image_data->data()->GetAsFloat16Array()->AsSpan();
++    if (data.size() < components) return;
+     // Use public Skia conversion and copy only red; preserve other channel bits.
+     const SkImageInfo float_info = pixmap.info().makeWH(pixmap.width(), 1)
+                                       .makeColorType(kRGBA_F32_SkColorType);
+     const SkImageInfo half_info = pixmap.info().makeWH(pixmap.width(), 1);
+-    std::vector<float> floats(static_cast<size_t>(pixmap.width()) * 4);
+-    std::vector<uint16_t> halves(static_cast<size_t>(pixmap.width()) * 4);
++    std::vector<float> floats(row_components);
++    std::vector<uint16_t> halves(row_components);
+     SkPixmap float_row(float_info, floats.data(), float_info.minRowBytes());
+     for (int y = 0; y < pixmap.height(); ++y) {
+       if (!pixmap.readPixels(float_info, floats.data(), float_info.minRowBytes(), 0, y)) continue;
+-      for (int x = 0; x < pixmap.width(); ++x)
+-        floats[x * 4] = std::clamp(floats[x * 4] + delta(x, y) / 255.0f, 0.0f, 1.0f);
++      const size_t offset = static_cast<size_t>(y) * row_components;
++      for (size_t i = 0; i < row_components; i += 4)
++        floats[i] = std::clamp(floats[i] + delta(offset + i) / 255.0f, 0.0f, 1.0f);
+       if (!float_row.readPixels(half_info, halves.data(), half_info.minRowBytes())) continue;
+-      auto* row = static_cast<uint16_t*>(pixmap.writable_addr(0, y));
+-      for (int x = 0; x < pixmap.width(); ++x) row[x * 4] = halves[x * 4];
++      auto row = data.subspan(offset, row_components);
++      for (size_t i = 0; i < row_components; i += 4) row[i] = halves[i];
+     }
+   }
+ }
+diff --git a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+index 4e51fad59fe42..99726b808f477 100644
+--- a/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
++++ b/third_party/blink/renderer/modules/webgl/webgl_rendering_context_base.cc
+@@ -3948,18 +3948,18 @@ const char* MaskPilotWebGlParameterName(GLenum pname) {
+   }
+ }
+ 
+-absl::optional<ScriptValue> MaskPilotWebGlParameterOverride(
++std::optional<ScriptValue> MaskPilotWebGlParameterOverride(
+     ScriptState* script_state,
+     GLenum pname) {
+   const char* parameter_name = MaskPilotWebGlParameterName(pname);
+   if (!parameter_name) {
+-    return absl::nullopt;
++    return std::nullopt;
+   }
+ 
+-  absl::optional<maskpilot::WebGlParameterOverride> override =
++  std::optional<maskpilot::WebGlParameterOverride> override =
+       maskpilot::GetWebGlParameterOverride(parameter_name);
+   if (!override.has_value()) {
+-    return absl::nullopt;
++    return std::nullopt;
+   }
+ 
+   switch (override->type) {
+@@ -3972,7 +3972,7 @@ absl::optional<ScriptValue> MaskPilotWebGlParameterOverride(
+     case maskpilot::WebGlParameterOverride::Type::kString:
+       return WebGLAny(script_state, String(override->string_value.c_str()));
+   }
+-  return absl::nullopt;
++  return std::nullopt;
+ }
+ 
+ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
+@@ -3984,7 +3984,7 @@ ScriptValue WebGLRenderingContextBase::getParameter(ScriptState* script_state,
+       pname == WebGLDebugRendererInfo::kUnmaskedRendererWebgl;
+   if (!is_debug_renderer_parameter ||
+       ExtensionEnabled(kWebGLDebugRendererInfoName)) {
+-    if (absl::optional<ScriptValue> override =
++    if (std::optional<ScriptValue> override =
+             MaskPilotWebGlParameterOverride(script_state, pname)) {
+       return override.value();
+     }
+diff --git a/third_party/blink/renderer/platform/graphics/image_data_buffer.cc b/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
+index 37c8204926493..95d742380f30e 100644
+--- a/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
++++ b/third_party/blink/renderer/platform/graphics/image_data_buffer.cc
+@@ -85,16 +85,12 @@ bool MaskPilotCreateNoisyPixmap(const SkPixmap& source,
+   const int amplitude = config->noise_amplitude;
+   const uint32_t seed = config->noise_seed;
+   const int span = amplitude * 2 + 1;
+-  for (int y = 0; y < destination->height(); ++y) {
+-    uint8_t* row = static_cast<uint8_t*>(destination->writable_addr(0, y));
+-    for (int x = 0; x < destination->width(); ++x) {
+-      const uint32_t byte_index =
+-          static_cast<uint32_t>((y * destination->width() + x) * 4);
+-      const int delta =
+-          static_cast<int>((seed + byte_index) % span) - amplitude;
+-      row[x * 4] = static_cast<uint8_t>(
+-          MaskPilotClampCanvasByte(static_cast<int>(row[x * 4]) + delta));
+-    }
++  auto pixels = gfx::SkPixmapToWritableSpan(*destination);
++  for (size_t i = 0; i < pixels.size(); i += 4) {
++    const int delta =
++        static_cast<int>((seed + static_cast<uint32_t>(i)) % span) - amplitude;
++    pixels[i] = static_cast<uint8_t>(
++        MaskPilotClampCanvasByte(static_cast<int>(pixels[i]) + delta));
+   }
+ 
+   return true;

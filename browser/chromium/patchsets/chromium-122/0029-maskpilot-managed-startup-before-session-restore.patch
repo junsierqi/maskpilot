@@ -1,0 +1,85 @@
+diff --git a/chrome/browser/ui/startup/startup_browser_creator.cc b/chrome/browser/ui/startup/startup_browser_creator.cc
+--- a/chrome/browser/ui/startup/startup_browser_creator.cc
++++ b/chrome/browser/ui/startup/startup_browser_creator.cc
+@@ -80,6 +80,7 @@
+ #include "chrome/common/chrome_switches.h"
+ #include "chrome/common/pref_names.h"
+ #include "chrome/common/url_constants.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "components/prefs/pref_registry_simple.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/search_engines/util.h"
+@@ -834,6 +835,12 @@
+   const bool did_restart = StartupBrowserCreator::WasRestarted();
+ #endif
+ 
++  // Managed navigation runs only after Browser Bridge has applied carriers.
++  // Preserve native preferences while preventing automatic early restoration.
++  if (maskpilot::UsesManagedStartup()) {
++    return SessionStartupPref(SessionStartupPref::DEFAULT);
++  }
++
+   // The pref has an OS-dependent default value. For the first run only, this
+   // default is overridden with SessionStartupPref::DEFAULT so that first run
+   // behavior (sync promo, welcome page) is consistently invoked.
+diff --git a/chrome/browser/ui/startup/startup_browser_creator_impl.cc b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
+--- a/chrome/browser/ui/startup/startup_browser_creator_impl.cc
++++ b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
+@@ -63,6 +63,7 @@
+ #include "chrome/common/chrome_switches.h"
+ #include "chrome/common/pref_names.h"
+ #include "chrome/common/url_constants.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "components/custom_handlers/protocol_handler_registry.h"
+ #include "components/infobars/content/content_infobar_manager.h"
+ #include "components/prefs/pref_service.h"
+@@ -71,6 +72,7 @@
+ #include "content/public/browser/dom_storage_context.h"
+ #include "content/public/browser/storage_partition.h"
+ #include "content/public/common/content_switches.h"
++#include "url/url_constants.h"
+ #include "rlz/buildflags/buildflags.h"
+ #include "ui/base/buildflags.h"
+ 
+@@ -499,6 +501,16 @@
+       provider.GetCommandLineTabs(*command_line_, cur_dir_, profile_);
+   LaunchResult launch_result =
+       tabs.empty() ? LaunchResult::kNormally : LaunchResult::kWithGivenUrls;
++
++  if (process_startup == chrome::startup::IsProcessStartup::kYes &&
++      maskpilot::UsesManagedStartup()) {
++    // Pinned, restored, preference and promotional tabs must not bypass
++    // the managed startup entry point. Explicit command-line URLs still work.
++    if (tabs.empty()) {
++      tabs.emplace_back(GURL(url::kAboutBlankURL));
++    }
++    return {std::move(tabs), launch_result};
++  }
+ 
+   if (whats_new_enabled && (launch_result == LaunchResult::kWithGivenUrls ||
+                             is_incognito_or_guest || is_post_crash_launch)) {
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -485,6 +485,10 @@
+ const RuntimeConfig& GetRuntimeConfig() {
+   static const base::NoDestructor<RuntimeConfig> config(LoadRuntimeConfig());
+   return *config;
++}
++
++bool UsesManagedStartup() {
++  return IsEnabled();
+ }
+ 
+ bool UsesManagedCookieStore() {
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -135,6 +135,7 @@
+ absl::optional<FixedLocationConfig> GetFixedLocationConfig();
+ bool IsEnabled();
+ bool UsesManagedCookieStore();
++bool UsesManagedStartup();
+ bool IsWebRtcBlocked();
+ bool IsLocalPortBlocked(int port);
+ bool IsWebGpuDisabled();

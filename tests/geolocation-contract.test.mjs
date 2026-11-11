@@ -4,6 +4,9 @@ import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { once } from "node:events";
+import { WebSocketServer } from "ws";
+import { connectChromiumWebSocket } from "./helpers/chromium-cdp.mjs";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { nativeHistogramCount } from "./helpers/native-histogram-observation.mjs";
 
@@ -14,14 +17,46 @@ test("native counter observation accepts explicit absence and rejects transport 
     if (result instanceof Error) throw result; return result;
   } });
   assert.equal(await nativeHistogramCount(connection({ histogram: { count: 7 } }), name), 7);
-  assert.equal(await nativeHistogramCount(connection(new Error(JSON.stringify({ code: -32602, message: `Cannot find histogram: ${name}` }))), name), 0);
+  const protocolError = (fields = {}) => Object.assign(new Error("Correlated native protocol response"), {
+    method: "Browser.getHistogram", protocolCode: -32602, protocolMessage: `Cannot find histogram: ${name}`, ...fields
+  });
+  assert.equal(await nativeHistogramCount(connection(protocolError()), name), 0);
   for (const error of [new Error("CDP diagnostic timed out"), new Error("Product Chromium closed the diagnostic connection."),
-    new Error(JSON.stringify({ code: -32000, message: `Cannot find histogram: ${name}` })),
-    new Error(JSON.stringify({ code: -32602, message: "Cannot find histogram: Other.Counter" }))]) {
+    new Error(JSON.stringify({ code: -32602, message: `Cannot find histogram: ${name}` })),
+    protocolError({ protocolCode: -32000 }), protocolError({ method: "Runtime.evaluate" }),
+    protocolError({ protocolMessage: undefined }), protocolError({ protocolMessage: "Cannot find histogram: Other.Counter" })]) {
     await assert.rejects(nativeHistogramCount(connection(error), name), observed => observed === error);
   }
   for (const result of [undefined, {}, { histogram: {} }, ...[null, -1, 0.5, Number.MAX_SAFE_INTEGER + 1].map(count => ({ histogram: { count } }))]) {
     await assert.rejects(nativeHistogramCount(connection(result), name), /well-formed/);
+  }
+});
+
+test("fixture native counter reader composes correlated CDP errors without treating failures as absence", async () => {
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 }); await once(server, "listening");
+  const name = "MaskPilot.Geolocation.Request", requests = [], replies = [
+    { error: { code: -32602, message: `Cannot find histogram: ${name}` } },
+    { error: { code: -32000, message: `Cannot find histogram: ${name}` } },
+    { error: { code: -32602, message: "Cannot find histogram: Other.Counter" } },
+    { result: { histogram: { count: 7 } } }, { result: { histogram: { count: 0.5 } } }, null
+  ];
+  server.on("connection", socket => socket.on("message", bytes => {
+    const request = JSON.parse(String(bytes)); requests.push(request); const response = replies.shift();
+    if (response === null) socket.close(); else socket.send(JSON.stringify({ id: request.id, ...response }));
+  }));
+  let connection;
+  try {
+    connection = await connectChromiumWebSocket(`ws://127.0.0.1:${server.address().port}/devtools/browser/counter-fixture`);
+    assert.equal(await nativeHistogramCount(connection, name), 0);
+    await assert.rejects(nativeHistogramCount(connection, name), error => error.protocolCode === -32000 && error.method === "Browser.getHistogram");
+    await assert.rejects(nativeHistogramCount(connection, name), error => error.protocolMessage === "Cannot find histogram: Other.Counter");
+    assert.equal(await nativeHistogramCount(connection, name), 7);
+    await assert.rejects(nativeHistogramCount(connection, name), /well-formed/);
+    await assert.rejects(nativeHistogramCount(connection, name), /closed the diagnostic connection/);
+    assert.equal(replies.length, 0); assert.equal(requests.length, 6);
+    assert.ok(requests.every(request => request.method === "Browser.getHistogram" && request.params.name === name && request.params.delta === false));
+  } finally {
+    connection?.close(); for (const socket of server.clients) socket.terminate(); await new Promise(done => server.close(done));
   }
 });
 

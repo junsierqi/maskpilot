@@ -15,8 +15,13 @@ export {
   type WebGpuPolicy,
   type WebRtcPolicy,
   type PortGuardPolicy,
+  type DoNotTrackPolicy,
+  type PrivacyProfile,
   type MediaDevicesPolicy,
   type SpeechVoicesPolicy,
+  type MediaDeviceLabelKind,
+  type MediaVoiceNameAlias,
+  type MediaMetadataProfile,
   type PermissionPolicyState,
   type HighSignalApiPolicy,
   HIGH_SIGNAL_API_IDS,
@@ -28,6 +33,9 @@ export {
   type DisplayProfile,
   type HardwareProfile,
   type GraphicsProfile,
+  type GraphicsConstraintsProfile,
+  type WebGlLimitName,
+  type WebGpuLimitName,
   type MediaProfile,
   type FontTextProfile,
   type NetworkProfile,
@@ -46,8 +54,10 @@ export {
   type PartialFingerprintSchema,
   FingerprintValidationError,
 } from "./model.js";
+export { WEBGL_LIMIT_BOUNDS, WEBGPU_LIMIT_BOUNDS, RESTRICTABLE_WEBGPU_FEATURES, validateGraphicsConstraints } from "./graphics-constraints.js";
 export {
   resolveClientHints,
+  resolveClientHintsFullVersions,
 } from "./client-hints.js";
 export {
   fingerprintFieldDefinitions,
@@ -77,6 +87,6 @@ export {
   validateFingerprint,
   resolveTimezone,
 } from "./validation.js";
-export { chromiumUserAgentMajor } from "./user-agent.js";
+export { chromiumUserAgentMajor, chromiumUserAgentFullVersion } from "./user-agent.js";
 export { fingerprintSchemaMetadataFields } from "./schema-fields.js";
 export { serializeFingerprint, deserializeFingerprint, FingerprintRecordError } from "./record-codec.js";

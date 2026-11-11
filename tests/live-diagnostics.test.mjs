@@ -104,8 +104,9 @@ test("runtime snapshot rejects foreign endpoints, malformed responses and unavai
       socket.on("data", () => {
         if (mode === "timeout") return;
         command++;
-        const result = command === 1 ? (mode === "no-frame" ? {} : { frameTree: { frame: { id: "fixture-root" } } })
-          : command === 2 ? { executionContextId: mode === "invalid-world" ? -1 : 7 }
+        const result = command === 1 ? {}
+          : command === 2 ? (mode === "no-frame" ? {} : { frameTree: { frame: { id: "fixture-root" } } })
+          : command === 3 ? { executionContextId: mode === "invalid-world" ? -1 : 7 }
           : mode === "evaluation-error" ? { exceptionDetails: {} } : { result: { value: { values: { userAgent: "fixture-agent" }, unavailable: {} } } };
         const body = Buffer.from(mode === "invalid-response" ? "{broken" : JSON.stringify({ id: command, result }));
         const header = body.length < 126 ? Buffer.from([0x81, body.length]) : Buffer.from([0x81, 126, body.length >> 8, body.length & 255]);

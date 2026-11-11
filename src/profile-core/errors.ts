@@ -11,8 +11,8 @@ export class ProfileValidationError extends Error {
 }
 
 export class ProfileRuntimeUnavailableError extends Error {
-  constructor(message = "Profile runtime status is unavailable; launch was not attempted.") {
-    super(message);
+  constructor(message = "Profile runtime status is unavailable; launch was not attempted.", options?: ErrorOptions) {
+    super(message, options);
     this.name = "ProfileRuntimeUnavailableError";
   }
 }

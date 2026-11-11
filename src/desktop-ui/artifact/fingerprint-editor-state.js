@@ -1,6 +1,7 @@
 (function () {
   // These are presentation bindings, not Core defaults or validation rules.
   const fields = [
+    ["doNotTrack", "privacy.doNotTrack"],
     ["assetBrowserMajor", "browser.majorVersion", "number"],
     ["userAgent", "browser.userAgent"],
     ["clientHintsPlatform", "browser.clientHintsPlatform"],
@@ -28,12 +29,18 @@
     ["canvasNoise", "graphics.canvasNoise"],
     ["audioNoise", "graphics.audioNoise"],
     ["webgpuMode", "graphics.webgpu"],
+    ["webglLimits", "graphicsConstraints.webglLimits", "json"],
+    ["webglDisabledExtensions", "graphicsConstraints.webglDisabledExtensions", "json"],
+    ["webgpuLimits", "graphicsConstraints.webgpuLimits", "json"],
+    ["webgpuDisabledFeatures", "graphicsConstraints.webgpuDisabledFeatures", "json"],
     ["fonts", "fontText.expectedFamilies", "json"],
     ["clientRectsNoise", "fontText.clientRects"],
     ["pluginsPolicy", "media.plugins"],
     ["pdfViewerPolicy", "media.pdfViewer"],
     ["mediaDevicesMode", "media.mediaDevices"],
     ["speechOverride", "media.speechVoices"],
+    ["deviceLabels", "mediaMetadata.deviceLabels", "json"],
+    ["voiceNames", "mediaMetadata.voiceNames", "json"],
     ["highSignalApisPolicy", "media.highSignalApis"],
     ["webrtc", "network.webRtc"],
     ["portGuard", "network.portGuard"],
@@ -123,7 +130,9 @@
     for (const issue of issues) {
       const path = issue?.path ?? "";
       if (path === "name") return "name";
-      const field = fields.find(entry => path === `schema.${entry.path}` || path.startsWith(`schema.${entry.path}.`));
+      if (path === "schema.mediaMetadata") return "deviceLabels";
+      if (path === "schema.graphicsConstraints") return "webglLimits";
+      const field = fields.find(entry => path === `schema.${entry.path}` || path.startsWith(`schema.${entry.path}.`) || path.startsWith(`schema.${entry.path}[`));
       if (field) return field.name;
     }
   }

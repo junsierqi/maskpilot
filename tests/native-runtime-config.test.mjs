@@ -11,13 +11,13 @@ test("empty speech voices selects a native carrier without inventing custom voic
     import {createExecutionPlan} from "./src/browser-bridge/index.ts";
     import {createDefaultCarrierExecutorRegistry} from "./src/browser-carriers/index.ts";
     import {buildChromiumRuntimeConfiguration} from "./src/browser-carriers/chromium-runtime-config.ts";
-    for(const [speechVoices,kind] of [["real","diagnostic-only"],["empty","patch"],["custom","hook"]]) {
-      const fingerprint=createFingerprint({id:"speech",name:"Speech",schema:{media:{speechVoices}}});
+    for(const [speechVoices,kind] of [["real","diagnostic-only"],["empty","patch"],["custom","patch"]]) {
+      const fingerprint=createFingerprint({id:"speech",name:"Speech",schema:{media:{speechVoices},mediaMetadata:{voiceNames:[{voiceURI:"Native source",name:"Display name"}]}}});
       const plan=createExecutionPlan({profileId:"profile",fingerprint,runtimeSettings:{id:"settings",target:"chromium",headless:true}});
       const requirement=plan.requirements.find(item=>item.id==="media.speechVoices");
       assert.equal(requirement.kind,kind);assert.equal(fingerprint.schema.media.speechVoices,speechVoices);
-      assert.deepEqual(buildChromiumRuntimeConfiguration(plan).fingerprint.media,speechVoices==="empty"?{speechVoices:"empty"}:undefined);
-      assert.equal(buildChromiumRuntimeConfiguration({...plan,requirements:plan.requirements.filter(item=>item.id!=="media.speechVoices")}).fingerprint.media,undefined);
+      assert.deepEqual(buildChromiumRuntimeConfiguration(plan).fingerprint.media,speechVoices==="empty"?{speechVoices:"empty"}:speechVoices==="custom"?{speechVoices:"custom",voiceNames:fingerprint.schema.mediaMetadata.voiceNames}:undefined);
+      assert.equal(buildChromiumRuntimeConfiguration({...plan,requirements:plan.requirements.filter(item=>!["media.speechVoices","media.voiceNames"].includes(item.id))}).fingerprint.media,undefined);
       if(speechVoices==="empty") {
         assert.equal((await createDefaultCarrierExecutorRegistry().get("patch").execute(requirement,{profileId:"profile",planId:plan.id,target:"chromium"})).status,"prepared");
         assert.throws(()=>createExecutionPlan({profileId:"profile",fingerprint,runtimeSettings:{id:"settings",target:"chromium",headless:true,allowedCarriers:["args","config-only","diagnostic-only","hook","inject","cdp","proxy"]}}),error=>error.issues.some(issue=>issue.path==="requirements.media.speechVoices.kind"));
@@ -167,16 +167,16 @@ test("empty device enumeration selects native filtering and merges independent m
     import {createExecutionPlan} from "./src/browser-bridge/index.ts";
     import {buildChromiumRuntimeConfiguration} from "./src/browser-carriers/chromium-runtime-config.ts";
     import {createDefaultCarrierExecutorRegistry} from "./src/browser-carriers/index.ts";
-    for(const [mediaDevices,kind] of [["real","diagnostic-only"],["empty","patch"],["metadata","hook"]]) {
-      const fingerprint=createFingerprint({id:"media",name:"Media",schema:{media:{mediaDevices,plugins:"hidden",speechVoices:"empty"}}});
+    for(const [mediaDevices,kind] of [["real","diagnostic-only"],["empty","patch"],["metadata","patch"]]) {
+      const fingerprint=createFingerprint({id:"media",name:"Media",schema:{media:{mediaDevices,plugins:"hidden",speechVoices:"empty"},mediaMetadata:{deviceLabels:{audioinput:"Native microphone alias"}}}});
       const plan=createExecutionPlan({profileId:"profile",fingerprint,runtimeSettings:{id:"settings",target:"chromium",headless:true}});
       const requirement=plan.requirements.find(item=>item.id==="media.mediaDevices");assert.equal(requirement.kind,kind);assert.equal(requirement.expectedValue,mediaDevices);
-      assert.deepEqual(buildChromiumRuntimeConfiguration(plan).fingerprint.media,{speechVoices:"empty",pdfViewer:"hidden",...(mediaDevices==="empty"?{mediaDevices:"empty"}:{})});
+      assert.deepEqual(buildChromiumRuntimeConfiguration(plan).fingerprint.media,{speechVoices:"empty",pdfViewer:"hidden",...(mediaDevices==="empty"?{mediaDevices:"empty"}:mediaDevices==="metadata"?{mediaDevices:"metadata",deviceLabels:fingerprint.schema.mediaMetadata.deviceLabels}:{})});
       if(mediaDevices==="empty") {
         assert.equal((await createDefaultCarrierExecutorRegistry().get("patch").execute(requirement,{profileId:"profile",planId:plan.id,target:"chromium"})).status,"prepared");
         assert.throws(()=>createExecutionPlan({profileId:"profile",fingerprint,runtimeSettings:{id:"settings",target:"chromium",headless:true,allowedCarriers:["args","config-only","diagnostic-only","hook","inject","cdp","proxy"]}}),error=>error.issues.some(issue=>issue.path==="requirements.media.mediaDevices.kind"));
       }
-      assert.deepEqual(buildChromiumRuntimeConfiguration({...plan,requirements:plan.requirements.filter(item=>item.id!=="media.mediaDevices")}).fingerprint.media,{speechVoices:"empty",pdfViewer:"hidden"});
+      assert.deepEqual(buildChromiumRuntimeConfiguration({...plan,requirements:plan.requirements.filter(item=>!["media.mediaDevices","media.deviceLabels"].includes(item.id))}).fingerprint.media,{speechVoices:"empty",pdfViewer:"hidden"});
       assert.equal(fingerprint.schema.media.mediaDevices,mediaDevices);
     }
   `], {encoding:"utf8",windowsHide:true,timeout:20000});

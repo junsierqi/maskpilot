@@ -47,10 +47,18 @@ const workerScript = `self.onmessage = async event => {
     values.canvas = { sampleHash: hash(context.getImageData(0, 0, canvas.width, canvas.height).data),
       repeatHash: hash(context.getImageData(0, 0, canvas.width, canvas.height).data), scope: "owned-worker" };
   } catch { unavailable.canvas = "Native private worker RGBA canvas readback is unavailable."; }
+  values.graphicsConstraints = {};
   let gl;
   try {
     gl = new OffscreenCanvas(1, 1).getContext("webgl", { antialias: false });
     if (!gl) throw new Error();
+    values.graphicsConstraints.webgl = { limits: Object.fromEntries(["MAX_TEXTURE_SIZE", "MAX_CUBE_MAP_TEXTURE_SIZE", "MAX_RENDERBUFFER_SIZE"].map(key => [key, gl.getParameter(gl[key])])), extensions: gl.getSupportedExtensions() };
+    values.shaderPrecision = [];
+    for (const shader of ["VERTEX_SHADER", "FRAGMENT_SHADER"]) for (const format of ["LOW_FLOAT", "MEDIUM_FLOAT", "HIGH_FLOAT", "LOW_INT", "MEDIUM_INT", "HIGH_INT"]) {
+      const precision = gl.getShaderPrecisionFormat(gl[shader], gl[format]);
+      if (!precision) throw new Error();
+      values.shaderPrecision.push({ shader, format, rangeMin: precision.rangeMin, rangeMax: precision.rangeMax, precision: precision.precision });
+    }
     const extension = gl.getExtension("WEBGL_debug_renderer_info");
     if (!extension) throw new Error();
     values.webGl = { vendor: gl.getParameter(extension.UNMASKED_VENDOR_WEBGL), renderer: gl.getParameter(extension.UNMASKED_RENDERER_WEBGL), scope: "owned-worker" };
@@ -61,6 +69,9 @@ const workerScript = `self.onmessage = async event => {
     if (!navigator.gpu) throw new Error();
     const adapter = await Promise.race([navigator.gpu.requestAdapter(), new Promise((_, reject) => { timer = setTimeout(reject, 1000); })]);
     values.webGpu = { adapterAvailable: adapter !== null, scope: "owned-worker" };
+    values.graphicsConstraints.webgpu = { adapterAvailable: adapter !== null, ...(adapter ? {
+      features: Array.from(adapter.features), limits: Object.fromEntries(["maxTextureDimension1D", "maxTextureDimension2D", "maxTextureDimension3D", "maxTextureArrayLayers", "maxUniformBufferBindingSize", "maxStorageBufferBindingSize", "maxBufferSize"].map(key => [key, adapter.limits[key]]))
+    } : {}) };
   } catch { unavailable.webGpu = "Native worker WebGPU requestAdapter is unavailable or exceeded its bounded read."; }
   finally { clearTimeout(timer); }
   self.postMessage({ values, unavailable });
@@ -82,6 +93,7 @@ const reader = `async request => {
     .then(value => { values[key] = value; }, () => { unavailable[key] = reason; }));
   const hash = bytes => { let value = 2166136261; for (const byte of bytes) value = Math.imul(value ^ byte, 16777619); return (value >>> 0).toString(16).padStart(8, "0"); };
   read("userAgent", () => navigator.userAgent); read("platform", () => navigator.platform);
+  read("doNotTrack", () => navigator.doNotTrack);
   read("language", () => navigator.language); read("languages", () => Array.from(navigator.languages));
   read("timezone", () => Intl.DateTimeFormat().resolvedOptions().timeZone);
   read("concurrency", () => navigator.hardwareConcurrency); read("deviceMemory", () => navigator.deviceMemory);
@@ -90,7 +102,7 @@ const reader = `async request => {
   read("screen", () => ({ width: screen.width, height: screen.height, deviceScaleFactor: devicePixelRatio }));
   read("viewport", () => ({ innerWidth, innerHeight, outerWidth, outerHeight, deviceScaleFactor: devicePixelRatio }));
   read("clientHintsPlatform", () => navigator.userAgentData?.platform);
-  readAsync("clientHints", () => navigator.userAgentData.getHighEntropyValues(["platformVersion", "architecture", "bitness"]), "Native Client Hints high entropy values are unavailable in this document.");
+  readAsync("clientHints", () => navigator.userAgentData.getHighEntropyValues(["platformVersion", "architecture", "bitness", "uaFullVersion", "fullVersionList"]), "Native Client Hints high entropy values are unavailable in this document.");
   read("plugins", () => Array.from(navigator.plugins, plugin => ({ name: plugin.name, filename: plugin.filename, description: plugin.description })));
   read("pdfViewer", () => navigator.pdfViewerEnabled);
   readAsync("voices", async () => {

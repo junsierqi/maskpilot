@@ -1,8 +1,10 @@
 import type { RuntimeSession } from "./model.js";
 
 export class ChromiumCommandError extends Error {
-  constructor(readonly reason: "rejected" | "execution-terminated" | "context-unavailable") {
-    super(reason === "execution-terminated" ? "Product browser terminated the runtime evaluation." : "Product browser rejected the runtime command.");
+  constructor(readonly reason: "rejected" | "execution-terminated" | "context-unavailable", readonly protocolCode?: number, readonly contextLoss?: "renderer-crashed" | "target-detached") {
+    super(contextLoss === "renderer-crashed" ? "Product browser renderer crashed."
+      : contextLoss === "target-detached" ? "Product browser target was detached."
+      : reason === "execution-terminated" ? "Product browser terminated the runtime evaluation." : "Product browser rejected the runtime command.");
     this.name = "ChromiumCommandError";
   }
 }
@@ -25,6 +27,8 @@ export interface ChromiumConnection {
 }
 
 export async function createChromiumReaderContext(connection: ChromiumConnection): Promise<number> {
+  // Inspector reports an already unavailable renderer before frame/world commands can hang.
+  await connection.send("Inspector.enable");
   const frame = await connection.send<{ frameTree?: { frame?: { id?: string } } }>("Page.getFrameTree");
   const frameId = frame.frameTree?.frame?.id;
   if (!frameId) throw new Error("The readable page context is unavailable.");
@@ -48,9 +52,11 @@ function runtimeOrigin(session: RuntimeSession): URL {
   return origin;
 }
 
-async function readInventory(session: RuntimeSession, path: string): Promise<unknown> {
-  const origin = runtimeOrigin(session);
-  const response = await fetch(`${origin.origin}${path}`, { signal: AbortSignal.timeout(2000), redirect: "error" });
+export async function readChromiumInventory(origin: URL, path: "/json/version" | "/json/list", timeoutMs = 2000): Promise<unknown> {
+  if (origin.protocol !== "http:" || origin.hostname !== "127.0.0.1" || !origin.port || origin.username || origin.password) {
+    throw new Error("The runtime inventory requires an owned loopback origin.");
+  }
+  const response = await fetch(`${origin.origin}${path}`, { signal: AbortSignal.timeout(timeoutMs), redirect: "error" });
   if (!response.ok || !response.body) throw new Error("The product browser page inventory is unavailable.");
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -73,6 +79,26 @@ async function readInventory(session: RuntimeSession, path: string): Promise<unk
   }
 }
 
+async function readInventory(session: RuntimeSession, path: "/json/version" | "/json/list"): Promise<unknown> {
+  return readChromiumInventory(runtimeOrigin(session), path);
+}
+
+export function isReadableChromiumPage(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const page = value as Partial<ChromiumPage>;
+  return page.type === "page" && typeof page.url === "string" && /^(?:https?:|about:blank)/u.test(page.url);
+}
+
+export function matchesChromiumDebuggerEndpoint(value: unknown, origin: URL, target: "browser" | "page"): boolean {
+  if (typeof value !== "string") return false;
+  try {
+    const endpoint = new URL(value);
+    const prefix = target === "browser" ? "/devtools/browser/" : "/devtools/page/";
+    return endpoint.protocol === "ws:" && endpoint.hostname === origin.hostname && endpoint.port === origin.port &&
+      !endpoint.username && !endpoint.password && !endpoint.hash && endpoint.pathname.startsWith(prefix) && endpoint.pathname.length > prefix.length;
+  } catch { return false; }
+}
+
 export async function listChromiumPages(session: RuntimeSession): Promise<readonly ChromiumPage[]> {
   const targets = await readInventory(session, "/json/list");
   if (!Array.isArray(targets)) throw new Error("The product browser page inventory is invalid.");
@@ -91,25 +117,38 @@ export async function openChromiumConnection(
     endpointValue = (version as { webSocketDebuggerUrl?: unknown })?.webSocketDebuggerUrl;
   } else {
     const page = target === "page"
-      ? (await listChromiumPages(session)).find((item) => /^(?:https?:|about:blank)/u.test(item.url)) : target;
+      ? (await listChromiumPages(session)).find(isReadableChromiumPage) : target;
     if (!page) throw new Error("No readable product browser page is available.");
     endpointValue = page.webSocketDebuggerUrl;
   }
+  return connectChromiumEndpoint(origin, endpointValue, target === "browser" ? "browser" : "page", maxResponseBytes);
+}
+
+/** Connect only to a validated endpoint on the caller-owned loopback listener. */
+export async function connectChromiumEndpoint(
+  origin: URL,
+  endpointValue: unknown,
+  target: "browser" | "page",
+  maxResponseBytes = 65536
+): Promise<ChromiumConnection> {
+  if (origin.protocol !== "http:" || origin.hostname !== "127.0.0.1" || !origin.port || origin.username || origin.password) {
+    throw new Error("The runtime connection requires an owned loopback origin.");
+  }
   if (typeof endpointValue !== "string") throw new Error("The product browser debugging endpoint is unavailable.");
-  const endpoint = new URL(endpointValue);
-  if (endpoint.protocol !== "ws:" || endpoint.hostname !== origin.hostname || endpoint.port !== origin.port || endpoint.username || endpoint.password ||
-      !endpoint.pathname.startsWith(target === "browser" ? "/devtools/browser/" : "/devtools/page/")) {
+  if (!matchesChromiumDebuggerEndpoint(endpointValue, origin, target)) {
     throw new Error("The debugging endpoint does not match the owned loopback listener.");
   }
+  const endpoint = new URL(endpointValue);
   const socket = new WebSocket(endpoint);
+  let terminalFailure: ChromiumCommandError | undefined;
   let nextId = 0;
   const pending = new Map<number, { complete: (value: unknown) => void; reject: (error: Error) => void; timeout: ReturnType<typeof setTimeout> }>();
   const closeListeners = new Set<() => void>();
   const eventListeners = new Map<string, Set<(params: Record<string, unknown>) => void>>();
-  const rejectPending = (message: string) => {
+  const rejectPending = (message: string | Error) => {
     for (const request of pending.values()) {
       clearTimeout(request.timeout);
-      request.reject(new Error(message));
+      request.reject(message instanceof Error ? message : new Error(message));
     }
     pending.clear();
   };
@@ -122,8 +161,16 @@ export async function openChromiumConnection(
       const text = String(event.data);
       if (Buffer.byteLength(text, "utf8") > maxResponseBytes) throw new Error();
       const message = JSON.parse(text);
+      // This connection issues root-session commands only.
+      if (typeof message.sessionId === "string") return;
       if (typeof message.method === "string") {
         const params = message.params && typeof message.params === "object" && !Array.isArray(message.params) ? message.params : {};
+        if (message.method === "Inspector.targetCrashed" || message.method === "Inspector.detached") {
+          terminalFailure ??= new ChromiumCommandError("context-unavailable", undefined,
+            message.method === "Inspector.targetCrashed" ? "renderer-crashed" : "target-detached");
+          rejectPending(terminalFailure);
+          socket.close();
+        }
         for (const listener of [...(eventListeners.get(message.method) ?? [])]) listener(params);
         return;
       }
@@ -134,7 +181,7 @@ export async function openChromiumConnection(
       if (message.error) {
         const reason = message.error.message === "Execution was terminated" ? "execution-terminated"
           : ["Cannot find context with specified id", "Execution context was destroyed.", "Cannot find default execution context"].includes(message.error.message) ? "context-unavailable" : "rejected";
-        request.reject(new ChromiumCommandError(reason));
+        request.reject(new ChromiumCommandError(reason, typeof message.error.code === "number" ? message.error.code : undefined));
       }
       else request.complete(message.result);
     } catch {
@@ -156,6 +203,7 @@ export async function openChromiumConnection(
       socket.addEventListener("close", () => { clearTimeout(timeout); reject(new Error("Product browser closed the runtime connection.")); }, { once: true });
     });
     const send: ChromiumConnection["send"] = (method, params = {}) => new Promise((complete, reject) => {
+      if (terminalFailure) { reject(terminalFailure); return; }
       if (socket.readyState !== WebSocket.OPEN) {
         reject(new Error("Product browser runtime connection is unavailable."));
         return;

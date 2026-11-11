@@ -6,7 +6,7 @@ import { createPersistentBrowserStorageRepository, createPersistentDiagnosticRep
 import { normalizeFingerprintCreate, normalizeFingerprintUpdate, normalizeRuntimeSettingsUpdate, updateRuntimeSettingsRecord, withFingerprintErrorBoundary } from "./resource-inputs.js";
 import { listFingerprints, requireFingerprint, requireProfile, requireRuntimeSettings, toFingerprintProjection } from "./resources.js";
 import { createUnconfiguredRuntimeAdapter } from "./unconfigured-runtime.js";
-import { type RuntimeAdapter, createInMemoryRuntimeSessionRepository, createRuntimeExecutionBridge, RuntimeLaunchBindingError, RuntimeProfileDirectoryError, type RuntimeControlResult, runtimeNavigationOutcome } from "../../runtime-adapter/index.js";
+import { type RuntimeAdapter, createInMemoryRuntimeSessionRepository, createRuntimeExecutionBridge, RuntimeLaunchBindingError, RuntimeProfileDirectoryError, RuntimeCookieStoreUnavailableError, RuntimeArtifactVerificationError, type RuntimeControlResult, runtimeNavigationOutcome } from "../../runtime-adapter/index.js";
 import { type RuntimePathPolicy, RUNTIME_SETTINGS_REDACTION_PATHS, inspectRuntimeSettings, toRuntimeSettingsBridgeInput } from "../../runtime-settings/index.js";
 import { type ProxyCheckerPort, createProxyManagementService, toProxyBridgeInput } from "../../proxy-core/index.js";
 import { createPersistenceRepositories, buildSensitiveFieldRules, createPersistenceCoordinator, PersistenceCoordinationError } from "../../persistence/index.js";
@@ -17,7 +17,7 @@ import { observationsFromBrowserSnapshot, browserObservationSelection } from "..
 import { type ProfileRuntimePort, PROFILE_ANNOTATION_REDACTION_PATHS, createProfileApplicationService, ProfileRuntimeUnavailableError, type ProfileBrowserActionResult } from "../../profile-core/index.js";
 import { AutomationRouteUnavailableError } from "../model.js";
 import { buildBrowserControlApiContract } from "../browser-control-contract.js";
-import { createBrowserControlExecutionPlan, createStartupNavigationExecutionPlan, createExecutionPlan } from "../../browser-bridge/index.js";
+import { createBrowserControlExecutionPlan, createStartupNavigationExecutionPlan, createExecutionPlan, ChromiumIdentityTextError } from "../../browser-bridge/index.js";
 import { randomUUID, createHash } from "node:crypto";
 import { shutdownOwnedProfiles } from "./shutdown.js";
 import { join } from "node:path";
@@ -111,13 +111,15 @@ export function createMaskPilotApplication(input: {
       const live = await runtime.status(session.id);
       if (live?.status === "running") return live.id;
     }
-    throw new AutomationRouteUnavailableError("Live operations require a running MaskPilot Profile.");
+    throw new AutomationRouteUnavailableError("Live operations require a running MaskPilot Profile.", { reason: "runtime-not-running", outcome: "not-started" });
   }
   async function runCookieOperation(profileId: string, operation: "import" | "export" | "clear", cookies?: readonly BrowserCookie[]) {
     const sessionId = await activeSessionId(profileId);
     try {
       return await runtime.cookies({ sessionId, profileId, operation, cookies });
-    } catch {
+    } catch (error) {
+      if (error instanceof RuntimeCookieStoreUnavailableError) throw new AutomationRouteUnavailableError(error.message,
+        { reason: "native-cookie-store-unavailable", outcome: "not-started" });
       throw new AutomationRouteUnavailableError("Live Cookie operation could not complete in the running Profile.");
     }
   }
@@ -144,7 +146,13 @@ export function createMaskPilotApplication(input: {
       return runtime.control({ plan });
     },
     async launch(intent) {
-      const { runtimeSettings, runtimeSettingsBridgeInput, configuration, plan, proxy } = await createPlanForProfile(intent.profileId, intent.requestedAt);
+      let prepared: Awaited<ReturnType<typeof createPlanForProfile>>;
+      try { prepared = await createPlanForProfile(intent.profileId, intent.requestedAt); }
+      catch (error) {
+        if (error instanceof ChromiumIdentityTextError) return { status: "failed", message: error.message, errorCode: error.code, context: { field: error.field } };
+        throw error;
+      }
+      const { runtimeSettings, runtimeSettingsBridgeInput, configuration, plan, proxy } = prepared;
       const sessionId = `${intent.profileId}:runtime:${intent.requestedAt.toISOString()}`;
       const startupPlan = createStartupNavigationExecutionPlan({ configuration, sessionId, launchPlanId: plan.id, actionId: randomUUID(), requestedAt: intent.requestedAt });
       const profileDirectoryBindings = await Promise.all((await profiles.list()).map(async profile => {
@@ -169,7 +177,7 @@ export function createMaskPilotApplication(input: {
           requestedAt: intent.requestedAt
         });
       } catch (error) {
-        if (error instanceof RuntimeLaunchBindingError || error instanceof RuntimeProfileDirectoryError || error instanceof ChromiumProxyAuthenticationError) {
+        if (error instanceof RuntimeLaunchBindingError || error instanceof RuntimeProfileDirectoryError || error instanceof RuntimeCookieStoreUnavailableError || error instanceof RuntimeArtifactVerificationError || error instanceof ChromiumProxyAuthenticationError) {
           return { status: "failed", message: error.message, errorCode: error.code, context: error instanceof RuntimeLaunchBindingError ? { binding: error.bindingName } : error instanceof RuntimeProfileDirectoryError ? { reason: error.reason } : undefined };
         }
         throw error;
@@ -267,7 +275,7 @@ export function createMaskPilotApplication(input: {
       async run(scope, operation) {
         try { return await coordinator.run(scope, operation); }
         catch (error) {
-          if (error instanceof PersistenceCoordinationError) throw new ProfileRuntimeUnavailableError(error.phase === "release" ? "Profile changes may have been saved; refresh before retrying." : "Profile management is busy or unavailable.");
+          if (error instanceof PersistenceCoordinationError) throw new ProfileRuntimeUnavailableError(error.phase === "release" ? "Profile changes may have been saved; refresh before retrying." : "Profile management is busy or unavailable.", { cause: error });
           throw error;
         }
       }

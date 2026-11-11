@@ -76,6 +76,10 @@ const surfaceIntent = createFingerprint({
       speechVoices: "custom",
       highSignalApis: "hidden"
     },
+    mediaMetadata: {
+      deviceLabels: { audioinput: "Native microphone display name" },
+      voiceNames: [{ voiceURI: "Existing native source", name: "Native voice display name" }]
+    },
     network: {
       webRtc: "block",
       portGuard: "block-localhost",

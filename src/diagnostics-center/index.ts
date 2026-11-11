@@ -668,7 +668,7 @@ function classifyProbeCategory(requirement: CarrierRequirement): DiagnosticProbe
   if (requirement.id === "locale.geolocation") return "media-capability";
   if (requirement.id.startsWith("display.")) return "screen-dpr";
   if (requirement.id.startsWith("hardware.")) return "hardware";
-  if (requirement.id === "graphics.webgl" || requirement.id === "graphics.webgpu") return "webgl-webgpu";
+  if (["graphics.webgl", "graphics.webgpu", "graphics.constraints", "graphics.shaderPrecision"].includes(requirement.id)) return "webgl-webgpu";
   if (requirement.id === "graphics.canvasNoise" || requirement.id === "graphics.audioNoise") return "canvas-audio";
   if (requirement.id.startsWith("fontText.")) return "fonts-text";
   if (requirement.id.startsWith("media.") || requirement.id.startsWith("capabilities.")) return "media-capability";

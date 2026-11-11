@@ -1,3 +1,4 @@
+import { cleanupNativeApiFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createServer as createPortServer } from "node:net";
@@ -18,10 +19,11 @@ test("formatted Cookie imports preserve actual host scope, HttpOnly, expiry and 
   });
   let api;
   const pages = [], running = new Set();
+  let fixtureFailure;
   try {
     await new Promise(resolve => echo.listen(0, "127.0.0.1", resolve));
     const echoPort = echo.address().port;
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     for (const id of ["format-a", "format-b"]) {
       assert.equal((await api.request("/v1/profiles", { method: "POST", body: { profile: { id, name: id, fingerprintId: id + "-fp", browserStorageId: id + "-bs", proxyId: id + "-proxy", runtimeSettingsId: id + "-rs" } } })).status, 201);
       const listener = createPortServer(); await new Promise(resolve => listener.listen(0, "127.0.0.1", resolve));
@@ -97,9 +99,9 @@ test("formatted Cookie imports preserve actual host scope, HttpOnly, expiry and 
     const exactPathExport = await storage("format-a", "export-cookies", { format: "json" });
     assert.equal(exactPathExport.status, 200); assert.equal(exactPathExport.body.result.cookies.find(row => row.name === "spacedPath").path, "/account%C2%A0");
     assert.equal(JSON.parse(exactPathExport.body.result.transfer.text).find(row => row.name === "spacedPath").path, "/account%C2%A0");
-    for (const id of running) { assert.equal((await api.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} })).status, 202); running.delete(id); }
+    for (const id of running) { assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }), id); running.delete(id); }
     pages.forEach(page => page.close());
-    await api.stop(); api = await startLocalApi(root);
+    await api.stop(); api = await startLocalApi(root, { ipc: true });
     const relaunched = await api.request("/v1/profiles/format-a/launch", { method: "POST", body: {} });
     if (relaunched.body.profile?.status === "running") running.add("format-a");
     assert.equal(relaunched.status, 202, JSON.stringify(relaunched.body));
@@ -108,10 +110,11 @@ test("formatted Cookie imports preserve actual host scope, HttpOnly, expiry and 
     const archives = (await api.request("/v1/browser-storage/format-a-bs")).body.browserStorage.snapshots;
     assert.ok(archives.some(row => row.id === exported.body.result.id));
     console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API -> Browser Storage -> Profile runtime -> owned Chromium", netscapeAndHeaderImported: true, hostOnlyAndDomainHeaders: true, httpOnlyHidden: true, sameSiteSecureExpiryObserved: true, wholeBatchRejection: true, profileIsolation: true, nativeRoundtripScopePreserved: true, persistentCookieAndArchivesSurviveRestart: true, formalDesktopWorkflowProven: false }));
-  } finally {
-    pages.forEach(page => page.close());
-    for (const id of running) await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
-    await api?.stop(); await new Promise(resolve => echo.close(resolve)); await rm(root, { recursive: true, force: true });
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-cookie-formats-product-",api,failure:fixtureFailure,before:[
+      ...pages.map(page=>()=>page.close()),
+      ...[...running].map(id=>async()=>assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`,{method:"POST",body:{}}),id))
+    ],after:[()=>new Promise(done=>echo.close(done))]});
   }
   async function navigate(page, url, host, path) {
     const responses = [];

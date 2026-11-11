@@ -1,0 +1,301 @@
+diff --git a/components/maskpilot/BUILD.gn b/components/maskpilot/BUILD.gn
+new file mode 100644
+index 0000000000000..4eb22bcb2eccc
+--- /dev/null
++++ b/components/maskpilot/BUILD.gn
+@@ -0,0 +1,12 @@
++source_set("maskpilot") {
++  sources = [
++    "runtime_config.cc",
++    "runtime_config.h",
++    "switches.cc",
++    "switches.h",
++  ]
++
++  deps = [
++    "//base",
++  ]
++}
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+new file mode 100644
+index 0000000000000..9a50ed7236837
+--- /dev/null
++++ b/components/maskpilot/runtime_config.cc
+@@ -0,0 +1,179 @@
++#include "components/maskpilot/runtime_config.h"
++
++#include "base/command_line.h"
++#include "base/files/file_util.h"
++#include "base/json/json_reader.h"
++#include "base/logging.h"
++#include "base/no_destructor.h"
++#include "base/values.h"
++#include "components/maskpilot/switches.h"
++
++namespace maskpilot {
++
++UserAgentBrand::UserAgentBrand() = default;
++UserAgentBrand::UserAgentBrand(const UserAgentBrand& other) = default;
++UserAgentBrand& UserAgentBrand::operator=(const UserAgentBrand& other) =
++    default;
++UserAgentBrand::~UserAgentBrand() = default;
++
++UserAgentClientHintsConfig::UserAgentClientHintsConfig() = default;
++UserAgentClientHintsConfig::UserAgentClientHintsConfig(
++    const UserAgentClientHintsConfig& other) = default;
++UserAgentClientHintsConfig& UserAgentClientHintsConfig::operator=(
++    const UserAgentClientHintsConfig& other) = default;
++UserAgentClientHintsConfig::~UserAgentClientHintsConfig() = default;
++
++RuntimeConfig::RuntimeConfig() = default;
++RuntimeConfig::RuntimeConfig(const RuntimeConfig& other) = default;
++RuntimeConfig& RuntimeConfig::operator=(const RuntimeConfig& other) = default;
++RuntimeConfig::~RuntimeConfig() = default;
++
++namespace {
++
++constexpr size_t kMaxRuntimeConfigBytes = 1024 * 1024;
++
++void LoadClientHints(const base::Value::Dict& fingerprint,
++                     RuntimeConfig* config) {
++  const base::Value::Dict* client_hints = fingerprint.FindDict("clientHints");
++  if (!client_hints) {
++    return;
++  }
++
++  config->client_hints.present = true;
++
++  if (const base::Value::List* brands = client_hints->FindList("brands")) {
++    for (const base::Value& brand_value : *brands) {
++      const base::Value::Dict* brand_dict = brand_value.GetIfDict();
++      if (!brand_dict) {
++        continue;
++      }
++
++      const std::string* brand = brand_dict->FindString("brand");
++      const std::string* version = brand_dict->FindString("version");
++      if (!brand || !version || brand->empty() || version->empty()) {
++        continue;
++      }
++
++      UserAgentBrand item;
++      item.brand = *brand;
++      item.version = *version;
++      config->client_hints.brands.push_back(item);
++    }
++  }
++
++  if (const std::string* platform = client_hints->FindString("platform")) {
++    config->client_hints.platform = *platform;
++  }
++  if (const std::string* platform_version =
++          client_hints->FindString("platformVersion")) {
++    config->client_hints.platform_version = *platform_version;
++  }
++  if (const std::string* architecture =
++          client_hints->FindString("architecture")) {
++    config->client_hints.architecture = *architecture;
++  }
++  if (const std::string* bitness = client_hints->FindString("bitness")) {
++    config->client_hints.bitness = *bitness;
++  }
++  absl::optional<bool> mobile = client_hints->FindBool("mobile");
++  if (mobile.has_value()) {
++    config->client_hints.mobile = mobile.value();
++    config->client_hints.has_mobile = true;
++  }
++}
++
++RuntimeConfig LoadRuntimeConfig() {
++  const base::CommandLine* command_line =
++      base::CommandLine::ForCurrentProcess();
++
++  RuntimeConfig config;
++  config.profile_id =
++      command_line->GetSwitchValueASCII(switches::kMaskPilotProfileId);
++  config.config_path =
++      command_line->GetSwitchValuePath(switches::kMaskPilotRuntimeConfig);
++
++  if (config.config_path.empty()) {
++    return config;
++  }
++
++  std::string json;
++  config.config_file_loaded = base::ReadFileToStringWithMaxSize(
++      config.config_path, &json, kMaxRuntimeConfigBytes);
++  if (!config.config_file_loaded) {
++    LOG(WARNING) << "MaskPilot runtime config read failed path="
++                 << config.config_path.AsUTF8Unsafe();
++    return config;
++  }
++
++  absl::optional<base::Value::Dict> root = base::JSONReader::ReadDict(json);
++  if (!root.has_value()) {
++    LOG(WARNING) << "MaskPilot runtime config JSON parse failed path="
++                 << config.config_path.AsUTF8Unsafe();
++    return config;
++  }
++
++  config.config_file_valid = true;
++
++  if (const std::string* profile_id = root->FindString("profileId");
++      profile_id && !profile_id->empty()) {
++    config.profile_id = *profile_id;
++  }
++
++  const base::Value::Dict* fingerprint = root->FindDict("fingerprint");
++  if (!fingerprint) {
++    return config;
++  }
++
++  if (const std::string* user_agent = fingerprint->FindString("userAgent");
++      user_agent && !user_agent->empty()) {
++    config.user_agent = *user_agent;
++  }
++  LoadClientHints(*fingerprint, &config);
++
++  return config;
++}
++
++}  // namespace
++
++const RuntimeConfig& GetRuntimeConfig() {
++  static const base::NoDestructor<RuntimeConfig> config(LoadRuntimeConfig());
++  return *config;
++}
++
++bool IsEnabled() {
++  const RuntimeConfig& config = GetRuntimeConfig();
++  return !config.profile_id.empty() && !config.config_path.empty();
++}
++
++absl::optional<std::string> GetUserAgentOverride() {
++  const RuntimeConfig& config = GetRuntimeConfig();
++  if (config.user_agent.empty()) {
++    return absl::nullopt;
++  }
++  return config.user_agent;
++}
++
++absl::optional<UserAgentClientHintsConfig> GetUserAgentClientHintsOverride() {
++  const RuntimeConfig& config = GetRuntimeConfig();
++  if (!config.client_hints.present) {
++    return absl::nullopt;
++  }
++  return config.client_hints;
++}
++
++void LogRuntimeConfigMarker() {
++  const RuntimeConfig& config = GetRuntimeConfig();
++  if (config.profile_id.empty() && config.config_path.empty()) {
++    return;
++  }
++
++  LOG(INFO) << "MaskPilot runtime bridge enabled"
++            << " profile_id=" << config.profile_id
++            << " config_path=" << config.config_path.AsUTF8Unsafe()
++            << " config_loaded=" << config.config_file_loaded
++            << " config_valid=" << config.config_file_valid
++            << " user_agent_override=" << !config.user_agent.empty()
++            << " client_hints_override=" << config.client_hints.present;
++}
++
++}  // namespace maskpilot
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+new file mode 100644
+index 0000000000000..46d09e69ac5cb
+--- /dev/null
++++ b/components/maskpilot/runtime_config.h
+@@ -0,0 +1,61 @@
++#ifndef COMPONENTS_MASKPILOT_RUNTIME_CONFIG_H_
++#define COMPONENTS_MASKPILOT_RUNTIME_CONFIG_H_
++
++#include <string>
++#include <vector>
++
++#include "base/files/file_path.h"
++#include "third_party/abseil-cpp/absl/types/optional.h"
++
++namespace maskpilot {
++
++struct UserAgentBrand {
++  UserAgentBrand();
++  UserAgentBrand(const UserAgentBrand& other);
++  UserAgentBrand& operator=(const UserAgentBrand& other);
++  ~UserAgentBrand();
++
++  std::string brand;
++  std::string version;
++};
++
++struct UserAgentClientHintsConfig {
++  UserAgentClientHintsConfig();
++  UserAgentClientHintsConfig(const UserAgentClientHintsConfig& other);
++  UserAgentClientHintsConfig& operator=(
++      const UserAgentClientHintsConfig& other);
++  ~UserAgentClientHintsConfig();
++
++  bool present = false;
++  std::vector<UserAgentBrand> brands;
++  std::string platform;
++  std::string platform_version;
++  std::string architecture;
++  std::string bitness;
++  bool mobile = false;
++  bool has_mobile = false;
++};
++
++struct RuntimeConfig {
++  RuntimeConfig();
++  RuntimeConfig(const RuntimeConfig& other);
++  RuntimeConfig& operator=(const RuntimeConfig& other);
++  ~RuntimeConfig();
++
++  std::string profile_id;
++  base::FilePath config_path;
++  bool config_file_loaded = false;
++  bool config_file_valid = false;
++  std::string user_agent;
++  UserAgentClientHintsConfig client_hints;
++};
++
++const RuntimeConfig& GetRuntimeConfig();
++bool IsEnabled();
++absl::optional<std::string> GetUserAgentOverride();
++absl::optional<UserAgentClientHintsConfig> GetUserAgentClientHintsOverride();
++void LogRuntimeConfigMarker();
++
++}  // namespace maskpilot
++
++#endif  // COMPONENTS_MASKPILOT_RUNTIME_CONFIG_H_
+diff --git a/components/maskpilot/switches.cc b/components/maskpilot/switches.cc
+new file mode 100644
+index 0000000000000..11de3dff3f4bd
+--- /dev/null
++++ b/components/maskpilot/switches.cc
+@@ -0,0 +1,8 @@
++#include "components/maskpilot/switches.h"
++
++namespace maskpilot::switches {
++
++const char kMaskPilotProfileId[] = "maskpilot-profile-id";
++const char kMaskPilotRuntimeConfig[] = "maskpilot-runtime-config";
++
++}  // namespace maskpilot::switches
+diff --git a/components/maskpilot/switches.h b/components/maskpilot/switches.h
+new file mode 100644
+index 0000000000000..4a91cf68b9b91
+--- /dev/null
++++ b/components/maskpilot/switches.h
+@@ -0,0 +1,11 @@
++#ifndef COMPONENTS_MASKPILOT_SWITCHES_H_
++#define COMPONENTS_MASKPILOT_SWITCHES_H_
++
++namespace maskpilot::switches {
++
++extern const char kMaskPilotProfileId[];
++extern const char kMaskPilotRuntimeConfig[];
++
++}  // namespace maskpilot::switches
++
++#endif  // COMPONENTS_MASKPILOT_SWITCHES_H_

@@ -5,7 +5,7 @@ test("media boolean input and stored missing policy normalize inside Fingerprint
   execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
     import assert from "node:assert/strict";
     import * as core from "./src/fingerprint-core/index.ts";
-    const create=media=>core.createFingerprint({id:"media-migration",name:"Media migration",schema:{media}});
+    const create=media=>core.createFingerprint({id:"media-migration",name:"Media migration",schema:{media,mediaMetadata:{deviceLabels:{audioinput:"Native microphone alias"}}}});
     assert.equal(create({mediaDevicesEnabled:false}).schema.media.mediaDevices,"empty","Boolean false must reach the canonical device policy");
     assert.equal(create({mediaDevicesEnabled:true}).schema.media.mediaDevices,"real");
     assert.equal(create({}).schema.media.mediaDevices,"real");
@@ -13,7 +13,7 @@ test("media boolean input and stored missing policy normalize inside Fingerprint
       const input=Object.freeze({mediaDevices,mediaDevicesEnabled});
       assert.equal(create(input).schema.media.mediaDevices,mediaDevices);
       for(const entry of core.availableDeviceProfileCatalogEntries()) {
-        const fingerprint=core.generateFingerprintFromDeviceProfile({id:"generated",name:"Generated",profileId:"profile",catalogEntryId:entry.id,schema:{media:input}});
+        const fingerprint=core.generateFingerprintFromDeviceProfile({id:"generated",name:"Generated",profileId:"profile",catalogEntryId:entry.id,schema:{media:input,mediaMetadata:{deviceLabels:{audioinput:"Native microphone alias"}}}});
         assert.equal(fingerprint.schema.media.mediaDevices,mediaDevices);
       }
     }

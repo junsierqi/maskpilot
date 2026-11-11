@@ -1,3 +1,4 @@
+import { cleanupNativeApiFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createServer as createPortServer } from "node:net";
@@ -27,7 +28,7 @@ test("Local API retries a failed Profile with current resources and retained bro
   const profile = async () => (await api.request("/v1/profiles")).body.profiles.find(row => row.id === "profile-1");
   async function stop() {
     connection?.close(); connection = undefined;
-    assert.equal((await post("/v1/profiles/profile-1/stop")).status, 202); running = false;
+    assertProfileStopAcknowledged(await post("/v1/profiles/profile-1/stop"), "profile-1"); running = false;
   }
   async function launch() {
     const response = await post("/v1/profiles/profile-1/launch");
@@ -49,8 +50,9 @@ test("Local API retries a failed Profile with current resources and retained bro
     const cpu = diagnostics.body.report.rows.find(row => row.kind === "observed" && row.requirementId === "hardware.concurrency");
     assert.equal(cpu?.status, "passed", JSON.stringify(cpu));
   }
+  let fixtureFailure;
   try {
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     assert.equal((await post("/v1/profiles", { profile: { id: "unrelated", name: "Unrelated recovery control",
       fingerprintId: "other-fp", browserStorageId: "other-bs", proxyId: "other-proxy", runtimeSettingsId: "other-settings" } })).status, 201);
     const unrelated = (await api.request("/v1/profiles")).body.profiles.find(row => row.id === "unrelated");
@@ -75,7 +77,7 @@ test("Local API retries a failed Profile with current resources and retained bro
     }
     const failureLogs = (await api.request("/v1/profiles/profile-1/launch-logs")).body.launchLogs;
     assert.equal(failureLogs.filter(row => row.status === "failed").length, 2);
-    await api.stop(); api = await startLocalApi(root);
+    await api.stop(); api = await startLocalApi(root, { ipc: true });
     assert.equal((await profile()).status, "failed"); assert.deepEqual((await profile()).availableActions, ["launch"]);
     assert.deepEqual((await api.request("/v1/browser-storage/browser-storage-1")).body, storage);
     assert.equal((await post(launchPath)).status, 503);
@@ -99,7 +101,7 @@ test("Local API retries a failed Profile with current resources and retained bro
       name: "recovery-cookie", value: "preserved", domain: "127.0.0.1", path: "/", secure: false, httpOnly: true,
       expires: Math.floor(Date.now() / 1000) + 3600
     }] })).status, 202);
-    await stop(); await api.stop(); api = await startLocalApi(root);
+    await stop(); await api.stop(); api = await startLocalApi(root, { ipc: true });
     await launch();
     const cookies = await post("/v1/browser-storage/browser-storage-1/export-cookies");
     assert.equal(cookies.status, 200);
@@ -119,10 +121,10 @@ test("Local API retries a failed Profile with current resources and retained bro
       invalidRetryStillFails: true, latestResourcesObserved: true, sameServiceConcurrentLaunchRejected: true,
       persistedFailedRecovery: true, cookieAndArchivePreserved: true, unrelatedProfileUnchanged: true,
       formalDesktopWorkflowProven: false, crashedRecoveryEvidence: "functional-only", crossServiceProcessOwnershipProven: false }));
-  } finally {
-    connection?.close();
-    if (running) await post("/v1/profiles/profile-1/stop").catch(() => {});
-    await api?.stop(); await new Promise(complete => http.close(complete));
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-recovery-product-",api,failure:fixtureFailure,before:[
+      ()=>connection?.close(),
+      ...(running?[async()=>assertProfileStopAcknowledged(await api.request("/v1/profiles/profile-1/stop",{method:"POST",body:{}}),"profile-1")]:[])
+    ],after:[()=>new Promise(done=>http.close(done))]});
   }
 });

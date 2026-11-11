@@ -60,10 +60,17 @@ test("patch verification simulates ordered worktree queues without changing user
     git("reset", "--hard", baseline);
     await writeFile(join(source, "user index.txt"), "unrelated staged data\n"); git("add", "user index.txt");
     await writeFile(join(source, "untracked.txt"), "unrelated untracked data\n");
-    await writeFile(join(config), JSON.stringify({ sourceDir: source }));
+    await writeFile(join(config), JSON.stringify({ sourceDir: source, patchDir: relative(process.cwd(), patches) }));
     await writeFile(join(patches, "series"), "one.patch\ntwo.patch\n");
     await writeFile(callerIndex, await readFile(join(source, ".git", "index")));
     let before = await snapshot();
+    const selected = spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/chromium/verify-patches.ps1",
+      "-ConfigPath", relative(process.cwd(), config), "-Reverse"], {
+      encoding: "utf8", windowsHide: true, timeout: 15000,
+      env: { ...process.env, TEMP: temporary, TMP: temporary, GIT_INDEX_FILE: callerIndex }
+    });
+    assert.equal(selected.status, 0, selected.stdout + selected.stderr);
+    await unchanged(before);
     for (const args of [[], ["-Reverse"], ["-Worktree"]]) {
       const result = verify(...args);
       assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -90,15 +97,17 @@ test("patch verification simulates ordered worktree queues without changing user
     const invalid = verify("-Worktree");
     assert.notEqual(invalid.status, 0);
     await unchanged(before);
-    await writeFile(join(source, "whitespace.txt"), "trailing source whitespace   \n");
-    git("add", "-N", "whitespace.txt");
-    await writeFile(join(patches, "whitespace.patch"), git("diff", "--", "whitespace.txt"));
-    await writeFile(join(patches, "series"), "whitespace.patch\n");
-    before = await snapshot();
-    const whitespace = verify();
-    assert.notEqual(whitespace.status, 0);
-    assert.match(whitespace.stdout + whitespace.stderr, /trailing whitespace|adds whitespace errors/iu);
-    await unchanged(before);
+    for (const contents of ["trailing source whitespace   \n", "native content\n\n"]) {
+      await writeFile(join(source, "whitespace.txt"), contents);
+      git("add", "-N", "whitespace.txt");
+      await writeFile(join(patches, "whitespace.patch"), git("diff", "--", "whitespace.txt"));
+      await writeFile(join(patches, "series"), "whitespace.patch\n");
+      before = await snapshot();
+      const whitespace = verify();
+      assert.notEqual(whitespace.status, 0);
+      assert.match(whitespace.stdout + whitespace.stderr, /trailing whitespace|new blank line at EOF|adds whitespace errors/iu);
+      await unchanged(before);
+    }
   } finally {
     await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }

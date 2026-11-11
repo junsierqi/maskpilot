@@ -1,3 +1,4 @@
+import { cleanupNativeApiFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -47,7 +48,7 @@ test("Profile hardware fractions and DPR use native numeric precision with stric
   }
   async function stop(profile) {
     connections.get(profile.id)?.close(); connections.delete(profile.id);
-    assert.equal((await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} })).status, 202); running.delete(profile.id);
+    assertProfileStopAcknowledged(await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} }), profile.id); running.delete(profile.id);
   }
   async function diagnose(profile) {
     const response = await api.request(`/v1/profiles/${profile.id}/diagnostics`, { method: "POST", body: {} });
@@ -72,8 +73,9 @@ test("Profile hardware fractions and DPR use native numeric precision with stric
       assert.equal(stored.schema.display.deviceScaleFactor, profile.scale, "Projection must not rewrite Core data");
     }
   }
+  let fixtureFailure;
   try {
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     assert.equal((await api.request("/v1/profiles", { method: "POST", body: { profile: {
       id: profiles[1].id, name: "Independent numeric Profile", fingerprintId: profiles[1].fingerprint,
       browserStorageId: "numeric-storage", proxyId: "numeric-proxy", runtimeSettingsId: profiles[1].settings
@@ -117,17 +119,17 @@ test("Profile hardware fractions and DPR use native numeric precision with stric
       assert.equal((await configure(profiles[0], { hardware })).status, 400);
     }
     Object.assign(profiles[0], { cpu: 6, memory: 0.1, scale: 1.1 }); assert.equal((await configure(profiles[0])).status, 200);
-    await stop(profiles[1]); await api.stop(); api = await startLocalApi(root);
+    await stop(profiles[1]); await api.stop(); api = await startLocalApi(root, { ipc: true });
     await launch(profiles[0]); await observe(profiles[0]); await stop(profiles[0]);
     console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API owned Chromium", fractionalMemory: [0.25, 0.5, 0.1],
       decimalDpr: [1.1, 1.3], maxUnsignedConcurrency: 0xffffffff, contexts: ["page", "iframe", "popup", "worker"],
       corePrecisionPreserved: true, strictDiagnosticsMatchProjectedValues: true, realRunningMismatchesRetained: true,
       numericOverflowAndUnderflowRejected: true, failedLaunchConfigurationsUnchanged: true, profileIsolation: true, persistedRelaunch: true }));
-  } finally {
-    for (const connection of connections.values()) connection.close();
-    for (const id of running) await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
-    await api?.stop(); await new Promise(complete => http.close(complete));
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-hardware-product-",api,failure:fixtureFailure,before:[
+      ...[...connections.values()].map(connection=>()=>connection.close()),
+      ...[...running].map(id=>async()=>assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`,{method:"POST",body:{}}),id))
+    ],after:[()=>new Promise(done=>http.close(done))]});
   }
 });
 
@@ -156,13 +158,16 @@ test("native hardware parser preserves missing invalid and fractional numeric in
   const root = await mkdtemp(join(tmpdir(), "maskpilot-hardware-parser-"));
   assert.equal(dirname(resolve(root)), resolve(tmpdir())); assert.ok(basename(root).startsWith("maskpilot-hardware-parser-"));
   let api;
+  let fixtureFailure;
   try {
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     const output = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
       import assert from "node:assert/strict";import {writeFile} from "node:fs/promises";import {join} from "node:path";
       import {createServer} from "node:http";import {createServer as netServer} from "node:net";
       import {createFingerprint} from "./src/fingerprint-core/index.ts";import {createExecutionPlan} from "./src/browser-bridge/index.ts";
       import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";
+      import {releaseNativeResources} from "./tests/helpers/native-fixture-cleanup.mjs";
+
       import {connectChromiumPage,navigateChromiumFixture} from "./tests/helpers/chromium-cdp.mjs";
       const root=process.env.MASKPILOT_PARSER_ROOT;
       const http=createServer((q,r)=>{r.writeHead(200,{"content-type":"text/html"});r.end("<!doctype html><title>Secure numeric parser</title>");});await new Promise(done=>http.listen(0,"127.0.0.1",done));
@@ -172,7 +177,7 @@ test("native hardware parser preserves missing invalid and fractional numeric in
       let baseline;
       try {for(let index=0;index<cases.length;index++) {
         const server=netServer();await new Promise(done=>server.listen(0,"127.0.0.1",done));const port=server.address().port;await new Promise(done=>server.close(done));
-        const id="parser-"+index,path=join(root,id+".json");await writeFile(path,JSON.stringify({schemaVersion:1,profileId:id,fingerprint:{hardware:cases[index]}}));let session,connection;
+        const id="parser-"+index,path=join(root,id+".json");await writeFile(path,JSON.stringify({schemaVersion:1,profileId:id,fingerprint:{hardware:cases[index]}}));let session,connection,parserFailure;
         try {
           session=await adapter.launch({sessionId:id,adapterKind:"chromium",plan:{...base,id,profileId:id},runtimeConfigPath:path,startupUrl:"about:blank",launchArgs:["--remote-debugging-port="+port],requestedAt:new Date()});assert.equal(session.status,"running");
           connection=await connectChromiumPage(port);await navigateChromiumFixture(connection,"http://127.0.0.1:"+http.address().port+"/");let ready=false;
@@ -182,12 +187,14 @@ test("native hardware parser preserves missing invalid and fractional numeric in
           if(index===0)baseline=observed;
           else if(index<10)assert.deepEqual(observed,baseline,"Invalid optional hardware must not invent clamped values");
           else {assert.equal(observed.cpu,cases[index].cpuCores);assert.equal(observed.memory,Math.fround(cases[index].memoryGb));}
-        } finally {connection?.close();if(session)await adapter.shutdown(session.id);}
+        } catch(error){parserFailure=error;throw error;} finally {await releaseNativeResources({failure:parserFailure,operations:[()=>connection?.close(),()=>session?adapter.shutdown(session.id):undefined]});}
       }} finally {await new Promise(done=>http.close(done));}
       console.log(JSON.stringify({validationType:"real product-path",entry:"Runtime Adapter native parser",provesLocalApiWorkflow:false,nativeNumericInputs:cases.length,invalidHardwarePreservesNative:true,fractionalAndUnsignedHardwareApplied:true}));
     `], { env: { ...process.env, MASKPILOT_PARSER_ROOT: root, MASKPILOT_PARSER_EXECUTABLE: api.connection.productExecutablePath }, encoding: "utf8", windowsHide: true, timeout: 110000 });
     assert.match(output, /"fractionalAndUnsignedHardwareApplied":true/u); console.log(output.trim());
-  } finally {
-    await api?.stop(); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-hardware-parser-",api,failure:fixtureFailure,before:[
+
+    ],after:[]});
   }
 });

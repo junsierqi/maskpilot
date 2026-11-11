@@ -77,6 +77,8 @@ test("stored capability boolean migration preserves bytes explicit choices and r
     ];
     const profiles = [];
     for (const [suffix, input, omitted, plugins, pdfViewer, devices] of definitions) profiles.push({ ...await f.create(`stored-capability-${suffix}`, {}), suffix, input, omitted, plugins, pdfViewer, devices });
+    // Establish owned directories through a valid native launch before corrupting stopped records.
+    for (const profile of profiles.filter(value => value.suffix.startsWith("invalid"))) { await f.launch(profile); await f.stop(profile); }
     await f.stopApi(); const records = JSON.parse(await readFile(f.fingerprintPath, "utf8"));
     for (const profile of profiles) {
       const media = records.find(value => value.id === profile.fp).data.schema.media;

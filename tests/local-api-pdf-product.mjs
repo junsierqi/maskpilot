@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { cleanupNativeFixture, assertProfileStopAcknowledged, cleanupNativeApiFixture } from "./helpers/native-fixture-cleanup.mjs";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage, connectChromiumWebSocket } from "./helpers/chromium-cdp.mjs";
 
@@ -43,13 +44,15 @@ test("Profile plugin and PDF policies share native capability without persisting
   const origin = `http://127.0.0.1:${server.address().port}`;
   const profiles = [{ id: "profile-1", fp: "fingerprint-1", settings: "runtime-settings-1" },
     { id: "pdf-independent", fp: "pdf-independent-fp", settings: "pdf-independent-settings" }];
-  let api; const running = new Set(), connections = new Map();
+  let api, failure, navigationCount=0; const running = new Set(), connections = new Map();
   async function configure(profile, plugins, pdfViewer) {
     const result = await api.request(`/v1/fingerprints/${profile.fp}`, { method: "PATCH", body: { fingerprint: { schema: { media: { plugins, pdfViewer, speechVoices: "empty" } } } } });
     assert.equal(result.status, 200); assert.equal(result.body.fingerprint.schema.media.plugins, plugins); assert.equal(result.body.fingerprint.schema.media.pdfViewer, pdfViewer);
     profile.plugins = plugins; profile.pdfViewer = pdfViewer;
   }
   async function launch(profile) {
+    // Own a pending launch before its response can be lost.
+    running.add(profile.id);
     const result = await api.request(`/v1/profiles/${profile.id}/launch`, { method: "POST", body: {} });
     if (result.body.profile?.status === "running") running.add(profile.id);
     assert.equal(result.status, 202, JSON.stringify(result.body));
@@ -67,7 +70,7 @@ test("Profile plugin and PDF policies share native capability without persisting
   }
   async function stop(profile) {
     connections.get(profile.id)?.close(); connections.delete(profile.id);
-    assert.equal((await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} })).status, 202); running.delete(profile.id);
+    assertProfileStopAcknowledged(await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} }),profile.id); running.delete(profile.id);
   }
   async function observe(profile, hidden) {
     const cdp = connections.get(profile.id);
@@ -105,28 +108,52 @@ test("Profile plugin and PDF policies share native capability without persisting
     const browser = await connectChromiumWebSocket(version.webSocketDebuggerUrl), downloads = [], progress = [];
     browser.on("Browser.downloadWillBegin", event => downloads.push(event));
     browser.on("Browser.downloadProgress", event => progress.push(event));
+    const contexts=new Map();
+    const unsubscribe=cdp.on("Runtime.executionContextCreated",event=>{if(event.context.auxData?.isDefault)contexts.set(event.context.auxData.frameId,event.context.id);});
+    let viewerSession;
     try {
+      await cdp.send("Runtime.enable");
       await browser.send("Browser.setDownloadBehavior", { behavior: "deny", eventsEnabled: true });
       const url = `${origin}/document.pdf?hidden=${hidden}`;
       const navigation = await cdp.send("Page.navigate", { url });
-      let tree, viewer = false;
+      let tree, targets, viewerState, viewer = false;
+      const probe="(()=>{const v=document.querySelector('pdf-viewer');return {url:location.href,loaded:v?.loadState_,progress:v?.loadProgress_,originalUrl:v?.originalUrl,error:v?.showErrorDialog}})()";
+      const frames=tree=>[tree.frame,...(tree.childFrames??[]).flatMap(frames)];
       for (let i = 0; i < 60; i++) {
         tree = await cdp.send("Page.getFrameTree");
-        viewer = JSON.stringify(tree).includes("chrome-extension://") || await cdp.evaluate('document.contentType === "application/pdf" && !!document.querySelector(\'embed[type="application/pdf"]\')');
+        targets=(await browser.send("Target.getTargets")).targetInfos;
+        const main=targets.find(target=>target.targetId===tree.frameTree.frame.id);
+        const legacy=targets.filter(target=>target.type==="webview"&&target.browserContextId===main?.browserContextId&&target.url.startsWith("chrome-extension://"));
+        assert.ok(legacy.length<=1,"Native PDF webview binding must be unambiguous");
+        const child=targets.find(target=>target.type==="iframe"&&target.parentId===tree.frameTree.frame.id&&target.url.startsWith("chrome-extension://"))??legacy[0];
+        if(child){
+          viewerSession??=(await browser.send("Target.attachToTarget",{targetId:child.targetId,flatten:true})).sessionId;
+          viewerState=await browser.evaluate(probe,viewerSession);
+        }else{
+          const frame=frames(tree.frameTree).find(frame=>frame.url.startsWith("chrome-extension://"));
+          const contextId=frame&&contexts.get(frame.id);
+          if(contextId){const evaluated=await cdp.send("Runtime.evaluate",{expression:probe,contextId,returnByValue:true});
+            assert.equal(evaluated.exceptionDetails,undefined);viewerState=evaluated.result.value;}
+        }
+        viewer=viewerState?.loaded==="success"&&viewerState.progress===100&&viewerState.originalUrl===url;
         if (viewer || (hidden && downloads.length && progress.some(event => event.state === "canceled"))) break;
         await new Promise(done => setTimeout(done, 100));
       }
-      assert.equal(viewer, !hidden, JSON.stringify({ navigation, tree }));
+      const evidence={profileId:profile.id,hidden,url,navigation,tree,targets,viewerState,viewer,downloads,progress};
+      const number=++navigationCount;
+      await writeFile(join(root,`pdf-navigation-${number}.json`),JSON.stringify(evidence,null,2));
+      const screenshot=await cdp.send("Page.captureScreenshot");await writeFile(join(root,`pdf-navigation-${number}.png`),Buffer.from(screenshot.data,"base64"));
+      assert.equal(viewer, !hidden, JSON.stringify(evidence));
       if (hidden) {
         assert.equal(downloads.length, 1, "Hidden capability must trigger an actual native download event");
         assert.equal(downloads[0].url, url);
         assert.ok(progress.some(event => event.guid === downloads[0].guid && event.state === "canceled"), "Deny policy must cancel the native download");
       } else assert.equal(downloads.length, 0);
-      console.log(JSON.stringify({ validationType: "real product-path", pdfHidden: hidden, nativeInlineViewer: viewer, navigation, downloads, progress }));
-    } finally { browser.close(); }
+      console.log(JSON.stringify({ validationType: "real product-path", pdfHidden: hidden, nativeInlineViewer: viewer, viewerState, navigation, downloads, progress }));
+    } finally { unsubscribe();if(viewerSession)await browser.send("Target.detachFromTarget",{sessionId:viewerSession}).catch(()=>{});browser.close(); }
   }
   try {
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     assert.equal((await api.request("/v1/profiles", { method: "POST", body: { profile: { id: profiles[1].id, name: "Independent PDF", fingerprintId: profiles[1].fp,
       browserStorageId: "pdf-storage", proxyId: "pdf-proxy", runtimeSettingsId: profiles[1].settings } } })).status, 201);
     for (const profile of profiles) {
@@ -147,7 +174,7 @@ test("Profile plugin and PDF policies share native capability without persisting
       assert.equal((await api.request(`/v1/fingerprints/${profiles[0].fp}`, { method: "PATCH", body: { fingerprint: { schema: { media } } } })).status, 400);
       assert.deepEqual((await api.request("/v1/fingerprints")).body.fingerprints.find(value => value.id === profiles[0].fp), before);
     }
-    await stop(profiles[0]); await stop(profiles[1]); await api.stop(); api = await startLocalApi(root);
+    await stop(profiles[0]); await stop(profiles[1]); await api.stop(); api = await startLocalApi(root, { ipc: true });
     await launch(profiles[0]); await observe(profiles[0], true); await stop(profiles[0]);
     await configure(profiles[0], "real", "real"); await launch(profiles[0]); await observe(profiles[0], false); await stop(profiles[0]);
     async function preferenceFiles(directory) {
@@ -158,10 +185,11 @@ test("Profile plugin and PDF policies share native capability without persisting
       }
     }
     await preferenceFiles(root);
-  } finally {
-    for (const connection of connections.values()) connection.close();
-    for (const id of running) await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
-    await api?.stop(); await new Promise(done => server.close(done)); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error){failure=error;throw error;}finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-pdf-product-",api,failure,before:[
+      ...[...connections.values()].map(connection=>()=>connection.close()),
+      ...[...running].map(id=>async()=>assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`,{method:"POST",body:{}}),id))
+    ],after:[()=>new Promise(done=>server.close(done))]});
   }
 });
 
@@ -170,12 +198,15 @@ test("native PDF parser applies only exact hidden policy and retains durable use
   const root = await mkdtemp(join(tmpdir(), "maskpilot-pdf-parser-"));
   assert.equal(dirname(resolve(root)), resolve(tmpdir())); assert.ok(basename(root).startsWith("maskpilot-pdf-parser-"));
   let api;
+  let fixtureFailure;
   try {
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     const output = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
       import assert from "node:assert/strict";import {readFile,writeFile,mkdir} from "node:fs/promises";import {join} from "node:path";
       import {createServer} from "node:http";import {createFingerprint} from "./src/fingerprint-core/index.ts";
       import {createExecutionPlan} from "./src/browser-bridge/index.ts";import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";
+      import {releaseNativeResources} from "./tests/helpers/native-fixture-cleanup.mjs";
+
       import {connectChromiumPage} from "./tests/helpers/chromium-cdp.mjs";
       const root=process.env.MASKPILOT_PDF_PARSER_ROOT;
       const adapter=createChromiumProcessRuntimeAdapter({defaultExecutablePath:process.env.MASKPILOT_PDF_PARSER_EXECUTABLE,defaultUserDataRoot:root});
@@ -187,16 +218,20 @@ test("native PDF parser applies only exact hidden policy and retains durable use
         const userDisabled=index>=cases.length;
         if(userDisabled){await mkdir(join(data,"Default"),{recursive:true});await writeFile(preferences,JSON.stringify({plugins:{always_open_pdf_externally:true}}));}
         await writeFile(path,JSON.stringify({schemaVersion:1,profileId:id,fingerprint:{media: index<cases.length?cases[index]:{pdfViewer:index===cases.length?"real":"hidden"}}}));
-        let session,connection;
+        let session,connection,parserFailure;
         try {
           session=await adapter.launch({sessionId:id,adapterKind:"chromium",plan:{...base,id,profileId:id},runtimeConfigPath:path,userDataDir:data,launchArgs:["--remote-debugging-port="+port],requestedAt:new Date()});assert.equal(session.status,"running");
           connection=await connectChromiumPage(port);const actual=await connection.evaluate("({pdf:navigator.pdfViewerEnabled,plugins:navigator.plugins.length,mimes:navigator.mimeTypes.length})");
           const hidden=index===cases.length-1||userDisabled;assert.deepEqual(actual,{pdf:!hidden,plugins:hidden?0:5,mimes:hidden?0:2});
-        } finally {connection?.close();if(session)await adapter.shutdown(session.id);}
+        } catch(error){parserFailure=error;throw error;} finally {await releaseNativeResources({failure:parserFailure,operations:[()=>connection?.close(),()=>session?adapter.shutdown(session.id):undefined]});}
         const persisted=JSON.parse(await readFile(preferences,"utf8"));assert.equal(persisted.plugins?.always_open_pdf_externally===true,userDisabled,"Native launch must preserve user preference while default real respects it");
       }
       console.log(JSON.stringify({validationType:"real product-path",entry:"Runtime Adapter native parser",provesLocalApiWorkflow:false,nativeInputs:cases.length,userPreferenceCases:2,onlyExactHiddenApplies:true,userPreferencePreserved:true}));
     `], {env:{...process.env,MASKPILOT_PDF_PARSER_ROOT:root,MASKPILOT_PDF_PARSER_EXECUTABLE:api.connection.productExecutablePath},encoding:"utf8",windowsHide:true,timeout:140000});
     assert.match(output, /"onlyExactHiddenApplies":true/);console.log(output.trim());
-  } finally {await api?.stop();await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:300});}
+  } catch(error) { fixtureFailure=error; throw error; } finally {
+    await cleanupNativeApiFixture({root,prefix:"maskpilot-pdf-parser-",api,failure:fixtureFailure,before:[
+
+    ],after:[]});
+  }
 });

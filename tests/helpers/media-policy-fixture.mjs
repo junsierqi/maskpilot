@@ -1,21 +1,27 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { startLocalApi } from "./local-api-process.mjs";
 import { connectChromiumPage } from "./chromium-cdp.mjs";
+import { assertNativeProfileAbsent, assertProfileStopAcknowledged, cleanupNativeFixture } from "./native-fixture-cleanup.mjs";
 
 export async function withMediaPolicyFixture(run) {
   const root = await mkdtemp(join(tmpdir(), "maskpilot-media-migration-product-"));
   assert.equal(dirname(resolve(root)), resolve(tmpdir())); assert.ok(basename(root).startsWith("maskpilot-media-migration-product-"));
   const server = createServer((_request, response) => { response.writeHead(200, { "Content-Type": "text/html" }); response.end("<!doctype html><title>Native media migration</title>"); });
-  await new Promise(done => server.listen(0, "127.0.0.1", done));
-  const origin = `http://127.0.0.1:${server.address().port}`, fingerprintPath = join(root, "persistence", "fingerprints.json");
-  let api; const running = new Set(), connections = new Map();
+  const fingerprintPath = join(root, "persistence", "fingerprints.json");
+  let api, failure, origin; const running = new Set(), uncertain = new Set(), connections = new Map();
   const request = async (...args) => {
+    const launching = args[1]?.method === "POST" ? /^\/v1\/profiles\/([^/]+)\/launch$/u.exec(args[0])?.[1] : undefined;
+    if (launching) uncertain.add(launching);
     const result = await api.request(...args);
-    if (args[0].endsWith("/launch") && result.body.profile?.status === "running") running.add(result.body.profile.id);
+    if (launching) {
+      if (result.status === 202 && result.body.profile?.id === launching && result.body.profile.status === "running") running.add(launching);
+      else if (!running.has(launching)) await assertNativeProfileAbsent({ profileId: launching, executablePath: api.connection.productExecutablePath, userDataRoot: join(root, "profiles") });
+      uncertain.delete(launching);
+    }
     return result;
   };
   async function restart() { await api?.stop(); api = await startLocalApi(root); }
@@ -24,6 +30,7 @@ export async function withMediaPolicyFixture(run) {
     return result.body.fingerprints.find(value => value.id === profile.fp);
   }
   async function create(id, media) {
+    id = `${id}-${basename(root)}`;
     const profile = { id, fp: `${id}-fp`, settings: `${id}-settings` };
     const created = await request("/v1/fingerprints", { method: "POST", body: { fingerprint: { id: profile.fp, name: "Media migration", schema: { media } } } });
     assert.equal(created.status, 201, JSON.stringify(created.body));
@@ -53,18 +60,29 @@ export async function withMediaPolicyFixture(run) {
   }
   async function stop(profile) {
     connections.get(profile.id)?.close(); connections.delete(profile.id);
-    assert.equal((await request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} })).status, 202); running.delete(profile.id);
+    assertProfileStopAcknowledged(await request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} }), profile.id);
+    running.delete(profile.id); uncertain.delete(profile.id);
   }
   async function patch(profile, media) {
     return request(`/v1/fingerprints/${profile.fp}`, { method: "PATCH", body: { fingerprint: { schema: { media } } } });
   }
   try {
+    await new Promise((done, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", done); });
+    origin = `http://127.0.0.1:${server.address().port}`;
     await restart();
     await run({ root, fingerprintPath, request, restart, fingerprint, create, launch, observe, stop, patch,
       stopApi: () => api.stop(), getConnection: profile => connections.get(profile.id) });
-  } finally {
-    for (const connection of connections.values()) connection.close();
-    for (const id of running) await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
-    await api?.stop(); await new Promise(done => server.close(done)); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch (error) { failure = error; throw error; }
+  finally {
+    await cleanupNativeFixture({ root, prefix: "maskpilot-media-migration-product-", failure,
+      retainReason: uncertain.size ? "launch-outcome-unconfirmed" : undefined, operations: [
+        ...[...connections.values()].map(connection => () => connection.close()),
+        ...[...new Set([...running, ...uncertain])].map(id => async () => {
+          assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }), id);
+          running.delete(id); uncertain.delete(id);
+        }),
+        () => api?.stop(),
+        () => new Promise((done, reject) => { server.closeAllConnections(); server.close(error => error && error.code !== "ERR_SERVER_NOT_RUNNING" ? reject(error) : done()); })
+      ] });
   }
 }

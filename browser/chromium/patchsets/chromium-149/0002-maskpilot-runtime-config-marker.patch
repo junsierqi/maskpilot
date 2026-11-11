@@ -1,0 +1,32 @@
+diff --git a/chrome/browser/BUILD.gn b/chrome/browser/BUILD.gn
+index 63c2601cfcaab..aaad79caa1946 100644
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -828,6 +828,7 @@ static_library("browser") {
+     "//chrome/browser/media/webrtc",
+     "//chrome/browser/memory:impl",
+     "//chrome/browser/metrics",
++    "//components/maskpilot",
+     "//chrome/browser/metrics:expired_histograms_array",
+     "//chrome/browser/metrics:impl",
+     "//chrome/browser/metrics/structured",
+diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
+index fc121328fc64b..1fffd9c595817 100644
+--- a/chrome/browser/chrome_browser_main.cc
++++ b/chrome/browser/chrome_browser_main.cc
+@@ -48,6 +48,7 @@
+ #include "chrome/browser/media/webrtc/webrtc_log_util.h"
+ #include "chrome/browser/memory/chrome_browser_main_extra_parts_memory.h"
+ #include "chrome/browser/metrics/chrome_browser_main_extra_parts_metrics.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "chrome/browser/metrics/chrome_feature_list_creator.h"
+ #include "chrome/browser/metrics/chrome_metrics_service_accessor.h"
+ #include "chrome/browser/metrics/expired_histograms_array.h"
+@@ -962,6 +963,7 @@ DLLEXPORT void __cdecl RelaunchChromeBrowserWithNewCommandLineIfNeeded() {
+ 
+ int ChromeBrowserMainParts::PreEarlyInitialization() {
+   TRACE_EVENT0("startup", "ChromeBrowserMainParts::PreEarlyInitialization");
++  maskpilot::LogRuntimeConfigMarker();
+   for (auto& chrome_extra_part : chrome_extra_parts_) {
+     chrome_extra_part->PreEarlyInitialization();
+   }

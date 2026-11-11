@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { createServer as portServer } from "node:net";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
+import { cleanupNativeFixture, assertProfileStopAcknowledged, releaseNativeResources, releaseNativeParserChild } from "./helpers/native-fixture-cleanup.mjs";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage, connectChromiumWebSocket, navigateChromiumFixture } from "./helpers/chromium-cdp.mjs";
 
@@ -69,7 +70,7 @@ test("optional hardware visibility uses native bindings across contexts and Prof
     { id: "hardware-independent", fp: "hardware-independent-fp", settings: "hardware-independent-settings" }
   ];
   const running = new Set(), observations = [], baselines = new Map();
-  let api;
+  let api, failure;
   async function configure(profile, policy) {
     const result = await api.request(`/v1/fingerprints/${profile.fp}`, { method: "PATCH", body: {
       fingerprint: { schema: { media: { highSignalApis: policy } } }
@@ -78,6 +79,8 @@ test("optional hardware visibility uses native bindings across contexts and Prof
     assert.equal(result.body.fingerprint.schema.media.highSignalApis, policy);
   }
   async function launch(profile) {
+    // Own a pending launch before its response can be lost.
+    running.add(profile.id);
     const result = await api.request(`/v1/profiles/${profile.id}/launch`, { method: "POST", body: {} });
     if (result.body.profile?.status === "running") running.add(profile.id);
     assert.equal(result.status, 202, JSON.stringify(result.body));
@@ -91,7 +94,7 @@ test("optional hardware visibility uses native bindings across contexts and Prof
   async function stop(profile) {
     profile.page?.close(); profile.page = undefined;
     const result = await api.request(`/v1/profiles/${profile.id}/stop`, { method: "POST", body: {} });
-    assert.equal(result.status, 202); assert.equal(result.body.profile.status, "stopped"); running.delete(profile.id);
+    assertProfileStopAcknowledged(result, profile.id); running.delete(profile.id);
   }
   function verify(context, value, hidden, establish) {
     for (const [phase, actual] of Object.entries(value)) {
@@ -185,12 +188,18 @@ test("optional hardware visibility uses native bindings across contexts and Prof
     }
     const [primary, independent] = profiles;
     await launch(primary); await observe(primary, false, true); await diagnose(primary, "partial");
+    await writeFile(join(root,"native-baselines.json"),JSON.stringify(Object.fromEntries(baselines),null,2));
+    const product=(await primary.page.send("Browser.getVersion")).product;
+    const major=Number(/(?:Chrome|Chromium)\/(\d+)\./u.exec(product)?.[1]);
+    assert.ok(major===122||major===149,"New native worker exposure requires qualification");
+    if(process.env.MASKPILOT_EXPECT_CHROMIUM_MAJOR)assert.equal(String(major),process.env.MASKPILOT_EXPECT_CHROMIUM_MAJOR);
     const positive = baselines.get("page/early");
     assert.ok(Object.values(positive.properties).every(value => value.present && value.prototypeMember && value.nativeGetter && value.sameObject && !value.own));
     assert.ok(Object.values(positive.constructors).every(type => type === "function"), JSON.stringify(positive.constructors));
     for (const id of ["serial", "usb"]) assert.equal(baselines.get("dedicated/early").properties[id].present, true);
     for (const id of ["hid", "usb"]) assert.equal(baselines.get("service/early").properties[id].present, true);
-    for (const id of ["bluetooth", "hid"]) assert.equal(baselines.get("dedicated/early").properties[id].present, false);
+    assert.equal(baselines.get("dedicated/early").properties.bluetooth.present, false);
+    assert.equal(baselines.get("dedicated/early").properties.hid.present, major===149);
     assert.ok(Object.values(baselines.get("shared/early").properties).every(value => !value.present));
     assert.ok(Object.values(baselines.get("insecure/early").properties).every(value => !value.present));
     await primary.page.evaluate("document.cookie='hardware-state=kept;path=/;max-age=3600';localStorage.setItem('hardware-state','kept')");
@@ -219,29 +228,31 @@ test("optional hardware visibility uses native bindings across contexts and Prof
       nativePropertiesAndConstructors: true, explicitFeatureOverrides: true, profileIsolationAndLiveSnapshots: true,
       parserInputRollback: true, persistentRelaunchAndBrowserState: true, isolatedReaderPoisoning: true,
       physicalHardwareOrChooserOrFormalDesktopProven: false }));
-  } finally {
-    for (const profile of profiles) profile.page?.close();
-    for (const id of running) await api?.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }).catch(() => {});
-    await api?.stop(); await new Promise(done => server.close(done));
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
-    await writeFile(`runtime/mp-078-i38-hardware-observations-${process.pid}.json`, JSON.stringify(observations, null, 2));
+  } catch(error){failure=error;throw error;}finally {
+    await cleanupNativeFixture({root,prefix:"maskpilot-optional-hardware-",failure,operations:[
+      ()=>writeFile(`runtime/mp-078-i38-hardware-observations-${process.pid}.json`,JSON.stringify(observations,null,2)),
+      ...profiles.map(profile=>()=>profile.page?.close()),
+      ...[...running].map(id=>async()=>assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`,{method:"POST",body:{}}),id)),
+      ()=>api?.stop(),()=>new Promise(done=>server.close(done))
+    ]});
   }
 });
 
 test("native optional hardware parser applies only exact hidden including media-only forwarding", { timeout: 180000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "maskpilot-optional-hardware-parser-"));
   assert.equal(dirname(resolve(root)), resolve(tmpdir())); assert.ok(basename(root).startsWith("maskpilot-optional-hardware-parser-"));
-  let api;
+  let api, failure;
   try {
     api = await startLocalApi(root);
     // The child owns its HTTP fixture, so synchronous supervision cannot block it.
     const output = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
-      import assert from "node:assert/strict";import {writeFile} from "node:fs/promises";import {join} from "node:path";
+      import assert from "node:assert/strict";import {writeFile} from "node:fs/promises";import {join,basename} from "node:path";
       import {createServer} from "node:http";import {createServer as portServer} from "node:net";
       import {createFingerprint} from "./src/fingerprint-core/index.ts";
       import {createExecutionPlan} from "./src/browser-bridge/index.ts";
       import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";
       import {connectChromiumPage,navigateChromiumFixture} from "./tests/helpers/chromium-cdp.mjs";
+      import {releaseNativeResources,assertNativeProfileAbsent} from "./tests/helpers/native-fixture-cleanup.mjs";
       const root=process.env.MASKPILOT_HARDWARE_PARSER_ROOT,probe=${JSON.stringify(hardwareInventory.toString())};
       const server=createServer((_request,response)=>{response.writeHead(200,{"content-type":"text/html"});
         response.end('<!doctype html><title>Native hardware parser</title><script>window.hardwareEarly=('+probe+')()</script>');});
@@ -250,21 +261,27 @@ test("native optional hardware parser applies only exact hidden including media-
       const base=createExecutionPlan({profileId:'parser',fingerprint:createFingerprint({id:'parser-fp',name:'Parser'}),runtimeSettings:{id:'settings',target:'chromium',headless:true}});
       const cases=[undefined,null,[],{}, {highSignalApis:'real'},{highSignalApis:'diagnostic-only'},
         {highSignalApis:'HIDDEN'},{highSignalApis:'hidden '},{highSignalApis:true},{highSignalApis:[]},{highSignalApis:{}},{highSignalApis:null},{highSignalApis:'hidden'}];
-      let baseline;const observations=[];
+      let baseline,failure;const observations=[];
       try {for(let index=0;index<cases.length;index++){
         const listener=portServer();await new Promise(done=>listener.listen(0,'127.0.0.1',done));
         const port=listener.address().port;await new Promise(done=>listener.close(done));
-        const id='hardware-parser-'+index,path=join(root,id+'.json');
+        const id='hardware-parser-'+basename(root)+'-'+index,path=join(root,id+'.json');
         await writeFile(path,JSON.stringify({schemaVersion:1,profileId:id,fingerprint:{media:cases[index]}}));
-        let session,page;
+        let session,page,caseFailure;
+        const row={index,id,phase:'launch-pending',startedAt:new Date().toISOString()};observations.push(row);
+        await writeFile(join(root,'observations.json'),JSON.stringify(observations,null,2));
         try{
           session=await adapter.launch({sessionId:id,adapterKind:'chromium',plan:{...base,id,profileId:id},runtimeConfigPath:path,
             startupUrl:'about:blank',launchArgs:['--remote-debugging-port='+port],requestedAt:new Date()});
+          row.phase='running';row.session=session;
+          await writeFile(join(root,'observations.json'),JSON.stringify(observations,null,2));
           assert.equal(session.status,'running');page=await connectChromiumPage(port);await navigateChromiumFixture(page,'http://127.0.0.1:'+server.address().port+'/');
           let ready=false;for(let attempt=0;attempt<60;attempt++){
             ready=await page.evaluate("document.title==='Native hardware parser'&&!!window.hardwareEarly");
             if(ready)break;await new Promise(done=>setTimeout(done,50));}assert.ok(ready,ready?undefined:JSON.stringify({stage:"controlled-parser-fixture",caseIndex:index,page:await page.evaluate("({url:location.href,title:document.title,state:document.readyState,early:!!window.hardwareEarly})")}));
           const actual=await page.evaluate('({early:hardwareEarly,current:('+probe+')()})');
+          row.phase='observed';row.actual=actual;
+          await writeFile(join(root,'observations.json'),JSON.stringify(observations,null,2));
           if(index===0){baseline=actual;assert.ok(Object.values(actual.early.properties).every(value=>value.present));}
           if(index===cases.length-1){
             for(const value of Object.values(actual)){
@@ -273,18 +290,29 @@ test("native optional hardware parser applies only exact hidden including media-
               assert.deepEqual(value.unrelated,baseline.early.unrelated);
             }
           }else assert.deepEqual(actual,baseline,'Missing or malformed native policy must preserve defaults');
-          observations.push({index,actual});
-        }finally{page?.close();if(session)await adapter.shutdown(session.id);}
-      }}finally{await new Promise(done=>server.close(done));}
-      await writeFile('runtime/mp-078-i38-native-parser-'+process.pid+'.json',JSON.stringify(observations,null,2));
+        }catch(error){caseFailure=error;row.error={name:error.name,message:error.message};throw error;}finally{
+          await releaseNativeResources({failure:caseFailure,operations:[
+            ()=>page?.close(),async()=>{
+              const owned=session??await adapter.status(id);
+              if(owned){assert.equal(owned.id,id);assert.equal(owned.profileId,id);
+                const stopped=await adapter.shutdown(id);assert.equal(stopped.id,id);assert.equal(stopped.profileId,id);assert.equal(stopped.status,'stopped');row.stopped=stopped;}
+            },async()=>{row.absence=await assertNativeProfileAbsent({profileId:id,executablePath:process.env.MASKPILOT_HARDWARE_PARSER_EXECUTABLE,userDataRoot:root});},
+            ()=>writeFile(join(root,'observations.json'),JSON.stringify(observations,null,2))
+          ]});
+        }
+      }}catch(error){failure=error;throw error;}finally{await releaseNativeResources({failure,operations:[
+        ()=>writeFile('runtime/mp-078-i38-native-parser-'+process.pid+'.json',JSON.stringify(observations,null,2)),
+        ()=>new Promise(done=>server.close(done))
+      ]});}
       console.log(JSON.stringify({validationType:'real product-path',entry:'Runtime Adapter native parser',provesLocalApiWorkflow:false,
         nativeInputs:cases.length,onlyExactHiddenApplies:true,mediaOnlyRendererForwardingObserved:true,defaultNativePositiveControls:true}));
     `], { env: { ...process.env, MASKPILOT_HARDWARE_PARSER_ROOT: root,
       MASKPILOT_HARDWARE_PARSER_EXECUTABLE: api.connection.productExecutablePath },
       encoding: "utf8", windowsHide: true, timeout: 170000, maxBuffer: 2 * 1024 * 1024 });
     assert.match(output, /"onlyExactHiddenApplies":true/u); console.log(output.trim());
-  } finally {
-    await api?.stop(); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+  } catch(error){failure=error;if(error.stdout)console.log(String(error.stdout));throw error;}finally {
+    await cleanupNativeFixture({root,prefix:"maskpilot-optional-hardware-parser-",failure,
+      retainReason:failure?"parser-outcome-unconfirmed":undefined,operations:[()=>api?.stop()]});
   }
 });
 
@@ -299,7 +327,7 @@ test("native renderer snapshots are authoritative and never append the full file
     };
     if (request.url === "/delayed") setTimeout(send, 3000); else send();
   });
-  let api;
+  let api, failure;
   const observations = [];
   try {
     await new Promise(done => server.listen(0, "127.0.0.1", done)); api = await startLocalApi(root);
@@ -323,9 +351,14 @@ test("native renderer snapshots are authoritative and never append the full file
         "about:blank"], { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
       let nativeStderr = "";
       child.stderr.on("data", chunk => { nativeStderr = (nativeStderr + chunk.toString()).slice(-4096); });
-      const exited = new Promise((done, reject) => { child.once("exit", done); child.once("error", reject); });
+      const row = { index, phase: "launch-pending", startedAt: new Date().toISOString() };
+      observations.push(row);
+      child.on("error", error => { row.spawnError = { name: error.name, message: error.message }; });
+      child.once("exit", (code, signal) => { row.exitEvent = { code, signal, at: new Date().toISOString() }; });
       let page, browser;
+      let caseFailure;
       try {
+        await writeFile(join(root, "observations.json"), JSON.stringify(observations, null, 2));
         page = await connectChromiumPage(port);
         if (index === 1) await assert.rejects(navigateChromiumFixture(page, `http://127.0.0.1:${server.address().port}/abort`), /Controlled fixture navigation failed/u);
         const started = Date.now();
@@ -338,6 +371,8 @@ test("native renderer snapshots are authoritative and never append the full file
         }
         assert.ok(ready);
         const actual = await page.evaluate("({ua:navigator.userAgent,language:navigator.language,languages:Array.from(navigator.languages),presence:Object.fromEntries(['bluetooth','hid','serial','usb'].map(id=>[id,id in navigator]))})");
+        row.phase = "observed"; row.actual = actual;
+        await writeFile(join(root, "observations.json"), JSON.stringify(observations, null, 2));
         if (index === 0) {
           assert.equal(actual.ua, marker); assert.deepEqual(actual.languages, ["fr-FR", "en-US"]);
           assert.ok(Object.values(actual.presence).every(value => !value));
@@ -349,36 +384,28 @@ test("native renderer snapshots are authoritative and never append the full file
           assert.deepEqual(actual.languages, ["ja-JP", "en-US"]);
           assert.ok(Object.values(actual.presence).every(value => value === (index === 6)));
         }
-        assert.equal(await readFile(path, "utf8"), bytes); observations.push({ index, actual });
-      } finally {
-        page?.close();
-        try {
-          if (child.exitCode === null && child.signalCode === null) {
+        assert.equal(await readFile(path, "utf8"), bytes);
+      } catch(error){caseFailure=error;row.error={name:error.name,message:error.message};throw error;}finally {
+        await releaseNativeResources({failure:caseFailure,operations:[
+          ()=>page?.close(),
+          ()=>releaseNativeParserChild({child,observation:row,close:async()=>{
             const version = await (await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(1000) })).json();
             browser = await connectChromiumWebSocket(version.webSocketDebuggerUrl);
-            const closeStarted = Date.now();
-            let closeErrorName;
-            await browser.send("Browser.close").catch(error => { closeErrorName = error?.name ?? "unknown"; });
-            const closeCommandMs = Date.now() - closeStarted;
-            let timer;
-            try { await Promise.race([exited, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Owned parser browser case ${index} did not exit normally: ${JSON.stringify({ pid: child.pid, exitCode: child.exitCode, signal: child.signalCode, closeCommandMs, closeErrorName, stderrTail: nativeStderr })}`)), 10000); })]); }
-            finally { clearTimeout(timer); }
-          } else await exited;
-          assert.equal(await exited, 0, "The direct native parser browser must exit successfully.");
-          assert.equal(child.signalCode, null);
-        } finally {
-          browser?.close();
-          if (child.exitCode === null && child.signalCode === null) { child.kill(); await exited; }
-        }
+            await browser.send("Browser.close");
+          }}),
+          ()=>browser?.close(),
+          ()=>{row.stderrTail=nativeStderr;return writeFile(join(root,"observations.json"),JSON.stringify(observations,null,2));}
+        ]});
       }
     }
     console.log(JSON.stringify({ validationType: "real product-path", entry: "owned Chromium direct native parser",
       provesLocalApiOrRuntimeAdapterWorkflow: false, nativeInputs: cases.length, fullFileOrSnapshotNeverBoth: true,
       malformedSnapshotDoesNotReadFile: true, exactLanguageOrderPreserved: true, normalNativeExit: true,
       delayedControlledDocumentLoaded: true, nativeNavigationErrorRejectedAndRecovered: true }));
-  } finally {
-    await api?.stop(); await new Promise(done => server.close(done));
-    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
-    await writeFile(`runtime/mp-078-i38-snapshot-observations-${process.pid}.json`, JSON.stringify(observations, null, 2));
+  } catch(error){failure=error;throw error;}finally {
+    await cleanupNativeFixture({root,prefix:"maskpilot-renderer-snapshot-",failure,operations:[
+      ()=>writeFile(`runtime/mp-078-i38-snapshot-observations-${process.pid}.json`,JSON.stringify(observations,null,2)),
+      ()=>api?.stop(),()=>new Promise(done=>server.close(done))
+    ]});
   }
 });

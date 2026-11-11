@@ -1,4 +1,4 @@
-import { chromiumPermissionCommands } from "../browser-carriers/index.js";
+import { chromiumPermissionCommands, chromiumDisabledWebGpuFeatures } from "../browser-carriers/index.js";
 import type { ChromiumDiagnosticExpectations } from "./chromium-diagnostic-samples.js";
 import { createBrowserObservation, type BrowserObservation, type BrowserObservationProbe } from "./index.js";
 
@@ -13,7 +13,9 @@ interface FingerprintObservationInput {
 const fields: Readonly<Record<string, string>> = {
   "locale.geolocation": "geolocation", "display.viewport": "viewport", "graphics.webgl": "webGl", "graphics.canvasNoise": "canvas", "graphics.audioNoise": "audio",
   "graphics.webgpu": "webGpu", "fontText.expectedFamilies": "fonts", "fontText.clientRects": "clientRects",
+  "graphics.constraints": "graphicsConstraints", "graphics.shaderPrecision": "shaderPrecision",
   "media.plugins": "plugins", "media.pdfViewer": "pdfViewer", "media.mediaDevices": "mediaDevices", "media.speechVoices": "voices",
+  "media.deviceLabels": "mediaDevices", "media.voiceNames": "voices",
   "capabilities.permissions": "permissions", "network.portGuard": "origin", "context.propagation": "workerContext"
 };
 
@@ -32,6 +34,15 @@ export function fingerprintObservation(input: FingerprintObservationInput): Brow
   if (actual === undefined) return missing(unavailable[key] ?? `Native ${key} observation was not returned by this reader.`);
   const data = record(actual);
   switch (probe.requirementId) {
+    case "graphics.shaderPrecision": {
+      const shaders = ["VERTEX_SHADER", "FRAGMENT_SHADER"], formats = ["LOW_FLOAT", "MEDIUM_FLOAT", "HIGH_FLOAT", "LOW_INT", "MEDIUM_INT", "HIGH_INT"];
+      if (!Array.isArray(actual) || actual.length !== 12 || !shaders.every(shader => formats.every(format => actual.filter(value => {
+        const entry = record(value);
+        return entry?.shader === shader && entry.format === format && ["rangeMin", "rangeMax", "precision"].every(key => Number.isInteger(entry[key]) && Number(entry[key]) >= 0);
+      }).length === 1))) return missing("Native shader precision observations are incomplete or malformed.");
+      return partial(actual, "Actual native backend shader precision ranges and precision bits are observed. No configured numeric precision or shader arithmetic simulation is applied.");
+    }
+    case "graphics.constraints": return graphicsConstraintObservation(input, data);
     case "locale.geolocation": {
       const intent = record(probe.expectedValue);
       if (!data || typeof data.fixedProvider !== "boolean") return missing(typeof data?.skipped === "string" ? data.skipped : "Native fixed-provider safety gate is unavailable.");
@@ -71,7 +82,9 @@ export function fingerprintObservation(input: FingerprintObservationInput): Brow
     case "fontText.clientRects": return geometryObservation(input, data);
     case "media.plugins":
     case "media.mediaDevices":
-    case "media.speechVoices": {
+    case "media.speechVoices":
+    case "media.deviceLabels":
+    case "media.voiceNames": {
       if (!Array.isArray(actual)) return missing("Native catalog was not returned as an array.");
       const valid = actual.every(value => {
         const item = record(value); if (!item) return false;
@@ -80,11 +93,14 @@ export function fingerprintObservation(input: FingerprintObservationInput): Brow
         return ["audioinput", "audiooutput", "videoinput"].includes(String(item.kind)) && ["deviceId", "groupId", "label"].every(name => typeof item[name] === "string");
       });
       if (!valid) return missing("Native catalog entries are malformed; their contents are not treated as valid capability evidence.");
+      if (["media.deviceLabels", "media.voiceNames"].includes(probe.requirementId)) return mediaAliasObservation(input, actual as Record<string, unknown>[]);
       const hidden = probe.requirementId === "media.plugins" ? "hidden" : "empty";
       if (key === "voices" && probe.expectedValue === "empty" && actual.length === 0) return partial(actual,
         "The current native voice list is empty. Native catalog loading is asynchronous; this alone does not establish configured filtering or absence of backend voices.");
       if (probe.expectedValue === hidden) return compare([], actual, "Current native catalog is compared with the configured empty/hidden policy; no physical device or playback claim is made.");
       if (probe.expectedValue === "real") return partial(actual, "Current native catalog is observed under its existing permissions/backend; real mode does not fabricate devices, voices or plugins.");
+      if (probe.expectedValue === "metadata" || probe.expectedValue === "custom") return partial(actual,
+        "Native catalog is observed under the display-alias policy. Separate alias comparisons assess configured names; passive enumeration does not prove capture, source selection or synthesis.");
       return createBrowserObservation(probe, { actualValue: actual, status: "unverified", evidenceSource: source,
         message: "This custom catalog mode lacks a complete owned payload/execution contract; native catalog facts do not establish its implementation." });
     }
@@ -105,6 +121,43 @@ export function fingerprintObservation(input: FingerprintObservationInput): Brow
           : "Owned dedicated-worker fingerprint subset differs from the planned UA/languages or native parent platform/hardware. This is not a complete cross-context census." }), comparison: matches ? "provided" : "mismatch" };
     }
   }
+}
+
+function mediaAliasObservation(input: FingerprintObservationInput, catalog: readonly Record<string, unknown>[]): BrowserObservation {
+  const { probe, source } = input;
+  let expected: Record<string, string>, actual: Record<string, string | readonly string[]> = Object.create(null), incomplete = false, mismatch = false;
+  if (probe.requirementId === "media.deviceLabels") {
+    const labels = record(probe.expectedValue);
+    if (!labels || !Object.keys(labels).length || Object.entries(labels).some(([kind, label]) => !["audioinput", "videoinput", "audiooutput"].includes(kind) || typeof label !== "string" || !label)) {
+      return createBrowserObservation(probe, { status: "unverified", evidenceSource: source, message: "Device display-label expectations are unavailable or malformed." });
+    }
+    expected = labels as Record<string, string>;
+    for (const [kind, label] of Object.entries(expected)) {
+      const devices = catalog.filter(device => device.kind === kind);
+      const visible = devices.filter(device => device.label !== "");
+      incomplete ||= !devices.length || visible.length !== devices.length;
+      actual[kind] = visible.map(device => String(device.label));
+      mismatch ||= visible.some(device => device.label !== label);
+    }
+  } else {
+    const aliases = Array.isArray(probe.expectedValue) ? probe.expectedValue.map(record) : undefined;
+    if (!aliases?.length || aliases.some(alias => !alias || typeof alias.voiceURI !== "string" || !alias.voiceURI || typeof alias.name !== "string" || !alias.name) ||
+        new Set(aliases.map(alias => alias!.voiceURI)).size !== aliases.length || new Set(catalog.map(voice => voice.voiceURI)).size !== catalog.length) {
+      return createBrowserObservation(probe, { status: "unverified", evidenceSource: source, message: "Voice display-name expectations or native source identities are unavailable or ambiguous." });
+    }
+    expected = Object.fromEntries(aliases.map(alias => [String(alias!.voiceURI), String(alias!.name)]));
+    for (const [uri, name] of Object.entries(expected)) {
+      const voice = catalog.find(voice => voice.voiceURI === uri);
+      if (!voice) { incomplete = true; continue; }
+      actual[uri] = String(voice.name); mismatch ||= voice.name !== name;
+    }
+  }
+  const status = mismatch ? "failed" : incomplete ? "partial" : "passed";
+  return { ...createBrowserObservation(probe, { actualValue: actual, status, evidenceSource: source,
+    message: mismatch ? "Observed native display metadata differs from configured aliases."
+      : incomplete ? "Only available permission-revealed native sources can be compared. Missing, hidden or asynchronously loading sources are not passed."
+        : "Configured aliases match existing native catalog entries. This passive observation does not establish capture, selected synthesis engine or acoustic output." }),
+    comparison: mismatch ? "mismatch" : incomplete ? "provided" : "match" };
 }
 
 function fontObservation(input: FingerprintObservationInput, data: Record<string, unknown> | undefined): BrowserObservation {
@@ -160,6 +213,29 @@ function permissionObservation(input: FingerprintObservationInput, data: Record<
     message: "Current-origin states are observed without prompts/grants. Default, other-origin, unsupported or truncated expectations are not treated as verified overrides." });
   return createBrowserObservation({ ...probe, expectedValue: expected }, { actualValue: actual, evidenceSource: source,
     message: "Applicable explicit permission states are compared at the current native origin, without requesting authorization or changing permission choices." });
+}
+
+function graphicsConstraintObservation(input: FingerprintObservationInput, data: Record<string, unknown> | undefined): BrowserObservation {
+  const { probe, source } = input, expected = record(probe.expectedValue);
+  const row = (status: "passed" | "partial" | "failed" | "unverified", message: string) => createBrowserObservation(probe, { actualValue: data, status, evidenceSource: source + "; protected owned-worker GPU facts", message });
+  if (!expected || !data) return row("unverified", "Native GPU constraint observations or expectations are unavailable.");
+  let incomplete = false, mismatch = false;
+  for (const [kind, limitsKey, namesKey, catalogKey] of [["webgl", "webglLimits", "webglDisabledExtensions", "extensions"], ["webgpu", "webgpuLimits", "webgpuDisabledFeatures", "features"]] as const) {
+    const ceilings = record(expected[limitsKey]), names = expected[namesKey];
+    if (!ceilings || !Array.isArray(names) || !names.every(name => typeof name === "string")) return row("unverified", "GPU constraint expectations are malformed.");
+    if (!Object.keys(ceilings).length && !names.length) continue;
+    const observed = record(data[kind]), limits = record(observed?.limits), catalog = observed?.[catalogKey];
+    if (!observed || kind === "webgpu" && observed.adapterAvailable !== true || !limits || !Array.isArray(catalog) || !catalog.every(name => typeof name === "string")) { incomplete = true; continue; }
+    for (const [key, ceiling] of Object.entries(ceilings)) {
+      if (!Number.isSafeInteger(ceiling) || !Number.isSafeInteger(limits[key]) || Number(limits[key]) <= 0) { incomplete = true; continue; }
+      if (Number(limits[key]) > Number(ceiling)) mismatch = true;
+    }
+    const disabled = kind === "webgpu" ? chromiumDisabledWebGpuFeatures(names) : names;
+    for (const name of disabled) if (catalog.some(value => kind === "webgl" ? value.toLowerCase() === name.toLowerCase() : value === name)) mismatch = true;
+  }
+  if (mismatch) return row("failed", "Running native GPU limits or available optional capabilities violate the current saved restrictions.");
+  if (incomplete) return row("partial", "Only available native GPU constraints were observed; an unavailable backend or catalog is not passed.");
+  return row("passed", "Observed native limits satisfy configured ceilings and disabled optional capabilities are absent. Actual allocation, shader behavior and positive feature controls require separate active acceptance; backend absence alone does not prove restriction.");
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {

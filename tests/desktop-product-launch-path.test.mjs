@@ -7,6 +7,7 @@ import test from "node:test";
 const packageJson = JSON.parse(readFileSync(join(process.cwd(), "package.json"), "utf8"));
 const desktopPackageJson = JSON.parse(readFileSync(join(process.cwd(), "apps", "desktop", "package.json"), "utf8"));
 const localApiSource = readFileSync(join(process.cwd(), "scripts", "local-api", "start-local-api.ts"), "utf8");
+const productRuntimePathSource = readFileSync(join(process.cwd(), "scripts", "local-api", "product-runtime-path.ts"), "utf8");
 const electronVerifySource = readFileSync(join(process.cwd(), "scripts", "desktop", "verify-electron.mjs"), "utf8");
 const electronSmokeSource = readFileSync(join(process.cwd(), "scripts", "desktop", "electron-smoke.mjs"), "utf8");
 const desktopInteractionSmokeSource = readFileSync(join(process.cwd(), "scripts", "desktop", "ui-interaction-smoke.mjs"), "utf8");
@@ -145,14 +146,16 @@ test("Local API uses the product module chain and packaged Chromium runtime adap
     "createMaskPilotApplication",
     "createChromiumProcessRuntimeAdapter",
     "launchProfile: (profileId) => app.profiles.launch(profileId)",
-    "browser/chromium/dist",
-    "MASKPILOT_CHROMIUM_PATH"
+    "resolveProductExecutablePath"
   ];
 
   for (const term of requiredTerms) {
     assert.equal(localApiSource.includes(term), true, `Local API script must include ${term}`);
   }
 
+  assert.equal(productRuntimePathSource.includes("browser/chromium/dist"), true);
+  assert.equal(productRuntimePathSource.includes("MASKPILOT_CHROMIUM_PATH"), true);
+  assert.equal(productRuntimePathSource.includes("C:/chromium.org"), false);
   assert.equal(localApiSource.includes("C:/chromium.org"), false, "Local API must not hardcode local Chromium source paths");
 });
 

@@ -104,6 +104,7 @@ test("command observation faults retain valid page facts and never expose raw pr
         assert.deepEqual(message.params, { name: "MaskPilot.Geolocation.FixedProvider", delta: false });
         socket.send(JSON.stringify({ id: message.id, error: { code: -32000, message: "Native fixed-provider gate unavailable" } })); return;
       }
+      else if (message.method === "Inspector.enable") result = {};
       else if (message.method === "Page.getFrameTree") result = { frameTree: { frame: { id: "fixture-frame" } } };
       else if (message.method === "Page.createIsolatedWorld") result = { executionContextId: 7 };
       else if (message.method === "Runtime.evaluate") result = { result: { value: { values: { userAgent: "fixture-agent", webdriver: false }, unavailable: {} } } };
@@ -128,7 +129,7 @@ test("command observation faults retain valid page facts and never expose raw pr
         else { assert.equal(snapshot.values.automationCommandLine, undefined); assert.match(snapshot.unavailable.automationCommandLine, /unavailable|invalid data/); }
         assert.doesNotMatch(JSON.stringify(snapshot), /private|secret|opaque/);
       }
-      assert.ok(methods.every(method => ["Page.getFrameTree", "Page.createIsolatedWorld", "Runtime.evaluate", "Browser.getBrowserCommandLine", "Browser.getHistogram"].includes(method)));
+      assert.ok(methods.every(method => ["Inspector.enable", "Page.getFrameTree", "Page.createIsolatedWorld", "Runtime.evaluate", "Browser.getBrowserCommandLine", "Browser.getHistogram"].includes(method)));
     } finally {
       for (const socket of sockets.clients) socket.terminate();
       await new Promise(complete => sockets.close(complete));

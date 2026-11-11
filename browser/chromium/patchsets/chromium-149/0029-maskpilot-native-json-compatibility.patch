@@ -1,0 +1,44 @@
+diff --git a/components/maskpilot/proxy_authentication.cc b/components/maskpilot/proxy_authentication.cc
+index 95a2bf0e6b4f1..aabc173f4beee 100644
+--- a/components/maskpilot/proxy_authentication.cc
++++ b/components/maskpilot/proxy_authentication.cc
+@@ -37,7 +37,7 @@ std::optional<ProxyAuthentication> LoadProxyAuthentication() {
+   if (!base::ReadFileToStringWithMaxSize(path, &json, 64 * 1024)) {
+     return std::nullopt;
+   }
+-  auto root = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
++  auto root = base::JSONReader::ReadDict(json, base::JSON_PARSE_CHROMIUM_EXTENSIONS | base::JSON_ALLOW_VERT_TAB);
+   if (!root || root->FindInt("schemaVersion") != 1) {
+     return std::nullopt;
+   }
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index 2de27ea5bb595..ada2abbc54ced 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -368,7 +368,7 @@ void LoadRendererConfigSwitch(const base::CommandLine* command_line,
+   }
+ 
+   std::optional<base::DictValue> root =
+-      base::JSONReader::ReadDict(renderer_config_json, base::JSON_PARSE_RFC);
++      base::JSONReader::ReadDict(renderer_config_json, base::JSON_PARSE_CHROMIUM_EXTENSIONS | base::JSON_ALLOW_VERT_TAB);
+   if (!root.has_value()) {
+     LOG(WARNING) << "MaskPilot renderer config JSON parse failed";
+     return;
+@@ -403,7 +403,7 @@ void LoadNetworkConfigSwitch(const base::CommandLine* command_line,
+   if (json.empty()) {
+     return;
+   }
+-  auto root = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
++  auto root = base::JSONReader::ReadDict(json, base::JSON_PARSE_CHROMIUM_EXTENSIONS | base::JSON_ALLOW_VERT_TAB);
+   const auto* fingerprint = root ? root->FindDict("fingerprint") : nullptr;
+   if (fingerprint) {
+     LoadNetwork(*fingerprint, config);
+@@ -437,7 +437,7 @@ RuntimeConfig LoadRuntimeConfig() {
+     return config;
+   }
+ 
+-  std::optional<base::DictValue> root = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
++  std::optional<base::DictValue> root = base::JSONReader::ReadDict(json, base::JSON_PARSE_CHROMIUM_EXTENSIONS | base::JSON_ALLOW_VERT_TAB);
+   if (!root.has_value()) {
+     LOG(WARNING) << "MaskPilot runtime config JSON parse failed path="
+                  << config.config_path.AsUTF8Unsafe();

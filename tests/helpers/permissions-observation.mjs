@@ -1,5 +1,56 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
+import { navigateChromiumFixture } from "./chromium-cdp.mjs";
+
+/** Passive cross-origin permission queries; this fixture never requests a position. */
+export async function createPassivePermissionScopeServer() {
+  const servers = [], origins = [], reports = [];
+  const close = async () => {
+    const results = await Promise.allSettled(servers.map(server => Promise.resolve().then(async () => {
+      server.closeAllConnections();
+      await new Promise((complete, reject) => server.close(error => error && error.code !== "ERR_SERVER_NOT_RUNNING" ? reject(error) : complete()));
+    })));
+    const errors = results.filter(result => result.status === "rejected").map(result => result.reason);
+    if (errors.length) throw new AggregateError(errors, "Passive permission servers did not close.");
+  };
+  try {
+    for (let index = 0; index < 2; index++) {
+      const server = createServer(async (request, response) => {
+        if (request.url === "/scope-facts") {
+          let body = "";
+          for await (const chunk of request) { body += chunk; if (body.length > 2048) { response.writeHead(413); response.end(); return; } }
+          try { reports.push(JSON.parse(body)); response.writeHead(204); } catch { response.writeHead(400); }
+          response.end(); return;
+        }
+        response.writeHead(200, { "content-type": "text/html", "cache-control": "no-store", "permissions-policy": "geolocation=*" });
+        response.end(`<!doctype html><title>Passive native permission scope</title><script>
+          addEventListener('message',event=>{if(event.origin!==${JSON.stringify(origins[0])}||event.data?.command!=='read-controlled-permission')return;
+            navigator.permissions.query({name:'geolocation'}).then(value=>fetch('/scope-facts',{method:'POST',body:JSON.stringify({requestId:event.data.requestId,state:value.state,native:value instanceof PermissionStatus})}));
+          });</script>`);
+      });
+      servers.push(server); await new Promise((complete, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", complete); });
+      origins.push(`http://127.0.0.1:${server.address().port}`);
+    }
+    return { origins, reports, close };
+  } catch (error) {
+    try { await close(); } catch (cleanup) { throw new AggregateError([error, cleanup], "Passive permission setup and release failed."); }
+    throw error;
+  }
+}
+
+export async function preparePassivePermissionScope(page, fixture) {
+  await navigateChromiumFixture(page, `${fixture.origins[0]}/parent`);
+  await page.evaluate(`new Promise(done=>{const frame=document.createElement('iframe');frame.id='scope-child';frame.allow='geolocation';frame.src=${JSON.stringify(fixture.origins[1] + "/child")};frame.onload=done;document.body.append(frame);})`);
+}
+
+export async function readPassivePermissionScope(page, fixture, requestId) {
+  await page.evaluate(`document.getElementById('scope-child').contentWindow.postMessage({command:'read-controlled-permission',requestId:${JSON.stringify(requestId)}},${JSON.stringify(fixture.origins[1])})`);
+  const deadline = Date.now() + 12000;
+  let child;
+  while (!(child = fixture.reports.find(row => row.requestId === requestId)) && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 40));
+  assert.ok(child, "Native child permission query must return."); assert.equal(child.native, true);
+  return { parent: await page.evaluate('(async()=> (await navigator.permissions.query({name:"geolocation"})).state)()'), child: child.state };
+}
 
 function permissionSnapshot(authorize) {
   return (async () => {

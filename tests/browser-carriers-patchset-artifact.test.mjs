@@ -22,7 +22,12 @@ test("chromium patchset records include required ownership and evidence fields",
 
   for (const record of patchsetMetadata.records) {
     assert.equal(typeof record.id, "string");
-    assert.equal(record.inputOwner, record.id === "chromium-122-native-proxy-authentication" ? "Proxy Core" : "Fingerprint Core");
+    const owners = {
+      "chromium-122-native-proxy-authentication": "Proxy Core",
+      "chromium-122-cookie-store-readiness": "Browser Storage",
+      "chromium-122-managed-startup-before-session-restore": "Runtime Settings"
+    };
+    assert.equal(record.inputOwner, Object.hasOwn(owners, record.id) ? owners[record.id] : "Fingerprint Core");
     assert.equal(typeof record.capability, "string");
     assert.equal(typeof record.bridgeGroup, "string");
     assert.equal(typeof record.runtimeAdapterImpact, "string");
@@ -50,9 +55,9 @@ test("chromium patchset records make unavailable evidence explicit", () => {
     if (hasUnverifiedVerification) {
       assert.equal(record.unverifiedFacts.length > 0, true);
       assert.equal(
-        record.unverifiedFacts.some((item) => item.fact.includes("not present")),
+        record.unverifiedFacts.every((item) => typeof item.fact === "string" && item.fact.trim().length > 0 && typeof item.reason === "string" && item.reason.trim().length > 0),
         true,
-        "patch records must state missing artifacts concretely"
+        "patch records must state each unverified fact and its concrete reason"
       );
     } else {
       assert.equal(record.verification.every((item) => item.status === "passed"), true);

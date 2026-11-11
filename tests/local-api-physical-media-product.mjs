@@ -6,10 +6,10 @@ import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage, navigateChromiumFixture } from "./helpers/chromium-cdp.mjs";
-import { cleanupNativeFixture } from "./helpers/native-fixture-cleanup.mjs";
+import { cleanupNativeFixture,assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 
 // This explicitly opt-in test opens real local inputs. Only aggregate metrics leave the page.
-async function physicalMediaAction(action) {
+async function physicalMediaAction(action, expectedLabels) {
   const state = window.physicalCapture ??= {};
   if (action === "stop") {
     state.stream?.getTracks().forEach(track => track.stop());
@@ -43,7 +43,7 @@ async function physicalMediaAction(action) {
       const device = devices.find(device => device.deviceId === settings.deviceId && device.kind === kind);
       return { kind: track.kind, native: track instanceof MediaStreamTrack, readyState: track.readyState,
         deviceCoherent: Boolean(device), groupCoherent: device?.groupId === settings.groupId,
-        labelCoherent: device?.label === track.label, width: settings.width, height: settings.height,
+        labelCoherent: device?.label === track.label, aliasMatches: !expectedLabels || track.label === expectedLabels[kind], width: settings.width, height: settings.height,
         sampleRate: settings.sampleRate };
     });
     let frame, pcm;
@@ -91,7 +91,8 @@ async function physicalMediaAction(action) {
         await context.close(); state.audio = undefined;
       }
     }
-    return { status: "captured", permissions, inventory, active: stream.active, tracks, frame, pcm };
+    return { status: "captured", permissions, inventory, active: stream.active, tracks, frame, pcm,
+      labelsMatchIntent: !expectedLabels || devices.every(device => !device.label || device.label === expectedLabels[device.kind]) };
   } catch (error) {
     stream.getTracks().forEach(track => track.stop());
     await state.audio?.close(); state.audio = undefined;
@@ -116,7 +117,7 @@ test("real physical media preserves native device coherence, permission isolatio
       for (const action of ['joint','video','audio','invalid','missing','stop']) {
         const button = document.createElement('button'); button.id = action; button.textContent = action;
         button.onclick = async () => {
-          let result; try { result = await run(action); }
+          let result; try { result = await run(action, window.physicalExpectedLabels); }
           catch (error) { result = { status: 'probe-failure', error: error.message }; }
           await fetch('/facts', { method: 'POST', body: JSON.stringify({ action,
             profile: new URL(location.href).searchParams.get('profile'), result }) });
@@ -128,6 +129,8 @@ test("real physical media preserves native device coherence, permission isolatio
   const origin = `http://127.0.0.1:${server.address().port}`;
   const root = await mkdtemp(join(tmpdir(), "maskpilot-physical-media-"));
   let api, page, running = false, independentRunning = false, failure;
+  const aliases = { audioinput: "Physical 麦克风 🎙", videoinput: "Physical 摄像头 🎥", audiooutput: "Physical 输出 🔊" };
+  let expectedLabels;
   const uncertainLaunches = new Set();
   const request = (path, method, body) => api.request(path, { method, body });
   async function action(name, profileId = "profile-1") {
@@ -143,7 +146,7 @@ test("real physical media preserves native device coherence, permission isolatio
   async function stop() {
     if (running || uncertainLaunches.has("profile-1")) {
       const stopped = await request("/v1/profiles/profile-1/stop", "POST", {});
-      assert.equal(stopped.status, 202, JSON.stringify(stopped.body)); assert.equal(stopped.body.profile.status, "stopped"); running = false;
+      assertProfileStopAcknowledged(stopped,"profile-1"); running = false;
     }
     page?.close(); page = undefined;
   }
@@ -156,6 +159,7 @@ test("real physical media preserves native device coherence, permission isolatio
     assert.equal(launched.status, 202, JSON.stringify(launched.body)); assert.equal(running, true);
     uncertainLaunches.delete("profile-1");
     page = await connectChromiumPage(port); await navigateChromiumFixture(page, `${origin}/?profile=profile-1`);
+    await page.evaluate(`window.physicalExpectedLabels=${JSON.stringify(expectedLabels ?? null)}`);
     await page.send("Page.bringToFront");
   }
   function captured(result, kinds) {
@@ -163,7 +167,8 @@ test("real physical media preserves native device coherence, permission isolatio
     assert.deepEqual(result.permissions, [["camera", "granted"], ["microphone", "granted"]]);
     assert.deepEqual(result.tracks.map(track => track.kind).sort(), [...kinds].sort());
     assert.ok(result.tracks.every(track => track.native && track.readyState === "live" &&
-      track.deviceCoherent && track.groupCoherent && track.labelCoherent), JSON.stringify(result));
+      track.deviceCoherent && track.groupCoherent && track.labelCoherent && track.aliasMatches), JSON.stringify(result));
+    assert.equal(result.labelsMatchIntent, true);
     if (kinds.includes("video")) assert.ok(result.frame.width > 0 && result.frame.height > 0);
     if (kinds.includes("audio")) assert.ok(result.pcm.callbacks >= 128 && result.pcm.frames > 0 && result.pcm.finite);
   }
@@ -177,9 +182,13 @@ test("real physical media preserves native device coherence, permission isolatio
     assert.equal((await request("/v1/runtime-settings/runtime-settings-1", "PATCH", {
       runtimeSettings: { mode: "headful", launchArgs: { allowlist: args, extraArgs: args } }
     })).status, 200);
-    const configure = state => request("/v1/fingerprints/fingerprint-1", "PATCH", { fingerprint: { schema: {
-      media: { mediaDevices: "real" }, capabilities: { permissions: ["camera", "microphone"].map(name => ({ name, state, origin })) }
-    } } });
+    const configure = (state, mode = "real") => {
+      expectedLabels = mode === "metadata" ? aliases : undefined;
+      return request("/v1/fingerprints/fingerprint-1", "PATCH", { fingerprint: { schema: {
+        media: { mediaDevices: mode }, mediaMetadata: { deviceLabels: aliases },
+        capabilities: { permissions: ["camera", "microphone"].map(name => ({ name, state, origin })) }
+      } } });
+    };
     assert.equal((await configure("granted")).status, 200); await launch();
     for (const [name, kinds] of [["joint", ["audio", "video"]], ["video", ["video"]], ["audio", ["audio"]]]) {
       captured(await action(name), kinds); assert.deepEqual(await action("stop"), { active: false, ended: true });
@@ -200,7 +209,7 @@ test("real physical media preserves native device coherence, permission isolatio
       action: "waitForSelector", selector: "#joint", timeoutMs: 5000
     })).status, 200);
     denied(await action("joint", "physical-denied"));
-    assert.equal((await request("/v1/profiles/physical-denied/stop", "POST", {})).status, 202); independentRunning = false;
+    assertProfileStopAcknowledged(await request("/v1/profiles/physical-denied/stop", "POST", {}),"physical-denied"); independentRunning = false;
     await page.send("Page.bringToFront");
     assert.equal((await action("invalid")).error, "TypeError"); assert.equal((await action("missing")).error, "OverconstrainedError");
     captured(await action("joint"), ["audio", "video"]); await stop();
@@ -209,18 +218,25 @@ test("real physical media preserves native device coherence, permission isolatio
     await api.stop(); api = await startLocalApi(root);
     await launch(); captured(await action("joint"), ["audio", "video"]);
     assert.deepEqual(await action("stop"), { active: false, ended: true }); await stop();
-    assert.equal((await configure("denied")).status, 200); await launch();
+    assert.equal((await configure("granted", "metadata")).status, 200); await launch();
+    for (const [name, kinds] of [["joint", ["audio", "video"]], ["video", ["video"]], ["audio", ["audio"]]]) {
+      captured(await action(name), kinds); assert.deepEqual(await action("stop"), { active: false, ended: true });
+    }
+    assert.equal((await action("missing")).error, "OverconstrainedError"); await stop();
+    await api.stop(); api = await startLocalApi(root); await launch();
+    captured(await action("joint"), ["audio", "video"]); assert.deepEqual(await action("stop"), { active: false, ended: true }); await stop();
+    assert.equal((await configure("denied", "metadata")).status, 200); await launch();
     for (const name of ["video", "audio", "joint"]) denied(await action(name));
     await stop();
     console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API/Profile/owned-native physical capture via controlled site clicks",
       noFakeDeviceOrPermissionFlags: true, rawVideoAudioPersisted: false, observations,
-      formalDesktopPromptOrCustomMetadataOrSpeechOutputProven: false }));
+      displayAliasAndSelectedPhysicalTrackCoherence: true, formalDesktopPromptOrSpeechOutputProven: false }));
   } catch (error) { failure = error; throw error; }
   finally {
     await cleanupNativeFixture({ root, prefix: "maskpilot-physical-media-", failure,
       retainReason: uncertainLaunches.size ? "launch-outcome-unconfirmed" : undefined, operations: [
       async () => { if (running) await action("stop"); },
-      async () => { if (independentRunning || uncertainLaunches.has("physical-denied")) assert.equal((await request("/v1/profiles/physical-denied/stop", "POST", {})).status, 202); },
+      async () => { if (independentRunning || uncertainLaunches.has("physical-denied")) assertProfileStopAcknowledged(await request("/v1/profiles/physical-denied/stop", "POST", {}),"physical-denied"); },
       stop, () => page?.close(), () => api?.stop(),
       () => { server.closeAllConnections(); return new Promise((done, reject) => server.close(error => error && error.code !== "ERR_SERVER_NOT_RUNNING" ? reject(error) : done())); }
     ] });

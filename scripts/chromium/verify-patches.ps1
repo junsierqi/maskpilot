@@ -1,6 +1,6 @@
 param(
   [string]$ConfigPath = "config/chromium/chromium-paths.local.json",
-  [string]$PatchDir = "browser/chromium/patchsets/chromium-122",
+  [string]$PatchDir = "",
   [switch]$Reverse,
   [switch]$Worktree
 )
@@ -15,7 +15,9 @@ if (!(Test-Path -LiteralPath $fullConfigPath)) {
 
 $config = Get-Content -LiteralPath $fullConfigPath -Raw | ConvertFrom-Json
 $sourceDir = Resolve-Path -LiteralPath $config.sourceDir
-$patchRoot = Resolve-Path -LiteralPath (Join-Path $repoRoot $PatchDir)
+$selectedPatchDir = if ($PatchDir) { $PatchDir } else { $config.patchDir }
+if (!$selectedPatchDir) { throw "Missing patchDir in local Chromium config or -PatchDir." }
+$patchRoot = Resolve-Path -LiteralPath (Join-Path $repoRoot $selectedPatchDir)
 $seriesPath = Join-Path $patchRoot "series"
 
 if (!(Test-Path -LiteralPath $seriesPath)) {

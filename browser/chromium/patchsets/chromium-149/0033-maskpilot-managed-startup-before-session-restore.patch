@@ -1,0 +1,89 @@
+diff --git a/chrome/browser/ui/startup/startup_browser_creator.cc b/chrome/browser/ui/startup/startup_browser_creator.cc
+index b2ade77..c4aebc0 100644
+--- a/chrome/browser/ui/startup/startup_browser_creator.cc
++++ b/chrome/browser/ui/startup/startup_browser_creator.cc
+@@ -80,6 +80,7 @@
+ #include "chrome/common/chrome_switches.h"
+ #include "chrome/common/pref_names.h"
+ #include "chrome/common/url_constants.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "components/prefs/pref_registry_simple.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/search_engines/util.h"
+@@ -885,6 +886,12 @@ SessionStartupPref StartupBrowserCreator::GetSessionStartupPref(
+   const bool did_restart = StartupBrowserCreator::WasRestarted();
+ #endif
+ 
++  // Managed navigation runs only after Browser Bridge has applied carriers.
++  // Preserve native preferences while preventing automatic early restoration.
++  if (maskpilot::UsesManagedStartup()) {
++    return SessionStartupPref(SessionStartupPref::DEFAULT);
++  }
++
+   // The pref has an OS-dependent default value. For the first run only, this
+   // default is overridden with SessionStartupPref::DEFAULT so that first run
+   // behavior (sync promo, welcome page) is consistently invoked.
+diff --git a/chrome/browser/ui/startup/startup_browser_creator_impl.cc b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
+index 05317aa..0395150 100644
+--- a/chrome/browser/ui/startup/startup_browser_creator_impl.cc
++++ b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
+@@ -58,6 +58,7 @@
+ #include "chrome/common/chrome_version.h"
+ #include "chrome/common/pref_names.h"
+ #include "chrome/common/webui_url_constants.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "components/custom_handlers/protocol_handler_registry.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/signin/public/base/signin_switches.h"
+@@ -65,6 +66,7 @@
+ #include "content/public/browser/dom_storage_context.h"
+ #include "content/public/browser/storage_partition.h"
+ #include "content/public/common/content_switches.h"
++#include "url/url_constants.h"
+ 
+ #if BUILDFLAG(IS_LINUX)
+ #include "ui/display/screen.h"
+@@ -580,6 +582,16 @@ StartupBrowserCreatorImpl::DetermineStartupTabs(
+   LaunchResult launch_result =
+       tabs.empty() ? LaunchResult::kNormally : LaunchResult::kWithGivenUrls;
+ 
++  if (process_startup == chrome::startup::IsProcessStartup::kYes &&
++      maskpilot::UsesManagedStartup()) {
++    // Pinned, restored, preference and promotional tabs must not bypass
++    // the managed startup entry point. Explicit command-line URLs still work.
++    if (tabs.empty()) {
++      tabs.emplace_back(GURL(url::kAboutBlankURL));
++    }
++    return {std::move(tabs), launch_result};
++  }
++
+   if (whats_new_enabled && (launch_result == LaunchResult::kWithGivenUrls ||
+                             is_incognito_or_guest || is_post_crash_launch)) {
+     whats_new::LogStartupType(whats_new::StartupType::kIneligible);
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index 0a6e96c..60f213a 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -496,6 +496,10 @@ bool IsEnabled() {
+   return !config.profile_id.empty() && !config.config_path.empty();
+ }
+ 
++bool UsesManagedStartup() {
++  return IsEnabled() && GetRuntimeConfig().config_file_valid;
++}
++
+ bool ShouldMigrateCookieSchemaFrom122() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   return config.cookie_schema_compatibility_122 ||
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+index 98da3ed..ccfbab6 100644
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -144,6 +144,7 @@ bool ShouldHidePdfViewer();
+ bool ShouldHideHighSignalApis();
+ bool UsesRequestingOriginPermissions();
+ bool ShouldMigrateCookieSchemaFrom122();
++bool UsesManagedStartup();
+ bool HasAudioNoise();
+ float PerturbAudioSample(float value, uint32_t sample_index);
+ bool HasClientRectsNoise();
