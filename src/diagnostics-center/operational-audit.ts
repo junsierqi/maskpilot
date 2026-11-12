@@ -65,7 +65,11 @@ function parseContext(data: Record<string, unknown>): OperationalAuditRecord["co
   if (data.kind !== "profile-operation" || !data.context || typeof data.context !== "object" || Array.isArray(data.context)) invalid();
   const context = data.context as Record<string, unknown>;
   if (Object.keys(context).some(key => !["binding", "reason", "notice", "field"].includes(key))) invalid();
-  if (context.field !== undefined && (data.errorCode !== "MP_BRIDGE_IDENTITY_TEXT_UNSUPPORTED" || data.action !== "failure" || data.status !== "failed" || !member(context.field, CHROMIUM_IDENTITY_TEXT_FIELDS))) invalid();
+  if (context.field !== undefined) {
+    const identity = data.errorCode === "MP_BRIDGE_IDENTITY_TEXT_UNSUPPORTED" && member(context.field, CHROMIUM_IDENTITY_TEXT_FIELDS);
+    const mobile = data.errorCode === "MP_BRIDGE_MOBILE_UNAVAILABLE" && context.field === "schema.mobile";
+    if (data.action !== "failure" || data.status !== "failed" || (!identity && !mobile)) invalid();
+  }
   if (context.binding !== undefined && (data.errorCode !== "MP_RUNTIME_OWNED_ARGUMENT" || !member(context.binding, ownedBindings))) invalid();
   if (context.reason !== undefined && (data.errorCode !== "MP_RUNTIME_PROFILE_DIRECTORY" || !member(context.reason, ["ownership", "linked", "unavailable"]))) invalid();
   if (context.notice !== undefined && (context.notice !== "existing-directory-not-adopted" || data.action !== "launch" || data.status !== "running")) invalid();
@@ -83,6 +87,7 @@ function operationalMessage(event: OperationalAuditRecord): string {
     return "Profile directory is unavailable. Check the configured root and filesystem permissions before launching.";
   }
   const messages: Readonly<Record<string, string>> = {
+    MP_BRIDGE_MOBILE_UNAVAILABLE: "Android simulation requires qualified native Browser Carriers integration before starting. Preserve the configuration or explicitly select native mode.",
     MP_RUNTIME_PROXY_AUTH_UNAVAILABLE: "Configured proxy authentication cannot be applied to this launch. Check the supported proxy mechanism and credential binding.",
     MP_PROFILE_STARTUP_NAVIGATION_FAILED: "Configured startup navigation failed; check the URL and network before retrying.",
     MP_PROFILE_RUNTIME_LAUNCH_FAILED: "Profile runtime launch was unavailable or failed.",
@@ -98,6 +103,9 @@ function operationalMessage(event: OperationalAuditRecord): string {
     MP_RUNTIME_DNT_UNSUPPORTED: "The selected Chromium runtime does not support the configured Do Not Track policy.",
     MP_RUNTIME_DNT_MISMATCH: "The configured Do Not Track policy was not applied. Check browser configuration and package before retrying.",
     MP_RUNTIME_DNT_UNAVAILABLE: "Chromium Do Not Track readiness could not be verified. Check browser availability before retrying.",
+    MP_RUNTIME_MOBILE_UNSUPPORTED: "The selected Chromium runtime does not support native Android simulation.",
+    MP_RUNTIME_MOBILE_MISMATCH: "Native Android simulation does not match this launch.",
+    MP_RUNTIME_MOBILE_UNAVAILABLE: "Native Android simulation readiness could not be confirmed.",
     MP_RUNTIME_GPU_CONSTRAINTS_UNSUPPORTED: "The selected Chromium runtime does not support native GPU constraints.",
     MP_RUNTIME_GPU_CONSTRAINTS_MISMATCH: "Native GPU constraint configuration does not match this launch.",
     MP_RUNTIME_GPU_CONSTRAINTS_UNAVAILABLE: "Native GPU constraint configuration could not be confirmed.",

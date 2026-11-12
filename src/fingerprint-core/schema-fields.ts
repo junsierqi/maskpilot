@@ -5,6 +5,7 @@ type OptionalFields<Value> = { [Key in keyof Value]-?: {} extends Pick<Value, Ke
 
 // Required fields come from defaults; this exhaustive map makes new optional fields explicit.
 const optionalFields = {
+  mobile: { model: true, orientation: true, maxTouchPoints: true },
   browser: { clientHintsPlatformVersion: true, clientHintsArchitecture: true, clientHintsBitness: true, clientHintsMobile: true, clientHintsBrands: true },
   location: { latitude: true, longitude: true, accuracy: true },
   graphics: { canvasNoiseSeed: true }

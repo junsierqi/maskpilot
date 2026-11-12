@@ -30,7 +30,7 @@ export function runtimeNavigationOutcome(result: RuntimeControlResult): RuntimeN
   return undefined;
 }
 
-export async function executeChromiumBrowserControl(session: RuntimeSession, plan: BrowserControlExecutionPlan, browser: ChromiumConnection): Promise<Record<string, unknown>> {
+export async function executeChromiumBrowserControl(session: RuntimeSession, plan: BrowserControlExecutionPlan, browser: ChromiumConnection, options: { readonly mobileInput?: boolean } = {}): Promise<Record<string, unknown>> {
   assertBrowserControlExecutionPlan(plan);
   const action = plan.control.action;
   if (action.action === "listPages") {
@@ -57,14 +57,30 @@ export async function executeChromiumBrowserControl(session: RuntimeSession, pla
         return { wait: { selector: action.selector, found: false } };
       }
       case "click": case "type": {
+        if (options.mobileInput) {
+          await connection.send("Page.bringToFront");
+          const ready = await readPage<boolean>(connection, "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(document.visibilityState === 'visible' && document.hasFocus()))))");
+          if (!ready) throw new ChromiumBrowserControlError("The native mobile page is not ready for input.", "MP_BROWSER_TARGET_UNAVAILABLE");
+        }
         const point = await readPage<ReturnType<typeof inputPoint>>(connection, `(${inputPoint.toString()})(${JSON.stringify(action.selector)}, ${action.action === "type"})`);
         if (point && "invalidSelector" in point) throw new ChromiumBrowserControlError("The CSS selector is invalid.", "MP_BROWSER_SELECTOR_INVALID");
         if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) {
           throw new ChromiumBrowserControlError("The target is missing, disabled, obscured or not editable.", "MP_BROWSER_TARGET_UNAVAILABLE");
         }
-        await connection.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
-        await connection.send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", buttons: 1, clickCount: 1 });
-        await connection.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", buttons: 0, clickCount: 1 });
+        if (options.mobileInput) {
+          try {
+            await connection.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: point.x, y: point.y, id: 0, radiusX: 1, radiusY: 1, force: 1 }] });
+            await connection.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+          } catch (error) {
+            try { await connection.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] }); }
+            catch { /* The failed action remains unconfirmed; no mouse or DOM fallback. */ }
+            throw error;
+          }
+        } else {
+          await connection.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y });
+          await connection.send("Input.dispatchMouseEvent", { type: "mousePressed", x: point.x, y: point.y, button: "left", buttons: 1, clickCount: 1 });
+          await connection.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: point.x, y: point.y, button: "left", buttons: 0, clickCount: 1 });
+        }
         if (action.action === "type") {
           const editable = await readPage<boolean>(connection, `document.activeElement === document.querySelector(${JSON.stringify(action.selector)})`);
           if (!editable) throw new ChromiumBrowserControlError("The editable target did not receive focus.", "MP_BROWSER_TARGET_UNAVAILABLE");

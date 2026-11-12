@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { connectChromiumEndpoint, readChromiumInventory, type ChromiumConnection } from "./chromium-connection.js";
+import { connectChromiumEndpoint, readChromiumInventory, createChromiumReaderContext, type ChromiumConnection } from "./chromium-connection.js";
 import { assertChromiumCookieStoreReady } from "./chromium-cookie-store.js";
 import { getAvailablePort, waitForChromiumReady, waitForChromiumExit, terminateChromiumProcess } from "./chromium-process.js";
 import { buildChromiumLaunchArgs } from "./launch-arguments.js";
@@ -11,6 +11,8 @@ import { COOKIE_STORE_RUNTIME_CONTRACT, MEDIA_METADATA_RUNTIME_CONTRACT } from "
 import { readChromiumMediaMetadataState } from "./chromium-media-metadata.js";
 import { readChromiumGraphicsConstraintsState } from "./chromium-graphics-constraints.js";
 import { GPU_CONSTRAINTS_RUNTIME_CONTRACT } from "../browser-carriers/index.js";
+import { ANDROID_MOBILE_RUNTIME_CONTRACT } from "../browser-carriers/index.js";
+import { readChromiumMobileState, readChromiumNativeMobileModel } from "./chromium-mobile.js";
 
 /** Build-time native capability probe. It never opens an existing Profile directory. */
 export async function probeChromiumPackage(executablePath: string): Promise<{ readonly engineProduct: string; readonly contracts: readonly string[] }> {
@@ -19,6 +21,7 @@ export async function probeChromiumPackage(executablePath: string): Promise<{ re
   const configPath = join(directory, "runtime.json");
   let child: ReturnType<typeof spawn> | undefined;
   let connection: ChromiumConnection | undefined;
+  let pageConnection: ChromiumConnection | undefined;
   let completed = false;
   try {
     await writeFile(configPath, JSON.stringify({ schemaVersion: 1, profileId, fingerprint: {} }), { flag: "wx", mode: 0o600 });
@@ -39,6 +42,17 @@ export async function probeChromiumPackage(executablePath: string): Promise<{ re
     if (!gpu.contracts.includes(GPU_CONSTRAINTS_RUNTIME_CONTRACT) || !gpu.gpuConstraintsValid || gpu.gpuConstraintRules !== 0) {
       throw new Error("Package probe requires native GPU constraint support and a valid empty configuration.");
     }
+    const mobile = await readChromiumMobileState(connection);
+    if (!capabilities.contracts.includes(ANDROID_MOBILE_RUNTIME_CONTRACT) || !mobile.valid || mobile.configured) {
+      throw new Error("Package probe requires native mobile support and a valid empty configuration.");
+    }
+    const pages = await readChromiumInventory(origin, "/json/list");
+    const blank = Array.isArray(pages) ? pages.find(page => page?.type === "page" && page.url === "about:blank") : undefined;
+    if (!blank) throw new Error("Package probe requires its own native blank page.");
+    pageConnection = await connectChromiumEndpoint(origin, blank.webSocketDebuggerUrl, "page");
+    await createChromiumReaderContext(pageConnection);
+    await readChromiumNativeMobileModel(pageConnection);
+    pageConnection.close();
     const actual = await connection.send<{ product?: unknown }>("Browser.getVersion");
     if (typeof actual.product !== "string" || !/^(?:Chrome|Chromium)\/[1-9][0-9]*(?:\.[0-9]+){3}$/u.test(actual.product)) {
       throw new Error("Package probe returned an invalid native engine version.");
@@ -49,6 +63,7 @@ export async function probeChromiumPackage(executablePath: string): Promise<{ re
     completed = true;
     return { engineProduct: actual.product, contracts: [COOKIE_STORE_RUNTIME_CONTRACT, ...capabilities.contracts] };
   } finally {
+    pageConnection?.close();
     connection?.close();
     // A failed probe cannot publish a manifest. Retain its directory for diagnosis.
     if (child && child.exitCode === null && child.signalCode === null && child.pid) await terminateChromiumProcess(child);

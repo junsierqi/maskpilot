@@ -1,5 +1,6 @@
 import { chromiumPermissionCommands, chromiumDisabledWebGpuFeatures } from "../browser-carriers/index.js";
 import type { ChromiumDiagnosticExpectations } from "./chromium-diagnostic-samples.js";
+import { mobileObservation } from "./mobile-observations.js";
 import { createBrowserObservation, type BrowserObservation, type BrowserObservationProbe } from "./index.js";
 
 interface FingerprintObservationInput {
@@ -8,6 +9,7 @@ interface FingerprintObservationInput {
   readonly unavailable: Readonly<Record<string, string>>;
   readonly source: string;
   readonly calibration?: ChromiumDiagnosticExpectations;
+  readonly display?: unknown;
 }
 
 const fields: Readonly<Record<string, string>> = {
@@ -22,6 +24,7 @@ const fields: Readonly<Record<string, string>> = {
 export function fingerprintObservation(input: FingerprintObservationInput): BrowserObservation | undefined {
   const { probe, values, unavailable, calibration } = input;
   const source = input.source;
+  if (probe.requirementId === "mobile.mode" || probe.requirementId === "mobile.android") return mobileObservation(input);
   const missing = (message: string) => createBrowserObservation(probe, { status: "unverified", evidenceSource: source, message });
   const partial = (actualValue: unknown, message: string) => createBrowserObservation(probe, { actualValue, status: "partial", evidenceSource: source, message });
   const compare = (expectedValue: unknown, actualValue: unknown, message: string, collection = source) =>

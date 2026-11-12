@@ -1,0 +1,459 @@
+diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -5023,6 +5023,26 @@
+   web_prefs->is_indigo_onboarding =
+       indigo::IndigoOnboardingDialog::IsOnboardingWebContents(web_contents);
+ #endif
++  const auto& mobile = maskpilot::GetRuntimeConfig().mobile;
++  if (mobile.present && mobile.valid) {
++    web_prefs->touch_event_feature_detection_enabled = true;
++    web_prefs->pointer_events_max_touch_points = mobile.max_touch_points;
++    web_prefs->available_pointer_types =
++        static_cast<int>(blink::mojom::PointerType::kPointerCoarseType);
++    web_prefs->primary_pointer_type =
++        blink::mojom::PointerType::kPointerCoarseType;
++    web_prefs->available_hover_types =
++        static_cast<int>(blink::mojom::HoverType::kHoverNone);
++    web_prefs->primary_hover_type = blink::mojom::HoverType::kHoverNone;
++    web_prefs->viewport_style = blink::mojom::ViewportStyle::kMobile;
++    web_prefs->viewport_enabled = true;
++    web_prefs->viewport_meta_enabled = true;
++    web_prefs->shrinks_viewport_contents_to_fit = true;
++    web_prefs->main_frame_resizes_are_orientation_changes = true;
++    web_prefs->initialize_at_minimum_page_scale = true;
++    web_prefs->text_size_adjust_enabled = true;
++  }
++
+ }
+ 
+ bool ChromeContentBrowserClientParts::OverrideWebPreferencesAfterNavigation(
+diff --git a/components/embedder_support/user_agent_utils.cc b/components/embedder_support/user_agent_utils.cc
+--- a/components/embedder_support/user_agent_utils.cc
++++ b/components/embedder_support/user_agent_utils.cc
+@@ -739,6 +739,11 @@
+     return;
+   }
+ 
++  const auto& mobile = maskpilot::GetRuntimeConfig().mobile;
++  if (mobile.present && mobile.valid) {
++    metadata->model = mobile.model;
++  }
++
+   const std::string chrome_full_version =
+       ExtractChromeFullVersionFromUserAgent(
+           maskpilot::GetUserAgentOverride().value_or(std::string()));
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -215,6 +215,43 @@
+   config->display.device_scale_factor = *scale;
+ }
+ 
++void LoadMobile(const base::DictValue& fingerprint, RuntimeConfig* config) {
++  const auto* value = fingerprint.Find("mobile");
++  if (!value)
++    return;
++  config->mobile = MobileConfig();
++  config->mobile.valid = false;
++  const auto* mobile = value->GetIfDict();
++  if (!mobile || mobile->size() != 4)
++    return;
++  const auto* mode = mobile->FindString("mode");
++  const auto* model = mobile->FindString("model");
++  const auto* orientation = mobile->FindString("orientation");
++  const auto points = mobile->FindInt("maxTouchPoints");
++  if (!mode || *mode != "android" || !model || model->empty() ||
++      model->size() > 128 ||
++      !std::all_of(model->begin(), model->end(),
++                   [](unsigned char c) { return c >= 0x20 && c <= 0x7e; }) ||
++      base::TrimWhitespaceASCII(*model, base::TRIM_ALL).empty() ||
++      !orientation || (*orientation != "portrait" && *orientation != "landscape") ||
++      !points || *points < 1 || *points > 16 || !config->display.present ||
++      config->client_hints.platform != "Android") {
++    return;
++  }
++  const auto& display = config->display;
++  if (display.width > 10000000 || display.height > 10000000)
++    return;
++  if ((*orientation == "portrait" && display.width > display.height) ||
++      (*orientation == "landscape" && display.height > display.width)) {
++    return;
++  }
++  config->mobile.present = true;
++  config->mobile.valid = true;
++  config->mobile.model = *model;
++  config->mobile.orientation = *orientation;
++  config->mobile.max_touch_points = *points;
++}
++
+ void LoadLocale(const base::DictValue& fingerprint, RuntimeConfig* config) {
+   const base::DictValue* locale = fingerprint.FindDict("locale");
+   if (!locale) {
+@@ -466,6 +503,7 @@
+   LoadLocale(*fingerprint, config);
+   LoadHardware(*fingerprint, config);
+   LoadDisplay(*fingerprint, config);
++  LoadMobile(*fingerprint, config);
+   LoadNetwork(*fingerprint, config);
+   LoadWebGpu(*fingerprint, config);
+   LoadAudio(*fingerprint, config);
+@@ -552,6 +590,7 @@
+   LoadHardware(*fingerprint, &config);
+   LoadFixedLocation(*fingerprint, &config);
+   LoadDisplay(*fingerprint, &config);
++  LoadMobile(*fingerprint, &config);
+   LoadNetwork(*fingerprint, &config);
+   const auto* privacy = fingerprint->FindDict("privacy");
+   if (privacy) {
+@@ -925,6 +964,14 @@
+     display.Set("height", config.display.height);
+     display.Set("deviceScaleFactor", config.display.device_scale_factor);
+     fingerprint.Set("display", std::move(display));
++  }
++  if (config.mobile.present && config.mobile.valid) {
++    base::DictValue mobile;
++    mobile.Set("mode", "android");
++    mobile.Set("model", config.mobile.model);
++    mobile.Set("orientation", config.mobile.orientation);
++    mobile.Set("maxTouchPoints", config.mobile.max_touch_points);
++    fingerprint.Set("mobile", std::move(mobile));
+   }
+   if (config.hardware.present) {
+     base::DictValue hardware;
+diff --git a/components/maskpilot/runtime_config.h b/components/maskpilot/runtime_config.h
+--- a/components/maskpilot/runtime_config.h
++++ b/components/maskpilot/runtime_config.h
+@@ -99,6 +99,14 @@
+   double device_scale_factor = 1;
+ };
+ 
++struct MobileConfig {
++  bool present = false;
++  bool valid = true;
++  std::string model;
++  std::string orientation;
++  int max_touch_points = 0;
++};
++
+ struct RuntimeConfig {
+   RuntimeConfig();
+   RuntimeConfig(const RuntimeConfig& other);
+@@ -119,6 +127,7 @@
+   HardwareConfig hardware;
+   std::optional<FixedLocationConfig> fixed_location;
+   DisplayConfig display;
++  MobileConfig mobile;
+   bool web_rtc_blocked = false;
+   bool local_port_guard_enabled = false;
+   std::string local_port_allowlist_bits;
+diff --git a/content/browser/devtools/protocol/browser_handler.cc b/content/browser/devtools/protocol/browser_handler.cc
+--- a/content/browser/devtools/protocol/browser_handler.cc
++++ b/content/browser/devtools/protocol/browser_handler.cc
+@@ -673,6 +673,17 @@
+   return Response::Success();
+ }
+ 
++Response BrowserHandler::GetMaskPilotMobileState(bool* valid,
++                                                 bool* configured) {
++  if (!maskpilot::IsEnabled()) {
++    return Response::ServerError("Owned runtime configuration is required.");
++  }
++  const auto& config = maskpilot::GetRuntimeConfig();
++  *valid = config.config_file_valid && config.mobile.valid;
++  *configured = config.mobile.present;
++  return Response::Success();
++}
++
+ Response BrowserHandler::GetMaskPilotCapabilities(
+     std::unique_ptr<protocol::Array<std::string>>* contracts,
+     bool* media_metadata_valid,
+@@ -687,6 +698,7 @@
+   *contracts = std::make_unique<protocol::Array<std::string>>();
+   (*contracts)->emplace_back("media-metadata/v1");
+   (*contracts)->emplace_back("gpu-constraints/v2");
++  (*contracts)->emplace_back("android-mobile/v3");
+   *media_metadata_valid = config.config_file_valid && config.media_metadata_valid;
+   *device_label_kinds = static_cast<int>(config.device_label_overrides.size());
+   *voice_name_aliases = static_cast<int>(config.voice_name_overrides.size());
+diff --git a/content/browser/devtools/protocol/browser_handler.h b/content/browser/devtools/protocol/browser_handler.h
+--- a/content/browser/devtools/protocol/browser_handler.h
++++ b/content/browser/devtools/protocol/browser_handler.h
+@@ -61,6 +61,7 @@
+       std::optional<bool> in_delta,
+       std::unique_ptr<Browser::Histogram>* out_histogram) override;
+ 
++  Response GetMaskPilotMobileState(bool* valid, bool* configured) override;
+   Response GetMaskPilotCapabilities(
+       std::unique_ptr<protocol::Array<std::string>>* contracts,
+       bool* media_metadata_valid,
+diff --git a/content/browser/devtools/protocol_config.json b/content/browser/devtools/protocol_config.json
+--- a/content/browser/devtools/protocol_config.json
++++ b/content/browser/devtools/protocol_config.json
+@@ -19,7 +19,7 @@
+             },
+             {
+                 "domain": "Browser",
+-                "include": ["getVersion", "getMaskPilotCapabilities", "getHistograms", "getHistogram", "getBrowserCommandLine", "grantPermissions", "setDownloadBehavior", "cancelDownload", "resetPermissions", "crash", "crashGpuProcess", "setPermission",
++                "include": ["getVersion", "getMaskPilotCapabilities", "getMaskPilotMobileState", "getHistograms", "getHistogram", "getBrowserCommandLine", "grantPermissions", "setDownloadBehavior", "cancelDownload", "resetPermissions", "crash", "crashGpuProcess", "setPermission",
+                 "addPrivacySandboxCoordinatorKeyConfig"],
+                 "async": ["addPrivacySandboxCoordinatorKeyConfig", "grantPermissions", "resetPermissions", "setPermission"]
+             },
+diff --git a/content/browser/renderer_host/render_widget_host_impl.cc b/content/browser/renderer_host/render_widget_host_impl.cc
+--- a/content/browser/renderer_host/render_widget_host_impl.cc
++++ b/content/browser/renderer_host/render_widget_host_impl.cc
+@@ -3,6 +3,9 @@
+ // found in the LICENSE file.
+ 
+ #include "content/browser/renderer_host/render_widget_host_impl.h"
++#include "ui/events/gesture_detection/gesture_provider_config_helper.h"
++
++#include "components/maskpilot/runtime_config.h"
+ 
+ #include <math.h>
+ 
+@@ -1603,7 +1606,15 @@
+     return;
+   }
+ 
++  const auto& mobile = maskpilot::GetRuntimeConfig().mobile;
+   auto* touch_emulator = GetTouchEmulator(/*create_if_necessary=*/false);
++  if (mobile.present && mobile.valid) {
++    touch_emulator = GetTouchEmulator(/*create_if_necessary=*/true);
++    if (!touch_emulator)
++      return;
++    touch_emulator->Enable(input::TouchEmulator::Mode::kEmulatingTouchFromMouse,
++                           ui::GestureProviderConfigType::GENERIC_MOBILE);
++  }
+   if (touch_emulator &&
+       touch_emulator->HandleMouseEvent(mouse_event, GetView())) {
+     return;
+diff --git a/content/browser/web_contents/web_contents_impl.cc b/content/browser/web_contents/web_contents_impl.cc
+--- a/content/browser/web_contents/web_contents_impl.cc
++++ b/content/browser/web_contents/web_contents_impl.cc
+@@ -3,6 +3,8 @@
+ // found in the LICENSE file.
+ 
+ #include "content/browser/web_contents/web_contents_impl.h"
++
++#include "components/maskpilot/runtime_config.h"
+ 
+ #include <stddef.h>
+ 
+@@ -11126,6 +11128,11 @@
+     }
+   }
+ 
++  const auto& config = maskpilot::GetRuntimeConfig();
++  if (config.mobile.present && config.mobile.valid && config.display.present) {
++    return gfx::Size(config.display.width, config.display.height);
++  }
++
+   // Device emulation, when enabled, can specify a size independent of the UI.
+   if (!device_emulation_size_.IsEmpty()) {
+     return device_emulation_size_;
+diff --git a/third_party/blink/public/devtools_protocol/domains/Browser.pdl b/third_party/blink/public/devtools_protocol/domains/Browser.pdl
+--- a/third_party/blink/public/devtools_protocol/domains/Browser.pdl
++++ b/third_party/blink/public/devtools_protocol/domains/Browser.pdl
+@@ -219,6 +219,12 @@
+       string jsVersion
+ 
+   # Returns compiled owned support and atomic native parser readiness.
++  # Parser receipt only; this does not prove native viewport or input application.
++  experimental command getMaskPilotMobileState
++    returns
++      boolean valid
++      boolean configured
++
+   experimental command getMaskPilotCapabilities
+     returns
+       # Compiled owned runtime support, not application or device evidence.
+diff --git a/third_party/blink/public/devtools_protocol/domains/Page.pdl b/third_party/blink/public/devtools_protocol/domains/Page.pdl
+--- a/third_party/blink/public/devtools_protocol/domains/Page.pdl
++++ b/third_party/blink/public/devtools_protocol/domains/Page.pdl
+@@ -819,6 +819,11 @@
+       # stack) to more distant ancestors (that created the immediately preceding
+       # script). Only sent if frame is labelled as an ad and ids are available.
+       optional Network.AdAncestry adScriptAncestry
++
++  # Returns actual renderer model metadata from the current owned local document.
++  experimental command getMaskPilotMobileModel
++    returns
++      string model
+ 
+   # Returns present frame tree structure.
+   command getFrameTree
+diff --git a/third_party/blink/renderer/core/exported/web_view_impl.cc b/third_party/blink/renderer/core/exported/web_view_impl.cc
+--- a/third_party/blink/renderer/core/exported/web_view_impl.cc
++++ b/third_party/blink/renderer/core/exported/web_view_impl.cc
+@@ -2095,6 +2095,10 @@
+     if (local_frame->GetDocument()->IsActive())
+       local_frame->View()->InitializeRootScroller();
+   }
++
++  // Apply the owned mobile baseline after host binding and compositor setup.
++  if (does_composite_)
++    MainFrameImpl()->FrameWidgetImpl()->ApplyMaskPilotMobileEmulation(false);
+ }
+ 
+ void WebViewImpl::DidAttachRemoteMainFrame(
+@@ -3769,6 +3773,10 @@
+   last_page_lifecycle_state_update_restored_from_bfcache_ = false;
+   // Give the visual viewport's scroll layer its initial size.
+   GetPage()->GetVisualViewport().MainFrameDidChangeSize();
++
++  // Provisional attachment can precede the new document view. Retry before parsing.
++  if (does_composite_ && web_widget_)
++    web_widget_->ApplyMaskPilotMobileEmulation(false);
+ }
+ 
+ void WebViewImpl::DidCommitCompositorFrameForLocalMainFrame() {
+diff --git a/third_party/blink/renderer/core/exported/web_view_impl.h b/third_party/blink/renderer/core/exported/web_view_impl.h
+--- a/third_party/blink/renderer/core/exported/web_view_impl.h
++++ b/third_party/blink/renderer/core/exported/web_view_impl.h
+@@ -376,6 +376,9 @@
+   // (local or remote) is attached, but this should not generally matter to code
+   // outside this class.
+   WebLocalFrameImpl* MainFrameImpl() const;
++  bool HasLocalMainFrameHost() const {
++    return local_main_frame_host_remote_.is_bound();
++  }
+ 
+   // TODO(https://crbug.com/1139104): Remove this.
+   std::string GetNullFrameReasonForBug1139104() const;
+diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+--- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
++++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.cc
+@@ -29,6 +29,8 @@
+  */
+ 
+ #include "third_party/blink/renderer/core/frame/web_frame_widget_impl.h"
++
++#include "components/maskpilot/runtime_config.h"
+ 
+ #include <memory>
+ #include <utility>
+@@ -2304,7 +2306,42 @@
+   device_emulator_->ChangeEmulationParams(parameters, cache_behavior);
+ }
+ 
++bool WebFrameWidgetImpl::ApplyMaskPilotMobileEmulation(bool restore_existing) {
++  const auto& config = maskpilot::GetRuntimeConfig();
++  if (!config.mobile.present || !config.mobile.valid || !config.display.present ||
++      !widget_base_ || widget_base_->WillBeDestroyed() || !local_root_ ||
++      !local_root_->GetFrame() || !local_root_->GetFrame()->View() ||
++      !local_root_->GetFrame()->GetDocument() ||
++      !local_root_->GetFrame()->GetDocument()->IsActive() ||
++      !ForMainFrame() || AutoResizeMode() ||
++      !View()->does_composite() || View()->MainFrameImpl() != local_root_ ||
++      View()->MainFrameWidget() != this || !View()->HasLocalMainFrameHost()) {
++    return false;
++  }
++  if (device_emulator_ && !restore_existing)
++    return true;
++  // Native layout requires a live document view and a bound main-frame host.
++  DeviceEmulationParams params;
++  params.screen_type = mojom::EmulatedScreenType::kMobile;
++  params.screen_size = gfx::Size(config.display.width, config.display.height);
++  params.view_size = params.screen_size;
++  params.device_scale_factor =
++      static_cast<float>(config.display.device_scale_factor);
++  const bool portrait = config.mobile.orientation == "portrait";
++  params.screen_orientation_type =
++      portrait ? display::mojom::ScreenOrientation::kPortraitPrimary
++               : display::mojom::ScreenOrientation::kLandscapePrimary;
++  params.screen_orientation_angle = portrait ? 0 : 90;
++  params.force_android_overlay_scrollbar = true;
++  EnableDeviceEmulation(params,
++                        mojom::blink::DeviceEmulationCacheBehavior::kClearCache);
++  return true;
++}
++
+ void WebFrameWidgetImpl::DisableDeviceEmulation() {
++  // Releasing a debugger must not remove the Profile-owned native baseline.
++  if (ApplyMaskPilotMobileEmulation())
++    return;
+   if (device_emulator_ && widget_base_ && !widget_base_->WillBeDestroyed()) {
+     device_emulator_->DisableAndApply();
+   }
+diff --git a/third_party/blink/renderer/core/frame/web_frame_widget_impl.h b/third_party/blink/renderer/core/frame/web_frame_widget_impl.h
+--- a/third_party/blink/renderer/core/frame/web_frame_widget_impl.h
++++ b/third_party/blink/renderer/core/frame/web_frame_widget_impl.h
+@@ -814,6 +814,8 @@
+   bool doing_drag_and_drop_ = false;
+ 
+  private:
++  bool ApplyMaskPilotMobileEmulation(bool restore_existing = true);
++
+   friend class WebViewImpl;
+   friend class ReportTimeSwapPromise;
+   friend class WebFrameWidgetScrollContainerHitTest;
+diff --git a/third_party/blink/renderer/core/inspector/inspector_page_agent.cc b/third_party/blink/renderer/core/inspector/inspector_page_agent.cc
+--- a/third_party/blink/renderer/core/inspector/inspector_page_agent.cc
++++ b/third_party/blink/renderer/core/inspector/inspector_page_agent.cc
+@@ -29,6 +29,8 @@
+  */
+ 
+ #include "third_party/blink/renderer/core/inspector/inspector_page_agent.h"
++
++#include "components/maskpilot/runtime_config.h"
+ 
+ #include <memory>
+ #include <optional>
+@@ -730,6 +732,21 @@
+   return protocol::Response::Success();
+ }
+ 
++protocol::Response InspectorPageAgent::getMaskPilotMobileModel(String* model) {
++  if (!maskpilot::IsEnabled()) {
++    return protocol::Response::ServerError("Owned runtime configuration is required.");
++  }
++  LocalFrame* frame = inspected_frames_->Root();
++  if (!frame || !frame->GetDocument() || !frame->GetDocument()->IsActive() ||
++      !frame->DomWindow() || frame->DomWindow()->GetFrame() != frame) {
++    return protocol::Response::ServerError("Native renderer model is unavailable.");
++  }
++  // Read the same native window metadata used by NavigatorUA, not configuration.
++  const auto metadata = frame->DomWindow()->GetUserAgentMetadata();
++  *model = String::FromUtf8(metadata.model);
++  return protocol::Response::Success();
++}
++
+ protocol::Response InspectorPageAgent::getFrameTree(
+     std::unique_ptr<protocol::Page::FrameTree>* object) {
+   *object = BuildObjectForFrameTree(inspected_frames_->Root());
+diff --git a/third_party/blink/renderer/core/inspector/inspector_page_agent.h b/third_party/blink/renderer/core/inspector/inspector_page_agent.h
+--- a/third_party/blink/renderer/core/inspector/inspector_page_agent.h
++++ b/third_party/blink/renderer/core/inspector/inspector_page_agent.h
+@@ -145,6 +145,7 @@
+   protocol::Response setAdBlockingEnabled(bool) override;
+   protocol::Response getResourceTree(
+       std::unique_ptr<protocol::Page::FrameResourceTree>* frame_tree) override;
++  protocol::Response getMaskPilotMobileModel(String* model) override;
+   protocol::Response getFrameTree(
+       std::unique_ptr<protocol::Page::FrameTree>*) override;
+   void getResourceContent(const String& frame_id,
+diff --git a/third_party/blink/renderer/core/page/chrome_client_impl.cc b/third_party/blink/renderer/core/page/chrome_client_impl.cc
+--- a/third_party/blink/renderer/core/page/chrome_client_impl.cc
++++ b/third_party/blink/renderer/core/page/chrome_client_impl.cc
+@@ -663,8 +663,18 @@
+   }
+   screen.device_scale_factor =
+       static_cast<float>(configured.device_scale_factor);
+-  // Let Chromium derive orientation from the virtual bounds and native angle.
+-  screen.orientation_type = display::mojom::ScreenOrientation::kUndefined;
++  const auto& mobile = maskpilot::GetRuntimeConfig().mobile;
++  if (mobile.present && mobile.valid) {
++    // Keep virtual screen metadata coherent in every local root, including OOPIFs.
++    const bool portrait = mobile.orientation == "portrait";
++    screen.orientation_type =
++        portrait ? display::mojom::ScreenOrientation::kPortraitPrimary
++                 : display::mojom::ScreenOrientation::kLandscapePrimary;
++    screen.orientation_angle = portrait ? 0 : 90;
++  } else {
++    // Let Chromium derive orientation from the virtual bounds and native angle.
++    screen.orientation_type = display::mojom::ScreenOrientation::kUndefined;
++  }
+   return maskpilot_screen_infos_;
+ }
+ 

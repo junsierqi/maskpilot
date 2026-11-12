@@ -325,7 +325,7 @@ test("native identity parser distinguishes omitted wrong-type and explicit-empty
             assert.equal(/(?:Chrome|Chromium)\\/(\\d+)\\./u.exec(product)?.[1],process.env.MASKPILOT_EXPECT_CHROMIUM_MAJOR);
           }
           const values=(await adapter.observe(session)).values,actual={platform:values.platform,clientHints:values.clientHints};nativeResult=actual;
-          assert.equal(typeof actual.platform,"string");assert.equal(typeof actual.clientHints?.platformVersion,"string");
+          assert.equal(typeof actual.platform,"string");assert.equal(typeof actual.clientHints?.platformVersion,"string");assert.equal(typeof actual.clientHints?.model,"string");
           if(index===0)baseline=structuredClone(actual);
           const expected=structuredClone(baseline),hints=cases[index].clientHints,platform=cases[index].hardware?.platform;
           if(variant!=="malformed"&&typeof platform==="string"&&platform)expected.platform=platform;
@@ -333,7 +333,7 @@ test("native identity parser distinguishes omitted wrong-type and explicit-empty
           for(const key of ["platformVersion","architecture","bitness","platform"])if(typeof hints?.[key]==="string")expected.clientHints[key]=hints[key];
           assert.deepEqual(actual,expected,"native identity parser case "+index);
           if(index===6||index===8||index===11) {
-            const workerSource = ${JSON.stringify("navigator.userAgentData.getHighEntropyValues(['platformVersion','architecture','bitness','uaFullVersion','fullVersionList']).then(clientHints=>postMessage({platform:navigator.platform,clientHints}))")};
+            const workerSource = ${JSON.stringify("navigator.userAgentData.getHighEntropyValues(['model','platformVersion','architecture','bitness','uaFullVersion','fullVersionList']).then(clientHints=>postMessage({platform:navigator.platform,clientHints}))")};
             const worker=await page.evaluate("new Promise((done,reject)=>{const url=URL.createObjectURL(new Blob(["+JSON.stringify(workerSource)+"],{type:'text/javascript'}));const worker=new Worker(url);const timer=setTimeout(()=>{worker.terminate();URL.revokeObjectURL(url);reject(new Error('Identity worker timed out'));},7000);worker.onmessage=e=>{clearTimeout(timer);worker.terminate();URL.revokeObjectURL(url);done(e.data);};})");
             assert.deepEqual(worker,expected,"native parser renderer/worker snapshot "+index);
           }

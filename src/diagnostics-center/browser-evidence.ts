@@ -80,7 +80,8 @@ export function observationsFromBrowserSnapshot(
       ? `Runtime Adapter ${collection}; session ${snapshot.sessionId}; runtime plan ${snapshot.planId}; collected ${snapshot.collectedAt}`
       : "Runtime Adapter page observation unavailable";
     const extended = fingerprintObservation({ probe, values: belongsToProfile && snapshot.world === "isolated-reader" ? snapshot.values : {},
-      unavailable: belongsToProfile && snapshot.world === "isolated-reader" ? snapshot.unavailable : {}, source, calibration });
+      unavailable: belongsToProfile && snapshot.world === "isolated-reader" ? snapshot.unavailable : {}, source, calibration,
+      display: plan.requirements.find(row => row.id === "display.screen")?.expectedValue });
     if (extended) {
       if (!snapshot || !belongsToProfile || snapshot.world !== "isolated-reader") return createBrowserObservation(probe, {
         status: "unverified", evidenceSource: source, message: !snapshot ? unavailableReason : !belongsToProfile
@@ -123,8 +124,12 @@ export function observationsFromBrowserSnapshot(
           ? "Observed user agent has no single valid Chrome/Chromium version token; version coherence is unverified."
           : `Observed Chromium user-agent major ${actualValue === probe.expectedValue ? "matches" : "differs from"} the configured major. This does not identify the underlying engine build.` });
     }
-    const actualValue = key === "clientHints" ? normalizeClientHints(snapshot.values[key]) : snapshot.values[key];
-    if (key === "clientHints" && !hasCompleteClientHints(actualValue)) return createBrowserObservation(probe, {
+    const modelExpected = key === "clientHints" && probe.expectedValue !== null && typeof probe.expectedValue === "object" && Object.hasOwn(probe.expectedValue, "model");
+    const actualValue = key === "clientHints" ? normalizeClientHints(snapshot.values[key], modelExpected) : snapshot.values[key];
+    if (modelExpected && snapshot.values.clientHintsModelPolicy === false) return createBrowserObservation(probe, {
+      actualValue, evidenceSource: source, status: "unverified", message: "Native document policy denies the model Client Hint; no configured model is substituted."
+    });
+    if (key === "clientHints" && (!hasCompleteClientHints(actualValue) || modelExpected && typeof (actualValue as Record<string, unknown>)?.model !== "string")) return createBrowserObservation(probe, {
       actualValue, evidenceSource: source, status: "unverified",
       message: "Native Client Hints metadata is incomplete or unavailable in this document; missing high-entropy fields are not substituted."
     });
@@ -187,10 +192,11 @@ function hasCompleteClientHints(value: unknown): boolean {
     validBrands(hints.brands);
 }
 
-function normalizeClientHints(value: unknown): unknown {
+function normalizeClientHints(value: unknown, includeModel = false): unknown {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
   const hints = value as Record<string, unknown>;
   return {
+    ...(includeModel ? { model: hints.model } : {}),
     brands: Array.isArray(hints.brands) ? hints.brands.map((brand) => ({ brand: brand?.brand, version: brand?.version })) : hints.brands,
     platform: hints.platform,
     platformVersion: hints.platformVersion,

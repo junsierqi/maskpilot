@@ -15,7 +15,7 @@ import { writeChromiumRuntimeConfiguration } from "./chromium-runtime-config.js"
 import { writeChromiumProxyAuthentication } from "./chromium-proxy-auth.js";
 import { createServer } from "node:net";
 import { inspectChromiumProfile } from "./profile-inspection.js";
-import { chromiumFixedLocationConfiguration } from "../browser-carriers/chromium-runtime-config.js";
+import { chromiumFixedLocationConfiguration, chromiumMobileConfiguration, chromiumDisplayConfiguration } from "../browser-carriers/chromium-runtime-config.js";
 import { readChromiumFixedLocationGate } from "./chromium-geolocation.js";
 import { readChromiumTimezoneStatus } from "./chromium-timezone.js";
 import { readChromiumDoNotTrackStatus } from "./chromium-privacy.js";
@@ -25,6 +25,7 @@ import { requiredChromiumRuntimeContracts, chromiumMediaMetadataConfiguration, t
 import { assertChromiumMediaMetadataReady } from "./chromium-media-metadata.js";
 import { chromiumGraphicsConstraintsConfiguration, type ChromiumGraphicsConstraintsConfiguration } from "../browser-carriers/index.js";
 import { assertChromiumGraphicsConstraintsReady } from "./chromium-graphics-constraints.js";
+import { assertChromiumMobileReady, type ChromiumMobileReadinessExpectation } from "./chromium-mobile.js";
 
 export function createChromiumProcessRuntimeAdapter(input: {
   readonly sessions?: RuntimeSessionRepository;
@@ -44,6 +45,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
   const pendingDoNotTrack = new Map<RuntimeSessionId, "1" | null>();
   const pendingMediaMetadata = new Map<RuntimeSessionId, ChromiumMediaMetadataConfiguration>();
   const pendingGraphicsConstraints = new Map<RuntimeSessionId, ChromiumGraphicsConstraintsConfiguration>();
+  const mobileConfigurations = new Map<RuntimeSessionId, ChromiumMobileReadinessExpectation>();
   const permissionBindings = new Map<RuntimeSessionId, { readonly connection: ChromiumConnection; readonly release: () => void; readonly geolocation: Map<string, string> }>();
   const permissionConnectionFailures = new Map<RuntimeSessionId, Promise<void>>();
   const stoppingSessions = new Set<RuntimeSessionId>();
@@ -122,6 +124,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
     pendingDoNotTrack.delete(sessionId);
     pendingMediaMetadata.delete(sessionId);
     pendingGraphicsConstraints.delete(sessionId);
+    mobileConfigurations.delete(sessionId);
     const authenticationPath = managedProxyAuthentication.get(sessionId);
     if (authenticationPath) {
       await rm(authenticationPath, { force: true });
@@ -162,6 +165,8 @@ export function createChromiumProcessRuntimeAdapter(input: {
         if (status !== "applied") throw new RuntimeNativeConfigurationError(status);
         pendingTimezones.delete(session.id);
       }
+      const mobile = mobileConfigurations.get(session.id);
+      if (mobile) await withChromiumConnection(owned, "page", connection => assertChromiumMobileReady(connection, mobile));
       await withChromiumConnection(owned, "browser", assertChromiumCookieStoreReady);
       const doNotTrack = pendingDoNotTrack.get(session.id);
       if (doNotTrack !== undefined) {
@@ -196,7 +201,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
       assertBrowserControlExecutionPlan(plan);
       const owned = requireRunningRuntimeSession(knownSessions.get(session.id), plan);
       if (!processes.has(owned.id)) throw new RuntimeAdapterError("Browser control requires an owned active process.", ["owned process is unavailable"]);
-      return executeChromiumBrowserControl(owned, plan, await controlConnection(owned));
+      return executeChromiumBrowserControl(owned, plan, await controlConnection(owned), { mobileInput: mobileConfigurations.has(owned.id) });
     },
     async launch(request) {
       let child: ChildProcess | undefined;
@@ -204,6 +209,13 @@ export function createChromiumProcessRuntimeAdapter(input: {
         const fixedLocation = chromiumFixedLocationConfiguration(request.plan);
         const mediaMetadata = chromiumMediaMetadataConfiguration(request.plan);
         const constraints = chromiumGraphicsConstraintsConfiguration(request.plan);
+        const nativeMobile = chromiumMobileConfiguration(request.plan);
+        let mobile: ChromiumMobileReadinessExpectation | undefined;
+        if (nativeMobile) {
+          const display = chromiumDisplayConfiguration(request.plan);
+          if (!display) throw new RuntimeAdapterError("Native mobile display is missing.", ["shared native display configuration is unavailable"]);
+          mobile = { mobile: nativeMobile, display };
+        }
         const doNotTrack = request.plan.requirements.find(requirement => requirement.id === "privacy.doNotTrack")?.expectedValue;
         if (doNotTrack !== undefined && doNotTrack !== null && doNotTrack !== "1") {
           throw new RuntimeAdapterError("Do Not Track configuration is invalid.", ["native Do Not Track intent is unsupported"]);
@@ -252,7 +264,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
           cdpPort,
           runtimeConfigPath,
           proxyAuthenticationPath,
-          startupUrl: request.deferStartupUntilCarriers || fixedLocation || doNotTrack !== undefined || mediaMetadata || constraints ? "about:blank" : startupUrl,
+          startupUrl: request.deferStartupUntilCarriers || fixedLocation || doNotTrack !== undefined || mediaMetadata || constraints || mobile ? "about:blank" : startupUrl,
           extraArgs: launchArgs.filter((arg) => !arg.startsWith("--remote-debugging-port="))
         });
         const verifiedExecutablePath = await verifyChromiumRuntimeArtifact(executablePath, requiredChromiumRuntimeContracts(request.plan));
@@ -292,11 +304,13 @@ export function createChromiumProcessRuntimeAdapter(input: {
         }
         if (!request.deferStartupUntilCarriers && mediaMetadata) await withChromiumConnection(session, "browser", connection => assertChromiumMediaMetadataReady(connection, mediaMetadata));
         if (!request.deferStartupUntilCarriers && constraints) await withChromiumConnection(session, "browser", connection => assertChromiumGraphicsConstraintsReady(connection, constraints));
-        if (!request.deferStartupUntilCarriers && (fixedLocation || doNotTrack !== undefined || mediaMetadata || constraints) && startupUrl !== "about:blank") {
+        if (!request.deferStartupUntilCarriers && mobile) await withChromiumConnection(session, "page", connection => assertChromiumMobileReady(connection, mobile));
+        if (!request.deferStartupUntilCarriers && (fixedLocation || doNotTrack !== undefined || mediaMetadata || constraints || mobile) && startupUrl !== "about:blank") {
           const navigation = await withChromiumConnection(session, "page", connection => connection.send<{ errorText?: string }>("Page.navigate", { url: startupUrl }));
           if (navigation.errorText) throw new RuntimeAdapterError("Runtime Adapter native configuration startup navigation failed.", ["startup navigation is unavailable"]);
         }
         knownSessions.set(request.sessionId, session);
+        if (mobile) mobileConfigurations.set(request.sessionId, mobile);
         processes.set(request.sessionId, child);
         if (typeof timezone === "string") pendingTimezones.set(request.sessionId, timezone);
         if (request.deferStartupUntilCarriers && (doNotTrack === null || doNotTrack === "1")) pendingDoNotTrack.set(request.sessionId, doNotTrack);

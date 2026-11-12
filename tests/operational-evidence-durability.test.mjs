@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
+import { assertSafeProfileAcquisitionRefusal } from "./helpers/profile-acquisition-refusal.mjs";
 
 test("Diagnostics operational facts have strict safe encoding and share one log/audit source", () => {
   execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
@@ -49,6 +50,19 @@ test("Core intent evidence failure preserves state and runtime; terminal failure
   `], { windowsHide: true, stdio: "pipe", timeout: 20000 });
 });
 
+test("acquisition retry observations reject unknown and uncertain outcomes before reading data", async () => {
+  let reads = 0;
+  const error = { code: "MP_AUTOMATION_UNAVAILABLE", message: "Profile management is busy or unavailable.", requestId: "test-request" };
+  const api = { async request() { reads++; throw new Error("Unexpected read"); } };
+  for (const response of [null, { status: 500 }, { status: 503, body: {} },
+    ...[{ code: "UNKNOWN" }, { message: "Profile changes may have been saved; refresh before retrying." }, { requestId: null }]
+      .map(patch => ({ status: 503, body: { error: { ...error, ...patch } } })),
+    { status: 503, body: { error }, headers: { get: () => "different-request" } }]) {
+    await assert.rejects(assertSafeProfileAcquisitionRefusal({ response, api, root: "unused", profileId: "unused" }));
+  }
+  assert.equal(reads, 0);
+});
+
 test("actual independent APIs persist acknowledged facts before viewing, preserve concurrency and report corrupt storage", async () => {
   const root = await mkdtemp(join(tmpdir(), "maskpilot-operational-evidence-"));
   assert.equal(dirname(resolve(root)), resolve(tmpdir()));
@@ -57,12 +71,21 @@ test("actual independent APIs persist acknowledged facts before viewing, preserv
     first = await startLocalApi(root); second = await startLocalApi(root);
     const ids = Array.from({ length: 12 }, (_, index) => `evidence-profile-${index}`);
     const created = await Promise.all(ids.map((id, index) => (index % 2 ? first : second).request("/v1/profiles", { method: "POST", body: { profile: { id, name: id, fingerprintId: "fingerprint-1", proxyId: "proxy-1", browserStorageId: `${id}-storage`, runtimeSettingsId: `${id}-settings` } } })));
-    assert.equal(created.every(result => result.status === 201), true,
-      JSON.stringify(created.map(({ status, body }) => ({ status, error: body.error }))));
+    let refused = 0;
+    for (const [index, response] of created.entries()) {
+      if (response.status === 201) continue;
+      const id = ids[index];
+      await assertSafeProfileAcquisitionRefusal({ response, api: first, root, profileId: id });
+      // The concurrent batch has settled; require one explicit acknowledged retry.
+      const retried = await (index % 2 ? second : first).request("/v1/profiles", { method: "POST", body: { profile: { id, name: id, fingerprintId: "fingerprint-1", proxyId: "proxy-1", browserStorageId: `${id}-storage`, runtimeSettingsId: `${id}-settings` } } });
+      assert.equal(retried.status, 201, JSON.stringify(retried.body));
+      refused++;
+    }
     assert.equal((await first.request("/v1/proxies", { method: "POST", body: { proxy: { id: "secret-proxy", name: "Private proxy", type: "http", host: "127.0.0.1", port: 18081, credentials: { username: "private-user", password: "private-password" } } } })).status, 201);
     // No audit/log API has been read. The owning action has already acknowledged the durable writes.
     const file = join(root, "persistence", "auditEvents.json"), durable = await readFile(file), records = JSON.parse(durable.toString("utf8"));
-    assert.equal(records.filter(record => record.data.kind === "profile-operation" && ids.includes(record.data.profileId)).length, ids.length);
+    const creates = records.filter(record => record.data.kind === "profile-operation" && record.data.action === "create" && ids.includes(record.data.profileId));
+    assert.deepEqual(creates.map(record => record.data.profileId).sort(), [...ids].sort(), "Every acknowledged create has exactly one durable fact");
     assert.equal(new Set(records.map(record => record.id)).size, records.length);
     for (const secret of ["private-user", "private-password", "credentials", "publicProxy", "runtimePaths"]) assert.equal(durable.includes(secret), false, secret);
     await first.stop(); first = undefined; await second.stop(); second = undefined;
@@ -91,7 +114,7 @@ test("actual independent APIs persist acknowledged facts before viewing, preserv
     const extra = JSON.parse(durable.toString("utf8")); Object.assign(extra[0].data, {message:"injected-secret-url",credentials:{password:"injected-secret-password"},cookies:["injected-secret-cookie"]});
     await writeFile(file, JSON.stringify(extra)); const allowlisted = await reopened.request("/v1/audit-events"); assert.equal(allowlisted.status,200); assert.equal(JSON.stringify(allowlisted.body).includes("injected-secret-"),false); await writeFile(file,durable);
     assert.equal((await reopened.request("/v1/audit-events")).body.items.length, records.length);
-    console.log(JSON.stringify({ validationType: "real product-path", entry: "independent authenticated Local API -> Profile/Proxy Core -> Diagnostics Center -> file persistence", concurrentProfiles: ids.length, noViewBeforeRestart: true, safeStableFacts: true, corruptStore503AndUncertainSavedResult: true, nativeLaunchProven: false, formalDesktopLogsProven: false }));
+    console.log(JSON.stringify({ validationType: "real product-path", entry: "independent authenticated Local API -> Profile/Proxy Core -> Diagnostics Center -> file persistence", concurrentProfiles: ids.length, safelyRefusedThenExplicitlyAcknowledged: refused, noViewBeforeRestart: true, safeStableFacts: true, corruptStore503AndUncertainSavedResult: true, nativeLaunchProven: false, formalDesktopLogsProven: false }));
   } catch (error) { failure = error; throw error; }
   finally {
     const cleanup = await Promise.allSettled([first?.stop(), second?.stop(), reopened?.stop()]);

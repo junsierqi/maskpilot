@@ -99,6 +99,17 @@ export interface DisplayProfile {
   readonly deviceScaleFactor: number;
 }
 
+export type MobileMode = "native" | "android";
+
+export type MobileOrientation = "portrait" | "landscape";
+
+export interface MobileProfile {
+  readonly mode: MobileMode;
+  readonly model?: string;
+  readonly orientation?: MobileOrientation;
+  readonly maxTouchPoints?: number;
+}
+
 export interface HardwareProfile {
   readonly concurrency: number;
   readonly deviceMemory: number;
@@ -164,6 +175,7 @@ export interface PrivacyProfile {
 }
 
 export interface FingerprintSchema {
+  readonly mobile: MobileProfile;
   readonly graphicsConstraints: GraphicsConstraintsProfile;
   readonly privacy: PrivacyProfile;
   readonly mediaMetadata: MediaMetadataProfile;

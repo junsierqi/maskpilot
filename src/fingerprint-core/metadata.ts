@@ -3,6 +3,15 @@ import { requireText } from "./validation.js";
 
 export const fingerprintFieldDefinitions: readonly FingerprintFieldDefinition[] = [
   {
+    key: "mobile",
+    type: "object",
+    defaultBehavior: "Native viewport and input; Client Hints mobile metadata alone does not activate simulation.",
+    validation: "Android requires a printable ASCII model, coherent Android UA/Client Hints/Linux platform, portrait/landscape display orientation and 1 through 16 touch points.",
+    migrationStrategy: "Restore only a wholly absent group as native without writes. Preserve explicit malformed data for repair; explicit native reset clears prior mobile intent, not other fingerprint groups.",
+    coherenceRules: ["browser.userAgent", "browser.majorVersion", "browser.clientHintsPlatform", "browser.clientHintsMobile", "hardware.platform", "display"],
+    diagnosticExpectations: ["native model and first/negotiated request metadata", "mobile viewport and orientation", "native touch/pointer behavior", "qualified native integration before availability"]
+  },
+  {
     key: "graphicsConstraints",
     type: "object",
     defaultBehavior: "Empty maximum-limit maps and disabled-capability lists preserve native capabilities.",

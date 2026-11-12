@@ -33,7 +33,7 @@ test("Do Not Track Core policy restores missing historical data without promotin
   assert.ok(core.validateFingerprint(inspectable).some(issue => issue.path === "schema.privacy.doNotTrack"));
   const enabled = core.updateFingerprint(restored, { schema: { privacy: { doNotTrack: "enabled" } } });
   assert.equal(restored.schema.privacy.doNotTrack, "native");
-  const renamed = core.updateFingerprint(enabled, { name: "Renamed", schema: { locale: { locale: "fr-FR" } } });
+  const renamed = core.updateFingerprint(enabled, { name: "Renamed", schema: { locale: { locale: "fr-FR", languages: ["fr-FR", "fr"] } } });
   assert.equal(renamed.schema.privacy.doNotTrack, "enabled");
   const copied = core.createFingerprint({ id: "copy", name: "Copy", schema: renamed.schema, schemaPatch: { privacy: { doNotTrack: "disabled" } } });
   assert.equal(copied.schema.privacy.doNotTrack, "disabled");

@@ -1,6 +1,7 @@
 import { assertChromiumIdentityText, chromiumIdentityTextIssues } from "./chromium-identity-text.js";
 export { ChromiumIdentityTextError, CHROMIUM_IDENTITY_TEXT_FIELDS } from "./chromium-identity-text.js";
 export { chromiumGraphicsConstraintsExpectation } from "./chromium-graphics-constraints.js";
+export { chromiumMobileRasterExpectation } from "./chromium-numbers.js";
 import type { RequirementPayloads } from "./requirement-values.js";
 import { resolveClientHints, resolveClientHintsFullVersions, resolveTimezone, type FingerprintSchema } from "../fingerprint-core/index.js";
 import { parseProfileBrowserAction, type ProfileBrowserAction, type ProfileBrowserActionIntent } from "../profile-core/index.js";
@@ -194,6 +195,7 @@ export interface BrowserBridgeValidationIssue {
   readonly message: string;
 }
 
+
 export class BrowserBridgeValidationError extends Error {
   constructor(
     message: string,
@@ -215,6 +217,7 @@ export function createExecutionPlan(input: BrowserBridgeInput): ExecutionPlan {
     ...identityRequirements(input.fingerprint.schema),
     ...localeTimeRequirements(input.fingerprint.schema),
     ...configRequirements(input.fingerprint.schema),
+    ...mobileRequirements(input.fingerprint.schema),
     ...graphicsRequirements(input.fingerprint.schema, input.fingerprint.id),
     ...fontTextRequirements(input.fingerprint.schema, input.fingerprint.id),
     ...capabilityRequirements(input.fingerprint.schema),
@@ -405,6 +408,25 @@ function localeTimeRequirements(schema: FingerprintSchema): readonly CarrierRequ
       evidenceSource: "browser script probe"
     })
   ];
+}
+
+function mobileRequirements(schema: FingerprintSchema): readonly CarrierRequirement[] {
+  const mobile = schema.mobile;
+  if (!mobile || !["native", "android"].includes(mobile.mode)) {
+    throw new BrowserBridgeValidationError("Mobile intent is invalid.", [{ path: "fingerprint.schema.mobile", message: "must declare native or android mode" }]);
+  }
+  const mode = requirement("mobile.mode", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.mobile.mode", "diagnostic-only", {
+    expectedValue: mobile.mode, observable: "configured native mobile mode versus current saved intent", evidenceSource: "native parser receipt and protected browser observation"
+  });
+  if (mobile.mode === "native") return [mode];
+  const { model, orientation, maxTouchPoints } = mobile;
+  if (typeof model !== "string" || (orientation !== "portrait" && orientation !== "landscape") || typeof maxTouchPoints !== "number") {
+    throw new BrowserBridgeValidationError("Android intent is incomplete.", [{ path: "fingerprint.schema.mobile", message: "requires model, orientation and touch contacts" }]);
+  }
+  return [mode, requirement("mobile.android", "Capability Bridge", "Fingerprint Core", "fingerprint.schema.mobile", "patch", {
+    expectedValue: { mode: "android", model, orientation, maxTouchPoints },
+    observable: "native mobile model, viewport, orientation, pointer and touch", evidenceSource: "protected browser snapshot and native input"
+  })];
 }
 
 function configRequirements(schema: FingerprintSchema): readonly CarrierRequirement[] {

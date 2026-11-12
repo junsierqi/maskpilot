@@ -1,3 +1,5 @@
+import { CHROMIUM_MOBILE_OBSERVATION_EXPRESSION } from "./chromium-mobile-observation.js";
+
 /** Neutral native-read selection; no fingerprint schema, policy merge or mutation commands. */
 export interface RuntimeBrowserObservationRequest {
   readonly fontFamilies?: readonly string[];
@@ -100,9 +102,15 @@ const reader = `async request => {
   read("webdriver", () => navigator.webdriver); read("origin", () => globalThis.origin);
   read("optionalHardwareApis", () => Object.fromEntries(["bluetooth", "hid", "serial", "usb"].map(key => [key, key in navigator])));
   read("screen", () => ({ width: screen.width, height: screen.height, deviceScaleFactor: devicePixelRatio }));
+  read("mobile", () => ${CHROMIUM_MOBILE_OBSERVATION_EXPRESSION});
   read("viewport", () => ({ innerWidth, innerHeight, outerWidth, outerHeight, deviceScaleFactor: devicePixelRatio }));
   read("clientHintsPlatform", () => navigator.userAgentData?.platform);
-  readAsync("clientHints", () => navigator.userAgentData.getHighEntropyValues(["platformVersion", "architecture", "bitness", "uaFullVersion", "fullVersionList"]), "Native Client Hints high entropy values are unavailable in this document.");
+  read("clientHintsModelPolicy", () => {
+    const policy = document.featurePolicy;
+    if (!policy || typeof policy.features !== "function" || !policy.features().includes("ch-ua-model")) return undefined;
+    return policy.allowsFeature("ch-ua-model");
+  });
+  readAsync("clientHints", () => navigator.userAgentData.getHighEntropyValues(["platformVersion", "architecture", "bitness", "uaFullVersion", "fullVersionList", "model"]), "Native Client Hints high entropy values are unavailable in this document.");
   read("plugins", () => Array.from(navigator.plugins, plugin => ({ name: plugin.name, filename: plugin.filename, description: plugin.description })));
   read("pdfViewer", () => navigator.pdfViewerEnabled);
   readAsync("voices", async () => {

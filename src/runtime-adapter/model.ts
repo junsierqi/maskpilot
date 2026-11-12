@@ -190,6 +190,11 @@ export class RuntimeCookieStoreUnavailableError extends RuntimeAdapterError {
 }
 
 const nativeConfigurationFailures = {
+  "mobile.android": {
+    unsupported: { code: "MP_RUNTIME_MOBILE_UNSUPPORTED", message: "The selected Chromium runtime does not support native Android simulation." },
+    mismatch: { code: "MP_RUNTIME_MOBILE_MISMATCH", message: "Native Android simulation does not match this launch." },
+    unavailable: { code: "MP_RUNTIME_MOBILE_UNAVAILABLE", message: "Native Android simulation readiness could not be confirmed." }
+  },
   "graphics.constraints": {
     unsupported: { code: "MP_RUNTIME_GPU_CONSTRAINTS_UNSUPPORTED", message: "The selected Chromium runtime does not support native GPU constraints." },
     mismatch: { code: "MP_RUNTIME_GPU_CONSTRAINTS_MISMATCH", message: "Native GPU constraint configuration does not match this launch." },

@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtemp, readFile, readdir } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage } from "./helpers/chromium-cdp.mjs";
-import { cleanupNativeFixture,assertProfileStopped,assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
+import { cleanupNativeApiFixture,assertNativeProfileAbsent,assertProfileStopped,assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 
 // Calibrate civil-time semantics against the selected browser's own explicit-zone
 // formatter, independently of its default. Host Node timezone data is not an oracle.
@@ -54,12 +53,12 @@ test("Profile timezone readiness precedes target navigation and initial Cookies,
       fetch('/facts',{method:'POST',body:JSON.stringify({tag:${JSON.stringify(url.searchParams.get("tag"))},value:earlyTimezone})});
     </script>`);
   });
-  let api, baseline, page, failure;
+  let api, baseline, page, failure, phase = "setup";
   const running = new Set(), uncertain = new Set();
   try {
     await new Promise(done => server.listen(0, "127.0.0.1", done));
     const origin = `http://127.0.0.1:${server.address().port}`;
-    api = await startLocalApi(root);
+    api = await startLocalApi(root, { ipc: true });
     const request = async (path, method = "GET", body, status = 200) => {
       const response = await api.request(path, { method, body });
       assert.equal(response.status, status, JSON.stringify(response.body)); return response.body;
@@ -70,6 +69,7 @@ test("Profile timezone readiness precedes target navigation and initial Cookies,
     const save = zone => request("/v1/fingerprints/timezone-fp", "PATCH", { fingerprint: { schema: { locale: { timezone: zone } } } });
     const target = (id, tag, zone) => request(`/v1/profiles/${id}`, "PATCH", { profile: { startupUrl: `${origin}/?tag=${tag}&zone=${encodeURIComponent(zone)}` } });
     const launch = async (id, status = 202) => {
+      phase = `launch:${id}:expected-${status}`;
       uncertain.add(id);
       const response = await api.request(`/v1/profiles/${id}/launch`, { method: "POST", body: {} });
       if (response.body.profile?.status === "running") running.add(id);
@@ -138,11 +138,10 @@ test("Profile timezone readiness precedes target navigation and initial Cookies,
       assert.deepEqual(await files(), existingFiles);
       assert.deepEqual(await readFile(fingerprintFile), before, "About:blank must not bypass readiness or rewrite intent");
       const executablePath = (await request("/v1/runtime-settings")).runtimeSettings.find(row => row.id === "timezone-rs").paths.productExecutablePath;
-      const inspection = JSON.parse(execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
-        import {createChromiumProcessRuntimeAdapter} from './src/runtime-adapter/index.ts';
-        const adapter=createChromiumProcessRuntimeAdapter({defaultExecutablePath:${JSON.stringify(executablePath)}});
-        console.log(JSON.stringify(await adapter.inspectProfile({profileId:'timezone',userDataRoot:${JSON.stringify(join(root, "profiles"))}})));
-      `], { windowsHide: true, timeout: 20000, encoding: "utf8" }));
+      phase = "unsupported-timezone-native-absence";
+      const inspections = await assertNativeProfileAbsent({ profileId: "timezone", executablePath, userDataRoot: join(root, "profiles") }, { timeoutMs: 20000 });
+      await writeFile(join(root, "timezone-native-absence.json"), JSON.stringify(inspections, null, 2) + "\n");
+      const inspection = inspections.at(-1);
       assert.equal(inspection.state, "absent", JSON.stringify(inspection)); uncertain.delete("timezone");
     } else {
       await launch("timezone"); page = await connectChromiumPage(port);
@@ -176,7 +175,7 @@ test("Profile timezone readiness precedes target navigation and initial Cookies,
       await stop("timezone"); page.close(); page = undefined;
     }
     await stop("profile-1"); baseline.close(); baseline = undefined;
-    const persisted = await readFile(fingerprintFile); await api.stop(); api = await startLocalApi(root);
+    const persisted = await readFile(fingerprintFile); await api.shutdown(); api = await startLocalApi(root, { ipc: true });
     assert.deepEqual(await readFile(fingerprintFile), persisted); assert.deepEqual(await storage(), { status: "applied", cookieCount: 1 });
     await target("timezone", "reopened", "Etc/GMT+5"); await launch("timezone"); page = await connectChromiumPage(port);
     await observe(page, "reopened", "Etc/GMT+5"); await diagnose("passed");
@@ -184,12 +183,34 @@ test("Profile timezone readiness precedes target navigation and initial Cookies,
       nativeProduct, nativeTimezoneTemporaryOverrideAndRestore: true, nativeNewerZoneSupported: original.newerZoneSupported, unsupportedBeforeTrafficAndCookies: !original.newerZoneSupported,
       namedAliasCases: zones, invalidNoWrite: true, immutableRunningEdit: true, restartAndIsolation: true,
       timezoneDataMaintenanceProven: false, formalDesktopProven: false }));
-  } catch (error) { failure = error; throw error; }
+  } catch (error) {
+    failure = error;
+    try {
+      await writeFile(join(root, "timezone-failure.json"), JSON.stringify({ phase, name: error.name, code: error.code,
+        message: String(error.message).slice(0, 12000), stack: String(error.stack).slice(0, 8000),
+        running: [...running], uncertain: [...uncertain] }, null, 2) + "\n");
+      console.log(JSON.stringify({ timezoneFailureEvidence: "timezone-failure.json", root, phase }));
+    } catch (evidenceError) {
+      console.error(JSON.stringify({ timezoneFailureEvidence: "unavailable", phase, errorName: evidenceError.name }));
+    }
+    throw error;
+  }
   finally {
-    await cleanupNativeFixture({ root, prefix: "maskpilot-timezone-product-", failure,
-      retainReason: uncertain.size ? "launch-outcome-unconfirmed" : undefined, operations: [
-        ...[...new Set([...running,...uncertain])].map(id => async () => assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }),id)),
-        () => page?.close(), () => baseline?.close(), () => api?.stop(),
+    await cleanupNativeApiFixture({ root, prefix: "maskpilot-timezone-product-", api, failure,
+      retainReason: uncertain.size ? "launch-outcome-unconfirmed" : undefined, before: [
+        ...[...new Set([...running,...uncertain])].map(id => async () => {
+          if (!running.has(id)) {
+            const listed = await api.request("/v1/profiles");
+            assert.equal(listed.status, 200, "Uncertain launch cleanup requires a fresh Core state");
+            const current = listed.body.profiles.find(profile => profile.id === id);
+            assert.ok(current, "Uncertain launch must retain its owning Profile");
+            if (current.status !== "running") return;
+          }
+          assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`, { method: "POST", body: {} }),id);
+          running.delete(id); uncertain.delete(id);
+        }),
+        () => page?.close(), () => baseline?.close()
+      ], after: [
         () => { server.closeAllConnections(); return new Promise((done, reject) => server.close(error => error && error.code !== "ERR_SERVER_NOT_RUNNING" ? reject(error) : done())); }
       ] });
   }

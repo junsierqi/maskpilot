@@ -1,0 +1,55 @@
+diff --git a/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc b/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
+--- a/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
++++ b/chrome/browser/reduce_accept_language/reduce_accept_language_factory.cc
+@@ -4,9 +4,42 @@
+ 
+ #include "chrome/browser/reduce_accept_language/reduce_accept_language_factory.h"
+ 
++#include "base/strings/string_split.h"
+ #include "chrome/browser/content_settings/host_content_settings_map_factory.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "components/language/core/browser/language_prefs.h"
++#include "components/maskpilot/runtime_config.h"
+ #include "components/reduce_accept_language/browser/reduce_accept_language_service.h"
++#include "net/http/http_util.h"
++
++namespace {
++
++// Keep native negotiation and origin caching, with Profile-owned language intent.
++class MaskPilotReduceAcceptLanguageService final
++    : public reduce_accept_language::ReduceAcceptLanguageService {
++ public:
++  MaskPilotReduceAcceptLanguageService(HostContentSettingsMap* settings_map,
++                                      PrefService* prefs,
++                                      bool is_incognito)
++      : ReduceAcceptLanguageService(settings_map, prefs, is_incognito),
++        is_incognito_(is_incognito) {}
++
++  std::vector<std::string> GetUserAcceptLanguages() const override {
++    if (const auto languages = maskpilot::GetAcceptLanguagesOverride()) {
++      return base::SplitString(
++          net::HttpUtil::ExpandLanguageList(
++              is_incognito_ ? language::GetFirstLanguage(*languages)
++                            : *languages),
++          ",", base::TRIM_WHITESPACE, base::SPLIT_WANT_ALL);
++    }
++    return ReduceAcceptLanguageService::GetUserAcceptLanguages();
++  }
++
++ private:
++  const bool is_incognito_;
++};
++
++}  // namespace
+ 
+ // static
+ reduce_accept_language::ReduceAcceptLanguageService*
+@@ -40,7 +73,7 @@
+     content::BrowserContext* context) const {
+   Profile* profile = Profile::FromBrowserContext(context);
+   PrefService* prefs = profile->GetPrefs();
+-  return std::make_unique<reduce_accept_language::ReduceAcceptLanguageService>(
++  return std::make_unique<MaskPilotReduceAcceptLanguageService>(
+       HostContentSettingsMapFactory::GetForProfile(context), prefs,
+       profile->IsIncognitoProfile());
+ }

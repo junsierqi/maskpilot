@@ -2,6 +2,7 @@ import { defaultSchema } from "./defaults.js";
 import { mergeLocation, validateLocation } from "./location.js";
 import { validateMediaMetadata } from "./media-metadata.js";
 import { validateGraphicsConstraints } from "./graphics-constraints.js";
+import { mergeMobile, validateMobile } from "./mobile.js";
 import { type BrowserVersionProfile, type Fingerprint, type FingerprintSchema, FingerprintValidationError, type FingerprintValidationIssue, type MediaProfile, type PartialFingerprintSchema } from "./model.js";
 
 export function assertValidFingerprint(fingerprint: Fingerprint): void {
@@ -24,6 +25,7 @@ export function validateFingerprint(fingerprint: Fingerprint): readonly Fingerpr
   requireOneOf(issues, "schema.privacy.doNotTrack", fingerprint.schema.privacy.doNotTrack, ["native", "enabled", "disabled"]);
   validateMediaMetadata(issues, fingerprint.schema);
   validateGraphicsConstraints(issues, fingerprint.schema.graphicsConstraints);
+  validateMobile(issues, fingerprint.schema);
   requireOneOf(issues, "schema.browser.browserFamily", fingerprint.schema.browser.browserFamily, ["chromium"]);
   requirePositiveInteger(issues, "schema.browser.majorVersion", fingerprint.schema.browser.majorVersion);
   requireText(issues, "schema.browser.userAgent", fingerprint.schema.browser.userAgent);
@@ -31,6 +33,7 @@ export function validateFingerprint(fingerprint: Fingerprint): readonly Fingerpr
   validateClientHints(issues, fingerprint.schema.browser);
   requireText(issues, "schema.locale.locale", fingerprint.schema.locale.locale);
   requireStringList(issues, "schema.locale.languages", fingerprint.schema.locale.languages);
+  validateLocaleLanguages(issues, fingerprint.schema.locale.locale, fingerprint.schema.locale.languages);
   requireText(issues, "schema.locale.timezone", fingerprint.schema.locale.timezone);
   if (typeof fingerprint.schema.locale.timezone === "string" && fingerprint.schema.locale.timezone.trim()) {
     try { resolveTimezone(fingerprint.schema.locale.timezone); }
@@ -142,6 +145,7 @@ export function mergeFingerprintSchema(
   }
 
   return {
+    mobile: mergeMobile(base?.mobile, override.mobile),
     graphicsConstraints: { ...base?.graphicsConstraints, ...override.graphicsConstraints },
     privacy: { ...base?.privacy, ...override.privacy },
     mediaMetadata: { ...base?.mediaMetadata, ...override.mediaMetadata },
@@ -215,6 +219,25 @@ export function normalizeMediaPolicies(media: Partial<MediaProfile> | undefined,
     normalized = { ...normalized, [policy]: value === false ? disabled : "real" };
   }
   return normalized;
+}
+
+function isNativeLanguageTag(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z]{1,8}(?:-[A-Za-z0-9]{1,8})*$/u.test(value);
+}
+
+function validateLocaleLanguages(issues: FingerprintValidationIssue[], primary: unknown, languages: unknown): void {
+  // Native NavigatorLanguage splits/trims preferences and returns their first token.
+  // Reject values it would rewrite, rather than silently changing explicit input.
+  const validPrimary = isNativeLanguageTag(primary);
+  if (typeof primary === "string" && primary.trim() && !validPrimary) {
+    issues.push({ path: "schema.locale.locale", message: "must be a hyphen-separated ASCII language tag without surrounding whitespace" });
+  }
+  if (!Array.isArray(languages) || languages.length === 0 || languages.some(value => typeof value !== "string" || !value.trim())) return;
+  if (!languages.every(isNativeLanguageTag)) {
+    issues.push({ path: "schema.locale.languages", message: "must contain hyphen-separated ASCII language tags without surrounding whitespace" });
+  } else if (validPrimary && primary !== languages[0]) {
+    issues.push({ path: "schema.locale.locale", message: "must exactly match the first entry in languages; update both fields together" });
+  }
 }
 
 export function requireText(issues: FingerprintValidationIssue[], path: string, value: unknown): void {

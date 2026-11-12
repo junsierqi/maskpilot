@@ -6,6 +6,7 @@ import { mergeFingerprintSchema } from "./validation.js";
 export const desktopWindowsChromeUsSchema: FingerprintSchema = defaultSchema;
 
 export const desktopMacosChromeUsSchema: FingerprintSchema = {
+  mobile: { mode: "native" },
   graphicsConstraints: structuredClone(defaultSchema.graphicsConstraints),
   mediaMetadata: { deviceLabels: {}, voiceNames: [] },
   privacy: { doNotTrack: "native" },
@@ -64,6 +65,7 @@ export const desktopMacosChromeUsSchema: FingerprintSchema = {
 };
 
 export const desktopLinuxChromeUsSchema: FingerprintSchema = {
+  mobile: { mode: "native" },
   graphicsConstraints: structuredClone(defaultSchema.graphicsConstraints),
   mediaMetadata: { deviceLabels: {}, voiceNames: [] },
   privacy: { doNotTrack: "native" },
@@ -121,6 +123,20 @@ export const desktopLinuxChromeUsSchema: FingerprintSchema = {
   }
 };
 
+// A configurable desktop simulation, with native host backends rather than a phone identity.
+const androidChromeUsSchema: FingerprintSchema = {
+  ...structuredClone(defaultSchema),
+  mobile: { mode: "android", model: "MaskPilot Android", orientation: "portrait", maxTouchPoints: 5 },
+  browser: {
+    ...defaultSchema.browser,
+    userAgent: `Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${defaultSchema.browser.majorVersion}.0.0.0 Mobile Safari/537.36`,
+    clientHintsPlatform: "Android", clientHintsPlatformVersion: "14.0.0",
+    clientHintsArchitecture: "arm", clientHintsBitness: "64", clientHintsMobile: true
+  },
+  display: { width: 390, height: 844, deviceScaleFactor: 2.625 },
+  hardware: { ...defaultSchema.hardware, platform: "Linux armv8l" }
+};
+
 export const deviceProfileCatalog: readonly DeviceProfileCatalogEntry[] = [
   {
     id: "desktop_windows_chrome_us",
@@ -157,12 +173,14 @@ export const deviceProfileCatalog: readonly DeviceProfileCatalogEntry[] = [
   },
   {
     id: "future_android_chrome",
-    label: "Android Chrome future family",
-    availability: "future",
+    label: "Android Chrome desktop simulation US",
+    availability: "available",
     deviceFamily: "android",
     os: "Android",
+    browserMajorVersion: androidChromeUsSchema.browser.majorVersion,
+    schema: androidChromeUsSchema,
     diagnosticExpectations: ["mobileViewport", "touch", "deviceScaleFactor", "model", "sensors", "media"],
-    gates: ["mobile runtime design", "touch evidence", "sensor evidence", "media behavior evidence"]
+    gates: []
   },
   {
     id: "future_ios_webkit",

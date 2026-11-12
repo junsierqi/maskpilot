@@ -27,7 +27,7 @@
     };
 
     const templateSections = [
-      { title: "ui.fingerprint.section.identity", fields: ["assetBrowserMajor", "userAgent", "clientHintsPlatform", "clientHintsPlatformVersion", "clientHintsArchitecture", "clientHintsBitness", "clientHintsMobile", "clientHintsBrands"] },
+      { title: "ui.fingerprint.section.identity", fields: ["assetBrowserMajor", "userAgent", "clientHintsPlatform", "clientHintsPlatformVersion", "clientHintsArchitecture", "clientHintsBitness", "clientHintsMobile", "clientHintsBrands", "mobileMode", "mobileModel", "mobileOrientation", "mobileMaxTouchPoints"] },
       { title: "ui.fingerprint.section.locale", fields: ["assetLanguage", "assetLanguages", "assetTimezone", "geolocationMode", "geolocationLatitude", "geolocationLongitude", "geolocationAccuracy"] },
       { title: "ui.fingerprint.section.hardware", fields: ["screenWidth", "screenHeight", "assetDeviceScale", "cpuCores", "memoryGb", "hardwarePlatform"] },
       { title: "ui.fingerprint.section.graphics", fields: ["assetWebglVendor", "assetWebglRenderer", "canvasNoiseSeed", "canvasNoise", "audioNoise", "webgpuMode", "webglLimits", "webglDisabledExtensions", "webgpuLimits", "webgpuDisabledFeatures", "fonts", "clientRectsNoise"] },
@@ -36,6 +36,7 @@
     const fingerprintChoices = {
       doNotTrack: ["native", "enabled", "disabled"],
       geolocationMode: ["native", "override"],
+      mobileMode: ["native", "android"], mobileOrientation: ["portrait", "landscape"],
       clientHintsArchitecture: ["", "x86", "arm"], clientHintsBitness: ["", "32", "64"], clientHintsMobile: ["true", "false"],
       canvasNoise: ["off", "stable"], audioNoise: ["off", "stable"], webgpuMode: ["disabled", "report-only"],
       clientRectsNoise: ["native", "stable-noise", "diagnostic-only"], pluginsPolicy: ["real", "hidden"], pdfViewerPolicy: ["real", "hidden"],
@@ -227,11 +228,12 @@
     }
 
     function renderTemplateCard(row, selected) {
+      const saved = templateDisplayValues(row);
       return `
       <div class="template-card ${selected ? "active" : ""}" data-row-id="${escapeHtml(row.id)}" data-template-select="${escapeHtml(row.id)}" aria-pressed="${String(selected)}">
         <button class="link-button template-main" type="button" data-template-select="${escapeHtml(row.id)}">
           <span class="cell-title">${escapeHtml(row.name)}</span>
-          <span class="cell-sub">${escapeHtml(row.os || row.detailText || "Windows")} · ${escapeHtml(row.language || "en-US")} · ${escapeHtml(row.timezone || "America/Denver")}</span>
+          <span class="cell-sub">${escapeHtml(saved.platform)} · ${escapeHtml(saved.locale)} · ${escapeHtml(saved.timezone)}</span>
           <span class="cell-sub">${escapeHtml(row.fingerprintName || row.id)}</span>
         </button>
         <div class="template-card-actions">
@@ -243,24 +245,43 @@
     }
 
     function renderTemplateDetail(row) {
+      const saved = templateDisplayValues(row);
       return `
       <div id="template-detail">
         <div class="metrics">
-          <div class="metric"><span>OS</span><strong>${escapeHtml(row.os || "Windows")}</strong></div>
-          <div class="metric"><span>Browser</span><strong>${escapeHtml(row.browser || row.name)}</strong></div>
-          <div class="metric"><span>Locale</span><strong>${escapeHtml(row.language || "en-US")}</strong></div>
-          <div class="metric"><span>Screen</span><strong>${escapeHtml(row.screen || "1920x1080")}</strong></div>
+          <div class="metric"><span>${escapeHtml(t("ui.fingerprint.summary.platform"))}</span><strong>${escapeHtml(saved.platform)}</strong></div>
+          <div class="metric"><span>${escapeHtml(t("ui.fingerprint.summary.browserMajor"))}</span><strong>${escapeHtml(saved.browserMajor)}</strong></div>
+          <div class="metric"><span>${escapeHtml(t("ui.fingerprint.summary.locale"))}</span><strong>${escapeHtml(saved.locale)}</strong></div>
+          <div class="metric"><span>${escapeHtml(t("ui.fingerprint.summary.screen"))}</span><strong>${escapeHtml(saved.screen)}</strong></div>
         </div>
         <div class="form-grid">
-          <div><div class="cell-title">Hardware</div><div class="cell-sub">${escapeHtml(row.cpu || "8")} cores · ${escapeHtml(row.memory || "16")} GB</div></div>
-          <div><div class="cell-title">WebRTC</div><div class="cell-sub">${escapeHtml(row.webrtc || "Disable non-proxied UDP")}</div></div>
-          <div><div class="cell-title">Canvas</div><div class="cell-sub">${escapeHtml(row.canvas || "stable")}</div></div>
-          <div><div class="cell-title">Audio</div><div class="cell-sub">${escapeHtml(row.audio || "native")}</div></div>
-          <div><div class="cell-title">Fonts</div><div class="cell-sub">${escapeHtml(row.fonts || "Arial, Calibri, Segoe UI")}</div></div>
-          <div class="span-2"><div class="cell-title">WebGL</div><div class="cell-sub">${escapeHtml(row.webgl || "Google Inc. / ANGLE")}</div></div>
+          <div><div class="cell-title">${escapeHtml(t("ui.fingerprint.summary.hardware"))}</div><div class="cell-sub">${escapeHtml(saved.cpu)} ${escapeHtml(t("ui.fingerprint.summary.cores"))} · ${escapeHtml(saved.memory)} GB</div></div>
+          <div><div class="cell-title">WebRTC</div><div class="cell-sub">${escapeHtml(saved.webrtc)}</div></div>
+          <div><div class="cell-title">Canvas</div><div class="cell-sub">${escapeHtml(saved.canvas)}</div></div>
+          <div><div class="cell-title">${escapeHtml(t("ui.fingerprint.summary.audio"))}</div><div class="cell-sub">${escapeHtml(saved.audio)}</div></div>
+          <div><div class="cell-title">${escapeHtml(t("ui.fingerprint.summary.fonts"))}</div><div class="cell-sub">${escapeHtml(saved.fonts)}</div></div>
+          <div class="span-2"><div class="cell-title">WebGL</div><div class="cell-sub">${escapeHtml(saved.webgl)}</div></div>
         </div>
       </div>
     `;
+    }
+
+    function templateDisplayValues(row) {
+      // Format only saved API projection fields; missing data has no device defaults.
+      const schema = row.schema;
+      const missing = t("ui.fingerprint.projectionUnavailable");
+      const text = value => typeof value === "string" ? value === "" ? t("ui.fingerprint.emptyValue") : value
+        : typeof value === "number" && Number.isFinite(value) ? String(value) : missing;
+      return {
+        platform: text(schema?.browser?.clientHintsPlatform), browserMajor: text(schema?.browser?.majorVersion),
+        locale: text(schema?.locale?.locale), timezone: text(schema?.locale?.timezone),
+        screen: Number.isFinite(schema?.display?.width) && Number.isFinite(schema?.display?.height)
+          ? `${schema.display.width}×${schema.display.height}` : missing,
+        cpu: text(schema?.hardware?.concurrency), memory: text(schema?.hardware?.deviceMemory),
+        webrtc: text(schema?.network?.webRtc), canvas: text(schema?.graphics?.canvasNoise), audio: text(schema?.graphics?.audioNoise),
+        fonts: Array.isArray(schema?.fontText?.expectedFamilies) ? JSON.stringify(schema.fontText.expectedFamilies) : missing,
+        webgl: `${text(schema?.graphics?.webglVendor)} / ${text(schema?.graphics?.webglRenderer)}`
+      };
     }
 
     function renderProfilesView(rows) {
@@ -1381,6 +1402,7 @@
         const options = value === "" && !values.includes("") ? ["", ...values] : values;
           const optionLabel = option => {
             if (option === window.MaskPilotFingerprintEditor.unsetValue) return t("ui.fingerprint.notSet");
+            if (["mobileMode", "mobileOrientation"].includes(fieldId) && choices.includes(option) && option) return t(`ui.fingerprint.mobileOption.${option}`);
             if (option === "" && ["clientHintsArchitecture", "clientHintsBitness"].includes(fieldId)) return t("ui.fingerprint.emptyValue");
             return option || placeholder;
           };
@@ -1395,7 +1417,9 @@
         ? `<label><span>${escapeHtml(label)}: ${escapeHtml(t("ui.fingerprint.unsetBlank"))}</span><select name="${escapeHtml(fieldId)}Empty" ${isEditorSaving() ? "disabled" : ""}><option value="false" ${fields[`${fieldId}Empty`] !== "true" ? "selected" : ""}>${escapeHtml(t("ui.fingerprint.leaveUnset"))}</option><option value="true" ${fields[`${fieldId}Empty`] === "true" ? "selected" : ""}>${escapeHtml(t("ui.fingerprint.saveEmpty"))}</option></select></label>` : "";
       const aliasHelp = ["deviceLabels", "voiceNames"].includes(fieldId) ? `<small>${escapeHtml(t("ui.fingerprint.mediaAliasesHelp"))}</small>` : "";
       const gpuHelp = ["webglLimits", "webglDisabledExtensions", "webgpuLimits", "webgpuDisabledFeatures"].includes(fieldId) ? `<small>${escapeHtml(t("ui.fingerprint.gpuConstraintsHelp"))}</small>` : "";
-      return `<label class="${binding.type === "json" ? "span-2" : ""}"><span>${escapeHtml(label)}</span>${control}${aliasHelp}${gpuHelp}${invalid ? `<span class="field-error" id="editor-${escapeHtml(fieldId)}-error">${escapeHtml(t("ui.validation.fieldInvalid"))}</span>` : ""}</label>${emptyChoice}`;
+      const mobileHelp = fieldId === "mobileMode" ? `<small>${escapeHtml(t("ui.fingerprint.mobileHelp"))}</small>` : "";
+      const localeHelp = fieldId === "assetLanguage" ? `<small>${escapeHtml(t("ui.fingerprint.localeCoherenceHelp"))}</small>` : "";
+      return `<label class="${binding.type === "json" ? "span-2" : ""}"><span>${escapeHtml(label)}</span>${control}${aliasHelp}${gpuHelp}${mobileHelp}${localeHelp}${invalid ? `<span class="field-error" id="editor-${escapeHtml(fieldId)}-error">${escapeHtml(t("ui.validation.fieldInvalid"))}</span>` : ""}</label>${emptyChoice}`;
     }
 
     function renderActionButton(actionId) {

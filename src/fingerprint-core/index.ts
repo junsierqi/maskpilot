@@ -31,6 +31,9 @@ export {
   type LocaleProfile,
   type LocationProfile,
   type DisplayProfile,
+  type MobileMode,
+  type MobileOrientation,
+  type MobileProfile,
   type HardwareProfile,
   type GraphicsProfile,
   type GraphicsConstraintsProfile,
@@ -55,6 +58,7 @@ export {
   FingerprintValidationError,
 } from "./model.js";
 export { WEBGL_LIMIT_BOUNDS, WEBGPU_LIMIT_BOUNDS, RESTRICTABLE_WEBGPU_FEATURES, validateGraphicsConstraints } from "./graphics-constraints.js";
+export { MAX_MOBILE_TOUCH_POINTS } from "./mobile.js";
 export {
   resolveClientHints,
   resolveClientHintsFullVersions,

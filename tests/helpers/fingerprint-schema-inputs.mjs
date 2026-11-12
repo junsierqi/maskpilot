@@ -21,5 +21,11 @@ export const invalidFingerprintSchemaInputs = [
     { hardware: { concurrency: Number.MAX_SAFE_INTEGER + 1 } },
     { display: { width: Number.MAX_SAFE_INTEGER + 1 } },
     { locale: { languages: [] } }, { fontText: { expectedFamilies: [] } }
-  ].map((schema, index) => ({ tag: `leaf-${index}`, schema }))
+  ].map((schema, index) => ({ tag: `leaf-${index}`, schema })),
+  ...[
+    { locale: { locale: "fr-CA" } },
+    { locale: { languages: ["fr-CA", "fr"] } },
+    { locale: { locale: "fr-CA", languages: ["fr-FR", "fr"] } },
+    ...[" fr-FR", "fr-FR ", "fr_FR", "fr-FR,en", "fr-FR;q=0.9", "fr\nFR"].map(value => ({ locale: { locale: value, languages: [value] } }))
+  ].map((schema, index) => ({ tag: `locale-coherence-${index}`, schema }))
 ];

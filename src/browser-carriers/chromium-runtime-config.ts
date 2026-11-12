@@ -18,6 +18,7 @@ export interface ChromiumRuntimeConfiguration {
 
 /** Native wire format owned by Browser Carriers; optional values preserve existing omission rules. */
 export interface ChromiumFingerprintConfiguration {
+  readonly mobile?: RequirementPayloads["mobile.android"];
   readonly graphicsConstraints?: ChromiumGraphicsConstraintsConfiguration;
   readonly privacy?: { readonly doNotTrack: boolean };
   readonly userAgent?: string;
@@ -40,6 +41,28 @@ export interface ChromiumDisplayConfiguration {
   readonly width: number;
   readonly height: number;
   readonly deviceScaleFactor: number;
+}
+
+/** A compiled parser receipt is separate from actual target emulation readiness. */
+export function chromiumMobileConfiguration(plan: ExecutionPlan): RequirementPayloads["mobile.android"] | undefined {
+  const requirement = plan.requirements.find(entry => entry.id === "mobile.android");
+  if (!requirement) return undefined;
+  const value = requirement.expectedValue;
+  const invalid = (): never => { throw new Error("Native mobile configuration is invalid."); };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return invalid();
+  const mobile = value as Record<string, unknown>;
+  const metadata = objectValue(plan.requirements.find(entry => entry.id === "identity.clientHintsMetadata")?.expectedValue);
+  if (metadata.platform !== "Android") return invalid();
+  if (Object.keys(mobile).some(key => !["mode", "model", "orientation", "maxTouchPoints"].includes(key)) ||
+      mobile.mode !== "android" || typeof mobile.model !== "string" ||
+      !/^[\u0020-\u007e]{1,128}$/u.test(mobile.model) || !mobile.model.trim() ||
+      (mobile.orientation !== "portrait" && mobile.orientation !== "landscape") ||
+      typeof mobile.maxTouchPoints !== "number" || !Number.isInteger(mobile.maxTouchPoints) ||
+      mobile.maxTouchPoints < 1 || mobile.maxTouchPoints > 16) return invalid();
+  const display = chromiumDisplayConfiguration(plan);
+  if (!display || display.width > 10000000 || display.height > 10000000 ||
+      (mobile.orientation === "portrait" ? display.width > display.height : display.height > display.width)) return invalid();
+  return { mode: "android", model: mobile.model, orientation: mobile.orientation, maxTouchPoints: mobile.maxTouchPoints };
 }
 
 export function chromiumDisplayConfiguration(plan: ExecutionPlan, requirementId: "display.screen" | "display.viewport" = "display.screen"): ChromiumDisplayConfiguration | undefined {
@@ -81,10 +104,12 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
   const clientRects = objectValue(value("fontText.clientRects"));
   const clientRectsSeed = clientRects.policy === "stable-noise" ? chromiumClientRectsSeed(clientRects.seed) : undefined;
   const audioSeed = audio.policy === "stable" ? chromiumAudioSeed(audio.seed) : undefined;
-  const clientHints = objectValue(value("identity.clientHintsMetadata"));
+  // Model has one native owner in the active mobile object, never an opaque hint.
+  const clientHints = Object.fromEntries(Object.entries(objectValue(value("identity.clientHintsMetadata"))).filter(([key]) => key !== "model"));
   const languages = value("locale.languages");
   const seed = chromiumCanvasSeed(canvas.seed === undefined ? undefined : String(canvas.seed));
   const display = chromiumDisplayConfiguration(plan);
+  const mobile = chromiumMobileConfiguration(plan);
   const location = chromiumFixedLocationConfiguration(plan);
   const requestingOriginPermissions = chromiumPermissionCommands(value("capabilities.permissions") ?? []).some(command => command.origin !== undefined);
   const portGuard = chromiumPortGuardConfiguration(plan);
@@ -102,6 +127,7 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
     schemaVersion: 1,
     profileId: plan.profileId,
     fingerprint: {
+      ...(mobile ? { mobile } : {}),
       ...(constraints ? { graphicsConstraints: constraints } : {}),
       ...(doNotTrack !== undefined ? { privacy: { doNotTrack: doNotTrack === "1" } } : {}),
       userAgent: value("identity.userAgent"),

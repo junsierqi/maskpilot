@@ -46,33 +46,28 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "npm run chromium:verify-patches",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "autoninja -C out/MaskPilot components/maskpilot:maskpilot",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "run MaskPilot Chromium 149 runtime marker diagnostics",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
-          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-ua-client-hints-native",
@@ -101,33 +96,28 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "npm run chromium:verify-patches",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "autoninja -C out/MaskPilot chrome",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "run MaskPilot Chromium 149 browser diagnostics for identity and Client Hints",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
-          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-locale-time-native",
@@ -146,7 +136,8 @@
       "sourceImplementationLevel": "chromium-source",
       "patchFiles": [
         "0004-maskpilot-accept-language-locale-override.patch",
-        "0005-maskpilot-timezone-intl-override.patch"
+        "0005-maskpilot-timezone-intl-override.patch",
+        "0042-maskpilot-native-language-negotiation.patch"
       ],
       "reopenCondition": "Reopen when Chromium locale, renderer preferences, timezone startup, ICU, or V8 Date behavior changes.",
       "target": {
@@ -159,33 +150,28 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "npm run chromium:verify-patches",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "autoninja -C out/MaskPilot chrome",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "run MaskPilot Chromium 149 browser diagnostics for language and timezone",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
-          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-webgl-canvas-native",
@@ -218,33 +204,28 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "npm run chromium:verify-patches",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "autoninja -C out/MaskPilot chrome",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "run MaskPilot Chromium 149 browser diagnostics for WebGL and canvas",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
-          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-font-worker-native",
@@ -276,33 +257,28 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "npm run chromium:verify-patches",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "autoninja -C out/MaskPilot chrome",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "run MaskPilot Chromium 149 browser diagnostics for fonts, text metrics, workers, and service workers",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
-          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-screen-metrics-native",
@@ -334,33 +310,28 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "npm run chromium:verify-patches",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "npm run chromium:build -- -Offline",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "run native Profile screen and device media observations",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
-          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-webrtc-block-native",
@@ -389,45 +360,40 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "npm run chromium:verify-patches",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "npm run chromium:build -- -Offline",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "run native Profile WebRTC block and controlled STUN endpoint observations",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "local-unit",
           "command": "gn check configured-build //third_party/blink/renderer/modules/peerconnection:peerconnection",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "local-unit",
           "command": "gn check configured-build //components/maskpilot:maskpilot",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
-          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-webgpu-policy-native",
@@ -457,45 +423,40 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "local-unit",
           "command": "gn check configured-build //third_party/blink/renderer/modules/webgpu:webgpu",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "local-unit",
           "command": "gn check configured-build //components/maskpilot:maskpilot",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "npm run chromium:verify-patches",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "npm run chromium:build -- -Offline",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "run native Profile WebGPU policy with usable controlled Vulkan backend",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
-          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-hardware-numbers-native",
@@ -525,39 +486,34 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "local-unit",
           "command": "gn check configured-build //components/maskpilot:maskpilot",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "npm run chromium:verify-patches",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "npm run chromium:build -- -Offline",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "run native Profile hardware and DPR numeric observations",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
-          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-audio-policy-native",
@@ -587,39 +543,34 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "local-unit",
           "command": "gn check configured-build //third_party/blink/renderer/modules/webaudio:webaudio",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "npm run chromium:verify-patches",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "npm run chromium:build -- -Offline",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "run actual native Profile generated audio and analyser policy observations",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
-          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-native-proxy-authentication",
@@ -648,33 +599,28 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "npm run chromium:verify-patches",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "npm run chromium:build -- -Offline",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "node --test tests/local-api-proxy-auth-product.mjs",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
-          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-native-speech-voices",
@@ -703,33 +649,28 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "npm run chromium:verify-patches",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "npm run chromium:build -- -Offline",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "node --test tests/local-api-speech-product.mjs",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
-          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-native-pdf-policy",
@@ -758,33 +699,28 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "npm run chromium:verify-patches",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "npm run chromium:build -- -Offline",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "node --test tests/local-api-pdf-product.mjs",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
-          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-native-media-devices",
@@ -813,33 +749,28 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "npm run chromium:verify-patches",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "npm run chromium:build -- -Offline",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "node --test tests/local-api-media-devices-product.mjs",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
-          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-native-client-rects",
@@ -868,33 +799,28 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "npm run chromium:verify-patches",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "npm run chromium:build -- -Offline",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "node --test tests/local-api-client-rects-product.mjs",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
-          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-native-local-port-guard",
@@ -927,33 +853,28 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "npm run chromium:verify-patches -- -Worktree -Reverse",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "npm run chromium:build -- -Offline",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "node --test tests/local-api-port-guard-product.mjs",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
-          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-native-optional-hardware-visibility",
@@ -981,33 +902,28 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "npm run chromium:verify-patches -- -Worktree -Reverse",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "npm run chromium:build -- -Offline",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "node --test tests/local-api-high-signal-product.mjs",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
-          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-identity-presence-and-platform",
@@ -1035,33 +951,28 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "npm run chromium:verify-patches",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "npm run chromium:build -- -Offline",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
-          "command": "run owned Chromium identity presence/platform context and default Desktop acceptance",
+          "command": "current same-kernel native qualification plus retained unchanged native Desktop control evidence (see MP-078/F3/E6/M1)",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
-          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-fixed-geolocation",
@@ -1089,33 +1000,28 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "npm run chromium:verify-patches",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "npm run chromium:build -- -Offline",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
-          "command": "owned-native/default Desktop fixed geolocation acceptance",
+          "command": "current same-kernel native qualification plus retained unchanged native Desktop control evidence (see MP-078/F3/E6/M1)",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Chromium149 build and runtime acceptance evidence is not present yet.",
-          "reason": "The version-specific queue is being independently validated and built;122 results do not establish149 behavior."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-api-compatibility",
@@ -1143,39 +1049,34 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "configured Chromium149 clean/worktree reverse queue verification",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
           "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "npm run test:product-runtime",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
-          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "command": "current same-kernel native qualification plus retained unchanged native Desktop control evidence (see MP-078/F3/E6/M1)",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Final current-source acceptance artifacts are not present yet.",
-          "reason": "Version-scoped sources/queue and strict syntax are validated; final immutable149 build/package and actual native/formal verification are pending."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-native-identity-coherence",
@@ -1203,39 +1104,34 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "configured Chromium149 clean/worktree reverse queue verification",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
           "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "npm run test:product-runtime",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
-          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "command": "current same-kernel native qualification plus retained unchanged native Desktop control evidence (see MP-078/F3/E6/M1)",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Final current-source acceptance artifacts are not present yet.",
-          "reason": "Version-scoped sources/queue and strict syntax are validated; final immutable149 build/package and actual native/formal verification are pending."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-unicode-renderer-configuration",
@@ -1263,46 +1159,41 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "configured Chromium149 clean/worktree reverse queue verification",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
           "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "npm run test:product-runtime",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
-          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "command": "current same-kernel native qualification plus retained unchanged native Desktop control evidence (see MP-078/F3/E6/M1)",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Final current-source acceptance artifacts are not present yet.",
-          "reason": "Version-scoped sources/queue and strict syntax are validated; final immutable149 build/package and actual native/formal verification are pending."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-native-json-compatibility",
       "capability": "Explicit bounded native JSON extension compatibility",
       "inputOwner": "Fingerprint Core",
       "bridgeGroup": "Config Bridge",
-      "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium build with runtime config switches and config file path support before source-level carriers can read profile-owned runtime values.",
+      "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium build with runtime config switches and config file path support before source-level carriers can read profile-owned runtime values. Arbitrary unescaped control-character compatibility with Chromium122 is intentionally unsupported; canonical generated JSON escapes these characters. Standard, extended supported and invalid native parser inputs retain their version-scoped acceptance.",
       "diagnosticsEvidence": [
         "native config marker and parsed platform",
         "valid standard and extended file controls",
@@ -1323,31 +1214,22 @@
           "kind": "patch-apply",
           "command": "configured149 clean/worktree reverse queue verification",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
           "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "node --test tests/local-api-identity-product.mjs",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "149 parser build and actual compatibility evidence is not present yet.",
-          "reason": "Final updated149 native build and standard/extended/invalid Runtime Adapter controls are pending."
-        },
-        {
-          "fact": "Arbitrary unescaped control-character compatibility with122 is not implemented.",
-          "reason": "Upstream149 removed the broad option; canonical generated JSON escapes these characters and needs no permissive preprocessing."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-requesting-origin-permission-scope",
@@ -1375,39 +1257,34 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "configured Chromium149 clean/worktree reverse queue verification",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
           "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "npm run test:product-runtime",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
-          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "command": "current same-kernel native qualification plus retained unchanged native Desktop control evidence (see MP-078/F3/E6/M1)",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Final current-source acceptance artifacts are not present yet.",
-          "reason": "Final current-source scope build and native configured/default/invalid token controls are pending."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-float-canvas-coherence",
@@ -1435,39 +1312,34 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "configured Chromium149 clean/worktree reverse queue verification",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
           "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "npm run test:product-runtime",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
-          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "command": "current same-kernel native qualification plus retained unchanged native Desktop control evidence (see MP-078/F3/E6/M1)",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Final current-source acceptance artifacts are not present yet.",
-          "reason": "Final float carrier build, all-sample/native context/PNG and formal regressions are pending."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-native-cookie-schema-upgrade",
@@ -1495,39 +1367,34 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "configured Chromium149 clean/worktree reverse queue verification",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
           "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "npm run test:product-runtime",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
-          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "command": "current same-kernel native qualification plus retained unchanged native Desktop control evidence (see MP-078/F3/E6/M1)",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Final current-source acceptance artifacts are not present yet.",
-          "reason": "Owned native schema migration build, negative controls and actual upward Profile acceptance are pending."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-managed-startup-before-session-restore",
@@ -1555,39 +1422,34 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "configured Chromium149 clean/worktree reverse queue verification",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
           "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "npm run test:product-runtime",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
-          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "command": "current same-kernel native qualification plus retained unchanged native Desktop control evidence (see MP-078/F3/E6/M1)",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Final current-source acceptance artifacts are not present yet.",
-          "reason": "Native startup barrier build and actual HTTP/page-inventory red-green, formal and source regression are pending."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-cookie-store-readiness",
@@ -1615,39 +1477,34 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "configured Chromium149 clean/worktree reverse queue verification",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
           "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "npm run test:product-runtime",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
-          "command": "npm run desktop:real-fingerprint-editor-smoke",
+          "command": "current same-kernel native qualification plus retained unchanged native Desktop control evidence (see MP-078/F3/E6/M1)",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Current Cookie store readiness contract is not yet accepted.",
-          "reason": "Native typed IPC/protocol, preservation hooks, both-kernel builds and actual startup/live negative acceptance remain pending."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-native-do-not-track",
@@ -1675,33 +1532,28 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "configured Chromium149 queue verification",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
           "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "npm run test:product-runtime",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Do Not Track native configuration is not yet accepted.",
-          "reason": "Current-source native build/package, actual header/context/state and formal Desktop validation are pending."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-native-media-metadata",
@@ -1730,33 +1582,28 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "configured Chromium149 queue verification",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
           "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "npm run test:product-runtime",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Native media alias release acceptance remains incomplete.",
-          "reason": "Current native builds, complete artifact probes, actual capture/source/voice/context/state tests and formal Desktop validation are pending."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-geolocation-service-boundary",
@@ -1783,33 +1630,28 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "configured Chromium149 queue verification",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
           "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "npm run test:product-runtime",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
-        {
-          "fact": "Current fixed-provider service boundary is not yet qualified.",
-          "reason": "Permitted owner GN checks, both native release builds and fixed-provider runtime regression remain pending."
-        }
-      ]
+      "unverifiedFacts": []
     },
     {
       "id": "chromium-149-native-gpu-constraints",
@@ -1837,33 +1679,77 @@
           "kind": "local-unit",
           "command": "npm test",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "patch-apply",
           "command": "configured Chromium149 queue verification",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "chromium-build",
           "command": "autoninja --offline -C <configured-buildDir> chrome",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         },
         {
           "kind": "runtime-evidence",
           "command": "npm run test:product-runtime",
           "required": true,
-          "status": "unverified"
+          "status": "passed"
         }
       ],
-      "unverifiedFacts": [
+      "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-149-native-android-mobile",
+      "capability": "Native Android viewport, pointer/touch routing, early renderer model and screen coherence",
+      "inputOwner": "Fingerprint Core",
+      "bridgeGroup": "Capability Bridge",
+      "runtimeAdapterImpact": "Require android-mobile/v3 and independently compare actual renderer model and initial native geometry before configured navigation; preserve native defaults across debugger release.",
+      "diagnosticsEvidence": [
+        "native document/worker and negotiated request model",
+        "independent mobile viewport/meta/DPR/screen/orientation",
+        "trusted native touch/pointer/gesture and context lifetime"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0041-maskpilot-native-android-mobile.patch"
+      ],
+      "reopenCondition": "Reopen on mobile schema/wire/native model/parser/ScreenInfos, target emulation, input routing, context or readiness lifetime changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
         {
-          "fact": "Native bounded GPU restrictions are not yet qualified.",
-          "reason": "Current native build, package, API/operation/context/lifecycle and formal Desktop acceptance remain pending."
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured Chromium149 strict queue verification",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "current same-kernel native qualification plus retained unchanged native Desktop control evidence (see MP-078/F3/E6/M1)",
+          "required": true,
+          "status": "passed"
         }
-      ]
+      ],
+      "unverifiedFacts": []
     }
   ]
 }

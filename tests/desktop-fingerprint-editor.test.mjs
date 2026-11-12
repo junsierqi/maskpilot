@@ -13,6 +13,7 @@ const editor = scope.window.MaskPilotFingerprintEditor;
 const plain = value => JSON.parse(JSON.stringify(value));
 
 const saved = {
+  mobile: { mode: "native" },
   graphicsConstraints: { webglLimits: {}, webglDisabledExtensions: [], webgpuLimits: {}, webgpuDisabledFeatures: [] },
   privacy: { doNotTrack: "native" },
   mediaMetadata: { deviceLabels: {}, voiceNames: [] },
@@ -80,6 +81,90 @@ test("one changed field creates a sparse typed patch; copying preserves all othe
   assert.deepEqual(plain(request.schema.capabilities), saved.capabilities);
   request.schema.capabilities.permissions[0].state = "granted";
   assert.equal(JSON.stringify(saved), original, "Submission must not mutate the saved source projection");
+});
+
+test("mobile controls preserve sparse intent, exact model text and Core-owned reset/error mapping", () => {
+  const native = editor.project(saved), activate = new Map(Object.entries(native));
+  activate.set("mobileMode", "android"); activate.set("mobileModel", 'Device "Q" \\ model');
+  activate.set("mobileOrientation", "portrait"); activate.set("mobileMaxTouchPoints", "5");
+  const mobile = { mode: "android", model: 'Device "Q" \\ model', orientation: "portrait", maxTouchPoints: 5 };
+  assert.deepEqual(plain(editor.patch(activate, native)), { mobile });
+  const configured = { ...saved, mobile }, initial = editor.project(configured), reset = new Map(Object.entries(initial));
+  assert.deepEqual(plain(editor.patch(reset, initial)), {});
+  reset.set("mobileMode", "native");
+  assert.deepEqual(plain(editor.patch(reset, initial)), { mobile: { mode: "native" } });
+  const copy = editor.submission({ id: "mobile-copy", name: "Mobile copy", sourceSchema: configured, initialInputs: initial, formData: reset, existing: false });
+  assert.deepEqual(plain(copy.schema.mobile), mobile); assert.deepEqual(plain(copy.schemaPatch), { mobile: { mode: "native" } });
+  assert.deepEqual(configured.mobile, mobile);
+  for (const raw of ["", "NaN", "Infinity"]) assert.throws(() => editor.patch(new Map([["mobileMaxTouchPoints", raw]]), initial), error => error.field === "mobileMaxTouchPoints");
+  for (const maxTouchPoints of [0, 17, 1.5]) assert.equal(editor.patch(new Map([["mobileMaxTouchPoints", String(maxTouchPoints)]]), initial).mobile.maxTouchPoints, maxTouchPoints, "Core owns the accepted range; UI must not clamp it");
+  for (const [path, field] of [["schema.mobile", "mobileMode"], ["schema.mobile.model", "mobileModel"], ["schema.mobile.orientation", "mobileOrientation"], ["schema.mobile.maxTouchPoints", "mobileMaxTouchPoints"]]) {
+    assert.equal(editor.errorField({ status: 400, details: { issues: [{ path }] } }), field);
+  }
+  const locales = { window: {} }; vm.runInNewContext(readFileSync("src/desktop-ui/artifact/locales.js", "utf8"), locales);
+  for (const [locale, texts] of Object.entries(locales.window.MaskPilotDesktopLocales)) {
+    for (const key of ["field.mobileMode", "field.mobileModel", "field.mobileOrientation", "field.mobileMaxTouchPoints", "mobileOption.native", "mobileOption.android", "mobileOption.portrait", "mobileOption.landscape", "mobileHelp"]) {
+      assert.equal(typeof texts[`ui.fingerprint.${key}`], "string", `${locale} ${key}`);
+      assert.ok(texts[`ui.fingerprint.${key}`].length > 0); assert.doesNotMatch(texts[`ui.fingerprint.${key}`], /\?{2}|\ufffd/u);
+    }
+  }
+});
+
+test("Fingerprint summaries render saved schema projections and never substitute sample platform or device values", () => {
+  const scope = { window: {} };
+  for (const file of ["model", "locales", "api-client", "views"]) vm.runInNewContext(readFileSync(`src/desktop-ui/artifact/${file}.js`, "utf8"), scope);
+  const model = scope.window.MaskPilotDesktopModel, client = scope.window.MaskPilotDesktopClient.createClient(model), view = model.views.find(row => row.id === "fingerprints");
+  const state = { activeView: view.id, selectedId: "fp", selectedIds: [], actionFeedback: {}, drawer: { status: "closed" } };
+  let viewState;
+  const views = scope.window.MaskPilotDesktopViews.createViews({ model, state, getActiveView: () => view, getViewState: () => viewState,
+    getLocalApiConnection: () => undefined, activeSelectedIds: () => [], isProfileActionPending: () => false,
+    resolveViewEndpoint: () => "/v1/fingerprints", t: key => scope.window.MaskPilotDesktopLocales.en[key] ?? key });
+  const render = schema => { viewState = { status: "ready", rows: client.normalizeProjectionRows({ fingerprints: [{ id: "fp", name: "Saved record", schema }] }) }; return views.renderMainViews(); };
+  const configured = { ...saved, browser: { ...saved.browser, majorVersion: 149, clientHintsPlatform: "Android" },
+    locale: { locale: "ar-EG", timezone: "Africa/Cairo" }, display: { width: 390, height: 844, deviceScaleFactor: 2.625 },
+    hardware: { concurrency: 6, deviceMemory: 4 }, graphics: { webglVendor: "<Saved vendor>", webglRenderer: "Actual renderer", canvasNoise: "off", audioNoise: "stable" },
+    fontText: { expectedFamilies: ["Configured family"] }, network: { webRtc: "block" } };
+  const actual = render(configured);
+  for (const value of ["Android", "390×844", "149", "ar-EG", "Africa/Cairo", "6 cores", "4 GB", "&lt;Saved vendor&gt;", "Actual renderer", "Configured family", "block"]) assert.ok(actual.includes(value), value);
+  assert.doesNotMatch(actual, /<Saved vendor>|1920x1080|America\/Denver|Google Inc\. \/ ANGLE/u);
+  for (const schema of [undefined, null, {}, { browser: [], display: {} }]) {
+    const missing = render(schema); assert.match(missing, /Saved configuration is unavailable/u);
+    assert.doesNotMatch(missing, /Windows|1920x1080|America\/Denver|8 cores|16 GB|Arial/u);
+  }
+  const empty = render({ ...configured, fontText: { expectedFamilies: [] }, graphics: { ...configured.graphics, webglVendor: "" }, hardware: { concurrency: 0, deviceMemory: 0 } });
+  assert.ok(empty.includes("[]")); assert.ok(empty.includes("Empty string")); assert.ok(empty.includes("0 cores")); assert.ok(empty.includes("0 GB"));
+});
+
+test("actual mobile editor submissions retain invalid drafts and owner focus paths, copy independently and reset through Core", { timeout: 30000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), "maskpilot-mobile-editor-"));
+  assert.equal(dirname(resolve(root)), resolve(tmpdir())); assert.ok(basename(root).startsWith("maskpilot-mobile-editor-"));
+  let api;
+  try {
+    api = await startLocalApi(root);
+    const rows = async () => { const response = await api.request("/v1/fingerprints"); assert.equal(response.status, 200); return response.body.fingerprints; };
+    const original = (await rows()).find(row => row.id === "fingerprint-1"), initial = editor.project(original.schema), form = new Map(Object.entries(initial));
+    for (const [key, value] of Object.entries({ mobileMode: "android", mobileModel: "Editor Android Device", mobileOrientation: "portrait", mobileMaxTouchPoints: "5", screenWidth: "390", screenHeight: "844", assetDeviceScale: "2.625", assetBrowserMajor: "149", userAgent: "Mozilla/5.0 (Linux; Android 14; K) Chrome/149.0.0.0 Mobile Safari/537.36", clientHintsPlatform: "Android", clientHintsMobile: "true", hardwarePlatform: "Linux armv8l" })) form.set(key, value);
+    const submit = (data, source = original, fields = initial) => plain(editor.submission({ name: source.name, sourceSchema: source.schema, initialInputs: { ...fields, name: source.name }, formData: data, existing: true }));
+    const update = fingerprint => api.request("/v1/fingerprints/fingerprint-1", { method: "PATCH", body: { fingerprint } });
+    const created = await update(submit(form)); assert.equal(created.status, 200, JSON.stringify(created.body));
+    const configured = created.body.fingerprint, configuredInputs = editor.project(configured.schema), bytes = await readFile(join(root, "persistence", "fingerprints.json"));
+    for (const [field, raw] of [["mobileModel", ""], ["mobileOrientation", "landscape"], ["mobileMaxTouchPoints", "17"], ["mobileMaxTouchPoints", "0"], ["mobileMaxTouchPoints", "1.5"]]) {
+      const draft = new Map(Object.entries(configuredInputs)); draft.set(field, raw);
+      const response = await update(submit(draft, configured, configuredInputs)); assert.equal(response.status, 400, JSON.stringify(response.body));
+      assert.equal(editor.errorField({ status: response.status, details: response.body.error.details }), field);
+      assert.equal(draft.get(field), raw); assert.deepEqual(await readFile(join(root, "persistence", "fingerprints.json")), bytes);
+    }
+    const copyForm = new Map(Object.entries(configuredInputs)); copyForm.set("mobileModel", "Independent copied model");
+    const copied = plain(editor.submission({ id: "mobile-editor-copy", name: "Mobile copy", sourceSchema: configured.schema, initialInputs: configuredInputs, formData: copyForm, existing: false }));
+    const copyResponse = await api.request("/v1/fingerprints", { method: "POST", body: { fingerprint: copied } }); assert.equal(copyResponse.status, 201);
+    assert.equal(copyResponse.body.fingerprint.schema.mobile.model, "Independent copied model");
+    assert.deepEqual((await rows()).find(row => row.id === original.id), configured);
+    const reset = new Map(Object.entries(configuredInputs)); reset.set("mobileMode", "native");
+    const native = await update(submit(reset, configured, configuredInputs)); assert.equal(native.status, 200); assert.deepEqual(native.body.fingerprint.schema.mobile, { mode: "native" });
+    await api.stop(); api = await startLocalApi(root);
+    const reopened = await rows(); assert.deepEqual(reopened.find(row => row.id === original.id).schema.mobile, { mode: "native" });
+    assert.equal(reopened.find(row => row.id === "mobile-editor-copy").schema.mobile.model, "Independent copied model");
+  } finally { await api?.stop(); await rm(root, { recursive: true }); }
 });
 
 test("GPU controls project whole maps/lists and correlate local and owner errors without precision editing", () => {

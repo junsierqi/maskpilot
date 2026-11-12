@@ -3,6 +3,8 @@ import type { ProfileBrowserAction } from "../profile-core/index.js";
 
 /** Bridge-owned execution payloads. The generic external requirement protocol remains unknown. */
 export interface RequirementPayloads {
+  readonly "mobile.mode": "native" | "android";
+  readonly "mobile.android": Required<FingerprintSchema["mobile"]> & { readonly mode: "android" };
   readonly "privacy.doNotTrack": "1" | null | undefined;
   readonly "runtime.launch": { readonly headless: boolean; readonly browserUiLocale?: string; readonly certificateErrorPolicy: "default" | "ignore" };
   readonly "runtime.browser-control": { readonly action: ProfileBrowserAction["action"]; readonly purpose?: "startup" };

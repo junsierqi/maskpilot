@@ -30,7 +30,7 @@ test("native fixture cleanup attempts every release, retains uncertain data and 
 
 test("native fixture ownership and uncertain launch acceptance are governed by the testing owner", async () => {
   const policy=await readFile("docs/engineering/04-testing-and-acceptance.md","utf8");
-  for(const requirement of ["track launch uncertainty before awaiting a launch response", "attempt each owned Profile Stop", "preserve the original failure alongside cleanup failures", "require acknowledged browser release before deleting browser data", "Retain the verified task-owned temporary root", "real owned-browser lost-response control", "must use distinct actual Profile IDs", "do not weaken inspection or serialize away the collision"]) {
+  for(const requirement of ["track launch uncertainty before awaiting a launch response", "attempt each owned Profile Stop", "preserve the original failure alongside cleanup failures", "primary assertion or transport error", "require acknowledged browser release before deleting browser data", "Retain the verified task-owned temporary root", "real owned-browser lost-response control", "must use distinct actual Profile IDs", "do not weaken inspection or serialize away the collision"]) {
     assert.ok(policy.includes(requirement),requirement);
   }
 });
@@ -185,7 +185,7 @@ test("API fixture shutdown and observation failures retain data and still releas
 
 test("current Native callers preserve failures and close the producer before deleting fixture evidence", async () => {
   const names = ["audio", "automation-diagnostics", "browser-control", "chromium", "cookie-transfer", "fingerprint-schema",
-    "hardware", "launch-bindings", "network", "pdf", "profile-directories", "proxy-auth", "recovery", "runtime-settings", "speech"];
+    "hardware", "launch-bindings", "network", "pdf", "profile-directories", "proxy-auth", "recovery", "runtime-settings", "speech", "timezone"];
   const files = names.map(name => `tests/local-api-${name}-product.mjs`);
   files.push("tests/profile-resource-management.test.mjs");
   function walk(node, visit) {

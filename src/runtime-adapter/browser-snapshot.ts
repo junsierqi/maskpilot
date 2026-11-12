@@ -3,6 +3,7 @@ import { chromiumAutomationFlagNames } from "./chromium-launch-arguments.js";
 import type { RuntimeSession } from "./model.js";
 import { chromiumSnapshotExpression, CHROMIUM_ROOT_GEOMETRY_EXPRESSION, type RuntimeBrowserObservationRequest } from "./browser-snapshot-probes.js";
 import { readChromiumFixedLocationGate } from "./chromium-geolocation.js";
+import { readChromiumMobileState } from "./chromium-mobile.js";
 
 export interface RuntimeBrowserSnapshot {
   readonly profileId: string;
@@ -40,6 +41,8 @@ export async function collectChromiumBrowserSnapshot(session: RuntimeSession, re
     } catch { unavailable.clientRects = "Current document root geometry is unavailable in the isolated reader."; }
     try {
       await withChromiumConnection(session, "browser", async browser => {
+        try { values.mobileState = await readChromiumMobileState(browser); }
+        catch { unavailable.mobileState = "Native mobile parser receipt is unavailable in this package or connection."; }
         try {
           const command = await browser.send<{ arguments?: unknown }>("Browser.getBrowserCommandLine");
           const names = chromiumAutomationFlagNames(command.arguments);
@@ -48,6 +51,7 @@ export async function collectChromiumBrowserSnapshot(session: RuntimeSession, re
         } catch { unavailable.automationCommandLine = "Native browser command-line observation is unavailable; launch flags were not changed."; }
       });
     } catch {
+      unavailable.mobileState = "Native mobile parser connection is unavailable.";
       unavailable.automationCommandLine = "Native browser command-line observation is unavailable; launch flags were not changed.";
     }
     return { profileId: session.profileId, sessionId: session.id, planId: session.planId, collectedAt: new Date().toISOString(), world: "isolated-reader",

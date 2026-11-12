@@ -4,6 +4,7 @@ import { chromiumUserAgentFullVersion } from "./user-agent.js";
 export function resolveClientHints(schema: FingerprintSchema) {
   const browser = schema.browser;
   return {
+    ...(schema.mobile?.mode === "android" ? { model: schema.mobile.model } : {}),
     brands: browser.clientHintsBrands?.length ? browser.clientHintsBrands : [
       { brand: "Chromium", version: String(browser.majorVersion) },
       { brand: "Not A(Brand", version: "99" }

@@ -18,10 +18,10 @@ test("chromium 122 patch queue is migrated with an ordered series", () => {
     .filter(Boolean);
   const patchFiles = readdirSync(patchsetRoot).filter((name) => name.endsWith(".patch")).sort();
 
-  assert.equal(series.length, 33);
+  assert.equal(series.length, 35);
   assert.deepEqual(series, patchFiles);
   assert.equal(series[0], "0001-maskpilot-components-runtime-config.patch");
-  assert.equal(series.at(-1), "0033-maskpilot-native-gpu-constraints.patch");
+  assert.equal(series.at(-1), "0042-maskpilot-native-language-negotiation.patch");
 });
 
 test("chromium patch metadata references every migrated patch file exactly once", () => {
@@ -160,7 +160,7 @@ test("version-scoped149 queue owns every candidate carrier without inheriting122
   const root = join(repoRoot, "browser", "chromium", "patchsets", "chromium-149");
   const names = readFileSync(join(root, "series"), "utf8").trim().split(/\r?\n/u);
   const manifest = JSON.parse(readFileSync(join(root, "patch-carriers.json"), "utf8"));
-  assert.equal(names.length, 40);
+  assert.equal(names.length, 42);
   assert.deepEqual(names, readdirSync(root).filter(name => name.endsWith(".patch")).sort());
   assert.deepEqual(manifest.records.flatMap(record => record.patchFiles).sort(), [...names].sort());
   const broker=readFileSync(join(root,"0035-maskpilot-windows-mapped-address-broker.patch"),"utf8");
@@ -180,5 +180,48 @@ test("version-scoped149 queue owns every candidate carrier without inheriting122
     assert.ok(record.verification.every(item => ["passed", "unverified"].includes(item.status)));
     if (record.verification.some(item => item.status === "unverified")) assert.ok(record.unverifiedFacts.length > 0);
     else assert.deepEqual(record.unverifiedFacts, []);
+  }
+});
+
+test("each mobile native queue declares parser, generated protocol, model and emulator screen ownership without a widget shortcut", () => {
+  for (const major of [122,149]) {
+    const root=join(repoRoot,"browser","chromium","patchsets",`chromium-${major}`);
+    const patch=readFileSync(join(root,"0041-maskpilot-native-android-mobile.patch"),"utf8");
+    const manifest=JSON.parse(readFileSync(join(root,"patch-carriers.json"),"utf8"));
+    const carrier=manifest.records.find(row=>row.id===`chromium-${major}-native-android-mobile`);
+    assert.ok(carrier);assert.equal(carrier.inputOwner,"Fingerprint Core");assert.equal(carrier.target.majorVersion,major);
+    for(const path of ["components/maskpilot/runtime_config.h","components/maskpilot/runtime_config.cc","components/embedder_support/user_agent_utils.cc","content/browser/devtools/protocol_config.json","content/browser/devtools/protocol/browser_handler.h","content/browser/devtools/protocol/browser_handler.cc","third_party/blink/renderer/core/page/chrome_client_impl.cc"]) assert.ok(patch.includes(`diff --git a/${path} b/${path}`),path);
+    assert.match(patch,/\+.*metadata->model = mobile.model/u);
+    assert.match(patch,/\+.*GetMaskPilotMobileState/u);
+    assert.match(patch,/\+.*InspectorPageAgent::getMaskPilotMobileModel/u);
+    assert.match(patch,/\+.*getMaskPilotMobileModel\(String\* model\) override/u);
+    assert.match(patch,/\+.*DomWindow\(\)->GetUserAgentMetadata\(\)/u);
+    assert.match(patch,new RegExp(major===122?'String::FromUTF8':'String::FromUtf8'));
+    assert.match(patch,/\+.*experimental command getMaskPilotMobileModel/u);
+    assert.match(patch,/\+.*android-mobile\/v3/u);
+    assert.match(patch,/\+.*getMaskPilotMobileState/u);
+    assert.match(patch,/\+.*mobile->size\(\) != 4/u);
+    assert.match(patch,/\+.*\*points > 16/u);
+    assert.match(patch,/\+.*model->size\(\) > 128/u);
+    assert.match(patch,/\+.*Keep virtual screen metadata coherent in every local root/u);
+    assert.match(patch,/\+.*ScreenOrientation::kPortraitPrimary/u);
+    assert.match(patch,/\+.*ScreenOrientation::kLandscapePrimary/u);
+    assert.match(patch,/\+.*screen.orientation_angle = portrait \? 0 : 90/u);
+    assert.doesNotMatch(patch,/^\+.*WebViewCreated/mu);
+    assert.match(patch,/\+.*bool WebFrameWidgetImpl::ApplyMaskPilotMobileEmulation/u);
+    assert.match(patch,/\+.*widget_base_->WillBeDestroyed/u);
+    assert.match(patch,/\+.*!ForMainFrame\(\) \|\| AutoResizeMode/u);
+    assert.match(patch,/\+.*!local_root_->GetFrame\(\)->View\(\)/u);
+    assert.match(patch,/\+.*!local_root_->GetFrame\(\)->GetDocument\(\)->IsActive\(\)/u);
+    assert.match(patch,/\+.*web_widget_->ApplyMaskPilotMobileEmulation\(false\)/u);
+    assert.match(patch,/\+.*device_emulator_ && !restore_existing/u);
+    assert.doesNotMatch(patch,/GetPage\(\)->DidInitializeCompositing\(\*AnimationHost\(\)\);\n\+.*ApplyMaskPilotMobileEmulation/u);
+    assert.match(patch,/\+.*MainFrameImpl\(\)->FrameWidgetImpl\(\)->ApplyMaskPilotMobileEmulation/u);
+    assert.match(patch,/\+.*!View\(\)->HasLocalMainFrameHost\(\)/u);
+    assert.match(patch,/diff --git a\/third_party\/blink\/renderer\/core\/exported\/web_view_impl.cc/u);
+    assert.match(patch,/\+.*Releasing a debugger must not remove the Profile-owned native baseline/u);
+    assert.match(patch,/\+.*web_prefs->pointer_events_max_touch_points = mobile.max_touch_points/u);
+    assert.match(patch,/\+.*ui::GestureProviderConfigType::GENERIC_MOBILE/u);
+    assert.match(patch,new RegExp(major===122?'base::Value::Dict mobile':'base::DictValue mobile'));
   }
 });

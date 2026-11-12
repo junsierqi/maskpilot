@@ -3,7 +3,7 @@ import type { FingerprintSchema } from "./model.js";
 import { isSchemaRecord } from "./validation.js";
 
 // Only wholly absent, explicitly supported historical groups receive native defaults.
-const restorableGroups = ["location", "privacy", "mediaMetadata", "graphicsConstraints"] as const satisfies readonly (keyof FingerprintSchema)[];
+const restorableGroups = ["location", "privacy", "mediaMetadata", "graphicsConstraints", "mobile"] as const satisfies readonly (keyof FingerprintSchema)[];
 
 export function restoreMissingFingerprintGroups(schema: FingerprintSchema): FingerprintSchema {
   if (!isSchemaRecord(schema)) return schema;

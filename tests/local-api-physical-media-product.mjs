@@ -7,6 +7,7 @@ import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage, navigateChromiumFixture } from "./helpers/chromium-cdp.mjs";
 import { cleanupNativeFixture,assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
+import { androidPhysicalFixture, observeAndroidPhysicalContext } from "./helpers/android-physical-context.mjs";
 
 // This explicitly opt-in test opens real local inputs. Only aggregate metrics leave the page.
 async function physicalMediaAction(action, expectedLabels) {
@@ -101,6 +102,7 @@ async function physicalMediaAction(action, expectedLabels) {
 }
 
 test("real physical media preserves native device coherence, permission isolation and stop/restart", { timeout: 180000 }, async () => {
+  const androidSchema = androidPhysicalFixture();
   const facts = [], observations = [];
   const server = createServer(async (request, response) => {
     if (request.method === "POST" && request.url === "/facts") {
@@ -159,6 +161,8 @@ test("real physical media preserves native device coherence, permission isolatio
     assert.equal(launched.status, 202, JSON.stringify(launched.body)); assert.equal(running, true);
     uncertainLaunches.delete("profile-1");
     page = await connectChromiumPage(port); await navigateChromiumFixture(page, `${origin}/?profile=profile-1`);
+    const android = await observeAndroidPhysicalContext(page, androidSchema);
+    if (android) observations.push({ phase: "actual-android-context", ...android });
     await page.evaluate(`window.physicalExpectedLabels=${JSON.stringify(expectedLabels ?? null)}`);
     await page.send("Page.bringToFront");
   }
@@ -178,6 +182,8 @@ test("real physical media preserves native device coherence, permission isolatio
   }
   try {
     api = await startLocalApi(root);
+    const configuredAndroid = androidSchema ? await request("/v1/fingerprints/fingerprint-1", "PATCH", { fingerprint: { schema: androidSchema } }) : undefined;
+    if (configuredAndroid) assert.equal(configuredAndroid.status, 200, JSON.stringify(configuredAndroid.body));
     const args = [`--remote-debugging-port=${port}`];
     assert.equal((await request("/v1/runtime-settings/runtime-settings-1", "PATCH", {
       runtimeSettings: { mode: "headful", launchArgs: { allowlist: args, extraArgs: args } }
@@ -194,6 +200,7 @@ test("real physical media preserves native device coherence, permission isolatio
       captured(await action(name), kinds); assert.deepEqual(await action("stop"), { active: false, ended: true });
     }
     assert.equal((await request("/v1/fingerprints", "POST", { fingerprint: { id: "physical-denied-fp", name: "Physical denied", schema: {
+      ...(androidSchema ?? {}),
       media: { mediaDevices: "real" }, capabilities: { permissions: ["camera", "microphone"].map(name => ({ name, state: "denied", origin })) }
     } } })).status, 201);
     assert.equal((await request("/v1/profiles", "POST", { profile: { id: "physical-denied", name: "Physical denied",

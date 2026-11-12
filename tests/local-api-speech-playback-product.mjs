@@ -8,12 +8,14 @@ import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage, navigateChromiumFixture } from "./helpers/chromium-cdp.mjs";
 import { cleanupNativeFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
+import { androidPhysicalFixture, observeAndroidPhysicalContext } from "./helpers/android-physical-context.mjs";
 
 import { mutedSpeechProbe } from "./helpers/native-speech-playback.mjs";
 
 
 
 test("owned native speech retains playback and queue behavior under real and empty catalogs", { timeout: 90000 }, async () => {
+  const androidSchema = androidPhysicalFixture();
   const prefix = "maskpilot-speech-playback-", root = await mkdtemp(join(tmpdir(), prefix));
   const server = createServer((_request, response) => {
     response.writeHead(200, { "content-type": "text/html", "cache-control": "no-store" });
@@ -35,6 +37,7 @@ test("owned native speech retains playback and queue behavior under real and emp
     const port = listener.address().port;
     await new Promise((done, reject) => listener.close(error => error ? reject(error) : done()));
     api = await startLocalApi(root);
+    if (androidSchema) assert.equal((await api.request("/v1/fingerprints/fingerprint-1", { method: "PATCH", body: { fingerprint: { schema: androidSchema } } })).status, 200);
     const args = [`--remote-debugging-port=${port}`];
     assert.equal((await api.request("/v1/runtime-settings/runtime-settings-1", { method: "PATCH", body: { runtimeSettings: {
       mode: "headful", launchArgs: { allowlist: args, extraArgs: args }
@@ -48,9 +51,10 @@ test("owned native speech retains playback and queue behavior under real and emp
       const product = (await page.send("Browser.getVersion")).product;
       const errors = []; page.on("Runtime.exceptionThrown", event => errors.push(event.exceptionDetails.text)); await page.send("Runtime.enable");
       await navigateChromiumFixture(page, `http://127.0.0.1:${server.address().port}/`);
+      const android = await observeAndroidPhysicalContext(page, androidSchema);
       const catalog = await page.evaluate(`(async()=>{const deadline=Date.now()+4000;while(!voiceEvents&&Date.now()<deadline)await new Promise(done=>setTimeout(done,30));
         return {events:voiceEvents,voices:speechSynthesis.getVoices().map(voice=>({local:voice.localService,lang:voice.lang,default:voice.default}))};})()`);
-      observations.push({ policy, product, catalog }); await writeFile(join(root, "observations.json"), JSON.stringify(observations, null, 2));
+      observations.push({ policy, product, catalog, ...(android ? { android } : {}) }); await writeFile(join(root, "observations.json"), JSON.stringify(observations, null, 2));
       assert.ok(catalog.events > 0); if (policy === "real") assert.ok(catalog.voices.length > 0 && catalog.voices.every(voice => voice.local)); else assert.equal(catalog.voices.length, 0);
       for (const kind of ["single", "queue"]) {
         await page.evaluate(`window.speechAuditKind=${JSON.stringify(kind)}`);

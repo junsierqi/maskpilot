@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
+import { assertSafeProfileAcquisitionRefusal } from "./helpers/profile-acquisition-refusal.mjs";
 
 async function temporaryAppData(prefix) {
   const root = await mkdtemp(join(tmpdir(), prefix));
@@ -133,12 +134,7 @@ test("real Local API concurrent Profile creates preserve resources across sideca
     const created = await Promise.all(profiles.map((profile) => api.request("/v1/profiles", { method: "POST", body: { profile } })));
     for (const [index, response] of created.entries()) {
       if (response.status === 201) continue;
-      assert.equal(response.status, 503, JSON.stringify(response.body));
-      assert.equal(response.body.error.code, "MP_AUTOMATION_UNAVAILABLE");
-      assert.equal(response.body.error.message, "Profile management is busy or unavailable.", "Uncertain writes and other failures are not safe acquisition retries");
-      const beforeRetry = await api.request("/v1/profiles");
-      assert.equal(beforeRetry.status, 200);
-      assert.equal(beforeRetry.body.profiles.some(row => row.id === profiles[index].id), false, "Rejected acquisition cannot create a partial Profile");
+      await assertSafeProfileAcquisitionRefusal({ response, api, root, profileId: profiles[index].id });
       const retried = await api.request("/v1/profiles", { method: "POST", body: { profile: profiles[index] } });
       assert.equal(retried.status, 201, JSON.stringify(retried.body));
     }

@@ -10,6 +10,10 @@
     ["clientHintsBitness", "browser.clientHintsBitness"],
     ["clientHintsMobile", "browser.clientHintsMobile", "boolean"],
     ["clientHintsBrands", "browser.clientHintsBrands", "json"],
+    ["mobileMode", "mobile.mode"],
+    ["mobileModel", "mobile.model"],
+    ["mobileOrientation", "mobile.orientation"],
+    ["mobileMaxTouchPoints", "mobile.maxTouchPoints", "number"],
     ["assetLanguage", "locale.locale"],
     ["assetLanguages", "locale.languages", "json"],
     ["assetTimezone", "locale.timezone"],
@@ -130,6 +134,7 @@
     for (const issue of issues) {
       const path = issue?.path ?? "";
       if (path === "name") return "name";
+      if (path === "schema.mobile") return "mobileMode";
       if (path === "schema.mediaMetadata") return "deviceLabels";
       if (path === "schema.graphicsConstraints") return "webglLimits";
       const field = fields.find(entry => path === `schema.${entry.path}` || path.startsWith(`schema.${entry.path}.`) || path.startsWith(`schema.${entry.path}[`));

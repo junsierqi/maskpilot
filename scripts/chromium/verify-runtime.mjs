@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
 import { join } from "node:path";
@@ -111,10 +111,12 @@ const fingerprint = {
     }
   } : {}),
   ...(verifyWebGlNative ? {
+    graphicsConstraints: {
+      webglLimits: { MAX_TEXTURE_SIZE: 8192, MAX_CUBE_MAP_TEXTURE_SIZE: 4096 },
+      webglDisabledExtensions: [], webgpuLimits: {}, webgpuDisabledFeatures: []
+    },
     webgl: {
       expectedParameters: {
-        MAX_TEXTURE_SIZE: 8192,
-        MAX_CUBE_MAP_TEXTURE_SIZE: 4096,
         UNMASKED_VENDOR_WEBGL: "MaskPilot WebGL Vendor",
         UNMASKED_RENDERER_WEBGL: "MaskPilot WebGL Renderer"
       }
@@ -146,11 +148,16 @@ const chrome = spawn(chromePath, [
 
 const stderr = [];
 chrome.stderr.on("data", (chunk) => stderr.push(chunk.toString("utf8")));
+let diagnosticSnapshot = { profileId, fingerprint };
 
 try {
   const endpoint = await waitForCdpEndpoint(cdpPort);
   const cdp = await CdpConnection.connect(endpoint);
   try {
+    const engine = await cdp.send("Browser.getVersion");
+    const nativeKernelMajor = Number(/(?:Chrome|Chromium)\/(\d+)\./u.exec(engine.product)?.[1]);
+    assert.ok(Number.isInteger(nativeKernelMajor), "Native engine version is unavailable.");
+    diagnosticSnapshot = { ...diagnosticSnapshot, actualEngine: engine.product, nativeKernelMajor };
     await cdp.send("Target.createTarget", { url: `${echo.url}headers` });
     const targets = await cdp.send("Target.getTargets");
     const pageTarget = targets.targetInfos.find((target) => target.type === "page" && target.url.includes("/headers"));
@@ -180,18 +187,22 @@ try {
         return { ...sample.canvas, offscreen: sample.offscreen };
       };
       const readCanvasFloat = () => {
-        const readFormat = (storageFormat) => {
+        const readFormat = (format, storageApi) => {
           const canvas = document.createElement("canvas");
           canvas.width = 1;
           canvas.height = 1;
-          const context = canvas.getContext("2d", { colorSpace: "srgb", pixelFormat: storageFormat === "uint8" ? "uint8" : "float16" });
+          const context = canvas.getContext("2d", storageApi
+            ? { colorSpace: "srgb", pixelFormat: format === "uint8" ? "uint8" : "float16" }
+            : { colorSpace: "srgb", colorType: "float16" });
           if (!context) return { apiAvailable: false };
           context.fillStyle = "rgb(0, 0, 0)";
           context.fillRect(0, 0, 1, 1);
-          const imageData = context.getImageData(0, 0, 1, 1, { colorSpace: "srgb", storageFormat });
+          const imageData = context.getImageData(0, 0, 1, 1, storageApi
+            ? { colorSpace: "srgb", storageFormat: format } : { colorSpace: "srgb", pixelFormat: format });
           return {
             apiAvailable: true,
             storageFormat: imageData.storageFormat,
+            pixelFormat: imageData.pixelFormat,
             colorSpace: imageData.colorSpace,
             dataType: imageData.data.constructor.name,
             sample: Array.from(imageData.data.slice(0, 4))
@@ -199,9 +210,10 @@ try {
         };
 
         try {
-          return {
-            uint16: readFormat("uint16"),
-            float32: readFormat("float32")
+          return ${nativeKernelMajor} === 122 ? {
+            api: "storageFormat", uint16: readFormat("uint16", true), float32: readFormat("float32", true)
+          } : {
+            api: "pixelFormat", float16: readFormat("rgba-float16", false), float32: readFormat("rgba-float32", false)
           };
         } catch (error) {
           return {
@@ -255,6 +267,7 @@ try {
     })()`);
     const contexts = await evaluate(cdp, sessionId, `(${collectContextScript.toString()})("${echo.url}", ${graphicsContextSnapshot.toString()})`);
     const headers = await evaluate(cdp, sessionId, "JSON.parse(document.body.textContent)");
+    diagnosticSnapshot = { ...diagnosticSnapshot, observed, contexts, headers };
 
     assertContext("main", observed);
     assertContext("iframe", contexts.iframe);
@@ -271,7 +284,7 @@ try {
       assertCanvasContext("iframe", contexts.iframe.canvas);
     }
     if (verifyCanvasFloat) {
-      assertCanvasFloatContext("main", observed.canvasFloat);
+      assertCanvasFloatContext("main", observed.canvasFloat, nativeKernelMajor);
     }
     if (verifyFontsNative) {
       assertFontsNativeContext("main", observed.fontsNative);
@@ -280,6 +293,7 @@ try {
     if (verifyWorkerNative) {
       console.error("Verifying Service Worker and AudioWorklet native runtime overrides...");
       workerNativeContexts = await evaluate(cdp, sessionId, `(${collectWorkerNativeContextScript.toString()})("${echo.url}")`);
+      diagnosticSnapshot.workerNativeContexts = workerNativeContexts;
       assertContext("serviceWorker", workerNativeContexts.service);
       if (workerNativeContexts.service.graphics) assertWorkerGraphics("serviceWorker", workerNativeContexts.service.graphics);
       if (contexts.sharedWorker && !contexts.sharedWorker.error) {
@@ -303,6 +317,7 @@ try {
         userAgent: observed.userAgent,
         acceptLanguage: headers["accept-language"],
         secChUa: headers["sec-ch-ua"],
+        actualEngine: engine.product,
         timezone: observed.timezone,
         winterOffset: observed.winterOffset,
         summerOffset: observed.summerOffset,
@@ -318,6 +333,16 @@ try {
     cdp.close();
   }
 } catch (error) {
+  try {
+    const evidenceRoot = join(process.cwd(), "runtime", "chromium-runtime-failures");
+    await mkdir(evidenceRoot, { recursive: true });
+    const evidencePath = join(evidenceRoot, `native-failure-${Date.now()}-${process.pid}.json`);
+    await writeFile(evidencePath, JSON.stringify({ validationType: "owned direct native verification; controlled observations, not physical media",
+      ...diagnosticSnapshot, error: { name: error?.name, message: error?.message } }, null, 2), { flag: "wx", mode: 0o600 });
+    console.error(`Native verification observations retained: ${evidencePath}`);
+  } catch (retentionError) {
+    console.error(`Native verification observation retention failed: ${retentionError.message}`);
+  }
   console.error(error instanceof Error ? error.stack || error.message : String(error));
   console.error(stderr.join("").slice(-2000));
   process.exitCode = 1;
@@ -672,9 +697,10 @@ function assertContext(name, observed) {
 
 function assertWorkerGraphics(name, observed) {
   const parameters = fingerprint.webgl?.expectedParameters;
+  const limits = fingerprint.graphicsConstraints?.webglLimits;
   assert.deepEqual(graphicsSnapshotIssues(observed, {
     vendor: parameters?.UNMASKED_VENDOR_WEBGL, renderer: parameters?.UNMASKED_RENDERER_WEBGL,
-    maxTextureSize: parameters?.MAX_TEXTURE_SIZE, maxCubeMapTextureSize: parameters?.MAX_CUBE_MAP_TEXTURE_SIZE,
+    maxTextureSize: limits?.MAX_TEXTURE_SIZE, maxCubeMapTextureSize: limits?.MAX_CUBE_MAP_TEXTURE_SIZE,
     ...(verifyCanvasNative ? { rgba: [1, 0, 0, 255] } : {})
   }), [], `${name} graphics observations differ; inspect the isolated native diagnostic output.`);
 }
@@ -685,7 +711,22 @@ function assertCanvasContext(name, canvas) {
   assert.deepEqual(canvasSnapshotIssues(canvas.offscreen, { rgba: [1, 0, 0, 255] }), [], `${name} OffscreenCanvas pixels`);
 }
 
-function assertCanvasFloatContext(name, canvasFloat) {
+function assertCanvasFloatContext(name, canvasFloat, nativeKernelMajor) {
+  assert.ok([122, 149].includes(nativeKernelMajor), "Native Canvas format qualification requires a reviewed kernel API.");
+  if (nativeKernelMajor === 149) {
+    assert.equal(canvasFloat?.api, "pixelFormat", `${name} Canvas native pixelFormat API`);
+    for (const [key, type, red] of [["float16", "Float16Array", 0.0039215087890625], ["float32", "Float32Array", 1 / 255]]) {
+      const value = canvasFloat[key];
+      assert.equal(value?.apiAvailable, true, `${name} Canvas ${key} apiAvailable`);
+      assert.equal(value.pixelFormat, `rgba-${key}`, `${name} Canvas ${key} pixelFormat`);
+      assert.equal(value.dataType, type, `${name} Canvas ${key} dataType`);
+      if (key === "float16") assert.equal(value.sample[0], red, `${name} Canvas float16 native red sample`);
+      else assert.ok(Math.abs(value.sample[0] - red) < 0.000001, `${name} Canvas float32 red sample`);
+      assert.deepEqual(value.sample.slice(1), [0, 0, 1], `${name} Canvas ${key} unchanged channels`);
+    }
+    return;
+  }
+  assert.equal(canvasFloat?.api, "storageFormat", `${name} Canvas native storageFormat API`);
   assert.equal(canvasFloat?.uint16?.apiAvailable, true, `${name} Canvas uint16 apiAvailable`);
   assert.equal(canvasFloat.uint16.storageFormat, "uint16", `${name} Canvas uint16 storageFormat`);
   assert.equal(canvasFloat.uint16.dataType, "Uint16Array", `${name} Canvas uint16 dataType`);

@@ -1,5 +1,5 @@
 import type { CarrierRequirement, CarrierRequirementKind } from "../browser-bridge/index.js";
-export { RUNTIME_ARTIFACT_MANIFEST, COOKIE_STORE_RUNTIME_CONTRACT, MEDIA_METADATA_RUNTIME_CONTRACT, GPU_CONSTRAINTS_RUNTIME_CONTRACT, CHROMIUM_CAPABILITIES_METHOD, parseRuntimeArtifactManifest, type RuntimeArtifactManifest } from "./runtime-artifact.js";
+export { RUNTIME_ARTIFACT_MANIFEST, COOKIE_STORE_RUNTIME_CONTRACT, MEDIA_METADATA_RUNTIME_CONTRACT, GPU_CONSTRAINTS_RUNTIME_CONTRACT, ANDROID_MOBILE_RUNTIME_CONTRACT, CHROMIUM_CAPABILITIES_METHOD, parseRuntimeArtifactManifest, type RuntimeArtifactManifest } from "./runtime-artifact.js";
 export { chromiumMediaMetadataConfiguration, type ChromiumMediaMetadataConfiguration } from "./chromium-media-metadata.js";
 export { chromiumGraphicsConstraintsConfiguration, chromiumDisabledWebGpuFeatures, CHROMIUM_WEBGPU_FEATURE_DEPENDENCIES, type ChromiumGraphicsConstraintsConfiguration } from "./chromium-graphics-constraints.js";
 export { requiredChromiumRuntimeContracts } from "./chromium-runtime-contracts.js";
@@ -210,6 +210,7 @@ export function createBaselineCarrierExecutor(
 
 export function createNativeConfigurationCarrierExecutor(): CarrierExecutor {
   const nativeRequirements = new Set([
+    "mobile.android",
     "graphics.constraints",
     "privacy.doNotTrack",
     "identity.clientHintsMetadata",

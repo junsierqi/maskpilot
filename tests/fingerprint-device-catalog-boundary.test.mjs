@@ -12,11 +12,11 @@ test("fingerprint device catalog includes available desktop entries", () => {
   }
 });
 
-test("fingerprint device catalog gates mobile families", () => {
+test("fingerprint device catalog scopes Android simulation and keeps WebKit gated", () => {
   assert.equal(source.includes('"future_android_chrome"'), true);
   assert.equal(source.includes('"future_ios_webkit"'), true);
   assert.equal(source.includes('"future"'), true);
-  assert.equal(source.includes("mobile runtime design"), true);
+  assert.equal(source.includes("Android Chrome desktop simulation"), true);
   assert.equal(source.includes("webkit runtime design"), true);
 });
 

@@ -104,6 +104,10 @@ test("command observation faults retain valid page facts and never expose raw pr
         assert.deepEqual(message.params, { name: "MaskPilot.Geolocation.FixedProvider", delta: false });
         socket.send(JSON.stringify({ id: message.id, error: { code: -32000, message: "Native fixed-provider gate unavailable" } })); return;
       }
+      else if (message.method === "Browser.getMaskPilotMobileState") {
+        if (mode === "mobile-rejected") { socket.send(JSON.stringify({ id: message.id, error: { code: -32000, message: "private opaque mobile failure" } })); return; }
+        result = mode === "mobile-malformed" ? { valid: "private", configured: false } : { valid: true, configured: false };
+      }
       else if (message.method === "Inspector.enable") result = {};
       else if (message.method === "Page.getFrameTree") result = { frameTree: { frame: { id: "fixture-frame" } } };
       else if (message.method === "Page.createIsolatedWorld") result = { executionContextId: 7 };
@@ -121,15 +125,17 @@ test("command observation faults retain valid page facts and never expose raw pr
     await new Promise(complete => server.listen(0, "127.0.0.1", complete)); port = server.address().port;
     const session = { id: "session", profileId: "profile", planId: "plan", status: "running", cdpPort: port, cdpEndpoint: "http://127.0.0.1:" + port };
     try {
-      for (mode of ["valid", "rejected", "malformed", "closed", "timeout", "oversized"]) {
+      for (mode of ["valid", "rejected", "malformed", "closed", "timeout", "oversized", "mobile-rejected", "mobile-malformed"]) {
         const snapshot = await collectChromiumBrowserSnapshot(session);
         assert.equal(snapshot.values.userAgent, "fixture-agent"); assert.equal(snapshot.values.webdriver, false);
         assert.equal(snapshot.world, "isolated-reader");
-        if (mode === "valid") assert.deepEqual(snapshot.values.automationCommandLine, ["enable-automation", "headless"]);
+        if (mode.startsWith("mobile-")) { assert.equal(snapshot.values.mobileState, undefined); assert.match(snapshot.unavailable.mobileState, /unavailable/); }
+        else assert.deepEqual(snapshot.values.mobileState, { valid: true, configured: false });
+        if (["valid", "mobile-rejected", "mobile-malformed"].includes(mode)) assert.deepEqual(snapshot.values.automationCommandLine, ["enable-automation", "headless"]);
         else { assert.equal(snapshot.values.automationCommandLine, undefined); assert.match(snapshot.unavailable.automationCommandLine, /unavailable|invalid data/); }
         assert.doesNotMatch(JSON.stringify(snapshot), /private|secret|opaque/);
       }
-      assert.ok(methods.every(method => ["Inspector.enable", "Page.getFrameTree", "Page.createIsolatedWorld", "Runtime.evaluate", "Browser.getBrowserCommandLine", "Browser.getHistogram"].includes(method)));
+      assert.ok(methods.every(method => ["Inspector.enable", "Page.getFrameTree", "Page.createIsolatedWorld", "Runtime.evaluate", "Browser.getBrowserCommandLine", "Browser.getHistogram", "Browser.getMaskPilotMobileState"].includes(method)));
     } finally {
       for (const socket of sockets.clients) socket.terminate();
       await new Promise(complete => sockets.close(complete));
