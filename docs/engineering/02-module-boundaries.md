@@ -47,6 +47,8 @@ Does not own:
 
 Profile Core owns the binding between these modules and the profile lifecycle.
 
+Profile deletion is a coordinated owner command. Core confirms inactive runtime availability before removing the Profile record and its Proxy binding, then records bounded deletion evidence. It does not cascade into Fingerprint, Proxy, Browser Storage, Runtime Settings, diagnostics or browser-directory deletion. Configuration projections expose deletion availability; Desktop UI consumes that projection and Automation API delegates to the same command.
+
 Optional Profile annotations own free-text group and business-platform labels, login username and notes. They are descriptive Profile data, not Workspace entities, fingerprint platform fields or browser login execution. The owner validates supported keys, Unicode text, limits, partial updates and explicit empty clearing. Missing annotations in earlier records remain absent; reads do not rewrite records. Private annotation paths are declared by Profile Core and translated into generic redaction rules by composition.
 
 

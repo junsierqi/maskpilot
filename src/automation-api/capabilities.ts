@@ -64,6 +64,14 @@ export function buildAutomationApiCapabilities(): AutomationApiCapabilities {
 export function buildAutomationApiOperations(): readonly AutomationApiOperation[] {
   return [
     operation({
+      id: "profile.delete", surface: "management", method: "DELETE",
+      path: `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}`,
+      scopes: ["management:write", "profile:write"], risk: "high",
+      routeThrough: ["Profile Core", "Runtime Adapter", "Proxy Core", "Diagnostics Center"],
+      requestSchema: objectSchema({}), responseSchema: objectSchema({ result: objectSchema({ id: stringSchema(), status: stringSchema() }) }),
+      audit: auditPolicy("profile", "profile.delete", [])
+    }),
+    operation({
       id: "capabilities.read",
       surface: "discovery",
       method: "GET",
@@ -119,6 +127,14 @@ export function buildAutomationApiOperations(): readonly AutomationApiOperation[
       requestSchema: objectSchema({ fingerprint: objectSchema({}) }),
       responseSchema: objectSchema({ fingerprint: objectSchema({ id: stringSchema(), schemaVersion: numberSchema() }) }),
       audit: auditPolicy("fingerprint", "fingerprint.create", [])
+    }),
+    operation({
+      id: "fingerprint.delete", surface: "management", method: "DELETE",
+      path: `${AUTOMATION_API_NAMESPACE}/fingerprints/{fingerprintId}`,
+      scopes: ["management:write", "fingerprint:write"], risk: "high",
+      routeThrough: ["Profile Core", "Fingerprint Core"],
+      requestSchema: objectSchema({}), responseSchema: objectSchema({ result: objectSchema({ id: stringSchema(), status: stringSchema() }) }),
+      audit: auditPolicy("fingerprint", "fingerprint.delete", [])
     }),
     operation({
       id: "fingerprint.update",

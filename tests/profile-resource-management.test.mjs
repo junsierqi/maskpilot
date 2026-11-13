@@ -82,7 +82,7 @@ test("independent Local APIs keep Profile/Proxy bindings consistent and serializ
     }
     await second.stop();second = undefined;await first.stop();first = await startLocalApi(root);
     assert.equal((await profile()).references.proxyId, directId);
-    assert.deepEqual((await profile()).configurationActions, { edit: true, bindResources: true, initializeCookies: true });
+    assert.deepEqual((await profile()).configurationActions, { delete: true, edit: true, bindResources: true, initializeCookies: true });
   } finally { await second?.stop();await first?.stop();await rm(root, { recursive: true, force: true }); }
 });
 

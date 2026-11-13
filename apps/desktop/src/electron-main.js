@@ -85,7 +85,7 @@ async function createWindow(connection) {
   const window = new BrowserWindow({
     width: 1280,
     height: 840,
-    minWidth: 980,
+    minWidth: 900,
     minHeight: 640,
     title: "MaskPilot",
     webPreferences: {

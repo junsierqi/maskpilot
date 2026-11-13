@@ -1,6 +1,6 @@
 (function () {
   function createViews(context) {
-    const { canSaveSettings = () => false, getSettingsEditorView, getCookieEditorView, cookieBufferPreview, getProfileActionView, isProfileActionPending, activeCookieStorage, activeSelectedIds, filterDiagnosticsRows, getActiveView, getLocalApiConnection, getViewState, isCheckableProxy, isDirectProxy, isEditorReadOnly, isEditorBusy, isEditorSaving, canSaveEditor, isStartableProfile, isStoppableProfile, model, resolveViewEndpoint, state, statusKey, t } = context;
+    const { canSaveSettings = () => false, getSettingsEditorView, getCookieEditorView, cookieBufferPreview, getProfileActionView, isProfileActionPending, activeCookieStorage, activeSelectedIds, filterProfileRows, filterFingerprintRows, filterEvidenceRows, filterDiagnosticsRows, getActiveView, getLocalApiConnection, getViewState, isCheckableProxy, isDirectProxy, isEditorReadOnly, isEditorBusy, isEditorSaving, canSaveEditor, isStartableProfile, isStoppableProfile, model, resolveViewEndpoint, state, statusKey, t } = context;
 
     const icons = {
       profiles: iconSvg("M4 6h16M4 12h16M4 18h16M8 6v12"),
@@ -27,7 +27,7 @@
     };
 
     const templateSections = [
-      { title: "ui.fingerprint.section.identity", fields: ["assetBrowserMajor", "userAgent", "clientHintsPlatform", "clientHintsPlatformVersion", "clientHintsArchitecture", "clientHintsBitness", "clientHintsMobile", "clientHintsBrands", "mobileMode", "mobileModel", "mobileOrientation", "mobileMaxTouchPoints"] },
+      { title: "ui.fingerprint.section.identity", fields: ["assetBrowserMajor", "userAgent", "clientHintsPlatform", "clientHintsPlatformVersion", "clientHintsArchitecture", "clientHintsBitness", "clientHintsMobile", "clientHintsBrands"] },
       { title: "ui.fingerprint.section.locale", fields: ["assetLanguage", "assetLanguages", "assetTimezone", "geolocationMode", "geolocationLatitude", "geolocationLongitude", "geolocationAccuracy"] },
       { title: "ui.fingerprint.section.hardware", fields: ["screenWidth", "screenHeight", "assetDeviceScale", "cpuCores", "memoryGb", "hardwarePlatform"] },
       { title: "ui.fingerprint.section.graphics", fields: ["assetWebglVendor", "assetWebglRenderer", "canvasNoiseSeed", "canvasNoise", "audioNoise", "webgpuMode", "webglLimits", "webglDisabledExtensions", "webgpuLimits", "webgpuDisabledFeatures", "fonts", "clientRectsNoise"] },
@@ -62,14 +62,16 @@
             <p>${escapeHtml(t("ui.app.subtitle"))}</p>
           </div>
         </div>
-        <nav class="nav" aria-label="Primary">
+        <nav class="nav" aria-label="${escapeHtml(t("ui.nav.primary"))}">
           ${model.navigation.map((item) => {
               const active = item.id === state.activeView;
-              const rows = getViewState(item.id).rows;
+              const viewState = getViewState(item.id);
+              const countReady = viewState.status === "ready";
+              const countLabel = countReady ? String(viewState.rows.length) : t(viewState.status === "loading" ? "ui.state.loading" : ["error", "offline"].includes(viewState.status) ? "ui.nav.countUnavailable" : "ui.nav.countNotLoaded");
               return `
               <button class="nav-item ${active ? "active" : ""}" type="button" data-view-target="${item.id}" aria-current="${active ? "page" : "false"}">
                 <span class="nav-label">${icon(item.icon)}${escapeHtml(t(item.labelKey))}</span>
-                <span class="count">${rows.length}</span>
+                <span class="count" data-nav-state="${escapeHtml(viewState.status)}" aria-label="${escapeHtml(countLabel)}" title="${escapeHtml(countLabel)}">${countReady ? viewState.rows.length : "—"}</span>
               </button>
             `;
             }).join("")}
@@ -97,16 +99,11 @@
     }
 
     function renderStatusStrip() {
-      const connection = getLocalApiConnection();
       return `
       <footer class="status-strip" data-status="${state.desktopShutdown?.status === "failed" || state.actionState.status === "failed" ? "error" : "ready"}">
         <div>
           <span class="status-dot"></span>
           <span>${escapeHtml(actionStatusText())}</span>
-        </div>
-        <div class="status-strip-meta">
-          <span>${escapeHtml(t("ui.app.api"))}: ${escapeHtml(connection?.token ? t("ui.app.apiConnected") : t("ui.app.apiLocal"))}</span>
-          <span>${escapeHtml(t("ui.app.request"))}: ${escapeHtml(model.api.requestIdHeader)}</span>
         </div>
       </footer>
     `;
@@ -135,24 +132,27 @@
         ? view.actions.filter((actionId) => !["browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"].includes(actionId))
         : view.actions;
       const rows = getViewState(view.id).rows;
+      const batchActions = view.id === "profiles" ? actionIds.filter(id => id.startsWith("profile.batch")) : [];
+      const primaryActions = actionIds.filter(id => !batchActions.includes(id));
       return `
-      <div class="view-header" data-ops-header>
+      <div class="view-header" data-ops-header data-has-batch="${batchActions.length > 0}">
         <div class="view-title-block">
           <h2>${escapeHtml(t(view.titleKey))}</h2>
-          <p>${escapeHtml(t(view.emptyKey))}</p>
+            ${rows.length === 0 ? `<p>${escapeHtml(t(view.emptyKey))}</p>` : ""}
         </div>
         <div class="ops-meta" data-ops-meta>
           <span>${escapeHtml(t("ui.app.records"))}: <strong>${rows.length}</strong></span>
-          <span>${escapeHtml(t("ui.app.selected"))}: <strong>${activeSelectedIds(view.id).length}</strong></span>
-          <span>${escapeHtml(t("ui.app.api"))}: <strong>${escapeHtml(getLocalApiConnection()?.token ? t("ui.app.apiConnected") : t("ui.app.apiLocal"))}</strong></span>
+          ${["profiles", "proxies", "diagnostics"].includes(view.id) ? `<span>${escapeHtml(t("ui.app.selected"))}: <strong>${activeSelectedIds(view.id).length}</strong></span>` : ""}
         </div>
         <div class="actions">
           <button class="button secondary view-refresh" type="button" data-refresh-view ${view.id === "profiles" && isProfileActionPending() ? "disabled" : ""}>
             <span class="button-icon">${icon("refresh")}</span>
             <span>${escapeHtml(t("ui.workspace.refresh"))}</span>
           </button>
-          ${actionIds.map((actionId) => renderActionButton(actionId)).join("")}
+          ${primaryActions.map((actionId) => renderActionButton(actionId)).join("")}
+          ${view.id === "fingerprints" ? `<button class="button primary" type="button" data-template-create>${icon("plus")}<span>${escapeHtml(t("ui.fingerprint.newTemplate"))}</span></button>` : ""}
         </div>
+        ${batchActions.length ? `<div class="actions profile-batch-toolbar">${batchActions.map(id => renderActionButton(id)).join("")}</div>` : ""}
         ${renderStateBanner(viewState)}
         ${view.id === "profiles" ? renderProfileActionResults() : ""}
       </div>
@@ -194,77 +194,59 @@
       return renderResourceView(view, viewState.rows);
     }
 
+    function renderFingerprintSearchStatus(visible, total) {
+      return t("ui.fingerprint.searchResults").replace("{visible}", String(visible)).replace("{total}", String(total));
+    }
+
+    function fingerprintSearchText(row) {
+      const saved = templateDisplayValues(row);
+      return [row.id, row.name, ...Object.values(saved), `${saved.cpu} ${t("ui.fingerprint.summary.cores")}`, `${saved.memory} GB`].join(" ");
+    }
+
     function renderFingerprintsView(view, rows) {
-      const selected = rows.find((row) => row.id === state.selectedId) ?? rows[0];
+      const visible = new Set(filterFingerprintRows(rows).map(row => row.id));
       return `
-      <div class="split equal">
+      <div class="fingerprint-workspace" data-fingerprint-workspace>
         <section class="panel">
           <div class="table-toolbar">
-            <div>
-              <h3>${escapeHtml(t("ui.fingerprint.templates"))}</h3>
-              <div class="cell-sub">${escapeHtml(t("ui.fingerprint.templatesHelp"))}</div>
-            </div>
-            <button class="button primary" type="button" data-template-create>${icon("plus")}<span>${escapeHtml(t("ui.fingerprint.newTemplate"))}</span></button>
+            <p class="sub" id="fingerprint-search-status" data-fingerprint-search-status role="status">${escapeHtml(renderFingerprintSearchStatus(visible.size, rows.length))}</p>
+            <input class="search" type="search" data-search="fingerprints" value="${escapeHtml(state.fingerprintSearch || "")}" aria-label="${escapeHtml(t("ui.workspace.search"))}" aria-describedby="fingerprint-search-status" placeholder="${escapeHtml(t("ui.workspace.search"))}">
           </div>
+          <p class="template-list-notice cell-sub">${escapeHtml(t("ui.fingerprint.templateMutationHelp"))}</p>
           <div class="template-list" data-template-list>
-            ${rows.length ? rows.map((row) => renderTemplateCard(row, row.id === state.selectedTemplateId)).join("") : `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`}
+            ${rows.map(row => renderTemplateCard(row, row.id === state.selectedTemplateId, visible.has(row.id))).join("")}
+            <p class="empty" data-fingerprint-search-empty ${rows.length === 0 || visible.size > 0 ? "hidden" : ""}>${escapeHtml(t("ui.fingerprint.searchEmpty"))}</p>
+            ${rows.length ? "" : `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`}
           </div>
-        </section>
-        <section class="panel">
-          <div class="table-toolbar">
-            <div>
-              <h3>${escapeHtml(selected?.name || t("ui.fingerprint.templateDetail"))}</h3>
-              <div class="cell-sub">${escapeHtml(t("ui.fingerprint.templateMutationHelp"))}</div>
-            </div>
-            <div class="actions">
-              <button class="button secondary" type="button" data-template-duplicate="${escapeHtml(selected?.id || "")}" ${selected?.id ? "" : "disabled"}>${icon("compare")}<span>${escapeHtml(t("ui.actions.fingerprint.duplicate"))}</span></button>
-              <button class="button primary" type="button" data-inline-action="fingerprint.edit" data-inline-row="${escapeHtml(selected?.id || "")}" ${selected?.id ? "" : "disabled"}>${icon("edit")}<span>${escapeHtml(t("ui.actions.fingerprint.edit"))}</span></button>
-            </div>
-          </div>
-          ${selected ? renderTemplateDetail(selected) : `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`}
         </section>
       </div>
     `;
     }
 
-    function renderTemplateCard(row, selected) {
+    function renderTemplateCard(row, selected, visible) {
       const saved = templateDisplayValues(row);
       return `
-      <div class="template-card ${selected ? "active" : ""}" data-row-id="${escapeHtml(row.id)}" data-template-select="${escapeHtml(row.id)}" aria-pressed="${String(selected)}">
-        <button class="link-button template-main" type="button" data-template-select="${escapeHtml(row.id)}">
+      <div class="template-card ${selected ? "active" : ""}" ${visible ? "" : "hidden"} data-row-id="${escapeHtml(row.id)}" aria-pressed="${String(selected)}">
+        <button class="link-button template-main" type="button" data-template-select="${escapeHtml(row.id)}" title="${escapeHtml(t("ui.actions.fingerprint.edit"))}">
           <span class="cell-title">${escapeHtml(row.name)}</span>
-          <span class="cell-sub">${escapeHtml(saved.platform)} · ${escapeHtml(saved.locale)} · ${escapeHtml(saved.timezone)}</span>
-          <span class="cell-sub">${escapeHtml(row.fingerprintName || row.id)}</span>
+          <span class="cell-sub">${escapeHtml(row.id)}</span>
         </button>
         <div class="template-card-actions">
-          <button class="icon-button" type="button" data-template-duplicate="${escapeHtml(row.id)}" aria-label="${escapeHtml(t("ui.actions.fingerprint.duplicate"))}" title="${escapeHtml(t("ui.actions.fingerprint.duplicate"))}">${icon("compare")}</button>
-          <button class="icon-button" type="button" data-inline-action="fingerprint.edit" data-inline-row="${escapeHtml(row.id)}" aria-label="${escapeHtml(t("ui.actions.fingerprint.edit"))}" title="${escapeHtml(t("ui.actions.fingerprint.edit"))}">${icon("edit")}</button>
+          <button class="button secondary" type="button" data-template-duplicate="${escapeHtml(row.id)}">${icon("compare")}<span>${escapeHtml(t("ui.actions.fingerprint.duplicate"))}</span></button>
+          <button class="button secondary" type="button" data-inline-action="fingerprint.edit" data-inline-row="${escapeHtml(row.id)}">${icon("edit")}<span>${escapeHtml(t("ui.actions.fingerprint.edit"))}</span></button>
+          ${renderInlineAction("fingerprint.delete", row, "secondary")}
         </div>
+        <div class="template-summary" data-template-summary>
+          <div><span>${escapeHtml(t("ui.fingerprint.summary.platform"))}</span><strong>${escapeHtml(saved.platform)}</strong><small>${escapeHtml(saved.mode)}${saved.model ? ` · ${escapeHtml(saved.model)}` : ""}</small></div>
+          <div><span>${escapeHtml(t("ui.fingerprint.summary.browserMajor"))}</span><strong>${escapeHtml(saved.browserMajor)}</strong></div>
+          <div><span>${escapeHtml(t("ui.fingerprint.summary.locale"))}</span><strong>${escapeHtml(saved.locale)}</strong><small>${escapeHtml(saved.timezone)}</small></div>
+          <div><span>${escapeHtml(t("ui.fingerprint.summary.screen"))}</span><strong>${escapeHtml(saved.screen)}</strong><small>${escapeHtml(saved.cpu)} ${escapeHtml(t("ui.fingerprint.summary.cores"))} · ${escapeHtml(saved.memory)} GB</small></div>
+        </div>
+        ${renderActionFeedback("fingerprints", row.id)}
       </div>
     `;
     }
 
-    function renderTemplateDetail(row) {
-      const saved = templateDisplayValues(row);
-      return `
-      <div id="template-detail">
-        <div class="metrics">
-          <div class="metric"><span>${escapeHtml(t("ui.fingerprint.summary.platform"))}</span><strong>${escapeHtml(saved.platform)}</strong></div>
-          <div class="metric"><span>${escapeHtml(t("ui.fingerprint.summary.browserMajor"))}</span><strong>${escapeHtml(saved.browserMajor)}</strong></div>
-          <div class="metric"><span>${escapeHtml(t("ui.fingerprint.summary.locale"))}</span><strong>${escapeHtml(saved.locale)}</strong></div>
-          <div class="metric"><span>${escapeHtml(t("ui.fingerprint.summary.screen"))}</span><strong>${escapeHtml(saved.screen)}</strong></div>
-        </div>
-        <div class="form-grid">
-          <div><div class="cell-title">${escapeHtml(t("ui.fingerprint.summary.hardware"))}</div><div class="cell-sub">${escapeHtml(saved.cpu)} ${escapeHtml(t("ui.fingerprint.summary.cores"))} · ${escapeHtml(saved.memory)} GB</div></div>
-          <div><div class="cell-title">WebRTC</div><div class="cell-sub">${escapeHtml(saved.webrtc)}</div></div>
-          <div><div class="cell-title">Canvas</div><div class="cell-sub">${escapeHtml(saved.canvas)}</div></div>
-          <div><div class="cell-title">${escapeHtml(t("ui.fingerprint.summary.audio"))}</div><div class="cell-sub">${escapeHtml(saved.audio)}</div></div>
-          <div><div class="cell-title">${escapeHtml(t("ui.fingerprint.summary.fonts"))}</div><div class="cell-sub">${escapeHtml(saved.fonts)}</div></div>
-          <div class="span-2"><div class="cell-title">WebGL</div><div class="cell-sub">${escapeHtml(saved.webgl)}</div></div>
-        </div>
-      </div>
-    `;
-    }
 
     function templateDisplayValues(row) {
       // Format only saved API projection fields; missing data has no device defaults.
@@ -278,14 +260,18 @@
         screen: Number.isFinite(schema?.display?.width) && Number.isFinite(schema?.display?.height)
           ? `${schema.display.width}×${schema.display.height}` : missing,
         cpu: text(schema?.hardware?.concurrency), memory: text(schema?.hardware?.deviceMemory),
-        webrtc: text(schema?.network?.webRtc), canvas: text(schema?.graphics?.canvasNoise), audio: text(schema?.graphics?.audioNoise),
-        fonts: Array.isArray(schema?.fontText?.expectedFamilies) ? JSON.stringify(schema.fontText.expectedFamilies) : missing,
-        webgl: `${text(schema?.graphics?.webglVendor)} / ${text(schema?.graphics?.webglRenderer)}`
+        mode: ["native", "android"].includes(schema?.mobile?.mode) ? t("ui.fingerprint.mobileOption." + schema.mobile.mode) : text(schema?.mobile?.mode),
+        model: schema?.mobile?.mode === "android" ? text(schema.mobile.model) : ""
       };
+    }
+
+    function renderProfileSearchStatus(visible, total) {
+      return t("ui.profile.searchResults").replace("{visible}", String(visible)).replace("{total}", String(total));
     }
 
     function renderProfilesView(rows) {
       const summary = profileSummary(rows);
+      const visibleIds = new Set(filterProfileRows(rows).map(row => row.id));
       return `
       <div class="summary" data-profile-workspace>
         ${model.profileWorkspace.summary.map((item) => `
@@ -299,20 +285,15 @@
       <div class="profile-workspace">
         <section class="panel">
           <div class="table-toolbar">
-            <div>
-              <h3>${escapeHtml(t("ui.workspace.accountEnvironments"))}</h3>
-              <p class="sub">${escapeHtml(t("ui.workspace.accountHelp"))}</p>
-            </div>
-            <input class="search" type="search" data-search="profiles" aria-label="${escapeHtml(t("ui.workspace.search"))}" placeholder="${escapeHtml(t("ui.workspace.search"))}">
+            <p class="sub" id="profile-search-status" data-profile-search-status role="status">${escapeHtml(renderProfileSearchStatus(visibleIds.size, rows.length))}</p>
+            <input class="search" type="search" data-search="profiles" value="${escapeHtml(state.profileSearch || "")}" aria-describedby="profile-search-status" aria-label="${escapeHtml(t("ui.workspace.search"))}" placeholder="${escapeHtml(t("ui.workspace.search"))}">
           </div>
           <div class="profile-list" data-profile-list>
-            ${rows.length > 0 ? rows.map(renderProfileRow).join("") : `<p class="empty">${escapeHtml(t("ui.empty.profiles"))}</p>`}
+            ${rows.map(row => renderProfileRow(row, visibleIds.has(row.id))).join("")}
+            <p class="empty" data-profile-search-empty ${rows.length === 0 || visibleIds.size > 0 ? "hidden" : ""}>${escapeHtml(t("ui.profile.searchEmpty"))}</p>
+            ${rows.length === 0 ? `<p class="empty">${escapeHtml(t("ui.empty.profiles"))}</p>` : ""}
           </div>
         </section>
-        <aside class="side-stack">
-          ${renderSelectionPanel("profiles", rows.find((row) => row.id === state.selectedId))}
-          ${renderPollPanel()}
-        </aside>
       </div>
     `;
     }
@@ -337,12 +318,12 @@
     `;
     }
 
-    function renderProfileRow(row) {
+    function renderProfileRow(row, visible) {
       const selected = row.id === state.selectedId;
       const checked = state.selectedIds.includes(row.id);
       const runtimeAction = runtimeActionFor(row);
       return `
-      <div class="profile-card" data-profile-card data-row-id="${escapeHtml(row.id)}" data-selected="${String(selected)}" aria-pressed="${String(selected)}">
+      <div class="profile-card" data-profile-card ${visible ? "" : "hidden"} data-row-id="${escapeHtml(row.id)}" data-selected="${String(selected)}" aria-pressed="${String(selected)}">
         <div class="profile-card-main">
           <div class="profile-identity">
             <label class="select-cell">
@@ -372,6 +353,7 @@
             ${renderProfileAction(runtimeAction, row, runtimeAction === "profile.stop" ? "danger" : "primary")}
             ${renderProfileAction("profile.diagnose", row, "secondary")}
             ${renderProfileAction("profile.edit", row, "secondary")}
+            ${renderProfileAction("profile.delete", row, "danger")}
           </div>
         </div>
         <div class="profile-resource-grid">
@@ -449,13 +431,11 @@
     }
 
     function renderProxiesView(view, rows) {
-      const selected = rows.find((row) => row.id === state.selectedId) ?? rows[0];
       return `
-      <div class="workspace-grid">
+      <div class="proxy-workspace" data-proxy-workspace>
         <section class="panel">
           <div class="table-toolbar">
             <div>
-              <h3>${escapeHtml(t(view.titleKey))}</h3>
               <p class="sub">${escapeHtml(t("ui.proxy.workspaceHelp"))}</p>
             </div>
           </div>
@@ -473,10 +453,6 @@
             </div>
           </div>
         </section>
-        <aside class="side-stack">
-          ${renderProxyDetail(selected)}
-          ${renderPollPanel()}
-        </aside>
       </div>
     `;
     }
@@ -502,7 +478,10 @@
           <div class="cell-title">${escapeHtml(proxyEndpoint(row))}</div>
           <div class="cell-sub">${escapeHtml(proxyEndpointHelp(row))}</div>
         </div>
-        <span class="cell-sub">${escapeHtml(proxyLocation(row))}</span>
+        <div>
+          <div class="cell-sub">${escapeHtml(proxyLocation(row))}</div>
+          <div class="cell-sub" data-proxy-exit-ip>${escapeHtml(t("ui.proxy.exitIp"))}: ${escapeHtml(proxyExitIp(row))}</div>
+        </div>
         <span class="cell-sub">${escapeHtml(t("ui.proxy.profileUsage").replace("{count}", String(usage)))}</span>
         <span class="cell-sub">${escapeHtml(proxyLastCheck(row))}</span>
         <span class="actions">
@@ -510,32 +489,8 @@
           ${renderInlineAction("proxy.edit", row, "secondary")}
           ${renderInlineAction("proxy.delete", row, "secondary")}
         </span>
+        ${row.detailText ? `<div class="proxy-check-detail cell-sub" data-proxy-check-detail>${escapeHtml(row.detailText)}</div>` : ""}
       </div>
-    `;
-    }
-
-    function renderProxyDetail(row) {
-      if (!row) return `<section class="panel"><h3>${escapeHtml(t("ui.app.selection"))}</h3><p class="empty">${escapeHtml(t("ui.app.noSelection"))}</p></section>`;
-      return `
-      <section class="panel">
-        <h3>${escapeHtml(t("ui.proxy.detail"))}</h3>
-        <div class="side-item">
-          <div>
-            <div class="cell-title">${escapeHtml(row.name)}</div>
-            <div class="cell-sub">${escapeHtml(row.id)}</div>
-          </div>
-          ${renderProxyStatusPill(row)}
-        </div>
-        <dl class="meta-list">
-          <div><dt>${escapeHtml(t("ui.editor.field.proxyType"))}</dt><dd>${escapeHtml(proxyTypeLabel(row))}</dd></div>
-          <div><dt>${escapeHtml(t("ui.proxy.column.endpoint"))}</dt><dd>${escapeHtml(proxyEndpoint(row))}</dd></div>
-          <div><dt>${escapeHtml(t("ui.proxy.column.location"))}</dt><dd>${escapeHtml(proxyLocation(row))}</dd></div>
-          <div><dt>${escapeHtml(t("ui.proxy.column.usage"))}</dt><dd>${escapeHtml(t("ui.proxy.profileUsage").replace("{count}", String(proxyUsage(row.id))))}</dd></div>
-          <div><dt>${escapeHtml(t("ui.proxy.column.lastCheck"))}</dt><dd>${escapeHtml(proxyLastCheck(row))}</dd></div>
-          <div><dt>${escapeHtml(t("ui.proxy.exitIp"))}</dt><dd>${escapeHtml(proxyExitIp(row))}</dd></div>
-          <div><dt>${escapeHtml(t("ui.panel.detail"))}</dt><dd>${escapeHtml(row.detailText || t(row.detailKey))}</dd></div>
-        </dl>
-      </section>
     `;
     }
 
@@ -757,19 +712,19 @@
       return `
       <div class="cookie-row cookie-cols" data-cookie-row="${index}">
         <fieldset class="editor-fields" data-cookie-row-fields ${getCookieEditorView().bufferDirty || getCookieEditorView().pending ? "disabled" : ""}>
-        <input name="name" value="${escapeHtml(cookie.name || "")}" placeholder="name">
-        <input name="value" value="${escapeHtml(cookie.value || "")}" placeholder="value">
-        <input name="domain" value="${escapeHtml(cookie.domain || "")}" placeholder="domain or URL">
-        <input name="path" value="${escapeHtml(cookie.path || "/")}" placeholder="/">
-        <input name="expires" value="${escapeHtml(cookie.expires ?? "")}" placeholder="session">
-        <select name="flags">
+        <input name="name" aria-label="${escapeHtml(t("ui.cookie.column.name"))} ${index + 1}" value="${escapeHtml(cookie.name || "")}" placeholder="${escapeHtml(t("ui.cookie.column.name"))}">
+        <input name="value" aria-label="${escapeHtml(t("ui.cookie.column.value"))} ${index + 1}" value="${escapeHtml(cookie.value || "")}" placeholder="${escapeHtml(t("ui.cookie.column.value"))}">
+        <input name="domain" aria-label="${escapeHtml(t("ui.cookie.column.domain"))} ${index + 1}" value="${escapeHtml(cookie.domain || "")}" placeholder="${escapeHtml(t("ui.cookie.column.domain"))}">
+        <input name="path" aria-label="${escapeHtml(t("ui.cookie.column.path"))} ${index + 1}" value="${escapeHtml(cookie.path || "/")}" placeholder="/">
+        <input name="expires" aria-label="${escapeHtml(t("ui.cookie.column.expires"))} ${index + 1}" value="${escapeHtml(cookie.expires ?? "")}" placeholder="${escapeHtml(t("ui.cookie.session"))}">
+        <select name="flags" aria-label="${escapeHtml(t("ui.cookie.column.flags"))} ${index + 1}">
           ${cookie.flags && !["HttpOnly", "Secure", "Secure; SameSite=None"].includes(cookie.flags) ? `<option value="${escapeHtml(cookie.flags)}" selected>${escapeHtml(cookie.flags)}</option>` : ""}
-          <option value="" ${!cookie.flags ? "selected" : ""}>Default</option>
+          <option value="" ${!cookie.flags ? "selected" : ""}>${escapeHtml(t("ui.cookie.defaultFlags"))}</option>
           <option value="HttpOnly" ${cookie.flags === "HttpOnly" ? "selected" : ""}>HttpOnly</option>
           <option value="Secure" ${cookie.flags === "Secure" ? "selected" : ""}>Secure</option>
-          <option value="Secure; SameSite=None" ${cookie.flags === "Secure; SameSite=None" ? "selected" : ""}>Secure + None</option>
+          <option value="Secure; SameSite=None" ${cookie.flags === "Secure; SameSite=None" ? "selected" : ""}>Secure + SameSite=None</option>
         </select>
-        <button class="icon-button danger" type="button" data-cookie-remove="${index}" aria-label="Remove cookie">${icon("trash")}</button>
+        <button class="icon-button danger" type="button" data-cookie-remove="${index}" aria-label="${escapeHtml(t("ui.cookie.removeRow").replace("{row}", String(index + 1)))}">${icon("trash")}</button>
         </fieldset>
       </div>
     `;
@@ -792,7 +747,7 @@
       const editor = getSettingsEditorView?.(selected?.id);
       const draft = editor?.draft ?? {};
       const available = getViewState("settings").status === "ready";
-      const input = (name, label, optional = false) => `<label class="${name === "productExecutablePath" ? "span-2" : ""}"><span>${escapeHtml(t(`ui.settings.${label}`))}</span><input name="${name}" value="${escapeHtml(draft[name] ?? "")}" ${optional ? "" : "required"}></label>`;
+      const input = (name, label, optional = false) => `<label class="${["productExecutablePath", "userDataRoot", "downloadRoot"].includes(name) ? "span-2" : ""}"><span>${escapeHtml(t(`ui.settings.${label}`))}</span><input name="${name}" value="${escapeHtml(draft[name] ?? "")}" ${optional ? "" : "required"}></label>`;
       return `
       <div class="settings-grid">
         <section class="panel settings-card">
@@ -858,58 +813,72 @@
 
     function renderDiagnosticsView(view, rows) {
       const filteredRows = filterDiagnosticsRows(rows);
-      const selected = filteredRows.find((row) => row.id === state.selectedId) ?? filteredRows[0] ?? rows[0];
+      const visibleIds = new Set(filteredRows.map(row => row.id));
       return `
-      <div class="logs-grid">
-        <section class="panel">
-          ${renderEvidenceSummary(rows, filteredRows)}
-          <div class="table-toolbar">
-            <div>
-              <h3>${escapeHtml(t(view.titleKey))}</h3>
-              <p class="sub">${escapeHtml(t("ui.diagnostics.help"))}</p>
-            </div>
-            <div class="actions">
-              <select data-diagnostics-filter aria-label="Diagnostic status filter">
-                <option value="" ${state.diagnosticsFilter === "" ? "selected" : ""}>${escapeHtml(t("ui.diagnostics.filter.all"))}</option>
-                <option value="ready" ${state.diagnosticsFilter === "ready" ? "selected" : ""}>${escapeHtml(t("ui.status.ready"))}</option>
-                <option value="partial" ${state.diagnosticsFilter === "partial" ? "selected" : ""}>${escapeHtml(t("ui.status.partial"))}</option>
-                <option value="unverified" ${state.diagnosticsFilter === "unverified" ? "selected" : ""}>${escapeHtml(t("ui.status.unverified"))}</option>
-                <option value="failed" ${state.diagnosticsFilter === "failed" ? "selected" : ""}>${escapeHtml(t("ui.status.failed"))}</option>
-              </select>
-              ${renderActionButton("diagnostics.export")}
-              ${renderActionButton("diagnostics.compare")}
-            </div>
+      <section class="panel evidence-workspace" data-evidence-workspace="diagnostics">
+        ${renderEvidenceSummary(rows, filteredRows)}
+        <div class="table-toolbar">
+          <div><h3>${escapeHtml(t(view.titleKey))}</h3><p class="sub">${escapeHtml(t("ui.diagnostics.help"))}</p>${renderEvidenceSearch(view, rows, filteredRows.length)}</div>
+          <div class="actions">
+            <select data-diagnostics-filter aria-label="${escapeHtml(t("ui.diagnostics.filterLabel"))}">
+              <option value="" ${state.diagnosticsFilter === "" ? "selected" : ""}>${escapeHtml(t("ui.diagnostics.filter.all"))}</option>
+              ${["ready", "partial", "unverified", "failed"].map(status => `<option value="${status}" ${state.diagnosticsFilter === status ? "selected" : ""}>${escapeHtml(t(`ui.status.${status}`))}</option>`).join("")}
+            </select>
+            ${renderActionButton("diagnostics.export")}${renderActionButton("diagnostics.compare")}
           </div>
-          <div class="table">
-            ${filteredRows.length > 0 ? filteredRows.map((row) => `
-              <div class="row log" data-row-id="${escapeHtml(row.id)}" aria-pressed="${String(row.id === state.selectedId)}">
-                <label class="select-cell"><input type="checkbox" data-report-select="${escapeHtml(row.id)}" ${activeSelectedIds("diagnostics").includes(row.id) ? "checked" : ""}></label>
-                <span class="cell-title">${escapeHtml(row.name)}</span>
-                ${renderStatusPill(row.statusKey)}
-                <span class="cell-sub">${escapeHtml(row.detailText || t(row.detailKey))}</span>
-              </div>
-            `).join("") : `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`}
-          </div>
-          ${state.diagnosticsExportedAt ? `<p class="status-line-inline" data-diagnostics-exported>${escapeHtml(t("ui.diagnostics.exported").replace("{time}", state.diagnosticsExportedAt))}</p>` : ""}
-          ${renderActionFeedback("diagnostics", "workflow")}
-        </section>
-        <section class="panel">
-          <h3>${escapeHtml(t("ui.diagnostics.evidenceDetail"))}</h3>
-          ${selected ? `
-            <div class="side-item"><div><div class="cell-title">${escapeHtml(selected.name)}</div><div class="cell-sub">${escapeHtml(selected.id)}</div></div>${renderStatusPill(selected.statusKey)}</div>
-            ${renderActionFeedback("diagnostics", selected.id)}
-            <div class="evidence-stack" data-evidence-stack>
-              ${renderEvidenceCard("ui.diagnostics.planned", "ui.diagnostics.plannedHelp", "planned")}
-              ${renderEvidenceCard("ui.diagnostics.carrier", "ui.diagnostics.carrierHelp", "carrier")}
-              ${renderEvidenceCard("ui.diagnostics.observed", selected.detailText || t(selected.detailKey), "observed")}
-              ${renderObservedEvidence(selected.diagnosticEvidence ?? [])}
-              ${renderOperationalEvidence(selected.diagnosticEvidence ?? [])}
-            </div>
-          ` : `<p class="empty">${escapeHtml(t("ui.app.noSelection"))}</p>`}
-          ${renderDiagnosticsComparePanel()}
-        </section>
-      </div>
-    `;
+        </div>
+        <div class="table evidence-list">
+          ${rows.map(row => `<div class="row evidence-row has-selection" data-evidence-row ${visibleIds.has(row.id) ? "" : "hidden"} data-row-id="${escapeHtml(row.id)}" aria-pressed="${String(row.id === state.selectedId)}">
+            <label class="select-cell"><input type="checkbox" data-report-select="${escapeHtml(row.id)}" aria-label="${escapeHtml(t("ui.evidence.selectNamed").replace("{name}", row.name || row.id))}" ${activeSelectedIds("diagnostics").includes(row.id) ? "checked" : ""}></label>
+            <div class="evidence-row-main"><span class="cell-title">${escapeHtml(row.name)}</span><span class="cell-sub evidence-record-id">${escapeHtml(row.id)}</span><time class="cell-sub">${escapeHtml(row.updatedAt || "")}</time></div>
+            ${renderStatusPill(row.statusKey)}${renderEvidenceOpenButton("diagnostics", row)}
+          </div>`).join("")}
+          ${rows.length ? "" : `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`}
+          <p class="empty" data-evidence-search-empty ${rows.length === 0 || filteredRows.length > 0 ? "hidden" : ""}>${escapeHtml(t("ui.workspace.searchEmpty"))}</p>
+        </div>
+        ${state.diagnosticsExportedAt ? `<p class="status-line-inline" data-diagnostics-exported>${escapeHtml(t("ui.diagnostics.exported").replace("{time}", state.diagnosticsExportedAt))}</p>` : ""}
+        ${renderActionFeedback("diagnostics", "workflow")}
+      </section>`;
+    }
+
+    function renderEvidenceOpenButton(viewId, row) {
+      const available = ["ready", "idle"].includes(getViewState(viewId).status);
+      return `<button class="button secondary" type="button" data-evidence-open="${escapeHtml(row.id)}" data-evidence-view="${viewId}" aria-label="${escapeHtml(t("ui.evidence.openNamed").replace("{name}", row.name || row.id))}" ${available ? "" : "disabled"}>${escapeHtml(t("ui.evidence.open"))}</button>`;
+    }
+
+    function renderDiagnosticDetail(row) {
+      return `<section class="panel">
+        <div class="side-item"><div><div class="cell-title">${escapeHtml(row.name)}</div><div class="cell-sub">${escapeHtml(row.id)}</div></div>${renderStatusPill(row.statusKey)}</div>
+        <p class="sub">${escapeHtml(row.updatedAt || "")}</p>
+        ${renderActionFeedback("diagnostics", row.id)}
+        <div class="evidence-stack" data-evidence-stack>
+          ${renderEvidenceCard("ui.diagnostics.planned", "ui.diagnostics.plannedHelp", "planned")}
+          ${renderEvidenceCard("ui.diagnostics.carrier", "ui.diagnostics.carrierHelp", "carrier")}
+          ${renderEvidenceCard("ui.diagnostics.observed", row.detailText || t(row.detailKey), "observed")}
+          ${renderEvidenceGroup("ui.diagnostics.planned", "planned", row.diagnosticEvidence ?? [])}
+          ${renderEvidenceGroup("ui.diagnostics.carrier", "carrier", row.diagnosticEvidence ?? [])}
+          ${renderObservedEvidence(row.diagnosticEvidence ?? [])}${renderOperationalEvidence(row.diagnosticEvidence ?? [])}
+        </div>
+      </section>`;
+    }
+
+    function renderEvidenceDialog() {
+      const dialog = state.evidenceDialog;
+      if (!dialog || dialog.viewId !== state.activeView || !["diagnostics", "logs", "audit"].includes(dialog.viewId)) return "";
+      const projection = getViewState(dialog.viewId);
+      const row = projection.rows.find(row => row.id === dialog.rowId);
+      const comparing = dialog.mode === "compare" && dialog.viewId === "diagnostics";
+      const titleKey = comparing ? "ui.diagnostics.compareTitle" : dialog.viewId === "diagnostics" ? "ui.diagnostics.evidenceDetail" : dialog.viewId === "logs" ? "ui.logs.detail" : "ui.audit.detail";
+      const available = ["ready", "idle"].includes(projection.status);
+      const content = !available ? `<p class="empty" role="status">${escapeHtml(t("ui.evidence.unavailable"))}</p>`
+        : comparing ? renderDiagnosticsComparePanel()
+        : !row ? `<p class="empty" role="status">${escapeHtml(t("ui.evidence.missing"))}</p>`
+        : dialog.viewId === "diagnostics" ? renderDiagnosticDetail(row)
+        : dialog.viewId === "logs" ? renderLaunchLogDetail(row) : renderAuditDetail(row);
+      return `<dialog id="evidence-dialog" class="evidence-dialog" aria-labelledby="evidence-dialog-title" aria-modal="true" data-evidence-dialog-view="${dialog.viewId}" data-evidence-dialog-id="${escapeHtml(dialog.rowId || "")}">
+        <div class="evidence-dialog-head"><h3 id="evidence-dialog-title">${escapeHtml(t(titleKey))}</h3><button class="button secondary" type="button" data-evidence-close autofocus>${escapeHtml(t("ui.editor.close"))}</button></div>
+        <div class="evidence-dialog-body">${!available || !row && !comparing ? `<p class="sub">${escapeHtml(dialog.rowId || "")}</p>` : ""}${content}</div>
+      </dialog>`;
     }
 
     function renderEvidenceSummary(rows, filteredRows) {
@@ -926,9 +895,15 @@
     `;
     }
 
-    function renderObservedEvidence(rows) {
-      return rows.filter((row) => row.kind === "observed").map((row) => `
-      <div class="evidence-card" data-observed-requirement="${escapeHtml(row.requirementId || "")}">
+    function renderEvidenceGroup(titleKey, kind, rows) {
+      const count = rows.filter(row => row.kind === kind).length;
+      if (!count) return "";
+      return `<details class="evidence-group"><summary>${escapeHtml(t(titleKey))} · ${count}</summary><div class="evidence-stack">${renderObservedEvidence(rows, kind)}</div></details>`;
+    }
+
+    function renderObservedEvidence(rows, kind = "observed") {
+      return rows.filter((row) => row.kind === kind).map((row) => `
+      <div class="evidence-card" data-evidence-kind="${escapeHtml(kind)}" ${kind === "observed" ? `data-observed-requirement="${escapeHtml(row.requirementId || "")}"` : ""}>
         <span>${escapeHtml(row.label)}</span>
         ${renderStatusPill(statusKey(row.status))}
         <dl>
@@ -966,7 +941,6 @@
       if (state.diagnosticsCompareRows.length < 2) return "";
       return `
       <div class="diagnostics-compare" data-diagnostics-compare>
-        <h4>${escapeHtml(t("ui.diagnostics.compareTitle"))}</h4>
         <div class="diagnostics-compare-grid">
           ${state.diagnosticsCompareRows.map((row) => `
             <div class="diagnostics-compare-card">
@@ -984,65 +958,46 @@
     `;
     }
 
+    function renderEvidenceSearchStatus(visible, total) {
+      return t("ui.workspace.searchResults").replace("{visible}", String(visible)).replace("{total}", String(total));
+    }
+
+    function renderEvidenceSearch(view, rows, visible) {
+      return `<div>
+        <input class="search" type="search" data-search="${escapeHtml(view.id)}" data-evidence-search="${escapeHtml(view.id)}" value="${escapeHtml(state.evidenceSearch?.[view.id] || "")}" aria-label="${escapeHtml(t("ui.workspace.search"))}" aria-describedby="evidence-search-status" placeholder="${escapeHtml(t("ui.workspace.search"))}">
+        <p class="sub" id="evidence-search-status" data-evidence-search-status role="status">${escapeHtml(renderEvidenceSearchStatus(visible, rows.length))}</p>
+      </div>`;
+    }
+
     function renderLaunchLogsView(view, rows) {
-      return `
-      <div class="logs-grid">
-        <section class="panel">
-          <div class="table-toolbar">
-            <div>
-              <h3>${escapeHtml(t(view.titleKey))}</h3>
-              <p class="sub">${escapeHtml(t("ui.logs.runtimeHelp"))}</p>
-            </div>
-            <input class="search" type="search" data-search="${escapeHtml(view.id)}" placeholder="${escapeHtml(t("ui.workspace.search"))}">
-          </div>
-          <div class="table">
-            ${rows.length > 0 ? rows.map((row) => `
-              <div class="row log" data-row-id="${escapeHtml(row.id)}" aria-pressed="${String(row.id === state.selectedId)}">
-                <span class="cell-title">${escapeHtml(row.name || t("ui.logs.launchEvent"))}</span>
-                ${renderStatusPill(row.statusKey)}
-                <span class="cell-sub">${escapeHtml(row.detailText || t(row.detailKey))}</span>
-                <span class="cell-sub">${escapeHtml(row.updatedAt || "")}</span>
-              </div>
-            `).join("") : `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`}
-          </div>
-        </section>
-        ${renderLaunchLogDetail(rows.find((row) => row.id === state.selectedId))}
-      </div>
-    `;
+      return renderEvidenceList(view, rows);
     }
 
     function renderAuditView(view, rows) {
-      return `
-      <div class="logs-grid">
-        <section class="panel">
-          <div class="table-toolbar">
-            <div>
-              <h3>${escapeHtml(t(view.titleKey))}</h3>
-              <p class="sub">${escapeHtml(t("ui.audit.controlledHelp"))}</p>
-            </div>
-            <input class="search" type="search" data-search="${escapeHtml(view.id)}" placeholder="${escapeHtml(t("ui.workspace.search"))}">
-          </div>
-          <div class="table audit-table">
-            ${rows.length > 0 ? rows.map((row) => `
-              <div class="row log audit-row" data-row-id="${escapeHtml(row.id)}" aria-pressed="${String(row.id === state.selectedId)}">
-                <span class="cell-title">${escapeHtml(row.actor || row.name || t("ui.audit.actor"))}</span>
-                <span class="cell-sub">${escapeHtml(row.action || row.detailText || t(row.detailKey))}</span>
-                ${renderStatusPill(row.statusKey)}
-                <span class="cell-sub">${escapeHtml(row.updatedAt || "")}</span>
-              </div>
-            `).join("") : `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`}
-          </div>
-        </section>
-        ${renderAuditDetail(rows.find((row) => row.id === state.selectedId))}
-      </div>
-    `;
+      return renderEvidenceList(view, rows);
+    }
+
+    function renderEvidenceList(view, rows) {
+      const visibleIds = new Set(filterEvidenceRows(view.id, rows).map(row => row.id));
+      return `<section class="panel evidence-workspace" data-evidence-workspace="${view.id}">
+        <div class="table-toolbar"><div><h3>${escapeHtml(t(view.titleKey))}</h3><p class="sub">${escapeHtml(t(view.id === "logs" ? "ui.logs.runtimeHelp" : "ui.audit.controlledHelp"))}</p></div>${renderEvidenceSearch(view, rows, visibleIds.size)}</div>
+        <div class="table evidence-list">
+          ${rows.map(row => `<div class="row evidence-row" data-evidence-row ${visibleIds.has(row.id) ? "" : "hidden"} data-row-id="${escapeHtml(row.id)}" aria-pressed="${String(row.id === state.selectedId)}">
+            <div class="evidence-row-main"><span class="cell-title">${escapeHtml(view.id === "audit" ? row.action || row.name || t("ui.audit.action") : row.name || t("ui.logs.launchEvent"))}</span>
+              <span class="cell-sub">${escapeHtml(view.id === "audit" ? [row.actor || t("ui.audit.actor"), row.scope || row.profileId || ""].filter(Boolean).join(" · ") : row.detailText || t(row.detailKey))}</span>
+              <time class="cell-sub">${escapeHtml(row.updatedAt || "")}</time></div>
+            ${renderStatusPill(row.statusKey)}${renderEvidenceOpenButton(view.id, row)}
+          </div>`).join("")}
+          ${rows.length ? "" : `<p class="empty">${escapeHtml(t(view.emptyKey))}</p>`}
+          <p class="empty" data-evidence-search-empty ${rows.length === 0 || visibleIds.size > 0 ? "hidden" : ""}>${escapeHtml(t("ui.workspace.searchEmpty"))}</p>
+        </div>
+      </section>`;
     }
 
     function renderLaunchLogDetail(row) {
       if (!row) return `<section class="panel"><h3>${escapeHtml(t("ui.logs.detail"))}</h3><p class="empty">${escapeHtml(t("ui.app.noSelection"))}</p></section>`;
       return `
       <section class="panel">
-        <h3>${escapeHtml(t("ui.logs.detail"))}</h3>
         <div class="side-item">
           <div>
             <div class="cell-title">${escapeHtml(row.name)}</div>
@@ -1053,6 +1008,7 @@
         <dl class="meta-list">
           <div><dt>${escapeHtml(t("ui.logs.profile"))}</dt><dd>${escapeHtml(row.profileId || row.id)}</dd></div>
           <div><dt>${escapeHtml(t("ui.logs.operation"))}</dt><dd>${escapeHtml(row.operation || row.name)}</dd></div>
+          <div><dt>${escapeHtml(t("ui.table.updated"))}</dt><dd>${escapeHtml(row.updatedAt || "")}</dd></div>
           <div><dt>${escapeHtml(t("ui.panel.source"))}</dt><dd>${escapeHtml(t("ui.logs.source"))}</dd></div>
           <div><dt>${escapeHtml(t("ui.panel.endpoint"))}</dt><dd>${escapeHtml(resolveViewEndpoint("logs"))}</dd></div>
           <div><dt>${escapeHtml(t("ui.panel.detail"))}</dt><dd>${escapeHtml(row.detailText || t(row.detailKey))}</dd></div>
@@ -1065,7 +1021,6 @@
       if (!row) return `<section class="panel"><h3>${escapeHtml(t("ui.audit.detail"))}</h3><p class="empty">${escapeHtml(t("ui.app.noSelection"))}</p></section>`;
       return `
       <section class="panel">
-        <h3>${escapeHtml(t("ui.audit.detail"))}</h3>
         <div class="side-item">
           <div>
             <div class="cell-title">${escapeHtml(row.actor || row.name)}</div>
@@ -1077,6 +1032,7 @@
           <div><dt>${escapeHtml(t("ui.audit.actor"))}</dt><dd>${escapeHtml(row.actor || t("ui.audit.localApiActor"))}</dd></div>
           <div><dt>${escapeHtml(t("ui.audit.action"))}</dt><dd>${escapeHtml(row.action || row.name)}</dd></div>
           <div><dt>${escapeHtml(t("ui.audit.scope"))}</dt><dd>${escapeHtml(row.scope || t("ui.audit.profileScope"))}</dd></div>
+          <div><dt>${escapeHtml(t("ui.table.updated"))}</dt><dd>${escapeHtml(row.updatedAt || "")}</dd></div>
           <div><dt>${escapeHtml(t("ui.panel.endpoint"))}</dt><dd>${escapeHtml(resolveViewEndpoint("audit"))}</dd></div>
           <div><dt>${escapeHtml(t("ui.panel.detail"))}</dt><dd>${escapeHtml(row.detailText || t(row.detailKey))}</dd></div>
         </dl>
@@ -1151,7 +1107,7 @@
       return `
       <div class="drawer-head">
         <div>
-          <h3>${escapeHtml(t(`ui.editor.${kind}.title`))}</h3>
+          <h3>${escapeHtml(t(`ui.editor.${kind}.${!state.drawer.rowId && ["proxy", "fingerprint"].includes(kind) ? "createTitle" : "title"}`))}</h3>
           <p>${escapeHtml(t(readonly ? `ui.editor.${kind}.readonly` : "ui.editor.label"))}</p>
         </div>
         ${renderDrawerCloseButton()}
@@ -1209,9 +1165,9 @@
         </div>
       </div>
       <div class="drawer-foot">
-        <button id="wizard-prev" class="button secondary" type="button" data-wizard-move="-1" ${isEditorSaving() ? "disabled" : ""}>${escapeHtml(t("ui.profileWizard.previous"))}</button>
+        <button id="wizard-prev" class="button secondary" type="button" data-wizard-move="-1" ${isEditorSaving() || state.wizardStep === "account" ? "disabled" : ""}>${escapeHtml(t("ui.profileWizard.previous"))}</button>
         <div class="actions">
-          <button id="wizard-next" class="button secondary" type="button" data-wizard-move="1" ${isEditorSaving() ? "disabled" : ""}>${escapeHtml(t("ui.profileWizard.next"))}</button>
+          <button id="wizard-next" class="button secondary" type="button" data-wizard-move="1" ${isEditorSaving() || state.wizardStep === "review" ? "disabled" : ""}>${escapeHtml(t("ui.profileWizard.next"))}</button>
           <button id="reset-profile-form" class="button secondary" type="button" data-profile-randomize ${isEditorBusy() ? "disabled" : ""}>${escapeHtml(t("ui.profileWizard.randomize"))}</button>
           <button id="save-profile" class="button primary" type="submit" form="drawer-form" data-editor-save ${!canSaveEditor() ? "disabled" : ""}>${escapeHtml(t(isEditorSaving() ? "ui.editor.saving" : state.drawer.rowId ? "ui.profileWizard.saveProfile" : "ui.profileWizard.createProfile"))}</button>
         </div>
@@ -1268,8 +1224,9 @@
         <option value="">${escapeHtml(t("ui.profileWizard.noProxy"))}</option>
         ${proxies.map((proxy) => `<option value="${escapeHtml(proxy.id)}" ${proxy.id === fields.proxyId ? "selected" : ""}>${escapeHtml(proxy.name)} · ${escapeHtml(proxy.type === "direct" ? t("ui.profileWizard.noProxy") : proxy.type === "unavailable" ? t("ui.editor.resourceUnavailable") : proxy.host || proxy.id)}</option>`).join("")}
       </select></label>
-      <button id="profile-quick-proxy" class="button secondary" type="button" data-toggle-quick-proxy>${escapeHtml(t("ui.profileWizard.quickAddProxy"))}</button>
-      <div class="quick-add open" id="quick-proxy-box">
+      <button id="profile-quick-proxy" class="button secondary" type="button" data-toggle-quick-proxy aria-controls="quick-proxy-box" aria-expanded="${Boolean(state.drawer.quickProxyExpanded)}">${escapeHtml(t(state.drawer.quickProxyExpanded ? "ui.profileWizard.hideQuickProxy" : "ui.profileWizard.quickAddProxy"))}</button>
+      <p class="cell-sub">${escapeHtml(t("ui.profileWizard.quickProxyHelp"))}</p>
+      <div class="quick-add ${state.drawer.quickProxyExpanded ? "open" : ""}" id="quick-proxy-box">
         <div class="form-grid">
           <label>${escapeHtml(t("ui.editor.field.name"))}<input name="quickProxyName" value="${escapeHtml(fields.quickProxyName || "")}" placeholder="${escapeHtml(t("ui.profileWizard.quickProxyNamePlaceholder"))}"></label>
           <label>${escapeHtml(t("ui.profileWizard.url"))}<input name="quickProxyUrl" aria-invalid="${state.validationErrors.quickProxyUrl ? "true" : "false"}" value="${escapeHtml(fields.quickProxyUrl || "")}" placeholder="socks5://10.20.11.30:10808">${state.validationErrors.quickProxyUrl ? `<span class="field-error">${escapeHtml(t(state.validationErrors.quickProxyUrl))}</span>` : ""}</label>
@@ -1314,12 +1271,21 @@
     }
 
     function renderReviewPane(fields) {
+      const resourceName = (viewId, id) => {
+        const row = getViewState(viewId)?.rows?.find(row => row.id === id);
+        return row?.name && row.name !== id ? `${row.name} · ${id}` : id;
+      };
+      const newProxy = String(fields.quickProxyName || "").trim() || String(fields.quickProxyUrl || "").trim();
+      const proxy = newProxy
+        ? `${String(fields.quickProxyName || "").trim() ? `${String(fields.quickProxyName).trim()} · ` : ""}${t("ui.profileWizard.quickProxyPending")}`
+        : fields.proxyId ? resourceName("proxies", fields.proxyId) : t("ui.profileWizard.noProxy");
       return `
       <h3>${escapeHtml(t("ui.profileWizard.review"))}</h3>
       <div id="profile-review" class="table">
         ${reviewRow(t("ui.profileWizard.account"), `${fields.name || t("ui.profileWizard.unnamed")} / ${fields.platformLabel || t("ui.profileWizard.noPlatform")} / ${fields.loginUsername || t("ui.profileWizard.noLogin")}`)}
-        ${reviewRow(t("ui.profileWizard.proxy"), fields.proxyId || t("ui.profileWizard.noProxy"))}
-        ${reviewRow(t("ui.profileWizard.fingerprint"), fields.fingerprintName || fields.fingerprintId || t("ui.profileWizard.templateSelected"))}
+        ${reviewRow(t("ui.profileWizard.proxy"), proxy)}
+        ${reviewRow(t("ui.profileWizard.fingerprint"), fields.fingerprintId ? resourceName("fingerprints", fields.fingerprintId) : t("ui.profileWizard.templateSelected"))}
+        ${fields.startupUrl ? reviewRow(t("ui.profileWizard.startupUrl"), fields.startupUrl) : ""}
         ${reviewRow(t("ui.profileWizard.cookies"), state.selectedCookieMode === "unchanged" ? t("ui.profileWizard.keepInitialCookies") : state.selectedCookieMode === "json" ? t("ui.profileWizard.importJsonDuringSave") : t("ui.profileWizard.startClean"))}
       </div>
     `;
@@ -1352,7 +1318,7 @@
 
       if (kind === "proxy") {
         return [
-          input("name", "ui.editor.field.name", fields.name),
+          renderAssetNameField(fields),
           input("type", "ui.editor.field.proxyType", fields.type || "http"),
           input("host", "ui.editor.field.proxyHost", fields.host ?? "127.0.0.1"),
           input("port", "ui.editor.field.proxyPort", fields.port ?? "18080", "number")
@@ -1367,20 +1333,31 @@
     `;
     }
 
+    function renderAssetNameField(fields) {
+      const error = state.validationErrors.name;
+      return `<label>
+        <span>${escapeHtml(t("ui.editor.field.name"))}</span>
+        <input name="name" value="${escapeHtml(fields.name || "")}" aria-required="true" aria-invalid="${error ? "true" : "false"}" ${error ? 'aria-describedby="editor-name-error"' : ""} ${isEditorSaving() ? "disabled" : ""} placeholder="${escapeHtml(t("ui.editor.field.name"))}">
+        ${error ? `<span id="editor-name-error" class="field-error" role="alert">${escapeHtml(t(error))}</span>` : ""}
+      </label>`;
+    }
+
     function renderTemplateEditor(fields) {
       return `
       <div class="template-editor span-2">
         <input type="hidden" name="fingerprintId" value="${escapeHtml(fields.id || "")}">
-        <label>
-          <span>${escapeHtml(t("ui.editor.field.name"))}</span>
-          <input name="name" value="${escapeHtml(fields.name || "")}" aria-invalid="${state.validationErrors.name ? "true" : "false"}" ${isEditorSaving() ? "disabled" : ""} placeholder="${escapeHtml(t("ui.editor.field.name"))}">
-        </label>
+        ${renderAssetNameField(fields)}
+        ${renderTemplateField("mobileMode", fields)}
+        <div class="form-grid span-2 android-fields" data-android-fields ${fields.mobileMode === "android" ? "" : "hidden"}>
+          ${["mobileModel", "mobileOrientation", "mobileMaxTouchPoints"].map(fieldId => renderTemplateField(fieldId, fields)).join("")}
+        </div>
         <p class="cell-sub">${escapeHtml(t("ui.fingerprint.pendingCapabilities"))}</p>
         ${Array.isArray(fields.schemaMetadataFields) && fields.schemaMetadataFields.length ? `<p class="cell-sub" data-fingerprint-metadata-notice>${escapeHtml(t("ui.fingerprint.opaqueMetadata"))} <code>${escapeHtml(JSON.stringify(fields.schemaMetadataFields))}</code></p>` : ""}
         ${templateSections.map((section, index) => `
           <details class="template-editor-card" ${index === 0 ? "open" : ""} data-fingerprint-section="${section.title.split(".").at(-1)}" data-template-section="${escapeHtml(t(section.title))}">
             <summary><span>${escapeHtml(t(section.title))}</span><small>${escapeHtml(t("ui.fingerprint.templateSurfaceFields"))} · ${escapeHtml(t(index === 0 ? "ui.fingerprint.commonFieldsHelp" : "ui.fingerprint.advancedFieldsSummary"))}</small></summary>
             <div class="form-grid">
+              ${section.title === "ui.fingerprint.section.graphics" ? `<p class="cell-sub span-2" data-fingerprint-gpu-help>${escapeHtml(t("ui.fingerprint.gpuConstraintsHelp"))}</p>` : ""}
               ${section.fields.map((fieldId) => renderTemplateField(fieldId, fields)).join("")}
             </div>
           </details>
@@ -1393,14 +1370,17 @@
       const binding = window.MaskPilotFingerprintEditor.fields.find(field => field.name === fieldId);
       const label = t(`ui.fingerprint.field.${fieldId}`), value = String(fields[fieldId] ?? "");
       const invalid = Boolean(state.validationErrors[fieldId]);
-      const placeholder = t(state.drawer.originalFingerprintSchema ? "ui.fingerprint.notSet" : "ui.fingerprint.ownerDefault");
-      const attributes = `name="${escapeHtml(fieldId)}" aria-invalid="${invalid}" ${isEditorSaving() ? "disabled" : ""}`;
+      const androidField = ["mobileModel", "mobileOrientation", "mobileMaxTouchPoints"].includes(fieldId);
+      const placeholder = t(androidField ? "ui.fingerprint.androidRequired" : state.drawer.originalFingerprintSchema ? "ui.fingerprint.notSet" : "ui.fingerprint.ownerDefault");
+      const inactiveAndroid = androidField && fields.mobileMode !== "android";
+      const attributes = `name="${escapeHtml(fieldId)}" aria-invalid="${invalid}" ${androidField ? 'aria-required="true"' : ""} ${isEditorSaving() || inactiveAndroid ? "disabled" : ""}`;
       const choices = fingerprintChoices[fieldId];
       let control;
       if (choices) {
         const values = choices.includes(value) ? choices : [value, ...choices];
         const options = value === "" && !values.includes("") ? ["", ...values] : values;
           const optionLabel = option => {
+            if (fieldId === "mobileMode" && option === "" && !state.drawer.originalFingerprintSchema) return t("ui.fingerprint.nativeDefault");
             if (option === window.MaskPilotFingerprintEditor.unsetValue) return t("ui.fingerprint.notSet");
             if (["mobileMode", "mobileOrientation"].includes(fieldId) && choices.includes(option) && option) return t(`ui.fingerprint.mobileOption.${option}`);
             if (option === "" && ["clientHintsArchitecture", "clientHintsBitness"].includes(fieldId)) return t("ui.fingerprint.emptyValue");
@@ -1416,10 +1396,9 @@
       const emptyChoice = binding.emptyChoice && savedValue === undefined
         ? `<label><span>${escapeHtml(label)}: ${escapeHtml(t("ui.fingerprint.unsetBlank"))}</span><select name="${escapeHtml(fieldId)}Empty" ${isEditorSaving() ? "disabled" : ""}><option value="false" ${fields[`${fieldId}Empty`] !== "true" ? "selected" : ""}>${escapeHtml(t("ui.fingerprint.leaveUnset"))}</option><option value="true" ${fields[`${fieldId}Empty`] === "true" ? "selected" : ""}>${escapeHtml(t("ui.fingerprint.saveEmpty"))}</option></select></label>` : "";
       const aliasHelp = ["deviceLabels", "voiceNames"].includes(fieldId) ? `<small>${escapeHtml(t("ui.fingerprint.mediaAliasesHelp"))}</small>` : "";
-      const gpuHelp = ["webglLimits", "webglDisabledExtensions", "webgpuLimits", "webgpuDisabledFeatures"].includes(fieldId) ? `<small>${escapeHtml(t("ui.fingerprint.gpuConstraintsHelp"))}</small>` : "";
       const mobileHelp = fieldId === "mobileMode" ? `<small>${escapeHtml(t("ui.fingerprint.mobileHelp"))}</small>` : "";
       const localeHelp = fieldId === "assetLanguage" ? `<small>${escapeHtml(t("ui.fingerprint.localeCoherenceHelp"))}</small>` : "";
-      return `<label class="${binding.type === "json" ? "span-2" : ""}"><span>${escapeHtml(label)}</span>${control}${aliasHelp}${gpuHelp}${mobileHelp}${localeHelp}${invalid ? `<span class="field-error" id="editor-${escapeHtml(fieldId)}-error">${escapeHtml(t("ui.validation.fieldInvalid"))}</span>` : ""}</label>${emptyChoice}`;
+      return `<label class="${binding.type === "json" ? "span-2" : ""}"><span>${escapeHtml(label)}</span>${control}${aliasHelp}${mobileHelp}${localeHelp}${invalid ? `<span class="field-error" id="editor-${escapeHtml(fieldId)}-error">${escapeHtml(t("ui.validation.fieldInvalid"))}</span>` : ""}</label>${emptyChoice}`;
     }
 
     function renderActionButton(actionId) {
@@ -1443,6 +1422,8 @@
         || (action.id === "profile.start" && !isStartableProfile(row))
         || (action.id === "profile.stop" && !isStoppableProfile(row))
         || (action.id === "profile.edit" && row.configurationActions?.edit === false)
+        || (action.id === "profile.delete" && row.configurationActions?.delete !== true)
+        || (["proxy.delete", "fingerprint.delete"].includes(action.id) && (getViewState(action.id === "proxy.delete" ? "proxies" : "fingerprints").status !== "ready" || context.isDestructivePending?.(action.id, row.id)))
         || (action.id === "proxy.check" && !isCheckableProxy(row));
       const danger = action.id.includes("stop") || action.id.includes("delete") ? " danger" : "";
       return `
@@ -1459,9 +1440,10 @@
         || isProfileActionBlocked(action, row)
         || (action.id === "profile.start" && !isStartableProfile(row))
         || (action.id === "profile.stop" && !isStoppableProfile(row))
-        || (action.id === "profile.edit" && row.configurationActions?.edit === false);
+        || (action.id === "profile.edit" && row.configurationActions?.edit === false)
+        || (action.id === "profile.delete" && row.configurationActions?.delete !== true);
       return `
-      <button class="button ${escapeHtml(tone)} profile-action" type="button" data-inline-action="${action.id}" data-inline-row="${escapeHtml(row.id)}" data-action-status="${escapeHtml(action.status)}" ${disabled ? "disabled" : ""}>
+      <button class="button ${action.id === "profile.delete" ? "secondary destructive" : escapeHtml(tone)} profile-action" type="button" data-inline-action="${action.id}" data-inline-row="${escapeHtml(row.id)}" data-action-status="${escapeHtml(action.status)}" ${disabled ? "disabled" : ""}>
         <span class="button-icon">${icon(action.icon)}</span>
         <span>${escapeHtml(t(action.labelKey))}</span>
       </button>
@@ -1547,7 +1529,7 @@
         .replaceAll("'", "&#039;");
     }
 
-    return { renderSidebar, renderTopbar, renderStatusStrip, renderMainViews, renderProfileDrawer, renderAssetDrawer,
+    return { renderEvidenceDialog, fingerprintSearchText, renderFingerprintSearchStatus, renderEvidenceSearchStatus, renderProfileSearchStatus, renderSidebar, renderTopbar, renderStatusStrip, renderMainViews, renderProfileDrawer, renderAssetDrawer,
       renderCookieActionFeedback: () => renderActionFeedback("browserStorage", getCookieEditorView().activeSnapshotId), renderCookieRuntimeActions,
       renderCookieCurrentPill, renderCookieSteps, renderCookieSummary, renderCookieSnapshotOptions, renderCookieRowList };
   }

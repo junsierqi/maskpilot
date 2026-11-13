@@ -23,6 +23,27 @@ function loadArtifactData() {
   };
 }
 
+test("navigation counts distinguish ready empty data from unvisited, loading and unavailable projections", () => {
+  const scope = { window: {} }; vm.createContext(scope);
+  for (const source of [modelSource, localesSource, readFileSync(join(artifactDir, "views.js"), "utf8")]) vm.runInContext(source, scope);
+  const model = scope.window.MaskPilotDesktopModel;
+  for (const locale of model.supportedLocales) {
+    const state = { activeView: "profiles" };
+    let viewState;
+    const views = scope.window.MaskPilotDesktopViews.createViews({ model, state, getViewState: () => viewState,
+      t: key => scope.window.MaskPilotDesktopLocales[locale][key] ?? key });
+    for (const status of ["idle", "loading", "error", "offline", "ready"]) for (const count of [0, 3]) {
+      viewState = { status, rows: Array.from({ length: count }, (_, id) => ({ id })) };
+      const html = views.renderSidebar();
+      const badges = [...html.matchAll(/<span class="count"[^>]*>([^<]*)<\/span>/gu)];
+      assert.equal(badges.length, model.navigation.length);
+      assert.ok(badges.every(match => match[1] === (status === "ready" ? String(count) : "—")), `${locale}/${status}/${count}`);
+      assert.ok(!html.includes("ui.nav."), "both locale dictionaries must resolve navigation explanations");
+      assert.ok(html.includes('aria-current="page"'));
+    }
+  }
+});
+
 test("desktop ui artifact is directly runnable as static files", () => {
   assert.equal(html.includes('<main id="app"'), true);
   assert.equal(html.includes("./model.js"), true);
@@ -244,7 +265,7 @@ test("desktop ui covers complete edit and management workflows", () => {
     "syncDrawerFieldsFromDom",
     "findInvalidField",
     "showInvalidField",
-    "state.drawer.status === \"open\" || isUserEditingControl()",
+    "state.drawer.status === \"open\" || state.evidenceDialog || isUserEditingControl()",
     "renderTemplateEditor",
     "template-card-actions",
     "renderDrawerCloseButton",
@@ -439,7 +460,8 @@ test("desktop cookie manager has persistent snapshot controls", () => {
   assert.equal(css.includes(".cookie-runtime-actions"), true, "Cookie runtime action group styling must exist");
   assert.equal(css.includes(".cookie-manager-header"), true, "Cookie manager must have a clear workflow header");
   assert.equal(css.includes(".snapshot-controls"), true, "Cookie snapshot controls must have dedicated responsive layout");
-  assert.equal(css.includes("grid-template-columns: repeat(auto-fit, minmax(168px, 1fr))"), true, "Cookie snapshot controls must avoid fixed-width desktop overflow");
+  const snapshotRule = css.match(/^\.snapshot-controls\s*\{[^}]*\}/mu)?.[0] || "";
+  assert.equal(snapshotRule.includes("grid-template-columns: repeat(auto-fit, minmax(168px, 1fr))"), true, "Cookie snapshot controls must avoid fixed-width desktop overflow in their own root rule");
   assert.equal(css.includes(".cookie-steps"), true, "Cookie manager must expose the operation order visually");
 });
 
@@ -486,7 +508,7 @@ test("desktop profile diagnose shows generated diagnostics reports", () => {
 
 test("desktop silent refresh preserves focused form controls", () => {
   assert.equal(appSource.includes("isUserEditingControl"), true, "Renderer must detect active form control editing");
-  assert.equal(appSource.includes("state.drawer.status === \"open\" || isUserEditingControl()"), true, "Silent refresh must not re-render over focused controls");
+  assert.equal(appSource.includes("state.drawer.status === \"open\" || state.evidenceDialog || isUserEditingControl()"), true, "Silent refresh must not re-render over focused controls");
   assert.equal(appSource.includes("input, select, textarea, [contenteditable='true']"), true, "Focused-control guard must cover selects and editable fields");
 });
 

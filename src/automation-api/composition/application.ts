@@ -22,7 +22,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { shutdownOwnedProfiles } from "./shutdown.js";
 import { join } from "node:path";
 import { ChromiumProxyAuthenticationError } from "../../browser-carriers/chromium-proxy-auth.js";
-import { createFingerprintRecord, updateFingerprintRecord } from "../../fingerprint-core/index.js";
+import { createFingerprintRecord, updateFingerprintRecord, deleteFingerprintRecord } from "../../fingerprint-core/index.js";
 import { type BrowserControlExecutionEvidence, serializeBrowserControlAudit, createBrowserControlAudit, parseBrowserControlExecutionEvidence } from "../../diagnostics-center/browser-control-audit.js";
 
 export function createMaskPilotApplication(input: {
@@ -350,6 +350,10 @@ export function createMaskPilotApplication(input: {
     clearCookiesForStorage: async (browserStorageId, areas) => browserStorage.clear({ reference: await requireBoundStorage(browserStorageId), areas: parseCookieClearAreas(areas) }),
     proxies,
     fingerprints: {
+      delete: fingerprintId => profiles.withUnboundResource("fingerprintId", fingerprintId, async () => {
+        await deleteFingerprintRecord(fingerprintsRepository, fingerprintId);
+        return { id: fingerprintId, status: "deleted" };
+      }),
       list: () => withFingerprintErrorBoundary(async () => (await listFingerprints(fingerprintsRepository)).map(toFingerprintProjection)),
       create: (input) => withFingerprintErrorBoundary(async () => toFingerprintProjection(await createFingerprintRecord(fingerprintsRepository, normalizeFingerprintCreate(input)))),
       update: (fingerprintId, update) => withFingerprintErrorBoundary(async () => toFingerprintProjection(await updateFingerprintRecord(fingerprintsRepository, fingerprintId, normalizeFingerprintUpdate(update))))

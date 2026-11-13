@@ -110,29 +110,94 @@ test("mobile controls preserve sparse intent, exact model text and Core-owned re
   }
 });
 
-test("Fingerprint summaries render saved schema projections and never substitute sample platform or device values", () => {
+test("Fingerprint list and modal render saved schema projections and never substitute sample platform or device values", () => {
   const scope = { window: {} };
-  for (const file of ["model", "locales", "api-client", "views"]) vm.runInNewContext(readFileSync(`src/desktop-ui/artifact/${file}.js`, "utf8"), scope);
+  for (const file of ["model", "locales", "api-client", "fingerprint-editor-state", "views"]) vm.runInNewContext(readFileSync(`src/desktop-ui/artifact/${file}.js`, "utf8"), scope);
   const model = scope.window.MaskPilotDesktopModel, client = scope.window.MaskPilotDesktopClient.createClient(model), view = model.views.find(row => row.id === "fingerprints");
-  const state = { activeView: view.id, selectedId: "fp", selectedIds: [], actionFeedback: {}, drawer: { status: "closed" } };
+  const state = { activeView: view.id, selectedId: "fp", selectedIds: [], actionFeedback: {}, validationErrors: {}, drawer: { status: "closed" } };
   let viewState;
   const views = scope.window.MaskPilotDesktopViews.createViews({ model, state, getActiveView: () => view, getViewState: () => viewState,
     getLocalApiConnection: () => undefined, activeSelectedIds: () => [], isProfileActionPending: () => false,
+    filterFingerprintRows: rows => rows, isEditorReadOnly: () => false, isEditorBusy: () => false, isEditorSaving: () => false, canSaveEditor: () => true,
     resolveViewEndpoint: () => "/v1/fingerprints", t: key => scope.window.MaskPilotDesktopLocales.en[key] ?? key });
   const render = schema => { viewState = { status: "ready", rows: client.normalizeProjectionRows({ fingerprints: [{ id: "fp", name: "Saved record", schema }] }) }; return views.renderMainViews(); };
+  const modal = schema => {
+    state.drawer = { status: "open", kind: "fingerprint", rowId: "fp", originalFingerprintSchema: schema,
+      fields: { id: "fp", name: "Saved record", ...scope.window.MaskPilotFingerprintEditor.project(schema) } };
+    return views.renderAssetDrawer();
+  };
   const configured = { ...saved, browser: { ...saved.browser, majorVersion: 149, clientHintsPlatform: "Android" },
     locale: { locale: "ar-EG", timezone: "Africa/Cairo" }, display: { width: 390, height: 844, deviceScaleFactor: 2.625 },
     hardware: { concurrency: 6, deviceMemory: 4 }, graphics: { webglVendor: "<Saved vendor>", webglRenderer: "Actual renderer", canvasNoise: "off", audioNoise: "stable" },
     fontText: { expectedFamilies: ["Configured family"] }, network: { webRtc: "block" } };
-  const actual = render(configured);
+  const actual = render(configured) + modal(configured);
   for (const value of ["Android", "390×844", "149", "ar-EG", "Africa/Cairo", "6 cores", "4 GB", "&lt;Saved vendor&gt;", "Actual renderer", "Configured family", "block"]) assert.ok(actual.includes(value), value);
   assert.doesNotMatch(actual, /<Saved vendor>|1920x1080|America\/Denver|Google Inc\. \/ ANGLE/u);
   for (const schema of [undefined, null, {}, { browser: [], display: {} }]) {
     const missing = render(schema); assert.match(missing, /Saved configuration is unavailable/u);
     assert.doesNotMatch(missing, /Windows|1920x1080|America\/Denver|8 cores|16 GB|Arial/u);
   }
-  const empty = render({ ...configured, fontText: { expectedFamilies: [] }, graphics: { ...configured.graphics, webglVendor: "" }, hardware: { concurrency: 0, deviceMemory: 0 } });
+  const emptySchema = { ...configured, fontText: { expectedFamilies: [] }, graphics: { ...configured.graphics, webglVendor: "" }, hardware: { concurrency: 0, deviceMemory: 0 } };
+  const empty = render(emptySchema) + modal(emptySchema);
   assert.ok(empty.includes("[]")); assert.ok(empty.includes("Empty string")); assert.ok(empty.includes("0 cores")); assert.ok(empty.includes("0 GB"));
+  assert.match(empty, /name="assetWebglVendor"[^>]*value=""/u);
+  assert.match(empty, /name="fonts"[^>]*>\[\]<\/textarea>/u);
+});
+
+test("runtime mode discloses only applicable mobile inputs without inventing platform support", () => {
+  const context = { window: {} };
+  for (const file of ["model", "locales", "fingerprint-editor-state", "views"]) vm.runInNewContext(readFileSync(`src/desktop-ui/artifact/${file}.js`, "utf8"), context);
+  for (const locale of ["en", "zh-CN"]) for (const mode of ["native", "android", "", "unsupported-mode"]) for (const saving of [false, true]) {
+    const state = { validationErrors: {}, drawer: { kind: "fingerprint", status: "open", rowId: "fp", originalFingerprintSchema: saved,
+      fields: { ...editor.project(saved), mobileMode: mode, mobileModel: 'Keep "draft"', name: "Saved" } } };
+    const views = context.window.MaskPilotDesktopViews.createViews({ model: context.window.MaskPilotDesktopModel, state,
+      t: key => context.window.MaskPilotDesktopLocales[locale][key] ?? key,
+      isEditorBusy: () => false, isEditorReadOnly: () => false, isEditorSaving: () => saving, canSaveEditor: () => !saving });
+    const html = views.renderAssetDrawer();
+    assert.equal(/data-android-fields hidden/.test(html), mode !== "android");
+    for (const name of ["mobileModel", "mobileOrientation", "mobileMaxTouchPoints"]) {
+      const tag = html.match(new RegExp(`<[^>]+name="${name}"[^>]*>`))[0];
+      assert.equal(/\bdisabled\b/.test(tag), saving || mode !== "android");
+      assert.match(tag, /aria-required="true"/);
+    }
+    assert.ok(html.indexOf('name="mobileMode"') < html.indexOf('data-fingerprint-section="identity"'));
+    assert.match(html, /Keep &quot;draft&quot;/);
+    assert.equal((html.match(/data-fingerprint-gpu-help/g) ?? []).length, 1);
+    for (const name of ["webglLimits", "webglDisabledExtensions", "webgpuLimits", "webgpuDisabledFeatures"]) assert.ok(html.includes(`name="${name}"`));
+    assert.ok(html.includes(context.window.MaskPilotDesktopLocales[locale]["ui.fingerprint.androidRequired"]));
+    assert.ok(!html.includes(context.window.MaskPilotDesktopLocales[locale]["ui.fingerprint.nativeDefault"]), "saved unspecified mode must not claim a default");
+    state.drawer.originalFingerprintSchema = undefined;
+    state.drawer.fields.mobileMode = "";
+    assert.ok(views.renderAssetDrawer().includes(context.window.MaskPilotDesktopLocales[locale]["ui.fingerprint.nativeDefault"]));
+    assert.doesNotMatch(html, /<option value="(?:ios|safari|firefox)"/i);
+    assert.match(readFileSync("src/desktop-ui/artifact/styles.css", "utf8"), /\.android-fields\[hidden\]\s*\{\s*display:\s*none/);
+  }
+});
+
+test("mode disclosure preserves draft, focus and DOM while disabled fields stay out of a Native submission", () => {
+  const source = readFileSync("src/desktop-ui/artifact/app.js", "utf8");
+  const start = source.indexOf("  function syncFingerprintMode(");
+  const end = source.indexOf("\n  function ", start + 3);
+  const fields = [{ name: "mobileModel", value: "Unsaved Device" }, { name: "mobileOrientation", value: "portrait" }, { name: "mobileMaxTouchPoints", value: "5" }];
+  const group = { hidden: false, querySelectorAll: () => fields };
+  const mode = { value: "android" }, state = { drawer: { fields: { mobileMode: "android", assetLanguage: "fr-CA" } } };
+  const document = { activeElement: mode, querySelector: () => group };
+  const scope = { state, document, isEditorSaving: () => false, syncDrawerFieldsFromDom() {
+    state.drawer.fields.mobileMode = mode.value;
+    for (const field of fields) if (!field.disabled) state.drawer.fields[field.name] = field.value;
+  } };
+  vm.createContext(scope); vm.runInContext(source.slice(start, end), scope);
+  for (const value of ["native", "android", "native"]) {
+    mode.value = value; scope.syncFingerprintMode();
+    assert.equal(group.hidden, value !== "android");
+    assert.equal(document.activeElement, mode);
+    assert.equal(state.drawer.fields.mobileModel, "Unsaved Device");
+    assert.equal(state.drawer.fields.assetLanguage, "fr-CA");
+    assert.equal(state.dirtyEditor, true);
+  }
+  const initial = { ...editor.project({ ...saved, mobile: { mode: "android", model: "Saved Device", orientation: "portrait", maxTouchPoints: 5 } }) };
+  const submitted = new Map([["mobileMode", mode.value], ...fields.filter(field => !field.disabled).map(field => [field.name, field.value])]);
+  assert.deepEqual(plain(editor.patch(submitted, initial)), { mobile: { mode: "native" } });
 });
 
 test("actual mobile editor submissions retain invalid drafts and owner focus paths, copy independently and reset through Core", { timeout: 30000 }, async () => {

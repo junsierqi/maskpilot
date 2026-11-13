@@ -286,6 +286,7 @@ export interface LocalAutomationResponse {
 }
 
 export interface AutomationProfilePort {
+  readonly deleteProfile?: (profileId: string) => Promise<void>;
   readonly listProfiles: () => Promise<readonly Profile[]>;
   readonly createProfile: (input: {
     readonly id: string;
@@ -316,6 +317,7 @@ export interface AutomationProfilePort {
 }
 
 export interface AutomationFingerprintPort {
+  readonly delete?: (fingerprintId: string) => Promise<unknown>;
   readonly list: () => Promise<unknown>;
   readonly create?: (input: unknown) => Promise<unknown>;
   readonly update: (fingerprintId: string, input: unknown) => Promise<unknown>;

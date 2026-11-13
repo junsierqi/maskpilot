@@ -63,7 +63,12 @@ const app = createMaskPilotApplication({
 
 const profileProjections = createProfileProjectionReader(app);
 
-if (!await app.profiles.read("profile-1")) {
+// Seed a fresh workspace only; deleting the sample Profile must survive restart.
+if ((await app.listProfiles()).length === 0
+    && (await app.fingerprints.list()).length === 0
+    && (await app.browserStorage.listReferences()).length === 0
+    && (await app.proxies.list()).length === 0
+    && (await app.runtimeSettings.listForManagement()).length === 0) {
   await app.seedProfileResources({
     profileId: "profile-1",
     profileName: "Research Desktop",
@@ -76,6 +81,7 @@ if (!await app.profiles.read("profile-1")) {
 
 const service = createLocalAutomationService({
   profilePort: {
+    deleteProfile: profileId => app.profiles.delete(profileId),
     listProfiles: profileProjections.list,
     createProfile: async (input) => {
       const seeded = await app.seedProfileResources({
@@ -105,6 +111,7 @@ const service = createLocalAutomationService({
     stopProfile: (profileId) => app.profiles.stop(profileId).then(profileProjections.command)
   },
   fingerprintPort: {
+    delete: fingerprintId => app.fingerprints.delete(fingerprintId),
     list: () => app.fingerprints.list(),
     create: (input) => app.fingerprints.create(input),
     update: (fingerprintId, input) => app.fingerprints.update(fingerprintId, input)

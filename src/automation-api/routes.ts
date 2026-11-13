@@ -83,6 +83,16 @@ export function routeLocalAutomationRequest(request: LocalAutomationRequest): Lo
   }
 
   const profileUpdate = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}`);
+  if (request.method === "DELETE" && profileUpdate) {
+    return {
+      operationId: "profile.delete",
+      requiredScopes: ["management:write", "profile:write"],
+      handle: async (options, _request, responseHeaders) => {
+        await requirePort(options.profilePort?.deleteProfile, "Profile Core")(profileUpdate.profileId);
+        return ok(200, responseHeaders, { result: { id: profileUpdate.profileId, status: "deleted" } });
+      }
+    };
+  }
   if (request.method === "PATCH" && profileUpdate) {
     return {
       operationId: "profile.update",
@@ -141,6 +151,15 @@ export function routeLocalAutomationRequest(request: LocalAutomationRequest): Lo
   }
 
   const fingerprintUpdate = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/fingerprints/{fingerprintId}`);
+  if (request.method === "DELETE" && fingerprintUpdate) {
+    return {
+      operationId: "fingerprint.delete",
+      requiredScopes: ["management:write", "fingerprint:write"],
+      handle: async (options, _request, responseHeaders) => ok(200, responseHeaders, {
+        result: await requirePort(requirePort(options.fingerprintPort, "Fingerprint Core").delete, "Fingerprint Core")(fingerprintUpdate.fingerprintId)
+      })
+    };
+  }
   if (request.method === "PATCH" && fingerprintUpdate) {
     return {
       operationId: "fingerprint.update",

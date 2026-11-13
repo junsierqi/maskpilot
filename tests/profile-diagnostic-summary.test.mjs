@@ -112,7 +112,8 @@ test("workspace readiness reflects all projected non-ready facts and unavailable
   let viewState;
   const views = scope.window.MaskPilotDesktopViews.createViews({ model, state, getActiveView: () => model.views[0], getViewState: () => viewState,
     getLocalApiConnection: () => undefined, activeSelectedIds: () => [], isProfileActionPending: () => false, getProfileActionView: () => undefined,
-    isStartableProfile: () => false, isStoppableProfile: () => false, resolveViewEndpoint: () => "/v1/profiles", t: key => scope.window.MaskPilotDesktopLocales.en[key] ?? key });
+    isStartableProfile: () => false, isStoppableProfile: () => false, filterProfileRows: rows => rows,
+    resolveViewEndpoint: () => "/v1/profiles", t: key => scope.window.MaskPilotDesktopLocales.en[key] ?? key });
   function attention(rows, status = "ready") { viewState = { rows: client.normalizeProjectionRows({ profiles: rows }), status }; return /data-profile-readiness data-attention="true"/u.test(views.renderMainViews()); }
   const ready = { id: "one", name: "One", status: "running", diagnosticsStatus: "passed", availableActions: [] };
   assert.equal(attention([ready]), false, "positive ready control");

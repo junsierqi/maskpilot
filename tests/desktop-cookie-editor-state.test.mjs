@@ -240,6 +240,59 @@ test("renderer views cannot write state or dispatch editor and API transitions",
   assert.ok(html.indexOf('src="./cookie-editor-state.js"') < html.indexOf('src="./app.js"'));
 });
 
+test("local Cookie structural commands update existing editor regions and keep the root view intact", async () => {
+  const { editor, receive } = fixture();
+  receive("profile-a", "storage-a", [snapshot("saved", "server")]);
+  const updates = [];
+  const context = {
+    state: { activeView: "browserStorage" }, cookieEditor: editor, getViewState: () => ({ status: "ready" }),
+    syncCookieRowsFromDom: () => {}, renderCookieActionStatus: options => updates.push(options),
+    render: () => assert.fail("a local row command must not replace the root or its scroll context")
+  };
+  const run = vm.runInNewContext(`(${controllerFunction("runCookieAction")})`, context);
+  await run("add"); assert.equal(editor.view().rows.length, 2); assert.equal(editor.view().rows[1].value, "server");
+  await run("revert"); assert.equal(editor.view().rows.length, 1); assert.equal(editor.view().rows[0].value, "server");
+  await run("add");
+  let remove;
+  const button = { getAttribute: () => "0", addEventListener: (type, handler) => { assert.equal(type, "click"); remove = handler; } };
+  const root = { querySelectorAll: selector => selector === "[data-cookie-remove]" ? [button] : [] };
+  vm.runInNewContext(`${controllerFunction("bindCookieRowEvents")} bindCookieRowEvents(root);`, { ...context, root });
+  remove(); assert.equal(editor.view().rows.length, 1); assert.equal(editor.view().rows[0].value, "server");
+  assert.equal(updates.length, 4); assert.ok(updates.every(options => options.replaceRows === true));
+});
+
+test("explicit Cookie row replacement bypasses focused-row protection without weakening ordinary edits", () => {
+  const { editor } = fixture();
+  const rows = { innerHTML: "original" }, rebound = [];
+  const context = {
+    state: { activeView: "browserStorage" }, cookieEditor: editor,
+    document: { activeElement: { closest: () => ({}) }, querySelectorAll: () => [], querySelector: selector => selector === ".view.active #cookie-row-list" ? rows : undefined, getElementById: () => undefined },
+    renderCookieSummary: () => "", renderCookieCurrentPill: () => "", renderCookieSteps: () => "",
+    renderCookieRowList: () => "replacement", bindCookieRowEvents: root => rebound.push(root), renderActionStatus: () => {}
+  };
+  const update = vm.runInNewContext(`(${controllerFunction("renderCookieActionStatus")})`, context);
+  update(); assert.equal(rows.innerHTML, "original"); assert.equal(rebound.length, 0);
+  update({ preserveRows: true }); assert.equal(rows.innerHTML, "original");
+  update({ replaceRows: true }); assert.equal(rows.innerHTML, "replacement"); assert.deepEqual(rebound, [rows]);
+});
+
+test("Cookie rows expose localized field, session, default and removal labels without changing wire values", () => {
+  const scope = { window: {} }; vm.createContext(scope);
+  for (const file of ["locales", "views"]) vm.runInContext(readFileSync(`src/desktop-ui/artifact/${file}.js`, "utf8"), scope);
+  for (const locale of ["en", "zh-CN"]) {
+    const dictionary = scope.window.MaskPilotDesktopLocales[locale];
+    const views = scope.window.MaskPilotDesktopViews.createViews({ state: { cookieSearch: "" }, t: key => dictionary[key] ?? key,
+      getCookieEditorView: () => ({ rows: [{ name: "<name>", value: "saved", domain: "example.test", path: "/", expires: "", flags: "" }], bufferDirty: false, pending: false }) });
+    const html = views.renderCookieRowList();
+    for (const field of ["name", "value", "domain", "path", "expires", "flags"]) assert.ok(html.includes(`aria-label="${dictionary[`ui.cookie.column.${field}`]} 1"`), `${locale}/${field}`);
+    assert.ok(html.includes(`placeholder="${dictionary["ui.cookie.session"]}"`));
+    assert.ok(html.includes(dictionary["ui.cookie.removeRow"].replace("{row}", "1")));
+    assert.ok(html.includes(dictionary["ui.cookie.defaultFlags"]));
+    assert.ok(html.includes('value="Secure; SameSite=None"'));
+    assert.ok(html.includes('value="&lt;name&gt;"')); assert.ok(!html.includes("ui.cookie."));
+  }
+});
+
 test("controller binds both text and select input changes to the editor synchronization path", () => {
   const handlers = new Map();
   let synchronizations = 0;
@@ -249,7 +302,7 @@ test("controller binds both text and select input changes to the editor synchron
     querySelector: () => undefined,
     querySelectorAll: selector => selector === "[data-cookie-row] input, [data-cookie-row] select" ? [field] : []
   };
-  vm.runInNewContext(`${controllerFunction("bindActionButtons")}\n${controllerFunction("bindCookieRowEvents")}\n(${controllerFunction("bindEvents")})()`, { document, syncCookieRowsFromDom: () => { synchronizations++; }, renderCookieActionStatus: () => {} });
+  vm.runInNewContext(`${controllerFunction("bindFingerprintSearch")}\n${controllerFunction("bindEvidenceSearch")}\n${controllerFunction("bindProfileSearch")}\n${controllerFunction("bindActionButtons")}\n${controllerFunction("bindCookieRowEvents")}\n(${controllerFunction("bindEvents")})()`, { document, syncCookieRowsFromDom: () => { synchronizations++; }, renderCookieActionStatus: () => {} });
   assert.equal(typeof handlers.get("input"), "function");
   assert.equal(typeof handlers.get("change"), "function");
   handlers.get("input")();

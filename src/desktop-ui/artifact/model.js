@@ -33,23 +33,25 @@ window.MaskPilotDesktopModel = {
   ],
   views: [
     { id: "profiles", titleKey: "ui.views.profiles", resource: "profiles", actions: ["profile.create", "profile.batchStart", "profile.batchStop", "profile.batchDiagnose"], emptyKey: "ui.empty.profiles" },
-    { id: "fingerprints", titleKey: "ui.views.fingerprints", resource: "fingerprints", actions: ["fingerprint.edit"], emptyKey: "ui.empty.fingerprints" },
+    { id: "fingerprints", titleKey: "ui.views.fingerprints", resource: "fingerprints", actions: [], emptyKey: "ui.empty.fingerprints" },
     { id: "proxies", titleKey: "ui.views.proxies", resource: "proxies", actions: ["proxy.create", "proxy.batchCheck"], emptyKey: "ui.empty.proxies" },
     { id: "browserStorage", titleKey: "ui.views.browserStorage", resource: "browserStorage", actions: ["browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"], emptyKey: "ui.empty.browserStorage" },
-    { id: "diagnostics", titleKey: "ui.views.diagnostics", resource: "diagnostics", actions: ["diagnostics.export", "diagnostics.compare"], emptyKey: "ui.empty.diagnostics" },
+    { id: "diagnostics", titleKey: "ui.views.diagnostics", resource: "diagnostics", actions: [], emptyKey: "ui.empty.diagnostics" },
     { id: "logs", titleKey: "ui.views.logs", resource: "launchLogs", actions: [], emptyKey: "ui.empty.logs" },
     { id: "audit", titleKey: "ui.views.audit", resource: "auditEvents", actions: [], emptyKey: "ui.empty.audit" },
-    { id: "settings", titleKey: "ui.views.settings", resource: "runtimeSettings", actions: ["settings.update"], emptyKey: "ui.empty.settings" }
+    { id: "settings", titleKey: "ui.views.settings", resource: "runtimeSettings", actions: [], emptyKey: "ui.empty.settings" }
   ],
   actions: [
     { id: "profile.create", labelKey: "ui.actions.profile.create", icon: "plus", endpoint: "/v1/profiles", method: "POST", status: "active", requiresSelection: false, editor: "profile" },
     { id: "profile.edit", labelKey: "ui.actions.profile.edit", icon: "edit", endpoint: "/v1/profiles/{profileId}", method: "PATCH", status: "active", requiresSelection: true, editor: "profile" },
+    { id: "profile.delete", labelKey: "ui.actions.profile.delete", icon: "trash", endpoint: "/v1/profiles/{profileId}", method: "DELETE", status: "active", requiresSelection: true },
     { id: "profile.start", labelKey: "ui.actions.profile.start", icon: "play", endpoint: "/v1/profiles/{profileId}/launch", method: "POST", status: "active", requiresSelection: true },
     { id: "profile.stop", labelKey: "ui.actions.profile.stop", icon: "stop", endpoint: "/v1/profiles/{profileId}/stop", method: "POST", status: "active", requiresSelection: true },
     { id: "profile.diagnose", labelKey: "ui.actions.profile.diagnose", icon: "activity", endpoint: "/v1/profiles/{profileId}/diagnostics", method: "POST", status: "active", requiresSelection: true },
     { id: "profile.batchStart", labelKey: "ui.actions.profile.batchStart", icon: "play", endpoint: "/v1/profiles/{profileId}/launch", method: "POST", status: "active", requiresSelection: true, batch: true },
     { id: "profile.batchStop", labelKey: "ui.actions.profile.batchStop", icon: "stop", endpoint: "/v1/profiles/{profileId}/stop", method: "POST", status: "active", requiresSelection: true, batch: true },
     { id: "profile.batchDiagnose", labelKey: "ui.actions.profile.batchDiagnose", icon: "activity", endpoint: "/v1/profiles/{profileId}/diagnostics", method: "POST", status: "active", requiresSelection: true, batch: true },
+    { id: "fingerprint.delete", labelKey: "ui.actions.fingerprint.delete", icon: "trash", endpoint: "/v1/fingerprints/{fingerprintId}", method: "DELETE", status: "active", requiresSelection: true },
     { id: "fingerprint.edit", labelKey: "ui.actions.fingerprint.edit", icon: "edit", endpoint: "/v1/fingerprints/{fingerprintId}", method: "PATCH", status: "active", requiresSelection: true, editor: "fingerprint" },
     { id: "proxy.create", labelKey: "ui.actions.proxy.create", icon: "plus", endpoint: "/v1/proxies", method: "POST", status: "active", requiresSelection: false, editor: "proxy" },
     { id: "proxy.edit", labelKey: "ui.actions.proxy.edit", icon: "edit", endpoint: "/v1/proxies/{proxyId}", method: "PATCH", status: "active", requiresSelection: true, editor: "proxy" },

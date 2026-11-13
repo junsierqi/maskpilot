@@ -150,6 +150,7 @@ try {
   await waitFor(() => evaluateBoolean(debugPort, `Boolean(document.querySelector('[data-resource-id="${bindingTarget}"]'))`), "actual external binding projected into Profile row", 10000);
   await clickControl(debugPort, `[data-inline-row="${profileId}"][data-inline-action="profile.edit"]`);
   await clickControl(debugPort, '#profile-drawer.open [data-step="proxy"]');
+  await clickControl(debugPort, '#profile-drawer.open [data-toggle-quick-proxy]');
   await waitFor(() => evaluateBoolean(debugPort, `Boolean(document.querySelector('#profile-drawer.open select[name="proxyId"]:not(:disabled)'))`), "current Proxy choices ready", 10000);
   expect(await evaluate(debugPort, `document.querySelector('#profile-drawer.open select[name="proxyId"]').value`) === bindingTarget, "editor must retain a current binding absent from the earlier Proxy cache");
   await selectOptionWithKeys(debugPort, '#profile-drawer.open select[name="proxyId"]', "");

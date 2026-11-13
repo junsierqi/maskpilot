@@ -39,7 +39,7 @@ export type ProfileRuntimeAction = "launch" | "stop";
 export const PROFILE_RUNTIME_AVAILABILITIES = ["owned", "unowned", "unavailable", "inactive", "unknown"] as const;
 export type ProfileRuntimeAvailability = typeof PROFILE_RUNTIME_AVAILABILITIES[number];
 
-export type ProfileOperationKind = "create" | "launch" | "stop" | "failure" | "recovery";
+export type ProfileOperationKind = "create" | "delete" | "launch" | "stop" | "failure" | "recovery";
 
 export interface ProfileReferences {
   readonly workspaceId?: WorkspaceId;
@@ -166,6 +166,7 @@ export interface ProfileResourcePreparation {
 }
 
 export interface ProfileConfigurationActions {
+  readonly delete: boolean;
   readonly edit: boolean;
   readonly bindResources: boolean;
   readonly initializeCookies: boolean;
@@ -173,7 +174,7 @@ export interface ProfileConfigurationActions {
 
 export function profileConfigurationActions(profile: Pick<Profile, "status">): ProfileConfigurationActions {
   const inactive = ["created", "ready", "stopped", "failed", "crashed", "archived"].includes(profile.status);
-  return { edit: inactive || profile.status === "running", bindResources: inactive, initializeCookies: inactive };
+  return { delete: inactive, edit: inactive || profile.status === "running", bindResources: inactive, initializeCookies: inactive };
 }
 
 export function profileRuntimeActions(profile: Pick<Profile, "status">): readonly ProfileRuntimeAction[] {
@@ -447,7 +448,7 @@ export function createProfileApplicationService(options: ProfileApplicationServi
     },
     configurationActions(profile) {
       return pendingRuntimeOperations.has(profile.id)
-        ? { edit: false, bindResources: false, initializeCookies: false }
+        ? { delete: false, edit: false, bindResources: false, initializeCookies: false }
         : profileConfigurationActions(profile);
     },
     runtimeActions(profile) {
@@ -470,9 +471,14 @@ export function createProfileApplicationService(options: ProfileApplicationServi
     async withUnboundResource(field, resourceId, operation) {
       return withBindings(async () => {
         if (!options.profiles.list) throw new ProfileRuntimeUnavailableError("Profile binding inventory is unavailable.");
-        const profiles = await options.profiles.list();
+        let profiles: readonly Profile[];
+        try {
+          profiles = await options.profiles.list();
+          for (const profile of profiles) assertValidProfile(profile);
+        } catch {
+          throw new ProfileRuntimeUnavailableError("Profile binding inventory is unavailable; refresh before deletion.");
+        }
         for (const profile of profiles) {
-          assertValidProfile(profile);
           if (profile.references[field] === resourceId) throw new ProfileValidationError("Resource is bound to a Profile; select another resource before deletion.", [`references.${field} is in use`], "resource-in-use");
         }
         return operation();
@@ -519,9 +525,10 @@ export function createProfileApplicationService(options: ProfileApplicationServi
         const profile = await options.profiles.read(id);
         if (!profile) return;
         if (!profileConfigurationActions(profile).bindResources) throw new ProfileValidationError("Stop the Profile before deletion.", ["Profile must be inactive"]);
-        if (options.runtime) await requireInactiveRuntime(id);
+        await requireInactiveRuntime(id);
         await options.profiles.delete(id);
         await options.resources?.removed?.(profile);
+        await record(profile, "delete", new Date());
       }));
     },
     async launch(id, requestedAt = new Date()) {
@@ -670,6 +677,7 @@ function stopWorkflowRoute(): readonly ProfileWorkflowModule[] {
 }
 
 function operationRoute(kind: ProfileOperationKind): readonly ProfileWorkflowModule[] {
+  if (kind === "delete") return ["Profile Core", "Runtime Adapter", "Proxy Core", "Diagnostics Center"];
   if (kind === "create") {
     return ["Profile Core", "Fingerprint Core", "Browser Storage", "Proxy Core", "Runtime Settings"];
   }

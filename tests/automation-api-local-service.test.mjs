@@ -34,7 +34,9 @@ test("local automation service routes through profile core and avoids execution 
 test("local api startup uses durable app data and does not overwrite existing default profile", () => {
   assert.equal(localApiSource.includes("persistenceRoot = join(appData, \"persistence\")"), true);
   assert.equal(localApiSource.includes("persistenceRoot,"), true);
-  assert.equal(localApiSource.includes("if (!await app.profiles.read(\"profile-1\"))"), true);
+  for (const owner of ["app.listProfiles()", "app.fingerprints.list()", "app.browserStorage.listReferences()", "app.proxies.list()", "app.runtimeSettings.listForManagement()"]) {
+    assert.equal(localApiSource.includes(`(await ${owner}).length === 0`), true, `Default seeding requires an empty ${owner} collection`);
+  }
 });
 
 test("local api exposes persisted browser storage and runtime settings write paths", () => {

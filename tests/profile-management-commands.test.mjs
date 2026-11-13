@@ -17,10 +17,10 @@ test("Profile management commands guard preparation, active bindings and unavail
     rejectOwner=true;const original=await core.read("one");await assert.rejects(core.update("one",{name:"Rejected"}));assert.equal(await core.read("one"),original);rejectOwner=false;
     const gate=new Promise(done=>release=done), started=new Promise(done=>entered=done);
     const saving=core.update("one",{name:"Saved"},{async apply(){entered();await gate;}});await started;
-    assert.deepEqual(core.configurationActions(original),{edit:false,bindResources:false,initializeCookies:false});
+    assert.deepEqual(core.configurationActions(original),{delete:false,edit:false,bindResources:false,initializeCookies:false});
     await assert.rejects(core.launch("one"));release();await saving;
     await core.launch("one");const running=await core.read("one");
-    assert.deepEqual(core.configurationActions(running),{edit:true,bindResources:false,initializeCookies:false});
+    assert.deepEqual(core.configurationActions(running),{delete:false,edit:true,bindResources:false,initializeCookies:false});
     await assert.rejects(core.update("one",{references:{proxyId:"next"}},preparation));
     await assert.rejects(core.update("one",{},{...preparation,requiresInactiveRuntime:true}));assert.equal(prepared,0);
     await core.update("one",{name:"Running metadata"});assert.equal((await core.read("one")).name,"Running metadata");

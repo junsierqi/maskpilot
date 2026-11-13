@@ -1,6 +1,6 @@
 import { CHROMIUM_IDENTITY_TEXT_FIELDS } from "../browser-bridge/index.js";
 
-const profileActions = ["create", "launch", "stop", "failure", "recovery"] as const;
+const profileActions = ["create", "delete", "launch", "stop", "failure", "recovery"] as const;
 const profileStatuses = ["created", "ready", "starting", "running", "stopping", "stopped", "failed", "crashed", "archived"];
 const proxyActions = ["proxy.create", "proxy.update", "proxy.delete", "proxy.check", "profile.proxy.bind", "profile.proxy.unbind"];
 
@@ -54,7 +54,7 @@ export function operationalAuditProjection(record: OperationalAuditRecord): Reco
 
 export function operationalLaunchLogProjection(record: OperationalAuditRecord): Record<string, unknown> | undefined {
   const event = createOperationalAudit(record);
-  if (event.kind !== "profile-operation" || event.action === "create") return undefined;
+  if (event.kind !== "profile-operation" || ["create", "delete"].includes(event.action)) return undefined;
   return { id: `launch-${event.id}`, profileId: event.profileId, name: `Profile ${event.profileId}`, operation: event.action,
     status: event.status, detail: operationalMessage(event), errorCode: event.errorCode, ...(event.context ? { context: event.context } : {}), updatedAt: event.occurredAt.toISOString() };
 }
@@ -77,6 +77,7 @@ function parseContext(data: Record<string, unknown>): OperationalAuditRecord["co
     ...(context.notice === undefined ? {} : { notice: "existing-directory-not-adopted" }) };
 }
 function operationalMessage(event: OperationalAuditRecord): string {
+  if (event.kind === "profile-operation" && event.action === "delete") return "Profile record deleted. Resource records and browser data were retained.";
   if (event.errorCode === "MP_BRIDGE_IDENTITY_TEXT_UNSUPPORTED") return event.context?.field
     ? `Chromium cannot apply fingerprint field ${event.context.field} consistently. Remove unsupported text before starting.`
     : "Chromium cannot apply configured fingerprint text consistently. Edit the browser identity fields before starting.";

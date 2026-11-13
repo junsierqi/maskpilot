@@ -8,6 +8,10 @@
     selectedId: "",
     selectedIds: [],
     selectedIdsView: "profiles",
+    profileSearch: "",
+    fingerprintSearch: "",
+    evidenceSearch: { diagnostics: "", logs: "", audit: "" },
+    evidenceDialog: undefined,
     pollTimer: undefined,
     pollViewId: "",
     viewStates: Object.fromEntries(model.views.map((view) => [
@@ -37,6 +41,7 @@
   const settingsEditor = window.MaskPilotRuntimeSettingsState.createRuntimeSettingsState();
   const projectionState = window.MaskPilotProjectionState;
   const editorWrites = new Set();
+  const destructiveWrites = new Set();
   const profileActions = window.MaskPilotProfileActionState.createProfileActionState();
   const viewReadSequences = new Map();
   const pendingViewReads = new Map();
@@ -84,6 +89,7 @@
   }
 
   function render() {
+    const workspaceScroll = ["proxies", "fingerprints", "diagnostics", "logs", "audit", "settings"].includes(state.activeView) ? captureActiveViewScroll(state.activeView) : undefined;
     viewRefresh.clearDeferred();
     const root = document.getElementById("app");
     const activeView = getActiveView();
@@ -114,11 +120,14 @@
         </main>
         ${renderProfileDrawer()}
         ${renderAssetDrawer()}
+        ${renderEvidenceDialog()}
       </div>
     `;
 
     bindEvents();
     syncStatusPolling(activeView);
+    restoreActiveViewScroll(workspaceScroll);
+    syncEvidenceDialog();
   }
 
   function renderActionStatus() {
@@ -316,7 +325,7 @@
     if (format) { format.disabled = !editor.actions.convert; format.value = editor.format; }
     document.querySelectorAll('[data-cookie-row-fields]').forEach(fieldset => { fieldset.disabled = editor.pending || editor.bufferDirty; });
     const rows = document.querySelector('.view.active #cookie-row-list');
-    if (rows && !options.preserveRows && !document.activeElement?.closest('[data-cookie-row]')) {
+    if (rows && !options.preserveRows && (options.replaceRows || !document.activeElement?.closest('[data-cookie-row]'))) {
       rows.innerHTML = renderCookieRowList();
       bindCookieRowEvents(rows);
     }
@@ -348,8 +357,8 @@
 
   function filterDiagnosticsRows(rows) {
     const filter = state.diagnosticsFilter;
-    if (!filter) return rows;
-    return rows.filter((row) => (row.statusKey?.split(".").pop() || "unverified") === filter);
+    const filtered = !filter ? rows : rows.filter((row) => (row.statusKey?.split(".").pop() || "unverified") === filter);
+    return filterEvidenceRows("diagnostics", filtered);
   }
 
   function setActionFeedback(scope, targetId, status, messageTextOrKey, options = {}) {
@@ -362,7 +371,96 @@
     };
   }
 
+  function filterProfileRows(rows) {
+    const query = (state.profileSearch || "").trim().toLowerCase();
+    if (!query) return rows;
+    const fields = ["id", "name", "fingerprintId", "fingerprintName", "proxyId", "proxyName", "browserStorageId", "browserStorageName", "runtimeSettingsId", "runtimeName"];
+    return rows.filter(row => fields.some(field => String(row[field] ?? "").toLowerCase().includes(query)));
+  }
+
+  function applyProfileSearch(rows) {
+    const visible = new Set(filterProfileRows(rows).map(row => row.id));
+    for (const card of document.querySelectorAll("[data-profile-card]")) card.hidden = !visible.has(card.getAttribute("data-row-id"));
+    const status = document.querySelector("[data-profile-search-status]");
+    if (status) status.textContent = renderProfileSearchStatus(visible.size, rows.length);
+    const empty = document.querySelector("[data-profile-search-empty]");
+    if (empty) empty.hidden = rows.length === 0 || visible.size > 0;
+  }
+
+  function bindProfileSearch() {
+    const input = document.querySelector('[data-search="profiles"]');
+    if (!input) return;
+    // Polling may replace projections while focused controls keep their rendered rows.
+    const rows = getViewState("profiles").rows;
+    const update = event => {
+      state.profileSearch = event.target.value;
+      applyProfileSearch(rows);
+    };
+    input.addEventListener("input", update);
+    input.addEventListener("search", update);
+  }
+
+  function filterEvidenceRows(viewId, rows) {
+    const query = (state.evidenceSearch[viewId] || "").trim().toLowerCase();
+    if (!query) return rows;
+    return rows.filter(row => {
+      const detail = row.detailText || t(row.detailKey);
+      const status = t(row.statusKey || "ui.status.unverified");
+      const fields = viewId === "audit"
+        ? [row.id, row.actor || row.name || t("ui.audit.actor"), row.action || detail, row.scope || row.profileId, status, row.updatedAt]
+        : [row.id, row.name || t("ui.logs.launchEvent"), detail, status, row.updatedAt];
+      return fields.some(value => String(value ?? "").toLowerCase().includes(query));
+    });
+  }
+
+  function bindEvidenceSearch() {
+    for (const input of document.querySelectorAll("[data-evidence-search]")) {
+      const viewId = input.getAttribute("data-evidence-search");
+      const rows = getViewState(viewId).rows;
+      const update = event => {
+        state.evidenceSearch[viewId] = event.target.value;
+        const visible = new Set((viewId === "diagnostics" ? filterDiagnosticsRows(rows) : filterEvidenceRows(viewId, rows)).map(row => row.id));
+        for (const row of document.querySelectorAll("[data-evidence-row]")) row.hidden = !visible.has(row.getAttribute("data-row-id"));
+        const status = document.querySelector("[data-evidence-search-status]");
+        if (status) status.textContent = renderEvidenceSearchStatus(visible.size, rows.length);
+        const empty = document.querySelector("[data-evidence-search-empty]");
+        if (empty) empty.hidden = rows.length === 0 || visible.size > 0;
+        if (viewId === "diagnostics") {
+          const count = document.querySelector("[data-evidence-summary] > div:last-child strong");
+          if (count) count.textContent = String(visible.size);
+        }
+      };
+      input.addEventListener("input", update);
+      input.addEventListener("search", update);
+    }
+  }
+
+  function filterFingerprintRows(rows) {
+    const query = (state.fingerprintSearch || "").trim().toLowerCase();
+    return query ? rows.filter(row => fingerprintSearchText(row).toLowerCase().includes(query)) : rows;
+  }
+
+  function bindFingerprintSearch() {
+    const input = document.querySelector('[data-search="fingerprints"]');
+    if (!input) return;
+    const rows = getViewState("fingerprints").rows;
+    const update = event => {
+      state.fingerprintSearch = event.target.value;
+      const visible = new Set(filterFingerprintRows(rows).map(row => row.id));
+      for (const card of document.querySelectorAll("[data-template-list] .template-card")) card.hidden = !visible.has(card.getAttribute("data-row-id"));
+      const status = document.querySelector("[data-fingerprint-search-status]");
+      if (status) status.textContent = renderFingerprintSearchStatus(visible.size, rows.length);
+      const empty = document.querySelector("[data-fingerprint-search-empty]");
+      if (empty) empty.hidden = rows.length === 0 || visible.size > 0;
+    };
+    input.addEventListener("input", update);
+    input.addEventListener("search", update);
+  }
+
   function bindEvents() {
+    bindFingerprintSearch();
+    bindProfileSearch();
+    bindEvidenceSearch();
     document.querySelectorAll("[data-view-target]").forEach((button) => {
       button.addEventListener("click", () => {
         if (!closeDrawer({ renderNow: false })) return;
@@ -377,7 +475,7 @@
 
     document.querySelectorAll("[data-row-id]").forEach((element) => {
       element.addEventListener("click", (event) => {
-        if (event.target.closest("[data-inline-action], [data-profile-select], [data-resource-action]")) return;
+        if (["diagnostics", "logs", "audit"].includes(state.activeView) || event.target.closest("[data-inline-action], [data-profile-select], [data-resource-action], [data-report-select], [data-evidence-open]")) return;
         resourceNavigationSequence++;
         state.selectedId = element.getAttribute("data-row-id");
         render();
@@ -425,7 +523,23 @@
           ? Array.from(new Set([...state.selectedIds, reportId]))
           : state.selectedIds.filter((id) => id !== reportId);
         render();
+        Array.from(document.querySelectorAll("[data-report-select]")).find(input => input.getAttribute("data-report-select") === reportId)?.focus({ preventScroll: true });
       });
+    });
+
+    document.querySelectorAll("[data-evidence-open]").forEach(button => {
+      button.addEventListener("click", event => {
+        event.stopPropagation();
+        openEvidenceDetail(button.getAttribute("data-evidence-view"), button.getAttribute("data-evidence-open"));
+      });
+    });
+    document.querySelectorAll("[data-evidence-close]").forEach(button => button.addEventListener("click", closeEvidenceDialog));
+    const evidenceDialog = document.querySelector("#evidence-dialog");
+    evidenceDialog?.addEventListener("cancel", event => { event.preventDefault(); closeEvidenceDialog(); });
+    evidenceDialog?.addEventListener("click", event => {
+      if (event.target !== evidenceDialog) return;
+      const rect = evidenceDialog.getBoundingClientRect();
+      if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) closeEvidenceDialog();
     });
 
     document.querySelector("[data-diagnostics-filter]")?.addEventListener("change", (event) => {
@@ -483,6 +597,8 @@
       });
     });
 
+    document.querySelector("[data-toggle-quick-proxy]")?.addEventListener("click", toggleQuickProxy);
+
     document.querySelectorAll("[data-step]").forEach((button) => {
       button.addEventListener("click", () => {
         syncDrawerFieldsFromDom();
@@ -533,7 +649,11 @@
 
     document.querySelector("[data-cookie-search]")?.addEventListener("input", (event) => {
       state.cookieSearch = event.target.value || "";
-      render();
+      const list = document.getElementById("cookie-row-list");
+      if (list) {
+        list.innerHTML = renderCookieRowList();
+        bindCookieRowEvents(list);
+      }
     });
 
     document.querySelector("[data-cookie-buffer]")?.addEventListener("input", event => {
@@ -558,11 +678,12 @@
     bindCookieRowEvents();
 
     document.querySelectorAll("[data-template-select]").forEach((button) => {
-      button.addEventListener("click", () => {
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
         resourceNavigationSequence++;
         state.selectedTemplateId = button.getAttribute("data-template-select");
         state.selectedId = state.selectedTemplateId;
-        render();
+        runAction("fingerprint.edit");
       });
     });
 
@@ -604,7 +725,10 @@
       event.target.setAttribute("aria-invalid", "false");
       document.getElementById(`profile-${name}-error`)?.remove();
       document.getElementById(`editor-${name}-error`)?.remove();
+      if (event.target.getAttribute("aria-describedby") === `editor-${name}-error`) event.target.removeAttribute("aria-describedby");
     });
+
+    document.querySelector('[data-editor-kind="fingerprint"] [name="mobileMode"]')?.addEventListener("change", syncFingerprintMode);
 
     document.querySelector('[data-editor-kind="profile"] [name="fingerprintId"]')?.addEventListener("change", event => {
       syncDrawerFieldsFromDom();
@@ -640,7 +764,7 @@
         const rows = cookieEditor.view().rows;
         rows.splice(Number(button.getAttribute("data-cookie-remove")), 1);
         cookieEditor.editRows(rows);
-        render();
+        renderCookieActionStatus({ replaceRows: true });
       });
     });
   }
@@ -688,6 +812,8 @@
     if (cookieEditor.view().actions[action] === false) return;
     syncCookieRowsFromDom();
     const origin = cookieEditor.view();
+    if (action === "deleteSnapshot" && (!["ready", "idle"].includes(getViewState("browserStorage").status)
+      || !confirmDestructiveAction("ui.confirm.deleteSnapshot", origin.snapshot))) return;
     let selectionRevision = origin.selectionRevision;
     let targetSnapshotId = origin.activeSnapshotId;
     try {
@@ -745,7 +871,8 @@
         if (!isUserEditingControl()) input?.focus();
       }
     }
-    if (!["add", "revert"].includes(action) && cookieEditorIsVisible(origin, selectionRevision) && cookieEditor.view().activeSnapshotId === targetSnapshotId && isUserEditingControl()) renderCookieActionStatus();
+    if (["add", "revert"].includes(action)) renderCookieActionStatus({ replaceRows: true });
+    else if (cookieEditorIsVisible(origin, selectionRevision) && cookieEditor.view().activeSnapshotId === targetSnapshotId && isUserEditingControl()) renderCookieActionStatus();
     else render();
   }
 
@@ -814,7 +941,7 @@
       state.viewStates[activeView.id] = projectionState.failed(getViewState(activeView.id), error);
     }
 
-    const shouldRender = state.activeView === activeView.id && !(options.silent && (state.drawer.status === "open" || isUserEditingControl()));
+    const shouldRender = state.activeView === activeView.id && !(options.silent && (state.drawer.status === "open" || state.evidenceDialog || isUserEditingControl()));
     const scrollSnapshot = shouldRender && options.silent ? captureActiveViewScroll(activeView.id) : undefined;
     if (shouldRender) {
       if (options.silent && viewRefresh.isPointerActive()) {
@@ -832,7 +959,8 @@
     return {
       viewId,
       scrollTop: view.scrollTop,
-      scrollLeft: view.scrollLeft
+      scrollLeft: view.scrollLeft,
+      tableScrollLeft: viewId === "proxies" ? view.querySelector(".table-scroll")?.scrollLeft : undefined
     };
   }
 
@@ -842,6 +970,10 @@
     if (!view) return;
     view.scrollTop = Math.min(snapshot.scrollTop, Math.max(0, view.scrollHeight - view.clientHeight));
     view.scrollLeft = Math.min(snapshot.scrollLeft, Math.max(0, view.scrollWidth - view.clientWidth));
+    if (snapshot.tableScrollLeft !== undefined) {
+      const table = view.querySelector(".table-scroll");
+      if (table) table.scrollLeft = Math.min(snapshot.tableScrollLeft, Math.max(0, table.scrollWidth - table.clientWidth));
+    }
   }
 
   function cssEscapeValue(value) {
@@ -851,7 +983,8 @@
   function isUserEditingControl() {
     const active = document.activeElement;
     if (!active || active === document.body) return false;
-    return Boolean(active.closest("input, select, textarea, [contenteditable='true']"));
+    return Boolean(active.closest("input, select, textarea, [contenteditable='true']")
+      || active.closest('[data-evidence-open], [data-action="diagnostics.compare"]'));
   }
 
   function scheduleDeferredViewRender() {
@@ -859,7 +992,7 @@
     // Native mouseup/click must finish before replacing their original control.
     deferredViewRenderTimer = window.setTimeout(() => {
       deferredViewRenderTimer = undefined;
-      const blocked = state.drawer.status === "open" || isUserEditingControl() || state.desktopShutdown?.status === "pending";
+      const blocked = state.drawer.status === "open" || state.evidenceDialog || isUserEditingControl() || state.desktopShutdown?.status === "pending";
       if (!viewRefresh.take(state.activeView, blocked)) return;
       const scroll = captureActiveViewScroll(state.activeView);
       render(); restoreActiveViewScroll(scroll);
@@ -894,6 +1027,20 @@
     return rows.map(row => row.id === selected.id ? { ...row, snapshots: detail.browserStorage.snapshots, initialization: detail.browserStorage.initialization } : row);
   }
 
+  function confirmDestructiveAction(messageKey, target) {
+    if (!target?.id) return false;
+    try {
+      if (typeof window.confirm === "function") {
+        const values = { name: target.name || target.id, id: target.id };
+        const message = t(messageKey).replace(/\{(name|id)\}/gu, (_, key) => values[key]);
+        return window.confirm(message) === true;
+      }
+    } catch {}
+    state.actionState = { status: "failed", messageKey: "ui.confirm.unavailable" };
+    renderActionStatus();
+    return false;
+  }
+
   async function runAction(actionId, options = {}) {
     if (actionId === "settings.update") { await saveRuntimeSettings(); return; }
     if (actionId.startsWith("browserStorage.") && options.storageId) {
@@ -919,11 +1066,20 @@
       return;
     }
 
-    if (/^profile\.(?:start|stop|diagnose|batchStart|batchStop|batchDiagnose)$/u.test(action.id)) {
+    if (/^profile\.(?:delete|start|stop|diagnose|batchStart|batchStop|batchDiagnose)$/u.test(action.id)) {
       await runProfileRuntimeAction(action, selectedRow);
       return;
     }
 
+    const deleting = ["proxy.delete", "fingerprint.delete"].includes(action.id);
+    const destructiveKey = `${action.id}:${selectedRow?.id}`;
+    if (deleting) {
+      if (!selectedRow || getViewState(activeView.id).status !== "ready" || destructiveWrites.has(destructiveKey)) return;
+      if (!confirmDestructiveAction(action.id === "fingerprint.delete" ? "ui.confirm.deleteFingerprint" : "ui.confirm.deleteProxy", selectedRow)) return;
+      destructiveWrites.add(destructiveKey);
+      state.actionState = { status: "loading", messageKey: "ui.state.loading" };
+      render();
+    }
     try {
       const selectedRows = action.batch
         ? activeSelectedIds(activeView.id).map((id) => rows.find((row) => row.id === id)).filter(Boolean)
@@ -942,14 +1098,17 @@
         setActionFeedback(activeView.id === "profiles" ? "profile" : activeView.id, targetRows[0].id, "ready", state.actionState.messageText, { text: true });
       }
       state.viewStates[activeView.id] = { ...getViewState(activeView.id), status: "idle" };
-      await loadActiveView({ force: true, silent: true, automatic: true });
+      await loadActiveView({ ...(deleting ? { viewId: activeView.id } : {}), force: true, silent: true, automatic: !deleting });
     } catch (error) {
       const messageKey = error?.details?.reason === "resource-in-use" ? "ui.editor.resourceInUse" : isRequestUncertain(error) ? "ui.state.actionUnconfirmed" : "ui.state.actionFailed";
       state.actionState = { status: "failed", messageKey };
       if (selectedRow) setActionFeedback(activeView.id === "profiles" ? "profile" : activeView.id, selectedRow.id, "failed", messageKey);
+    } finally {
+      if (deleting) destructiveWrites.delete(destructiveKey);
     }
 
-    render();
+    if (!deleting || (state.activeView === activeView.id && state.drawer.status !== "open" && !isUserEditingControl())) render();
+    else renderActionStatus();
   }
 
   async function runProfileRuntimeAction(action, selectedRow) {
@@ -962,9 +1121,12 @@
       : [selectedRow].filter(Boolean);
     const launching = ["profile.start", "profile.batchStart"].includes(action.id);
     const stopping = ["profile.stop", "profile.batchStop"].includes(action.id);
+    const deleting = action.id === "profile.delete";
+    if (deleting && (!selectedRow || selectedRow.configurationActions?.delete !== true
+      || !confirmDestructiveAction("ui.confirm.deleteProfile", selectedRow))) return;
     const token = profileActions.begin(action.id, targets.map(row => ({
       id: row.id, name: row.name,
-      eligible: launching ? isStartableProfile(row) : stopping ? isStoppableProfile(row) : true
+      eligible: deleting ? row.configurationActions?.delete === true : launching ? isStartableProfile(row) : stopping ? isStoppableProfile(row) : true
     })));
     if (!token) return;
 
@@ -981,7 +1143,9 @@
       try {
         const response = await requestJson(resolveEndpoint(action.endpoint, row), { method: action.method || "POST" });
         responses.push(response);
-        const known = receiveProfileCommand(row.id, response?.profile, launching ? "running" : stopping ? "stopped" : undefined);
+        const known = deleting
+          ? response?.result?.id === row.id && response.result.status === "deleted" ? "succeeded" : "uncertain"
+          : receiveProfileCommand(row.id, response?.profile, launching ? "running" : stopping ? "stopped" : undefined);
         profileActions.settle(token, row.id, known ?? "succeeded");
       } catch (error) {
         const known = receiveProfileCommand(row.id, error?.profile, launching ? "running" : stopping ? "stopped" : undefined, error?.details?.unavailableFields);
@@ -990,7 +1154,8 @@
     }
     const result = profileActions.view();
     const failed = result.items.some(item => ["failed", "uncertain"].includes(item.status));
-    if (launching) state.viewStates.browserStorage = { ...getViewState("browserStorage"), status: "idle" };
+    if (launching || deleting) state.viewStates.browserStorage = { ...getViewState("browserStorage"), status: "idle" };
+    if (deleting) state.viewStates.proxies = { ...getViewState("proxies"), status: "idle" };
     if (responses.some(response => response?.report)) {
       state.viewStates.diagnostics = { ...getViewState("diagnostics"), status: "idle" };
     }
@@ -1006,7 +1171,7 @@
       state.actionState = { status: "failed", messageKey: "ui.profileActions.refreshRequired", operationId };
     }
     const canRender = state.activeView === "profiles" && state.drawer.status !== "open" && !isUserEditingControl();
-    if (!failed && responses.length && !launching && !stopping && canRender && selection() === originalSelection) {
+    if (!failed && responses.length && !launching && !stopping && !deleting && canRender && selection() === originalSelection) {
       showDiagnosticsRunResults(responses);
       render();
     } else if (canRender) render();
@@ -1032,6 +1197,7 @@
       rows: mergedRows
     };
     if (reportRows[0]) {
+      state.evidenceDialog = { viewId: "diagnostics", rowId: reportRows[0].id, mode: "detail" };
       setActionFeedback("diagnostics", reportRows[0].id, "ready", t("ui.diagnostics.generated").replace("{name}", reportRows[0].name), { text: true });
     }
   }
@@ -1060,6 +1226,8 @@
         .map((id) => rows.find((row) => row.id === id))
         .filter(Boolean);
       state.diagnosticsCompareRows = selectedRows;
+      if (selectedRows.length < 2) return;
+      state.evidenceDialog = { viewId: "diagnostics", mode: "compare" };
       state.actionState = { status: "ready", messageText: t("ui.diagnostics.compared").replace("{count}", String(selectedRows.length)) };
       setActionFeedback("diagnostics", "workflow", "ready", state.actionState.messageText, { text: true });
       render();
@@ -1071,6 +1239,7 @@
     const payload = {
       exportedAt: new Date().toISOString(),
       filter: state.diagnosticsFilter || "all",
+      query: state.evidenceSearch.diagnostics || "",
       reports: rows
     };
     state.diagnosticsExportedAt = new Date().toLocaleTimeString();
@@ -1095,6 +1264,9 @@
     if (!action || action.status !== "active" || storageId !== activeCookieStorage()?.id || cookieEditor.view().pending || cookieEditor.view().writePending) return;
     syncCookieRowsFromDom();
     const origin = cookieEditor.view();
+    if (actionId === "browserStorage.clear" && (!["ready", "idle"].includes(getViewState("browserStorage").status)
+      || !confirmDestructiveAction("ui.confirm.clearCookies", { id: storageId,
+        name: `${getViewState("profiles").rows.find(row => row.id === origin.profileId)?.name || origin.profileId} (${origin.profileId})` }))) return;
     const token = cookieEditor.beginRuntime();
     const operationId = `cookie-runtime-${token.sequence}`;
     let outcome = { status: "ready", messageKey: "ui.cookie.liveCompleted" };
@@ -1317,11 +1489,46 @@
     return true;
   }
 
+  function handleEditorEscape(event) {
+    if (event.key !== "Escape" || event.isComposing || event.keyCode === 229 || event.defaultPrevented || state.drawer.status !== "open") return;
+    event.preventDefault();
+    closeDrawer();
+  }
+
+  function openEvidenceDetail(viewId, rowId) {
+    if (!["diagnostics", "logs", "audit"].includes(viewId) || state.activeView !== viewId || state.drawer.status === "open" || state.evidenceDialog) return;
+    const projection = getViewState(viewId);
+    if (!["ready", "idle"].includes(projection.status) || !projection.rows.some(row => row.id === rowId)) return;
+    state.selectedId = rowId;
+    state.evidenceDialog = { viewId, rowId, mode: "detail" };
+    render();
+  }
+
+  function closeEvidenceDialog() {
+    const origin = state.evidenceDialog;
+    if (!origin) return;
+    state.evidenceDialog = undefined;
+    state.diagnosticsCompareRows = [];
+    render();
+    const opener = origin.mode === "compare"
+      ? document.querySelector('[data-action="diagnostics.compare"]')
+      : Array.from(document.querySelectorAll("[data-evidence-open]")).find(button => button.getAttribute("data-evidence-view") === origin.viewId && button.getAttribute("data-evidence-open") === origin.rowId && !button.disabled);
+    (opener || document.querySelector("[data-refresh-view]"))?.focus({ preventScroll: true });
+  }
+
+  function syncEvidenceDialog() {
+    const dialog = document.querySelector("#evidence-dialog");
+    if (!dialog || dialog.open) return;
+    if (typeof dialog.showModal === "function") dialog.showModal();
+    else dialog.setAttribute("open", "");
+  }
+
   async function saveEditor(formData) {
     const kind = state.drawer.kind;
     if (state.drawer.status !== "open" || !canSaveEditor()) return;
     if (kind === "profile" && !validateAllWizardSteps()) return;
     syncDrawerFieldsFromDom();
+    if (["fingerprint", "proxy"].includes(kind) && !validateAssetName(formData)) return;
     const origin = { sessionId: state.drawer.sessionId, rowId: state.drawer.rowId, viewId: kind === "profile" ? "profiles" : kind === "fingerprint" ? "fingerprints" : "proxies" };
     const visible = () => state.drawer.status === "open" && state.drawer.sessionId === origin.sessionId;
     const operationId = `editor-${origin.sessionId}`;
@@ -1356,7 +1563,9 @@
           state.validationErrors = { ...state.validationErrors, [fieldName]: "ui.validation.fieldInvalid" };
           window.setTimeout(() => {
             if (!visible()) return;
-            const field = document.querySelector(`#asset-drawer.open [name="${cssEscapeValue(fieldName)}"]`);
+            const target = document.querySelector(`#asset-drawer.open [name="${cssEscapeValue(fieldName)}"]`);
+            const field = target?.closest("[data-android-fields]")?.hidden
+              ? document.querySelector('#asset-drawer.open [name="mobileMode"]') : target;
             const section = field?.closest("details"); if (section) section.open = true;
             field?.setAttribute("aria-invalid", "true"); field?.scrollIntoView({ block: "center" }); field?.focus();
           }, 0);
@@ -1387,6 +1596,16 @@
     }
   }
 
+  function validateAssetName(formData) {
+    if (String(formData.get("name") || "").trim()) return true;
+    state.validationErrors = { ...state.validationErrors, name: "ui.validation.assetNameRequired" };
+    render();
+    const field = document.querySelector('#asset-drawer.open [name="name"]');
+    field?.scrollIntoView({ block: "center" });
+    field?.focus({ preventScroll: true });
+    return false;
+  }
+
   function validateAllWizardSteps() {
     syncDrawerFieldsFromDom();
     const form = document.querySelector('[data-editor-kind="profile"]');
@@ -1396,6 +1615,28 @@
     const pane = invalid.closest("[data-pane]");
     showInvalidField(invalid, pane?.getAttribute("data-pane") || "account");
     return false;
+  }
+
+  function toggleQuickProxy() {
+    if (state.drawer.status !== "open" || state.drawer.kind !== "profile" || isEditorBusy() || state.drawer.fields.configurationActions?.bindResources === false) return;
+    syncDrawerFieldsFromDom();
+    state.drawer.quickProxyExpanded = !state.drawer.quickProxyExpanded;
+    const expanded = state.drawer.quickProxyExpanded;
+    document.querySelector("#quick-proxy-box")?.classList.toggle("open", expanded);
+    const button = document.querySelector("[data-toggle-quick-proxy]");
+    if (button) {
+      button.setAttribute("aria-expanded", String(expanded));
+      button.textContent = t(expanded ? "ui.profileWizard.hideQuickProxy" : "ui.profileWizard.quickAddProxy");
+    }
+  }
+
+  function syncFingerprintMode() {
+    syncDrawerFieldsFromDom();
+    state.dirtyEditor = true;
+    const group = document.querySelector("[data-android-fields]");
+    if (!group) return;
+    group.hidden = state.drawer.fields.mobileMode !== "android";
+    group.querySelectorAll("input, select, textarea").forEach(field => { field.disabled = group.hidden || isEditorSaving(); });
   }
 
   function syncDrawerFieldsFromDom() {
@@ -1419,6 +1660,7 @@
 
   function showInvalidField(field, stepId) {
     const name = field.getAttribute("name") || "";
+    if (name === "quickProxyUrl") state.drawer.quickProxyExpanded = true;
     state.wizardStep = stepId;
     state.lastFocusedInvalid = name;
     state.validationErrors = {
@@ -1534,6 +1776,7 @@
     stopStatusPolling();
     state.pollViewId = activeView.id;
     state.pollTimer = window.setInterval(() => {
+      if (state.evidenceDialog) return;
       if (state.activeView === "profiles" && profileActions.isPending()) return;
       loadActiveView({ force: true, silent: true, automatic: true });
     }, poll.intervalMs);
@@ -1580,7 +1823,7 @@
       if (["logs", "audit"].includes(state.activeView)) void loadActiveView({ viewId: state.activeView, force: true, silent: true });
     }
   }
-  const { renderSidebar, renderTopbar, renderStatusStrip, renderMainViews, renderProfileDrawer, renderAssetDrawer, renderCookieActionFeedback, renderCookieRuntimeActions,
+  const { renderSidebar, renderTopbar, renderStatusStrip, renderMainViews, renderProfileDrawer, renderAssetDrawer, renderEvidenceDialog, renderCookieActionFeedback, renderCookieRuntimeActions, renderProfileSearchStatus, renderEvidenceSearchStatus, fingerprintSearchText, renderFingerprintSearchStatus,
     renderCookieCurrentPill, renderCookieSteps, renderCookieSummary, renderCookieSnapshotOptions, renderCookieRowList } = window.MaskPilotDesktopViews.createViews({
     getSettingsEditorView: id => settingsEditor.view(id),
     canSaveSettings,
@@ -1588,8 +1831,12 @@
     cookieBufferPreview,
     getProfileActionView: () => profileActions.view(),
     isProfileActionPending: id => profileActions.isPending(id),
+    isDestructivePending: (actionId, id) => destructiveWrites.has(`${actionId}:${id}`),
     activeCookieStorage,
     activeSelectedIds,
+    filterProfileRows,
+    filterFingerprintRows,
+    filterEvidenceRows,
     filterDiagnosticsRows,
     getActiveView,
     getLocalApiConnection,
@@ -1613,6 +1860,7 @@
   render();
   loadActiveView();
   window.maskPilotDesktop?.onShutdownState?.(receiveDesktopShutdown);
+  window.addEventListener("keydown", handleEditorEscape);
   for (const event of ["pointerdown", "keydown"]) window.addEventListener(event, () => {
     if (state.desktopShutdown?.status !== "failed") return;
     state.desktopShutdown = undefined;

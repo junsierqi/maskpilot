@@ -15,6 +15,7 @@ export interface MaskPilotApplication {
   readonly browserStorage: BrowserStorageService;
   readonly proxies: ProxyManagementService;
   readonly fingerprints: {
+    readonly delete: (fingerprintId: string) => Promise<{ readonly id: string; readonly status: string }>;
     readonly list: () => Promise<readonly FingerprintManagementProjection[]>;
     readonly create: (input: unknown) => Promise<FingerprintManagementProjection>;
     readonly update: (fingerprintId: string, input: unknown) => Promise<FingerprintManagementProjection>;

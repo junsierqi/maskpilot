@@ -169,6 +169,10 @@ Desktop UI work must start from the user's task model before layout, styling, or
 
 Interactive Desktop UI work must prove the interaction, not only the DOM structure. If a task changes buttons, row actions, batch selection, forms, navigation, or mode controls, validation must include click-level interaction validation evidence that the control can be clicked and dispatches the expected bounded Automation API request or state transition.
 
+When one acceptance item awaits a user decision, approval or unavailable dependency, continue independent authorized implementation, validation and review. Name the exact dependent action and its missing prerequisite; do not treat that single item as a reason to stop the remaining authorized work, assume an answer, weaken acceptance or claim the parent task complete.
+
+Destructive Desktop commands that delete persisted records or clear live browser data require an explicit localized confirmation before dispatch. The confirmation identifies the captured target and affected data, including retained resources where relevant. Declining, dismissing or lacking confirmation support must make no destructive request and preserve current drafts. A changed selection cannot retarget a confirmed command; pending commands must exclude duplicate dispatch. Reversible local draft editing is distinct from persisted deletion. Core modules still own lifecycle, dependency and authorization checks; confirmation does not bypass those checks or authorize a cascading purge.
+
 Detailed Desktop UI acceptance mechanics, including realistic field interaction, browser-level input, workflow matrices, reference UI parity, component consistency, formal entry-point validation, and lower-level shortcut limits, are owned by `04-testing-and-acceptance.md`.
 
 Aggregate operational status must account for all owner-projected non-ready results, including failed, partial, pending and unavailable data. A ready banner cannot be inferred solely from the absence of unverified rows. Initial loading, failed reads and an empty workspace cannot establish successful readiness.

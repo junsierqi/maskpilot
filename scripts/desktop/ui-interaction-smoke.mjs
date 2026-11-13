@@ -59,8 +59,12 @@ expect(result.operationsHeaderVisible === true, "workspace must expose compact o
 expect(result.profileStateItemsVisible === true, "profile cards must expose labeled runtime, diagnostics, and updated fields");
 expect(result.profileVerticalScrollPreservedDuringRefresh === true, "profiles vertical scroll must stay stable during silent polling refresh");
 expect(result.proxiesListHasHorizontalScroll === true, "proxies list must expose horizontal scroll in a non-maximized window");
+expect(result.proxiesListUsesMainWidth === true, "proxies must use the main region without a selected-detail sidebar");
+expect(result.proxyColumnsFitIntendedTable === true, "proxy columns and actions must fit the bounded table instead of expanding to intrinsic text width");
+expect(result.proxyHorizontalScrollPreservedAfterCancel === true, "proxy edit and cancel must retain the nested table scroll position");
 expect(result.profileCardsExposeBoundResources === true, "profile cards must expose bound resources inside the row");
 expect(result.cookieWorkflowGrouped === true, "cookie manager must separate context, snapshot, runtime, and editor groups");
+expect(result.cookieSnapshotControlsFit === true, "snapshot controls and button labels must fit their actual group at the non-maximized viewport");
 expect(result.fingerprintAdvancedDisclosureExists === true, "fingerprint editor must expose progressive advanced sections");
 expect(result.localActionFeedbackVisible === true, "important actions must show local feedback near the affected workflow");
 expect(result.profileDiagnoseNavigatedToDiagnostics === true, "profile Diagnose must show the generated diagnostics report");
@@ -110,6 +114,11 @@ expect(result.profileCreateQuickProxyTypedName === true, "profile Create Quick A
 expect(result.profileCreateQuickProxyTypedUrl === true, "profile Create Quick Add Proxy must accept user-typed Proxy URL input");
 expect(result.profileCreateNamePersisted === true, "profile Create must preserve Profile Name after wizard step changes");
 expect(result.fingerprintCardEditVisible === true, "fingerprint templates must expose visible per-card Edit controls");
+expect(result.fingerprintFullWidthRows === true, "Fingerprint rows and actions must fit the full main panel");
+expect(result.fingerprintSearchContinuity === true, "Fingerprint search must retain its input, literal filtering and clear state");
+expect(result.fingerprintNameOpensEditor === true, "Fingerprint name must open the same exact-record editor as Edit");
+expect(result.destructiveCancelPreservesRequests === true, "Cancelled destructive controls must not dispatch requests");
+expect(result.destructiveConfirmTargets === true, "Destructive prompts must identify their exact targets");
 expect(result.fingerprintCardDuplicateVisible === true, "fingerprint templates must expose visible per-card Duplicate controls");
 expect(result.fingerprintCreateOpened === true, "fingerprint New Template must open the fingerprint drawer");
 expect(result.fingerprintCreateSaved === true, "fingerprint New Template must save through the bounded create endpoint");
@@ -210,6 +219,11 @@ function renderHarnessHtml() {
     <link rel="stylesheet" href="${artifactRoot}/styles.css">
     <script>
       window.__maskPilotRequests = [];
+      window.__maskPilotConfirmations = [];
+      window.confirm = message => {
+        window.__maskPilotConfirmations.push(message);
+        return window.__maskPilotConfirmAnswer !== false;
+      };
       window.__maskPilotRendererErrors = [];
       window.addEventListener("error", event => window.__maskPilotRendererErrors.push(event.message));
       window.addEventListener("unhandledrejection", event => window.__maskPilotRendererErrors.push(String(event.reason?.message || event.reason)));
@@ -548,7 +562,9 @@ async function bootstrap() {
         await click('[data-inline-row="profile-2"][data-inline-action="profile.start"]');
         const localActionFeedbackVisible = Boolean(query('[data-action-feedback="profile"]'));
         await click('[data-inline-row="profile-2"][data-inline-action="profile.diagnose"]');
-        const profileDiagnoseNavigatedToDiagnostics = Boolean(query('[data-view="diagnostics"].active')) && Boolean(query('[data-row-id="diagnostics-profile-2-generated"]'));
+        const profileDiagnoseNavigatedToDiagnostics = Boolean(query('[data-view="diagnostics"].active')) && Boolean(query('[data-row-id="diagnostics-profile-2-generated"]'))
+          && query('#evidence-dialog')?.getAttribute('data-evidence-dialog-id') === 'diagnostics-profile-2-generated';
+        await click('[data-evidence-close]');
         await click('[data-view-target="profiles"]');
         await delay(300);
         await click('[data-profile-select="profile-2"]');
@@ -618,6 +634,14 @@ async function bootstrap() {
         await click('[data-view-target="browserStorage"]');
         await delay(150);
         const cookieWorkflowGrouped = Boolean(query('[data-cookie-context]')) && Boolean(query('[data-cookie-snapshot]')) && Boolean(query('[data-cookie-runtime]')) && Boolean(query('[data-cookie-editor]'));
+        const snapshotControls = query('.snapshot-controls');
+        const snapshotBounds = snapshotControls?.getBoundingClientRect();
+        const cookieSnapshotControlsFit = Boolean(snapshotBounds && snapshotControls.scrollWidth <= snapshotControls.clientWidth + 1
+          && [...snapshotControls.querySelectorAll('input, select, button')].every(control => {
+            const bounds = control.getBoundingClientRect();
+            return bounds.width > 0 && bounds.left >= snapshotBounds.left - 1 && bounds.right <= snapshotBounds.right + 1
+              && (control.tagName !== 'BUTTON' || control.scrollWidth <= control.clientWidth + 1);
+          }));
         await click('[data-view-target="proxies"]');
         await delay(300);
         await click('[data-proxy-select="proxy-1"]');
@@ -650,6 +674,7 @@ async function bootstrap() {
         const profileCreateInputStillFocused = document.activeElement === query('#profile-drawer.open [name="name"]');
         await click('#wizard-next');
         const profileCreateProxyStepActive = Boolean(query('#profile-drawer.open [data-pane="proxy"].active'));
+        await click('#profile-quick-proxy');
         await typeIntoSlowly('#profile-drawer.open [name="quickProxyName"]', "Wizard Proxy");
         await typeIntoSlowly('#profile-drawer.open [name="quickProxyUrl"]', "http://127.0.0.1:18080");
         const profileCreateQuickProxyTypedName = query('#profile-drawer.open [name="quickProxyName"]')?.value === "Wizard Proxy";
@@ -662,7 +687,26 @@ async function bootstrap() {
         await delay(300);
         const fingerprintCardEditVisible = Boolean(query('[data-template-list] [data-inline-action="fingerprint.edit"]'));
         const fingerprintCardDuplicateVisible = Boolean(query('[data-template-list] [data-template-duplicate]'));
-        await click('[data-action="fingerprint.edit"]');
+        const fingerprintWorkspace = query('[data-fingerprint-workspace]');
+        const fingerprintFullWidthRows = Boolean(fingerprintWorkspace && !fingerprintWorkspace.querySelector('aside')
+          && document.querySelectorAll('[data-template-create]').length === 1 && !query('[data-action="fingerprint.edit"]')
+          && Math.abs(fingerprintWorkspace.getBoundingClientRect().width - fingerprintWorkspace.querySelector('.panel').getBoundingClientRect().width) <= 1
+          && [...fingerprintWorkspace.querySelectorAll('.template-card')].every(row => row.scrollWidth <= row.clientWidth + 1
+            && row.querySelector('.template-card-actions').getBoundingClientRect().right <= row.getBoundingClientRect().right + 1));
+        const fingerprintSearch = query('[data-search="fingerprints"]');
+        const fingerprintFirstName = query('[data-template-select] .cell-title').textContent.trim();
+        await typeIntoSlowly('[data-search="fingerprints"]', fingerprintFirstName);
+        const fingerprintSearchHeld = document.activeElement === fingerprintSearch && query('[data-search="fingerprints"]') === fingerprintSearch;
+        fingerprintSearch.value = 'literal-no-match-.*'; fingerprintSearch.dispatchEvent(new Event('input', { bubbles: true }));
+        const fingerprintNoMatch = !query('[data-fingerprint-search-empty]').hidden
+          && [...document.querySelectorAll('[data-template-list] .template-card')].every(row => row.hidden);
+        fingerprintSearch.value = ''; fingerprintSearch.dispatchEvent(new Event('search', { bubbles: true }));
+        const fingerprintSearchContinuity = fingerprintSearchHeld && fingerprintNoMatch
+          && [...document.querySelectorAll('[data-template-list] .template-card')].every(row => !row.hidden);
+        await click('[data-template-select]');
+        const fingerprintNameOpensEditor = query('#asset-drawer.open [name="name"]')?.value === fingerprintFirstName;
+        await click('#asset-drawer.open [data-editor-close]');
+        await click('[data-template-list] [data-inline-action="fingerprint.edit"]');
         await delay(150);
         const assetClose = query('#asset-drawer.open .drawer-head [data-editor-close]');
         const assetCloseDescriptor = assetClose ? {
@@ -701,6 +745,20 @@ async function bootstrap() {
         await click('[data-view-target="proxies"]');
         await delay(300);
         const proxiesListHasHorizontalScroll = hasUsableHorizontalScroll('[data-view="proxies"] .table-scroll');
+        const proxyWorkspace = query('[data-proxy-workspace]');
+        const proxiesListUsesMainWidth = Boolean(proxyWorkspace && !proxyWorkspace.querySelector('aside')
+          && Math.abs(proxyWorkspace.getBoundingClientRect().width - proxyWorkspace.querySelector('.panel').getBoundingClientRect().width) <= 1
+          && [...proxyWorkspace.querySelectorAll('.proxy-row')].every(row => row.querySelector('[data-proxy-exit-ip]')));
+        const proxyScrollArea = proxyWorkspace.querySelector('.table-scroll');
+        const proxyTable = proxyScrollArea.querySelector('.table');
+        const proxyColumnsFitIntendedTable = proxyTable.getBoundingClientRect().width <= Math.max(840, proxyScrollArea.clientWidth) + 1
+          && [...proxyTable.querySelectorAll('.proxy-row')].every(row => row.querySelector('.actions').getBoundingClientRect().right <= row.getBoundingClientRect().right + 1);
+        proxyScrollArea.scrollLeft = proxyScrollArea.scrollWidth;
+        const proxyScrollBeforeEdit = proxyScrollArea.scrollLeft;
+        await click('[data-inline-row="proxy-1"][data-inline-action="proxy.edit"]');
+        await click('#asset-drawer.open [data-editor-close]');
+        const proxyHorizontalScrollPreservedAfterCancel = proxyScrollBeforeEdit > 0
+          && query('[data-proxy-workspace] .table-scroll').scrollLeft === proxyScrollBeforeEdit;
         const proxiesText = query('[data-view="proxies"]')?.textContent || '';
         const proxyLayoutImproved = proxiesText.includes('Endpoint') && proxiesText.includes('Usage') && proxiesText.includes('Last check');
         const proxyDirectNotReady = proxiesText.includes('No proxy route') && proxiesText.includes('Direct') && !Array.from(document.querySelectorAll('[data-row-id="proxy-2"] .pill')).some((entry) => entry.textContent.trim() === 'Ready');
@@ -721,6 +779,13 @@ async function bootstrap() {
         const proxyBatchCheckWorked = proxyCheckRequestsAfterBatch === proxyCheckRequestsBeforeBatch + 1;
         const createdProxyRequest = window.__maskPilotRequests.filter(request => request.method === "POST" && request.url === "http://maskpilot.test/v1/proxies").at(-1);
         const createdProxyId = JSON.parse(createdProxyRequest.body).proxy.id;
+        const destructiveRequestCount = () => window.__maskPilotRequests.filter(request => request.method === 'DELETE' || request.url.endsWith('/clear')).length;
+        let destructiveCancelPreservesRequests = true;
+        let beforeDestructiveCancel = destructiveRequestCount();
+        window.__maskPilotConfirmAnswer = false;
+        await click('[data-inline-row="' + createdProxyId + '"][data-inline-action="proxy.delete"]');
+        destructiveCancelPreservesRequests = destructiveCancelPreservesRequests && destructiveRequestCount() === beforeDestructiveCancel;
+        window.__maskPilotConfirmAnswer = true;
         await click('[data-inline-row="' + createdProxyId + '"][data-inline-action="proxy.delete"]');
         await delay(300);
         const proxyDeleteWorked = !Boolean(query('[data-row-id="' + createdProxyId + '"]'));
@@ -752,6 +817,11 @@ async function bootstrap() {
         await click('[data-cookie-action="new"]');
         await delay(150);
         const storageCookieNewWorked = (query('#cookie-set-select')?.options.length ?? 0) === snapshotCountBeforeNew + 1 && document.querySelectorAll('[data-cookie-row]').length === 0;
+        beforeDestructiveCancel = destructiveRequestCount();
+        window.__maskPilotConfirmAnswer = false;
+        await click('[data-cookie-action="deleteSnapshot"]');
+        destructiveCancelPreservesRequests = destructiveCancelPreservesRequests && destructiveRequestCount() === beforeDestructiveCancel;
+        window.__maskPilotConfirmAnswer = true;
         await click('[data-cookie-action="deleteSnapshot"]');
         await delay(150);
         const storageCookieDeleteWorked = (query('#cookie-set-select')?.options.length ?? 0) === snapshotCountBeforeNew && query('#cookie-set-select option:checked')?.textContent.includes("Renamed Snapshot");
@@ -780,7 +850,15 @@ async function bootstrap() {
         const storageCookieRemoveWorked = document.querySelectorAll('[data-cookie-row]').length === 0;
         await click('[data-action="browserStorage.importCookies"]');
         await click('[data-action="browserStorage.exportCookies"]');
+        beforeDestructiveCancel = destructiveRequestCount();
+        window.__maskPilotConfirmAnswer = false;
         await click('[data-action="browserStorage.clear"]');
+        destructiveCancelPreservesRequests = destructiveCancelPreservesRequests && destructiveRequestCount() === beforeDestructiveCancel;
+        window.__maskPilotConfirmAnswer = true;
+        await click('[data-action="browserStorage.clear"]');
+        const destructiveConfirmTargets = window.__maskPilotConfirmations.some(message => message.includes(createdProxyId))
+          && window.__maskPilotConfirmations.some(message => message.includes('Cookie snapshot'))
+          && window.__maskPilotConfirmations.some(message => message.includes('storage browser-storage-1'));
         await delay(300);
         const statusStripSpecific = Boolean(query('.status-strip')?.textContent?.includes('Live cookie operation completed'));
         const topbarUtilityScoped = !Boolean(query('.topbar [data-locale-select]')) && !Boolean(query('.topbar [data-action="ui.refresh"]')) && Boolean(query('.topbar-context'));
@@ -806,8 +884,9 @@ async function bootstrap() {
         diagnosticsFilter.value = "partial";
         diagnosticsFilter.dispatchEvent(new Event("change", { bubbles: true }));
         await delay(150);
-        const diagnosticsFilterText = query('[data-view="diagnostics"]')?.textContent || "";
-        const diagnosticsFilterWorked = diagnosticsFilterText.includes("Carrier Evidence") && !diagnosticsFilterText.includes("Runtime Evidence");
+        const diagnosticsFilterText = Array.from(document.querySelectorAll('[data-view="diagnostics"] [data-evidence-row]')).filter(row => !row.hidden).map(row => row.textContent).join(" ");
+        const diagnosticsFilterWorked = diagnosticsFilterText.includes("Carrier Evidence") && !diagnosticsFilterText.includes("Runtime Evidence")
+          && query('[data-row-id="diagnostics-ready"]')?.hidden === true && query('[data-row-id="diagnostics-partial"]')?.hidden === false;
         diagnosticsFilter.value = "";
         diagnosticsFilter.dispatchEvent(new Event("change", { bubbles: true }));
         await delay(150);
@@ -819,10 +898,13 @@ async function bootstrap() {
         await delay(150);
         const diagnosticsCompareText = query('[data-diagnostics-compare]')?.textContent || "";
         const diagnosticsCompareWorked = diagnosticsCompareText.includes("Runtime Evidence") && diagnosticsCompareText.includes("Carrier Evidence");
+        await click('[data-evidence-close]');
         await click('[data-action="diagnostics.export"]');
         await delay(150);
-        const diagnosticsExportWorked = Boolean(query('[data-diagnostics-exported]')?.textContent.includes("Diagnostics exported"));
-        const diagnosticsEvidenceSummaryVisible = Boolean(query('[data-evidence-summary]')) && document.querySelectorAll('[data-evidence-stack] .evidence-card').length >= 3;
+        const diagnosticsExportWorked = Boolean(query('[data-diagnostics-exported]')?.textContent.includes("Diagnostics export prepared"));
+        await click('[data-evidence-open="diagnostics-ready"]');
+        const diagnosticsEvidenceSummaryVisible = Boolean(query('[data-evidence-summary]')) && document.querySelectorAll('#evidence-dialog [data-evidence-stack] .evidence-card').length >= 3;
+        await click('[data-evidence-close]');
         await click('[data-view-target="logs"]');
         await delay(150);
         const launchText = query('[data-view="logs"]')?.textContent || '';
@@ -841,8 +923,12 @@ async function bootstrap() {
           profileStateItemsVisible,
           profileVerticalScrollPreservedDuringRefresh,
           proxiesListHasHorizontalScroll,
+          proxiesListUsesMainWidth,
+          proxyColumnsFitIntendedTable,
+          proxyHorizontalScrollPreservedAfterCancel,
           profileCardsExposeBoundResources,
           cookieWorkflowGrouped,
+          cookieSnapshotControlsFit,
           fingerprintAdvancedDisclosureExists,
           localActionFeedbackVisible,
           profileDiagnoseNavigatedToDiagnostics,
@@ -874,6 +960,11 @@ async function bootstrap() {
           profileCreateQuickProxyTypedUrl,
           profileCreateNamePersisted,
           fingerprintCardEditVisible,
+          destructiveCancelPreservesRequests,
+          destructiveConfirmTargets,
+          fingerprintFullWidthRows,
+          fingerprintSearchContinuity,
+          fingerprintNameOpensEditor,
           fingerprintCardDuplicateVisible,
           fingerprintCreateOpened,
           fingerprintCreateSaved,
