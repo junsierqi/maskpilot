@@ -1,5 +1,5 @@
 ﻿import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { runNativeObservationCommand } from "./helpers/native-command.mjs";
 import { createServer } from "node:http";
 import { createServer as createPortServer } from "node:net";
 import { mkdtemp, rm, readFile, writeFile } from "node:fs/promises";
@@ -87,14 +87,14 @@ async function assertPortReleased(port) {
   await new Promise((done,reject)=>{probe.once("error",reject);probe.listen(port,"127.0.0.1",done);});
   await new Promise(done=>probe.close(done));
 }
-function ownedMainPids(root, executable) {
+async function ownedMainPids(root, executable) {
   if(process.platform==="win32") {
     const literal=value=>"'"+value.replaceAll("'","''")+"'";
     const source=`@(Get-CimInstance Win32_Process -Filter ${literal("name = '"+basename(executable).replaceAll("'","''")+"'")} | Where-Object { $_.CommandLine -and $_.CommandLine.Contains(${literal(root)}) -and $_.CommandLine.Contains('--maskpilot-profile-id=') -and -not $_.CommandLine.Contains('--type=') } | Select-Object -ExpandProperty ProcessId) | ConvertTo-Json -Compress`;
-    const value=JSON.parse(execFileSync("powershell.exe",["-NoProfile","-Command",source],{encoding:"utf8",timeout:10000,windowsHide:true}).trim()||"[]");
+    const value=JSON.parse((await runNativeObservationCommand("powershell.exe",["-NoProfile","-Command",source],{encoding:"utf8",timeout:10000,windowsHide:true})).trim()||"[]");
     return (Array.isArray(value)?value:[value]).map(Number).filter(pid=>Number.isInteger(pid)&&pid>0);
   }
-  return execFileSync("ps",["-eo","pid=,args="],{encoding:"utf8",timeout:10000}).split("\n").filter(line=>line.includes(root)&&line.includes("--maskpilot-profile-id=")&&!line.includes("--type=")).map(line=>Number(line.trim().split(/\s/u)[0])).filter(pid=>Number.isInteger(pid)&&pid>0);
+  return (await runNativeObservationCommand("ps",["-eo","pid=,args="],{encoding:"utf8",timeout:10000})).split("\n").filter(line=>line.includes(root)&&line.includes("--maskpilot-profile-id=")&&!line.includes("--type=")).map(line=>Number(line.trim().split(/\s/u)[0])).filter(pid=>Number.isInteger(pid)&&pid>0);
 }
 async function fixture(prefix) {
   const root=await mkdtemp(join(tmpdir(),prefix));
@@ -183,9 +183,9 @@ test("configured startup sends initial Cookies on its first redirect request and
     assert.ok((await evidence(f)).some(report=>report.rows.some(row=>row.kind==="operational"&&row.status==="passed"&&row.message?.includes("startup-navigation"))),"Diagnostics must retain actual startup execution evidence");
     const manual=await post(f,f.primaryId,"diagnostics");assert.equal(manual.status,202);
     assert.ok(manual.body.report.rows.some(row=>row.kind==="operational"&&row.message?.includes("startup-navigation")),"manual Diagnose must retain evidence of this session's actual startup");
-    const pids=ownedMainPids(f.root,f.api.connection.productExecutablePath);assert.equal(pids.length,1);
+    const pids=await ownedMainPids(f.root,f.api.connection.productExecutablePath);assert.equal(pids.length,1);
     assert.equal((await patch(f,f.primaryId,{annotations:{notes:"Running annotation"}})).status,200);
-    assert.deepEqual(ownedMainPids(f.root,f.api.connection.productExecutablePath),pids);
+    assert.deepEqual(await ownedMainPids(f.root,f.api.connection.productExecutablePath),pids);
     assert.equal((await patch(f,f.primaryId,{startupUrl:f.origin+"/other"})).status,400);
     const other="startup-independent";f.ids.add(other);
     assert.equal((await f.api.request("/v1/profiles",{method:"POST",body:{profile:{id:other,name:other,fingerprintId:other+"-fp",proxyId:other+"-proxy",browserStorageId:other+"-bs",runtimeSettingsId:other+"-rs",startupUrl:f.origin+"/ready"}}})).status,201);
@@ -195,7 +195,7 @@ test("configured startup sends initial Cookies on its first redirect request and
     assert.equal((await post(f,other,"stop")).status,202);
     assert.equal((await f.api.request(`/v1/browser-storage/${f.storageId}/clear`,{method:"POST",body:{areas:["cookies"]}})).status,202);
     page.close();assert.equal((await post(f,f.primaryId,"stop")).status,202);await assertPortReleased(port);
-    assert.deepEqual(ownedMainPids(f.root,f.api.connection.productExecutablePath),[]);
+    assert.deepEqual(await ownedMainPids(f.root,f.api.connection.productExecutablePath),[]);
     await f.restart();
     const saved=(await f.api.request("/v1/profiles")).body.profiles.find(row=>row.id===f.primaryId);assert.equal(saved.annotations.notes,"Running annotation");assert.equal(saved.startupUrl,f.origin+"/redirect");
     const beforeRestart=f.requests.length;assert.equal((await post(f,f.primaryId,"launch")).status,202);
@@ -207,7 +207,7 @@ test("configured startup sends initial Cookies on its first redirect request and
     assert.equal((await post(f,f.primaryId,"stop")).status,202);
     assert.equal((await patch(f,f.primaryId,{startupUrl:f.origin+"/download"})).status,200);
     const beforeDownload=f.requests.length;assert.equal((await post(f,f.primaryId,"launch")).status,202);
-    assert.equal(f.requests.slice(beforeDownload).find(row=>row.path==="/download")?.cookie,"");assert.equal(ownedMainPids(f.root,f.api.connection.productExecutablePath).length,1);
+    assert.equal(f.requests.slice(beforeDownload).find(row=>row.path==="/download")?.cookie,"");assert.equal((await ownedMainPids(f.root,f.api.connection.productExecutablePath)).length,1);
     const download=await post(f,f.primaryId,"browser-control",{action:"navigate",url:f.origin+"/download"});assert.equal(download.status,200,JSON.stringify(download.body));assert.equal(download.body.navigation.status,"download");
     assert.equal((await post(f,f.primaryId,"stop")).status,202);
     console.log(JSON.stringify({validationType:"real product-path",entry:"Local API/Profile/Bridge/owned Chromium",startupDownloadAndDirectDownload:true,firstRedirectCookieHeader:true,httpOnlyHidden:true,ownedStartupDiagnosticEvidence:true,runningAnnotationsRetainPid:true,activeStartupChangeRejected:true,independentProfile:true,normalApiRestartPreservesFields:true,clearDoesNotReplay:true,explicitStartupClearRestoresBlank:true,observationSupport:"native CDP reads only; navigation is the product startup path",formalDesktopProven:false}));
@@ -223,7 +223,7 @@ test("native error pages retain a live Profile while command loss and diagnostic
     assert.equal((await patch(f,f.primaryId,{startupUrl:`http://127.0.0.1:${unavailable}/unavailable`,initialCookies:[{name:"retry-initial",value:"controlled-retry",url:f.origin,httpOnly:true}]})).status,200);
     assert.equal((await post(f,f.primaryId,"launch")).status,202);
     assert.equal((await f.api.request(`/v1/profiles/${f.primaryId}/runtime-status`)).body.status,"running");assert.equal((await initialization(f)).status,"applied");
-    assert.equal(ownedMainPids(f.root,f.api.connection.productExecutablePath).length,1);
+    assert.equal((await ownedMainPids(f.root,f.api.connection.productExecutablePath)).length,1);
     assert.ok((await evidence(f)).some(report=>report.rows.some(row=>row.kind==="operational"&&row.status==="failed"&&row.message?.includes("native network-error page"))),"native error pages must be diagnostic failures without failing the browser launch");
     assert.equal((await post(f,f.primaryId,"stop")).status,202);
     assert.equal((await patch(f,f.primaryId,{startupUrl:f.origin+"/close-runtime",initialCookies:[{name:"retry-initial",value:"controlled-command-retry",url:f.origin,httpOnly:true}]})).status,200);
@@ -232,7 +232,7 @@ test("native error pages retain a live Profile while command loss and diagnostic
     assert.equal(f.nativeExitInjected,true,"owned browser-level close is explicit command-loss fault setup, not user-window acceptance");assert.equal(f.fixtureFailure,undefined);
     assert.equal(f.requests.find(row=>row.path==="/close-runtime")?.cookie,"retry-initial=controlled-command-retry");
     assert.equal((await f.api.request(`/v1/profiles/${f.primaryId}/runtime-status`)).body.status,"failed");assert.equal((await initialization(f)).status,"pending");
-    assert.deepEqual(ownedMainPids(f.root,f.api.connection.productExecutablePath),[]);await assertPortReleased(port);
+    assert.deepEqual(await ownedMainPids(f.root,f.api.connection.productExecutablePath),[]);await assertPortReleased(port);
     const logs=(await f.api.request(`/v1/profiles/${f.primaryId}/launch-logs`)).body.launchLogs;assert.ok(logs.some(row=>row.detail.startsWith("Configured startup navigation failed")));
     assert.ok((await evidence(f)).some(report=>report.rows.some(row=>row.kind==="operational"&&row.status==="failed"&&row.message?.includes("startup-navigation"))));
     assert.equal((await patch(f,f.primaryId,{startupUrl:f.origin+"/ready"})).status,200);
@@ -242,7 +242,7 @@ test("native error pages retain a live Profile while command loss and diagnostic
     const file=join(f.root,"persistence","diagnosticReports.json"),before=await readFile(file);await writeFile(file,"{controlled-diagnostic-fault");
     try{
       assert.equal((await post(f,f.primaryId,"launch")).status,503);assert.equal((await initialization(f)).status,"pending");
-      assert.deepEqual(ownedMainPids(f.root,f.api.connection.productExecutablePath),[]);await assertPortReleased(port);
+      assert.deepEqual(await ownedMainPids(f.root,f.api.connection.productExecutablePath),[]);await assertPortReleased(port);
     }finally{await writeFile(file,before);}
     const beforeRetry=f.requests.length;assert.equal((await post(f,f.primaryId,"launch")).status,202);
     assert.equal(f.requests.slice(beforeRetry).find(row=>row.path==="/ready")?.cookie,"retry-initial=diagnostics-retry");assert.equal((await initialization(f)).status,"applied");

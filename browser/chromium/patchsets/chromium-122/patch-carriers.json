@@ -21,21 +21,24 @@
   "records": [
     {
       "id": "chromium-122-runtime-config-component",
-      "capability": "Shared MaskPilot runtime config component and switches",
+      "capability": "Shared MaskPilot runtime config component, switches and native allocation compatibility",
       "inputOwner": "Fingerprint Core",
       "bridgeGroup": "Config Bridge",
-      "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium build with runtime config switches and config file path support before source-level carriers can read profile-owned runtime values.",
+      "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium build with runtime config switches and config file path support before source-level carriers can read profile-owned runtime values. Native allocation compatibility retains requested alignment without adding or reinterpreting fingerprint configuration.",
       "diagnosticsEvidence": [
         "runtime config marker",
         "config loaded status",
-        "config valid status"
+        "config valid status",
+        "native sampled alignment, zero-fill and fallback regression",
+        "native ordinary-allocation and observer regression"
       ],
       "sourceImplementationLevel": "chromium-source",
       "patchFiles": [
         "0001-maskpilot-components-runtime-config.patch",
-        "0002-maskpilot-runtime-config-marker.patch"
+        "0002-maskpilot-runtime-config-marker.patch",
+        "0043-maskpilot-native-allocation-alignment.patch"
       ],
-      "reopenCondition": "Reopen when Chromium component layering, base JSON parsing, command line switch handling, or build target structure changes.",
+      "reopenCondition": "Reopen when Chromium component layering, base JSON parsing, command line switch handling, build target structure or allocation override alignment changes.",
       "target": {
         "browserFamily": "chromium",
         "majorVersion": 122,
@@ -44,25 +47,37 @@
       "verification": [
         {
           "kind": "local-unit",
-          "command": "npm test",
+          "command": "npm run typecheck && node --test tests/browser-carriers-patchset-artifact.test.mjs tests/browser-carriers-patchset-governance.test.mjs tests/browser-carriers-record-validation.test.mjs tests/chromium-source-assets.test.mjs",
           "required": true,
           "status": "passed"
         },
         {
           "kind": "patch-apply",
-          "command": "npm run chromium:verify-patches",
+          "command": "configured Chromium122 clean/worktree reverse queue verification",
           "required": true,
           "status": "passed"
         },
         {
           "kind": "chromium-build",
-          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "command": "autoninja --offline -C <configured-buildDir> chrome gwp_asan_unittests base_unittests",
           "required": true,
           "status": "passed"
         },
         {
           "kind": "runtime-evidence",
-          "command": "run MaskPilot Chromium 122 runtime marker diagnostics",
+          "command": "full current same-kernel product runtime matrix and fresh formal Desktop controls for the revised native package (see MP-093)",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "<configured-buildDir>/gwp_asan_unittests.exe --gtest_filter=SamplingPartitionAllocShimsTest.* --test-launcher-retry-limit=0 --test-launcher-jobs=1 --test-launcher-bot-mode",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "<configured-buildDir>/base_unittests.exe --gtest_filter=*PartitionAllocTest.OverrideHooks/*:*PartitionAllocTest.Alignment/*:*PartitionAllocTest.FundamentalAlignment/*:*PartitionAllocTest.ZeroFill/*:*PartitionAllocTest.Realloc/*:*PartitionAllocTest.ReallocDirectMapAligned/*:*PartitionAllocTest.ReallocDirectMapAlignedRelocate/*:*PartitionAllocTest.AlignedAllocations/*:BaseAllocatorDispatcherTest.*:AllocationEventDispatcherInternalTest.* --test-launcher-retry-limit=0 --test-launcher-jobs=1 --test-launcher-bot-mode",
           "required": true,
           "status": "passed"
         }

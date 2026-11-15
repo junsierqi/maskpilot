@@ -111,7 +111,7 @@ test("desktop electron startup has an explicit binary preflight", () => {
 
 test("electron shell starts Local API sidecar and exposes only connection metadata", () => {
   assert.equal(existsSync(join(process.cwd(), "apps", "desktop", "src", "electron-main.js")), true);
-  assert.equal(electronMainSource.includes("scripts/local-api/start-local-api.ts"), true);
+  assert.match(electronMainSource, /join\(sidecarRoot, "scripts", "local-api", app\.isPackaged \? "start-local-api\.js" : "start-local-api\.ts"\)/u);
   assert.equal(electronMainSource.includes("--import\", \"tsx\""), true);
   assert.equal(electronMainSource.includes('import { waitForLocalApiConnection } from "./sidecar-startup.js"'), true);
   assert.equal(readFileSync(join(process.cwd(), "apps/desktop/src/sidecar-startup.js"), "utf8").includes("MASKPILOT_LOCAL_API"), true);
@@ -119,7 +119,10 @@ test("electron shell starts Local API sidecar and exposes only connection metada
   assert.equal(electronMainSource.includes("MASKPILOT_DESKTOP_READY_FILE"), true);
   assert.equal(electronMainSource.includes("MASKPILOT_DESKTOP_PHASE_FILE"), true);
   assert.equal(electronMainSource.includes("window-loaded"), true);
-  assert.equal(electronMainSource.includes("src/desktop-ui/artifact/index.html"), true);
+  assert.match(electronMainSource, /join\(projectRoot, "src", "desktop-ui", "artifact", "index\.html"\)/u);
+  assert.match(electronMainSource, /cwd: sidecarRoot/u);
+  assert.match(electronMainSource, /app\.isPackaged \? process\.execPath : process\.env\.MASKPILOT_NODE_PATH/u);
+  assert.match(electronMainSource, /env\.ELECTRON_RUN_AS_NODE = "1"/u);
   assert.equal(electronPreloadSource.includes("contextBridge.exposeInMainWorld(\"maskPilotDesktop\""), true);
   assert.equal(electronPreloadSource.includes("getConnection()"), true);
 });

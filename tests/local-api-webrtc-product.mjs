@@ -115,17 +115,19 @@ test("Profile WebRTC block prevents native connections and controlled STUN traff
 });
 
 async function observeContexts(stunUrl, source) {
-  const result = { page: await eval(`(${source})`)(stunUrl) };
-  const frame = document.createElement("iframe");
-  try {
-    const loaded = new Promise(complete => { frame.onload = complete; });
-    frame.srcdoc = "<!doctype html><title>Native frame</title>"; document.body.append(frame); await loaded;
-    result.iframe = await frame.contentWindow.eval(`(${source})`)(stunUrl);
-  } finally { frame.remove(); }
   const popup = window.open("about:blank", "_blank");
   if (!popup) throw new Error("Controlled popup was unavailable.");
-  try { result.popup = await popup.eval(`(${source})`)(stunUrl); } finally { popup.close(); }
-  return result;
+  try {
+    const result = { page: await eval(`(${source})`)(stunUrl) };
+    const frame = document.createElement("iframe");
+    try {
+      const loaded = new Promise(complete => { frame.onload = complete; });
+      frame.srcdoc = "<!doctype html><title>Native frame</title>"; document.body.append(frame); await loaded;
+      result.iframe = await frame.contentWindow.eval(`(${source})`)(stunUrl);
+    } finally { frame.remove(); }
+    result.popup = await popup.eval(`(${source})`)(stunUrl);
+    return result;
+  } finally { popup.close(); }
 }
 
 async function observeRtc(stunUrl) {

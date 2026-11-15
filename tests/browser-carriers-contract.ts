@@ -121,4 +121,22 @@ const patchRecord: ChromiumPatchCarrierRecord = {
 };
 
 buildChromiumPatchsetGovernance([patchRecord]) satisfies ChromiumPatchsetGovernance;
+buildChromiumPatchsetGovernance([
+  {
+    ...patchRecord,
+    id: "patch-cookie-readiness-122",
+    capability: "Cookie store readiness",
+    inputOwner: "Browser Storage",
+    bridgeGroup: "Runtime Bridge",
+    diagnosticsEvidence: ["Cookie initialization"]
+  },
+  {
+    ...patchRecord,
+    id: "patch-managed-startup-122",
+    capability: "Managed startup selection",
+    inputOwner: "Runtime Settings",
+    bridgeGroup: "Runtime Bridge",
+    diagnosticsEvidence: ["Startup navigation"]
+  }
+]) satisfies ChromiumPatchsetGovernance;
 validateChromiumPatchCarrierRecord(patchRecord) satisfies readonly string[];

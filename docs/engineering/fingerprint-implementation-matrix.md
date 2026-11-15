@@ -170,7 +170,7 @@ Context observations follow each global scope's actual API exposure. The [Web Au
 Schema version `1` keeps the original baseline groups and adds optional surface intent with defaults during merge:
 
 - `graphics.canvasNoise`: defaults to `stable`.
-- `graphics.audioNoise`: defaults to `off`. Explicit `stable` maps the persisted Fingerprint resource ID through Browser Bridge to a deterministic native seed, applies once to generated offline buffers and consistently to analyser time/FFT copies, and preserves native buffer mutation and byte conversion. It adds no Core schema field. This bounded policy does not establish hardware coherence or detection resistance.
+- `graphics.audioNoise`: defaults to `off`. Explicit `stable` maps the persisted Fingerprint resource ID through Browser Bridge to a deterministic native seed, applies once to generated offline buffers and consistently to analyser time/FFT copies, and preserves native buffer mutation and byte conversion. It adds no Core schema field. Native allocation alignment through sampling hooks is independent of this policy and is described in `chromium-bridge-architecture.md`. This bounded policy does not establish hardware coherence or detection resistance.
 - `graphics.webgpu`: defaults to `disabled`.
 - `fontText.expectedFamilies`: defaults from the selected device profile catalog entry.
 - `fontText.clientRects`: defaults to `native`.

@@ -1,6 +1,6 @@
 import { cleanupNativeApiFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { runNativeObservationCommand } from "./helpers/native-command.mjs";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
@@ -21,10 +21,10 @@ test("owned native runtime preserves exact Settings arguments and Cookies throug
     const result = await api.request(settingsPath, { method: "PATCH", body: { runtimeSettings: value } });
     assert.equal(result.status, 200, JSON.stringify(result.body)); return result.body.runtimeSettings;
   }
-  function nativeRoots() {
+  async function nativeRoots() {
     const encoded = Buffer.from(root, "utf8").toString("base64");
     const script = `$ProgressPreference='SilentlyContinue'; $root=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${encoded}')); @(Get-CimInstance Win32_Process -Filter "name='chrome.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine -notlike '*--type=*' -and $_.CommandLine.Contains($root) } | Select-Object ProcessId,ExecutablePath,CommandLine) | ConvertTo-Json -Compress`;
-    const output = execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { encoding: "utf8", windowsHide: true, timeout: 10000 }).trim();
+    const output = (await runNativeObservationCommand("powershell", ["-NoProfile", "-NonInteractive", "-OutputFormat", "Text", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { encoding: "utf8", windowsHide: true, timeout: 10000 })).trim();
     const value = output ? JSON.parse(output) : []; return Array.isArray(value) ? value : [value];
   }
   async function launch() {
@@ -35,14 +35,14 @@ test("owned native runtime preserves exact Settings arguments and Cookies throug
     running = result.body.profile?.status === "running";
     assert.equal(result.status, 202, JSON.stringify(result.body)); assert.equal(running, true);
     page = await connectChromiumPage(port); assert.equal(typeof await page.evaluate("navigator.userAgent"), "string");
-    const roots = nativeRoots(); assert.equal(roots.length, 1);
+    const roots = await nativeRoots(); assert.equal(roots.length, 1);
     assert.equal(resolve(roots[0].ExecutablePath).toLowerCase(), resolve(settings.paths.productExecutablePath).toLowerCase());
     for (const expected of ["--headless=new", "--lang=en-US", flags[0], `--remote-debugging-port=${port}`]) assert.equal(roots[0].CommandLine.includes(expected), true, `Missing owned native argument ${expected.split("=")[0]}`);
     page.close(); page = undefined;
   }
   async function stop() {
     const result = await api.request("/v1/profiles/profile-1/stop", { method: "POST", body: {} });
-    assertProfileStopAcknowledged(result, "profile-1"); running = false; assert.equal(nativeRoots().length, 0);
+    assertProfileStopAcknowledged(result, "profile-1"); running = false; assert.equal((await nativeRoots()).length, 0);
   }
   async function assertCookie() {
     const result = await storage("export-cookies"); assert.equal(result.status, 200);
@@ -67,7 +67,7 @@ test("owned native runtime preserves exact Settings arguments and Cookies throug
     assert.equal(inspected.validation.status, "invalid"); assert.equal(inspected.repairDraft.mode, "historical-invalid"); assert.equal(inspected.mode, undefined);
     assert.equal(await readFile(file, "utf8"), invalid); assert.deepEqual(await readFile(join(root, "persistence", "profiles.json")), profilesBefore);
     assert.equal((await api.request("/v1/profiles/profile-1/launch", { method: "POST", body: {} })).status, 503);
-    assert.equal(nativeRoots().length, 0); assert.equal(await readFile(file, "utf8"), invalid);
+    assert.equal((await nativeRoots()).length, 0); assert.equal(await readFile(file, "utf8"), invalid);
     assert.equal((await api.request(settingsPath, { method: "PATCH", body: { runtimeSettings: { mode: "headless" } } })).status, 400); assert.equal(await readFile(file, "utf8"), invalid);
     const repaired = await patch({ mode: "headless", target: "chromium", certificateErrorPolicy: "default", allowedCarriers: original.allowedCarriers });
     assert.equal(repaired.id, original.id); assert.equal(repaired.profileId, original.profileId); assert.equal(repaired.createdAt, original.createdAt);

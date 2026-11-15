@@ -18,10 +18,10 @@ test("chromium 122 patch queue is migrated with an ordered series", () => {
     .filter(Boolean);
   const patchFiles = readdirSync(patchsetRoot).filter((name) => name.endsWith(".patch")).sort();
 
-  assert.equal(series.length, 35);
+  assert.equal(series.length, 36);
   assert.deepEqual(series, patchFiles);
   assert.equal(series[0], "0001-maskpilot-components-runtime-config.patch");
-  assert.equal(series.at(-1), "0042-maskpilot-native-language-negotiation.patch");
+  assert.equal(series.at(-1), "0043-maskpilot-native-allocation-alignment.patch");
 });
 
 test("chromium patch metadata references every migrated patch file exactly once", () => {
@@ -160,7 +160,7 @@ test("version-scoped149 queue owns every candidate carrier without inheriting122
   const root = join(repoRoot, "browser", "chromium", "patchsets", "chromium-149");
   const names = readFileSync(join(root, "series"), "utf8").trim().split(/\r?\n/u);
   const manifest = JSON.parse(readFileSync(join(root, "patch-carriers.json"), "utf8"));
-  assert.equal(names.length, 42);
+  assert.equal(names.length, 43);
   assert.deepEqual(names, readdirSync(root).filter(name => name.endsWith(".patch")).sort());
   assert.deepEqual(manifest.records.flatMap(record => record.patchFiles).sort(), [...names].sort());
   const broker=readFileSync(join(root,"0035-maskpilot-windows-mapped-address-broker.patch"),"utf8");
@@ -180,6 +180,34 @@ test("version-scoped149 queue owns every candidate carrier without inheriting122
     assert.ok(record.verification.every(item => ["passed", "unverified"].includes(item.status)));
     if (record.verification.some(item => item.status === "unverified")) assert.ok(record.unverifiedFacts.length > 0);
     else assert.deepEqual(record.unverifiedFacts, []);
+  }
+});
+
+test("native allocation compatibility preserves sampling, alignment and ordinary hook controls in each kernel", () => {
+  const expectedFiles = [
+    "base/allocator/partition_allocator/src/partition_alloc/partition_alloc_hooks.cc",
+    "base/allocator/partition_allocator/src/partition_alloc/partition_alloc_hooks.h",
+    "base/allocator/partition_allocator/src/partition_alloc/partition_alloc_unittest.cc",
+    "base/allocator/partition_allocator/src/partition_alloc/partition_root.h",
+    "components/gwp_asan/client/sampling_partitionalloc_shims.cc",
+    "components/gwp_asan/client/sampling_partitionalloc_shims_unittest.cc"
+  ];
+  for (const major of [122, 149]) {
+    const patch = readText("browser", "chromium", "patchsets", `chromium-${major}`, "0043-maskpilot-native-allocation-alignment.patch");
+    const files = [...patch.matchAll(/^diff --git a\/(\S+) b\/\1$/gmu)].map(match => match[1]);
+    assert.deepEqual(files, expectedFiles);
+    for (const invariant of [
+      "std::optional<size_t> alignment = std::nullopt",
+      "gpa->Allocate(size, alignment.value_or(0), type_name)",
+      "SampledAlignedZeroedAllocations", "CHECK(sampled)",
+      "GetPartitionAllocGpaForTesting().PointerIsMine(ptr)",
+      "CHECK_EQ(reinterpret_cast<uintptr_t>(ptr) % alignment, 0u)",
+      "AllocFlags::kZeroFill", "EXPECT_FALSE(alignment.has_value())",
+      "CHECK(!GetPartitionAllocGpaForTesting().PointerIsMine(fallback))"
+    ]) assert.ok(patch.includes(invariant), `${major}: ${invariant}`);
+    assert.doesNotMatch(patch, /^-.*(?:PA_CHECK|kKnownFlags|sampling_state\.Sample|AllocationObserverHookIfEnabled|FreeOverrideHook)/mu);
+    assert.doesNotMatch(patch, /^\+.*(?:kNoHooks|DisableDanglingPtrDetection)/mu);
+    if (major === 122) assert.doesNotMatch(patch, /^-.*PA_MALLOC_ALIGNED/mu);
   }
 });
 

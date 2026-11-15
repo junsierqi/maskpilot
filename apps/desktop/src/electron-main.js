@@ -1,15 +1,17 @@
 import { app, BrowserWindow } from "electron";
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { dirname, join, resolve } from "node:path";
 import { configureDesktopRendering } from "./window-policy.js";
 import { createSidecarShutdown } from "./sidecar-lifecycle.js";
 import { waitForLocalApiConnection } from "./sidecar-startup.js";
+import { restrictDesktopContents } from "./content-policy.js";
 
 configureDesktopRendering(app.commandLine, process.platform);
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
+const projectRoot = resolve(currentDir, "../../..");
 let localApiProcess;
 let localApiConnection;
 let quitComplete = false;
@@ -82,6 +84,9 @@ async function bootstrap() {
 }
 
 async function createWindow(connection) {
+  const artifactPath = app.isPackaged
+    ? join(app.getAppPath(), "renderer", "index.html")
+    : join(projectRoot, "src", "desktop-ui", "artifact", "index.html");
   const window = new BrowserWindow({
     width: 1280,
     height: 840,
@@ -92,15 +97,19 @@ async function createWindow(connection) {
       preload: join(currentDir, "electron-preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
+      webviewTag: false,
       additionalArguments: [`--maskpilot-local-api=${encodeURIComponent(JSON.stringify(connection))}`]
     }
   });
+
+  restrictDesktopContents(window.webContents, pathToFileURL(artifactPath).href);
 
   window.on("close", event => {
     if (!quitComplete && process.platform !== "darwin") { event.preventDefault(); requestQuit(); }
   });
 
-  await window.loadFile(resolve("src/desktop-ui/artifact/index.html"));
+  await window.loadFile(artifactPath);
   await writeDesktopPhase("window-loaded", {
     localApiUrl: connection.url,
     hasToken: Boolean(connection.token)
@@ -151,14 +160,23 @@ async function writeDesktopPhase(phase, payload) {
 }
 
 async function startLocalApiSidecar() {
-  const nodeExecutable = process.env.MASKPILOT_NODE_PATH || "node";
-  const scriptPath = resolve("scripts/local-api/start-local-api.ts");
-  localApiProcess = spawn(nodeExecutable, ["--import", "tsx", scriptPath], {
-    cwd: resolve("."),
-    env: {
-      ...process.env,
-      MASKPILOT_APP_DATA: process.env.MASKPILOT_APP_DATA || resolve("runtime/desktop")
-    },
+  const sidecarRoot = app.isPackaged ? join(app.getAppPath(), "runtime") : projectRoot;
+  const scriptPath = join(sidecarRoot, "scripts", "local-api", app.isPackaged ? "start-local-api.js" : "start-local-api.ts");
+  const nodeExecutable = app.isPackaged ? process.execPath : process.env.MASKPILOT_NODE_PATH || "node";
+  const env = {
+    ...process.env,
+    MASKPILOT_APP_DATA: process.env.MASKPILOT_APP_DATA || (app.isPackaged
+      ? join(app.getPath("userData"), "workspace") : join(projectRoot, "runtime", "desktop"))
+  };
+  if (app.isPackaged) {
+    env.ELECTRON_RUN_AS_NODE = "1";
+    env.MASKPILOT_CHROMIUM_PATH = join(process.resourcesPath, "chromium", "chrome.exe");
+    delete env.NODE_OPTIONS;
+    delete env.NODE_PATH;
+  }
+  localApiProcess = spawn(nodeExecutable, app.isPackaged ? [scriptPath] : ["--import", "tsx", scriptPath], {
+    cwd: sidecarRoot,
+    env,
     stdio: ["ignore", "pipe", "pipe", "ipc"],
     windowsHide: true
   });

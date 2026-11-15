@@ -6,7 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { execFileSync } from "node:child_process";
+import { runNativeObservationCommand } from "./helpers/native-command.mjs";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage } from "./helpers/chromium-cdp.mjs";
 
@@ -36,7 +36,7 @@ test("formatted Cookie imports preserve actual host scope, HttpOnly, expiry and 
       if (launched.body.profile?.status === "running") running.add(id);
       assert.equal(launched.status, 202, JSON.stringify(launched.body)); pages.push(await connectChromiumPage(port));
       if (process.platform === "win32") {
-        const command = execFileSync("powershell", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process -Filter "name='chrome.exe'" | Where-Object { $_.CommandLine -like '*--maskpilot-profile-id=${id}*' -and $_.CommandLine -notlike '*--type=*' } | ForEach-Object { $_.CommandLine }`], { encoding: "utf8", windowsHide: true });
+        const command = await runNativeObservationCommand("powershell", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process -Filter "name='chrome.exe'" | Where-Object { $_.CommandLine -like '*--maskpilot-profile-id=${id}*' -and $_.CommandLine -notlike '*--type=*' } | ForEach-Object { $_.CommandLine }`], { encoding: "utf8", windowsHide: true, timeout: 10000 });
         console.log(JSON.stringify({ taskProfile: id, launchHasHostResolver: command.includes("--host-resolver-rules=MAP *.local.test 127.0.0.1"), launchHasNoProxy: command.includes("--no-proxy-server"), proxyServerPresent: command.includes("--proxy-server") }));
         assert.equal(command.includes("--host-resolver-rules=MAP *.local.test 127.0.0.1"), true);
         assert.equal(command.includes("--no-proxy-server"), true);

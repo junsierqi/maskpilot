@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { runNativeObservationCommand } from "./helpers/native-command.mjs";
 import { createServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { once } from "node:events";
@@ -37,7 +37,7 @@ async function browserProcessId(port, secrets = []) {
     assert.ok(Number.isInteger(id) && id > 0);
     if (process.platform === "win32") {
       const filter = result.processInfo.map(info => { assert.ok(Number.isInteger(info.id) && info.id > 0); return `ProcessId=${info.id}`; }).join(" OR ");
-      const output = execFileSync("powershell", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process -Filter '${filter}' | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress`], { encoding: "utf8", windowsHide: true, timeout: 10000 });
+      const output = await runNativeObservationCommand("powershell", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process -Filter '${filter}' | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress`], { encoding: "utf8", windowsHide: true, timeout: 10000 });
       const parsed = JSON.parse(output), processes = Array.isArray(parsed) ? parsed : [parsed];
       assert.ok(processes.some(info => info.ProcessId === id && info.CommandLine));
       for (const info of processes) {

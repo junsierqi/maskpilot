@@ -33,3 +33,4 @@
 0033-maskpilot-native-gpu-constraints.patch
 0041-maskpilot-native-android-mobile.patch
 0042-maskpilot-native-language-negotiation.patch
+0043-maskpilot-native-allocation-alignment.patch

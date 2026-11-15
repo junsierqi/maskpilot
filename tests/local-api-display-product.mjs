@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
+import { runNativeObservationCommand } from "./helpers/native-command.mjs";
 import { mkdtemp, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -79,7 +80,7 @@ test("Windows rendering defaults preserve explicit Runtime Settings across nativ
         const pid = info.processInfo.find(process => process.type === "browser")?.id;
         assert.ok(Number.isInteger(pid) && pid > 0);
         // Inspect only the task-owned browser identified by its native debugging endpoint.
-        const command = execFileSync("powershell", ["-NoProfile", "-Command",
+        const command = await runNativeObservationCommand("powershell", ["-NoProfile", "-Command",
           `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`
         ], { encoding: "utf8", windowsHide: true, timeout: 10000 });
         const disabled = [...command.matchAll(/--disable-features=([^\s"]+)/gu)].map(match => match[1]);

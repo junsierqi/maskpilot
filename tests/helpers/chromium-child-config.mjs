@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { runNativeObservationCommand } from "./native-command.mjs";
 
 /** Observe only controlled renderer snapshots scoped to this fixture and executable. */
-export function readRendererConfigurationSwitches({ root, executablePath, profileId }) {
+export async function readRendererConfigurationSwitches({ root, executablePath, profileId }) {
   assert.equal(process.platform, "win32");
   const script = `
 $ErrorActionPreference = 'Stop'
@@ -35,7 +35,7 @@ $values = @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop | Where-O
 })
 ConvertTo-Json -InputObject @($values) -Compress -Depth 5
 `;
-  const output = execFileSync("powershell", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script,"utf16le").toString("base64")], {
+  const output = await runNativeObservationCommand("powershell", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script,"utf16le").toString("base64")], {
     env: { ...process.env, MASKPILOT_TEST_CHILD_ROOT: root, MASKPILOT_TEST_CHILD_EXECUTABLE: executablePath, MASKPILOT_TEST_CHILD_PROFILE: profileId },
     encoding: "utf8", windowsHide: true, timeout: 15000, maxBuffer: 2 * 1024 * 1024
   });

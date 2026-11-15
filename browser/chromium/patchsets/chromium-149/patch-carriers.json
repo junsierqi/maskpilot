@@ -1025,20 +1025,23 @@
     },
     {
       "id": "chromium-149-api-compatibility",
-      "capability": "Chromium149 native type, JSON, build target and precise-permission compatibility",
+      "capability": "Chromium149 native type, JSON, build target, allocation alignment and precise-permission compatibility",
       "inputOwner": "Fingerprint Core",
       "bridgeGroup": "Config Bridge",
-      "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium build with runtime config switches and config file path support before source-level carriers can read profile-owned runtime values.",
+      "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium build with runtime config switches and config file path support before source-level carriers can read profile-owned runtime values. Native allocation compatibility retains requested alignment without adding or reinterpreting fingerprint configuration.",
       "diagnosticsEvidence": [
         "runtime config marker",
         "config loaded status",
-        "config valid status"
+        "config valid status",
+        "native sampled alignment, zero-fill and fallback regression",
+        "native ordinary-allocation and observer regression"
       ],
       "sourceImplementationLevel": "chromium-source",
       "patchFiles": [
-        "0026-maskpilot-chromium149-api-compatibility.patch"
+        "0026-maskpilot-chromium149-api-compatibility.patch",
+        "0043-maskpilot-native-allocation-alignment.patch"
       ],
-      "reopenCondition": "Reopen when upstream native types, target boundaries or precision permission lifecycle changes.",
+      "reopenCondition": "Reopen when upstream native types, target boundaries, allocation override alignment or precision permission lifecycle changes.",
       "target": {
         "browserFamily": "chromium",
         "majorVersion": 149,
@@ -1047,7 +1050,7 @@
       "verification": [
         {
           "kind": "local-unit",
-          "command": "npm test",
+          "command": "npm run typecheck && node --test tests/browser-carriers-patchset-artifact.test.mjs tests/browser-carriers-patchset-governance.test.mjs tests/browser-carriers-record-validation.test.mjs tests/chromium-source-assets.test.mjs",
           "required": true,
           "status": "passed"
         },
@@ -1059,7 +1062,7 @@
         },
         {
           "kind": "chromium-build",
-          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "command": "autoninja --offline -C <configured-buildDir> chrome gwp_asan_unittests base_unittests",
           "required": true,
           "status": "passed"
         },
@@ -1071,7 +1074,19 @@
         },
         {
           "kind": "runtime-evidence",
-          "command": "current same-kernel native qualification plus retained unchanged native Desktop control evidence (see MP-078/F3/E6/M1)",
+          "command": "current same-kernel native qualification and fresh formal Desktop controls for the revised native package (see MP-093)",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "<configured-buildDir>/gwp_asan_unittests.exe --gtest_filter=SamplingPartitionAllocShimsTest.* --test-launcher-retry-limit=0 --test-launcher-jobs=1 --test-launcher-bot-mode",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "<configured-buildDir>/base_unittests.exe --gtest_filter=*PartitionAllocTest.OverrideHooks/*:*PartitionAllocTest.Alignment/*:*PartitionAllocTest.FundamentalAlignment/*:*PartitionAllocTest.ZeroFill/*:*PartitionAllocTest.Realloc/*:*PartitionAllocTest.ReallocDirectMapAligned/*:*PartitionAllocTest.ReallocDirectMapAlignedRelocate/*:*PartitionAllocWithFreeWithSizeAndAlignmentTest.AlignedAlloc/*:BaseAllocatorDispatcherTest.*:AllocationEventDispatcherInternalTest.* --test-launcher-retry-limit=0 --test-launcher-jobs=1 --test-launcher-bot-mode",
           "required": true,
           "status": "passed"
         }
@@ -1210,6 +1225,12 @@
         "patchsetPath": "browser/chromium/patchsets/chromium-149/"
       },
       "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm run typecheck && node --test tests/browser-carriers-patchset-artifact.test.mjs tests/browser-carriers-patchset-governance.test.mjs tests/browser-carriers-record-validation.test.mjs tests/chromium-source-assets.test.mjs",
+          "required": true,
+          "status": "passed"
+        },
         {
           "kind": "patch-apply",
           "command": "configured149 clean/worktree reverse queue verification",

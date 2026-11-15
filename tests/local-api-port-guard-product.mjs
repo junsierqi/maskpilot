@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { execFile, execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
+import { runNativeObservationCommand } from "./helpers/native-command.mjs";
 import { createServer } from "node:http";
 import { createServer as createHttpsServer } from "node:https";
 import { createServer as createNetServer } from "node:net";
@@ -33,14 +34,14 @@ async function networkPolicyBinding(port, expectedBitmap, inProcess = false) {
     assert.ok(Number.isInteger(browserId) && browserId > 0);
     let commands;
     if (process.platform === "win32") {
-      const output = execFileSync("powershell", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${browserId}' | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress`], { encoding: "utf8", windowsHide: true, timeout: 10000 });
+      const output = await runNativeObservationCommand("powershell", ["-NoProfile", "-Command", `Get-CimInstance Win32_Process -Filter 'ParentProcessId=${browserId}' | Select-Object ProcessId,ParentProcessId,CommandLine | ConvertTo-Json -Compress`], { encoding: "utf8", windowsHide: true, timeout: 10000 });
       const rows = JSON.parse(output.trim() || "[]");
       commands = (Array.isArray(rows) ? rows : [rows]).map(row => { assert.equal(row.ParentProcessId, browserId); return row.CommandLine ?? ""; });
     } else {
       commands = await Promise.all(processInfo.filter(info => info.id !== browserId).map(async info => {
         assert.ok(Number.isInteger(info.id) && info.id > 0);
         if (process.platform === "linux") return readFile(`/proc/${info.id}/cmdline`, "utf8").catch(error => { if (error.code === "ENOENT") return ""; throw error; });
-        return execFileSync("ps", ["-p", String(info.id), "-o", "command="], { encoding: "utf8", timeout: 10000 });
+        return runNativeObservationCommand("ps", ["-p", String(info.id), "-o", "command="], { encoding: "utf8", timeout: 10000 });
       }));
     }
     const network = commands.filter(command => command.includes("--utility-sub-type=network.mojom.NetworkService"));

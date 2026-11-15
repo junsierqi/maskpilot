@@ -147,7 +147,7 @@ test("Profile identity preserves empty Client Hints, independent platform and ob
           "Kernel protocol version must match the explicitly qualified build, independently of configured UA.");
       }
       if(entry.id==="unicode-platform") {
-        const snapshots=readRendererConfigurationSwitches({root,executablePath:api.connection.productExecutablePath,profileId:"profile-1"});
+        const snapshots=await readRendererConfigurationSwitches({root,executablePath:api.connection.productExecutablePath,profileId:"profile-1"});
         for(const text of snapshots){assert.match(text,/^[\x00-\x7f]*$/u,"Child configuration switch must remain ASCII JSON");assert.equal(JSON.parse(text).fingerprint.hardware.platform,entry.platform);}
       }
       const observed = await page.evaluate("window.earlyIdentity");

@@ -1,0 +1,202 @@
+diff --git a/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_hooks.cc b/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_hooks.cc
+index 209ac54729d46..18746591c55a4 100644
+--- a/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_hooks.cc
++++ b/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_hooks.cc
+@@ -78,9 +78,10 @@ bool PartitionAllocHooks::AllocationOverrideHookIfEnabled(
+     void** out,
+     AllocFlags flags,
+     size_t size,
+-    const char* type_name) {
++    const char* type_name,
++    std::optional<size_t> alignment) {
+   if (auto* hook = allocation_override_hook_.load(std::memory_order_relaxed)) {
+-    return hook(out, flags, size, type_name);
++    return hook(out, flags, size, type_name, alignment);
+   }
+   return false;
+ }
+diff --git a/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_hooks.h b/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_hooks.h
+index 64361a6b4860f..16e6535cfb175 100644
+--- a/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_hooks.h
++++ b/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_hooks.h
+@@ -7,6 +7,7 @@
+ 
+ #include <atomic>
+ #include <cstddef>
++#include <optional>
+ 
+ #include "partition_alloc/partition_alloc_base/compiler_specific.h"
+ #include "partition_alloc/partition_alloc_base/component_export.h"
+@@ -31,7 +32,8 @@ class PA_COMPONENT_EXPORT(PARTITION_ALLOC) PartitionAllocHooks {
+   typedef bool AllocationOverrideHook(void** out,
+                                       AllocFlags flags,
+                                       size_t size,
+-                                      const char* type_name);
++                                      const char* type_name,
++                                      std::optional<size_t> alignment);
+   // If it returns true, then the allocation was overridden and has been freed.
+   typedef bool FreeOverrideHook(void* address);
+   // If it returns true, the underlying allocation is overridden and *out holds
+@@ -63,7 +65,8 @@ class PA_COMPONENT_EXPORT(PARTITION_ALLOC) PartitionAllocHooks {
+   static bool AllocationOverrideHookIfEnabled(void** out,
+                                               AllocFlags flags,
+                                               size_t size,
+-                                              const char* type_name);
++                                              const char* type_name,
++                                              std::optional<size_t> alignment);
+ 
+   static void FreeObserverHookIfEnabled(
+       const FreeNotificationData& notification_data);
+diff --git a/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_unittest.cc b/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_unittest.cc
+index 3cef40687ba90..f7ee38467f980 100644
+--- a/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_unittest.cc
++++ b/base/allocator/partition_allocator/src/partition_alloc/partition_alloc_unittest.cc
+@@ -3693,8 +3693,9 @@ TEST_P(PartitionAllocTest, OverrideHooks) {
+   memset(overridden_allocation, kOverriddenChar, kOverriddenSize);
+ 
+   PartitionAllocHooks::SetOverrideHooks(
+-      [](void** out, AllocFlags flags, size_t size,
+-         const char* type_name) -> bool {
++      [](void** out, AllocFlags flags, size_t size, const char* type_name,
++         std::optional<size_t> alignment) -> bool {
++        EXPECT_FALSE(alignment.has_value());
+         if (size == kOverriddenSize && type_name == kOverriddenType) {
+           *out = overridden_allocation;
+           return true;
+diff --git a/base/allocator/partition_allocator/src/partition_alloc/partition_root.h b/base/allocator/partition_allocator/src/partition_alloc/partition_root.h
+index f3321736bccbf..7cd126ab385ed 100644
+--- a/base/allocator/partition_allocator/src/partition_alloc/partition_root.h
++++ b/base/allocator/partition_allocator/src/partition_alloc/partition_root.h
+@@ -981,7 +981,8 @@ struct PA_ALIGNAS(64) PA_COMPONENT_EXPORT(PARTITION_ALLOC) PartitionRoot {
+   PA_ALWAYS_INLINE PA_MALLOC_FN PA_MALLOC_ALIGNED void* AllocInternal(
+       size_t requested_size,
+       size_t slot_span_alignment,
+-      const char* type_name);
++      const char* type_name,
++      std::optional<size_t> alignment = std::nullopt);
+ 
+   // Same as |AllocInternal()|, but don't handle allocation hooks.
+   template <AllocFlags flags = AllocFlags::kNone>
+@@ -2055,7 +2056,8 @@ PartitionRoot::SizeToBucketIndex(size_t size,
+ template <AllocFlags flags>
+ PA_ALWAYS_INLINE void* PartitionRoot::AllocInternal(size_t requested_size,
+                                                     size_t slot_span_alignment,
+-                                                    const char* type_name) {
++                                                    const char* type_name,
++                                                    std::optional<size_t> alignment) {
+   static_assert(AreValidFlags(flags));
+   PA_DCHECK((slot_span_alignment >= internal::PartitionPageSize()) &&
+             std::has_single_bit(slot_span_alignment));
+@@ -2098,7 +2100,8 @@ PA_ALWAYS_INLINE void* PartitionRoot::AllocInternal(size_t requested_size,
+       // TODO(crbug.com/1137393): See if we can make the forwarding more verbose
+       // to ensure that this situation doesn't go unnoticed.
+       if (PartitionAllocHooks::AllocationOverrideHookIfEnabled(
+-              &object, flags | additional_flags, requested_size, type_name)) {
++              &object, flags | additional_flags, requested_size, type_name,
++              alignment)) {
+         PartitionAllocHooks::AllocationObserverHookIfEnabled(
+             CreateAllocationNotificationData(object, requested_size,
+                                              type_name));
+@@ -2398,8 +2401,8 @@ PA_ALWAYS_INLINE void* PartitionRoot::AlignedAllocInline(
+   // don't pass anything less, because it'll mess up callee's calculations.
+   size_t slot_span_alignment =
+       std::max(alignment, internal::PartitionPageSize());
+-  void* object =
+-      AllocInternal<flags>(adjusted_size, slot_span_alignment, nullptr);
++  void* object = AllocInternal<flags>(
++      adjusted_size, slot_span_alignment, nullptr, alignment);
+ 
+   // |alignment| is a power of two, but the compiler doesn't necessarily know
+   // that. A regular % operation is very slow, make sure to use the equivalent,
+diff --git a/components/gwp_asan/client/sampling_partitionalloc_shims.cc b/components/gwp_asan/client/sampling_partitionalloc_shims.cc
+index 6c341126a1e0b..119b73ac8576f 100644
+--- a/components/gwp_asan/client/sampling_partitionalloc_shims.cc
++++ b/components/gwp_asan/client/sampling_partitionalloc_shims.cc
+@@ -5,6 +5,7 @@
+ #include "components/gwp_asan/client/sampling_partitionalloc_shims.h"
+ 
+ #include <algorithm>
++#include <optional>
+ #include <utility>
+ 
+ #include "base/allocator/partition_allocator/src/partition_alloc/flags.h"
+@@ -30,7 +31,8 @@ GuardedPageAllocator* gpa = nullptr;
+ bool AllocationHook(void** out,
+                     partition_alloc::AllocFlags flags,
+                     size_t size,
+-                    const char* type_name) {
++                    const char* type_name,
++                    std::optional<size_t> alignment) {
+   if (UNLIKELY(sampling_state.Sample())) {
+     // Ignore allocation requests with unknown flags.
+     // TODO(crbug.com/1469794): Add support for memory tagging in GWP-Asan.
+@@ -42,7 +44,8 @@ bool AllocationHook(void** out,
+       return false;
+     }
+ 
+-    if (void* allocation = gpa->Allocate(size, 0, type_name)) {
++    if (void* allocation =
++            gpa->Allocate(size, alignment.value_or(0), type_name)) {
+       *out = allocation;
+       return true;
+     }
+diff --git a/components/gwp_asan/client/sampling_partitionalloc_shims_unittest.cc b/components/gwp_asan/client/sampling_partitionalloc_shims_unittest.cc
+index 502370f377201..ec5e746e6e49e 100644
+--- a/components/gwp_asan/client/sampling_partitionalloc_shims_unittest.cc
++++ b/components/gwp_asan/client/sampling_partitionalloc_shims_unittest.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <stdlib.h>
+ #include <algorithm>
++#include <cstring>
+ #include <iterator>
+ #include <set>
+ #include <string>
+@@ -181,6 +182,47 @@ TEST_F(SamplingPartitionAllocShimsTest, CrashKey) {
+ }
+ #endif  // !defined(COMPONENT_BUILD)
+ 
++MULTIPROCESS_TEST_MAIN_WITH_SETUP(
++    SampledAlignedZeroedAllocations,
++    SamplingPartitionAllocShimsTest::multiprocessTestSetup) {
++  partition_alloc::PartitionAllocator allocator;
++  auto options = kAllocatorOptions;
++#if BUILDFLAG(ENABLE_BACKUP_REF_PTR_SUPPORT)
++  // Exercise metadata extras, which expose lost alignment.
++  options.backup_ref_ptr = partition_alloc::PartitionOptions::kEnabled;
++#endif
++  allocator.init(options);
++  constexpr auto flags = partition_alloc::AllocFlags::kZeroFill |
++                         partition_alloc::AllocFlags::kReturnNull;
++  for (size_t alignment : {32u, 64u, 512u}) {
++    bool sampled = false;
++    for (size_t i = 0; i < kLoopIterations * 16; ++i) {
++      void* ptr = allocator.root()->AlignedAlloc<flags>(alignment, 32);
++      CHECK_NE(ptr, nullptr);
++      CHECK_EQ(reinterpret_cast<uintptr_t>(ptr) % alignment, 0u);
++      sampled |= GetPartitionAllocGpaForTesting().PointerIsMine(ptr);
++      for (size_t byte = 0; byte < 32; ++byte) {
++        CHECK_EQ(static_cast<unsigned char*>(ptr)[byte], 0u);
++      }
++      std::memset(ptr, 0xa5, 32);
++      allocator.root()->Free(ptr);
++    }
++    // Alignment must survive an actual sampled allocation, not a hook bypass.
++    CHECK(sampled);
++  }
++  const size_t fallback_alignment = 2 * base::GetPageSize();
++  void* fallback = allocator.root()->AlignedAlloc(fallback_alignment, 32);
++  CHECK_NE(fallback, nullptr);
++  CHECK_EQ(reinterpret_cast<uintptr_t>(fallback) % fallback_alignment, 0u);
++  CHECK(!GetPartitionAllocGpaForTesting().PointerIsMine(fallback));
++  allocator.root()->Free(fallback);
++  return kSuccess;
++}
++
++TEST_F(SamplingPartitionAllocShimsTest, SampledAlignedZeroedAllocations) {
++  runTest("SampledAlignedZeroedAllocations");
++}
++
+ }  // namespace
+ 
+ }  // namespace internal
