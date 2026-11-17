@@ -12,6 +12,7 @@ import { executeChromiumBrowserControl } from "./browser-control.js";
 import { resolve, join, dirname } from "node:path";
 import { resolveRuntimeProfileDirectory } from "./profile-directory.js";
 import { writeChromiumRuntimeConfiguration, assertChromiumRuntimeConfigurationReady } from "./chromium-runtime-config.js";
+import { acquireChromiumConfigurationDirectory, withChromiumConfigurationDirectory } from "./chromium-configuration-directory.js";
 import { RUNTIME_CONFIGURATION_OWNERSHIP_CONTRACT } from "../browser-carriers/index.js";
 import { writeChromiumProxyAuthentication, assertChromiumProxyAuthenticationReady } from "./chromium-proxy-auth.js";
 import { PROXY_AUTHENTICATION_RUNTIME_CONTRACT } from "../browser-carriers/chromium-proxy-auth.js";
@@ -145,7 +146,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
     }
     const path = managedConfigurations.get(sessionId);
     if (!path) return;
-    await rm(path, { force: true });
+    await withChromiumConfigurationDirectory(dirname(path), () => rm(path, { force: true }));
     managedConfigurations.delete(sessionId);
   });
 
@@ -218,6 +219,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
     },
     async launch(request) {
       let child: ChildProcess | undefined;
+      let releaseConfigurationDirectory: (() => void) | undefined;
       try {
         const fixedLocation = chromiumFixedLocationConfiguration(request.plan);
         const mediaMetadata = chromiumMediaMetadataConfiguration(request.plan);
@@ -268,14 +270,17 @@ export function createChromiumProcessRuntimeAdapter(input: {
         await mkdir(userDataDir, { recursive: true });
         if (process.platform === "win32") {
           await input.protectOwnedDirectory!(userDataDir);
-          if (!request.runtimeConfigPath && input.defaultRuntimeConfigRoot) {
+        }
+        const configurationDirectory = input.defaultRuntimeConfigRoot ?? join(userDataDir, "maskpilot-config");
+        if (!request.runtimeConfigPath) {
+          releaseConfigurationDirectory = await acquireChromiumConfigurationDirectory(configurationDirectory);
+          if (process.platform === "win32" && input.defaultRuntimeConfigRoot) {
             await mkdir(input.defaultRuntimeConfigRoot, { recursive: true });
             await input.protectOwnedDirectory!(resolve(input.defaultRuntimeConfigRoot), false);
           }
         }
-        const runtimeConfigPath = request.runtimeConfigPath
-          ? resolve(request.runtimeConfigPath)
-          : await writeChromiumRuntimeConfiguration(request.plan, input.defaultRuntimeConfigRoot ?? join(userDataDir, "maskpilot-config"));
+        const runtimeConfigPath = request.runtimeConfigPath ? resolve(request.runtimeConfigPath)
+          : await writeChromiumRuntimeConfiguration(request.plan, configurationDirectory);
         if (!request.runtimeConfigPath) managedConfigurations.set(request.sessionId, runtimeConfigPath);
         if (runtimeConfigPath) {
           await mkdir(dirname(runtimeConfigPath), { recursive: true });
@@ -345,6 +350,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
         });
 
         await withChromiumConnection(session, "browser", connection => assertChromiumRuntimeConfigurationReady(connection, Boolean(mobile)));
+        releaseConfigurationDirectory?.(); releaseConfigurationDirectory = undefined;
         if (process.platform === "win32") await withChromiumConnection(session, "browser", assertChromiumWindowsStorageReady);
         if (proxyAuthenticationPath) await withChromiumConnection(session, "browser", assertChromiumProxyAuthenticationReady);
         if (fixedLocation) {
@@ -376,6 +382,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
         try {
           if (child) await terminateChromiumProcess(child);
         } finally {
+          releaseConfigurationDirectory?.(); releaseConfigurationDirectory = undefined;
           await cleanupConfiguration(request.sessionId);
         }
         throw error;

@@ -360,7 +360,7 @@ test("independent real API sidecars atomically preserve disjoint Fingerprint pat
         b.request("/v1/fingerprints/fingerprint-1", { method: "PATCH", body: { fingerprint: { schema: { display: { width } } } } }),
         a.request("/v1/fingerprints/fingerprint-1", { method: "PATCH", body: { fingerprint: { schema: { display: { height } } } } })
       ]);
-      assert.deepEqual(results.map(result => result.status), [200, 200, 200]);
+      assert.deepEqual(results.map(result => result.status), [200, 200, 200], JSON.stringify({ round, responses: results.map(result => ({ status: result.status, body: result.body })) }));
       expected = await read(b);
       assert.equal(expected.name, name);
       assert.deepEqual(expected.schema, { ...before.schema, display: { ...before.schema.display, width, height } });
