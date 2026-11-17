@@ -103,7 +103,7 @@ export const desktopLinuxChromeUsSchema: FingerprintSchema = {
     webgpu: "disabled"
   },
   fontText: {
-    expectedFamilies: ["Arial", "DejaVu Sans", "Liberation Sans", "Noto Sans", "Ubuntu"],
+    expectedFamilies: ["Arial", "Times New Roman"],
     clientRects: "native"
   },
   media: {

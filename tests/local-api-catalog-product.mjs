@@ -21,7 +21,7 @@ async function snapshot() {
     renderer: extension ? gl.getParameter(extension.UNMASKED_RENDERER_WEBGL) : null };
 }
 
-test("generated Windows macOS and Android catalogs preserve native identity headers workers and independent restart", { timeout: 180000 }, async () => {
+test("generated Windows macOS Linux and Android catalogs preserve native identity headers workers and independent restart", { timeout: 180000 }, async () => {
   assert.ok(process.env.MASKPILOT_CHROMIUM_PATH, "Select the owned product executable");
   const root = await mkdtemp(join(tmpdir(), "maskpilot-catalog-product-")), requests = [], evidence = [], running = new Set();
   const server = createServer((request, response) => {
@@ -47,7 +47,7 @@ test("generated Windows macOS and Android catalogs preserve native identity head
     const port = listener.address().port; await new Promise(done => listener.close(done));
     api = await startLocalApi(root, { ipc: true });
     const profiles = [];
-    for (const catalog of ["desktop_windows_chrome_us", "desktop_macos_chrome_us", "future_android_chrome"]) {
+    for (const catalog of ["desktop_windows_chrome_us", "desktop_macos_chrome_us", "desktop_linux_chrome_us", "future_android_chrome"]) {
       const id = `${catalog}-${basename(root)}`, fp = id + "-fp", settings = id + "-rs";
       // Public Core catalog generation is setup, not an invented API catalog route.
       const generated = generateFingerprintFromDeviceProfile({ id: fp, name: catalog, profileId: id, catalogEntryId: catalog });

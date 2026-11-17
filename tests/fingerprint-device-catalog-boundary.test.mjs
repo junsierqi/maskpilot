@@ -25,6 +25,22 @@ test("generated catalog identities separate reduced UA from detailed platform me
     const custom=generate('desktop_macos_chrome_us',{browser:{userAgent:mac.schema.browser.userAgent.replace('10_15_7','14_5_0'),clientHintsArchitecture:'x86'},hardware:{deviceMemory:16}});
     assert.match(custom.schema.browser.userAgent,/14_5_0/);assert.equal(resolveClientHints(custom.schema).architecture,'x86');assert.equal(custom.schema.hardware.deviceMemory,16);
     assert.equal(JSON.stringify(mac),before);assert.equal(generate('desktop_macos_chrome_us').schema.hardware.deviceMemory,8);
+    const linux=generate('desktop_linux_chrome_us');
+    assert.equal(linux.schema.hardware.platform,'Linux x86_64');
+    assert.equal(resolveClientHints(linux.schema).platform,'Linux');
+    assert.equal(resolveClientHints(linux.schema).architecture,'x86');
+    assert.equal(resolveClientHints(linux.schema).mobile,false);
+    assert.deepEqual(linux.schema.fontText.expectedFamilies,['Arial','Times New Roman']);
+    const linuxBefore=JSON.stringify(linux);
+    const explicitLinux=generate('desktop_linux_chrome_us',{fontText:{expectedFamilies:['DejaVu Sans','Custom Linux Family']}});
+    assert.deepEqual(explicitLinux.schema.fontText.expectedFamilies,['DejaVu Sans','Custom Linux Family']);
+    assert.equal(JSON.stringify(linux),linuxBefore);
+    for(const major of [122,149]) {
+      const versioned=generate('desktop_linux_chrome_us',{browser:{majorVersion:major,userAgent:linux.schema.browser.userAgent.replace('Chrome/126.','Chrome/'+major+'.')}});
+      assert.equal(versioned.schema.browser.majorVersion,major);
+      assert.match(versioned.schema.browser.userAgent,new RegExp('Chrome/'+major+'\\\\.'));
+      assert.equal(resolveClientHints(versioned.schema).platform,'Linux');
+    }
     for(const id of ['missing','future_ios_webkit'])assert.throws(()=>generate(id),error=>error.name==='FingerprintValidationError');
   `], {encoding:"utf8",windowsHide:true,timeout:20000});
 });
