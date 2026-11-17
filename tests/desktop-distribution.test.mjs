@@ -14,7 +14,10 @@ async function fixture(t) {
   const paths = ["MaskPilot.exe", "resources/app/package.json", "resources/app/apps/desktop/src/electron-main.js",
     "resources/app/apps/desktop/src/electron-preload.cjs", "resources/app/apps/desktop/src/content-policy.js", "resources/app/renderer/index.html",
     "resources/app/runtime/scripts/local-api/start-local-api.js", "resources/app/runtime/node_modules/acorn/package.json",
-    "resources/app/runtime/node_modules/undici/package.json", "resources/chromium/chrome.exe", "resources/chromium/maskpilot-runtime.json"];
+    "resources/app/runtime/node_modules/undici/package.json", "resources/chromium/chrome.exe", "resources/chromium/maskpilot-runtime.json",
+    "resources/app/runtime/src/persistence/windows-host.js", "resources/app/runtime/src/persistence/windows-assembly.js",
+    "resources/app/runtime/src/persistence/native/file-lease.cs", "resources/app/runtime/src/persistence/native/host.json",
+    `resources/app/runtime/src/persistence/native/p-${"a".repeat(24)}.dll`];
   for (const path of paths) { await mkdir(dirname(join(root, path)), { recursive: true }); await writeFile(join(root, path), "fixture:" + path); }
   const manifest = { schemaVersion: 1, product: "MaskPilot Desktop", target: "win32-x64", version: "0.1.0",
     electronVersion: "42.11.18", engineProduct: "Chrome/149.0.7827.115", executable: "MaskPilot.exe", files: await desktopFileInventory(root) };
@@ -52,6 +55,24 @@ test("Desktop manifest rejects traversal, case aliases, wrong identity and malfo
   assert.throws(() => parseDesktopManifest(invalidHash), /file entry/);
 });
 
+test("Desktop manifest cannot omit or ambiguously select the owned persistence dependency", async t => {
+  const { manifest } = await fixture(t);
+  const prefix = "resources/app/runtime/src/persistence/";
+  for (const path of Object.keys(manifest.files).filter(path => path.startsWith(prefix))) {
+    const missing = structuredClone(manifest);
+    delete missing.files[path];
+    assert.throws(() => parseDesktopManifest(missing), /required|exactly one/);
+  }
+  const duplicate = structuredClone(manifest);
+  duplicate.files[`${prefix}native/p-${"b".repeat(24)}.dll`] = { size: 0, sha256: "0".repeat(64) };
+  assert.throws(() => parseDesktopManifest(duplicate), /exactly one/);
+  const unsafe = structuredClone(manifest);
+  const assembly = Object.keys(unsafe.files).find(path => path.endsWith(".dll"));
+  unsafe.files[`${prefix}native/unbound.dll`] = unsafe.files[assembly];
+  delete unsafe.files[assembly];
+  assert.throws(() => parseDesktopManifest(unsafe), /exactly one/);
+});
+
 test("Desktop inventory counts inherited-property filenames and rejects added or altered bytes", async t => {
   const { root, manifest } = await fixture(t);
   for (const path of ["__proto__", "constructor", "toString"]) {
@@ -83,8 +104,10 @@ test("Desktop Chromium staging grants inherited native sandbox read/execute with
   const { root } = await fixture(t);
   const stage = join(root, "native stage");
   await mkdir(stage);
-  await prepareDesktopChromiumDirectory(stage);
-  await prepareDesktopChromiumDirectory(stage);
+  const { register } = await import("tsx/esm/api"); register();
+  const { protectWindowsDirectory } = await import("../src/persistence/index.ts");
+  await prepareDesktopChromiumDirectory(stage, protectWindowsDirectory);
+  await prepareDesktopChromiumDirectory(stage, protectWindowsDirectory);
   await writeFile(join(stage, "probe.dll"), "native asset fixture");
   const { stdout } = await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `
 $ErrorActionPreference = 'Stop'
@@ -114,8 +137,9 @@ $paths = @($env:MASKPILOT_DESKTOP_ACL_TEST, (Join-Path $env:MASKPILOT_DESKTOP_AC
       assert.equal(rule.rights & 0xD0116, 0, "No write, delete, ownership or ACL modification");
     }
   }
-  await assert.rejects(prepareDesktopChromiumDirectory(join(stage, "missing")), /ENOENT/);
-  await assert.rejects(prepareDesktopChromiumDirectory(join(stage, "probe.dll")), /directory/);
+  await assert.rejects(prepareDesktopChromiumDirectory(stage), /provider is unavailable/);
+  await assert.rejects(prepareDesktopChromiumDirectory(join(stage, "missing"), protectWindowsDirectory), /ENOENT/);
+  await assert.rejects(prepareDesktopChromiumDirectory(join(stage, "probe.dll"), protectWindowsDirectory), /directory/);
 });
 
 test("Desktop output preflight rejects source overlap and junction aliases before creating parents", async t => {

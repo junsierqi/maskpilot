@@ -27,7 +27,7 @@ export function profileResultStatus(profile: unknown): string {
 
 export function profileOperationResponse(action: "launch" | "stop", profileId: string, profile: unknown, headers: Readonly<Record<string, string>>): LocalAutomationResponse {
   const status = profileResultStatus(profile);
-  if (status !== "failed") return ok(202, headers, { profileId, profile, status });
+  if (status !== "failed" && status !== "crashed") return ok(202, headers, { profileId, profile, status });
   const failure = localError("MP_AUTOMATION_UNAVAILABLE", `Profile runtime ${action} failed.`, 503, headers["x-maskpilot-request-id"], headers);
   return { ...failure, body: { ...failure.body as Record<string, unknown>, profileId, profile, status } };
 }

@@ -3,6 +3,45 @@ import { type ExecutionPlan } from "../browser-bridge/index.js";
 import { chromiumDisplayConfiguration } from "../browser-carriers/chromium-runtime-config.js";
 import { chromiumWebRtcLaunchArgs } from "../browser-carriers/chromium-network.js";
 import { chromiumSwitchName, chromiumRenderingArgs } from "./chromium-launch-arguments.js";
+import { isAbsolute, toNamespacedPath } from "node:path";
+
+export function assertChromiumLaunchArguments(input: {
+  readonly plan?: ExecutionPlan;
+  readonly extraArgs?: readonly string[];
+  readonly hasProxyAuthentication?: boolean;
+  readonly validateLaunchArguments?: (arguments_: readonly string[]) => void;
+}): void {
+  const extraArgs = input.extraArgs ?? [];
+  if (!Array.isArray(extraArgs) || extraArgs.some(argument => typeof argument !== "string")) {
+    throw new RuntimeAdapterError("Unsafe runtime launch arguments were rejected before browser startup.", ["launch arguments must be complete strings"]);
+  }
+  const display = input.plan ? chromiumDisplayConfiguration(input.plan, "display.viewport") : undefined;
+  const webRtcArgs = chromiumWebRtcLaunchArgs(input.plan);
+  const proxyRouteBound = input.plan?.requirements.some(requirement => requirement.id === "network.proxy") === true;
+  for (const argument of extraArgs) {
+    const name = chromiumSwitchName(argument);
+    if (webRtcArgs.length && (name === "webrtc-ip-handling-policy" || name === "force-webrtc-ip-handling-policy")) {
+      throw new RuntimeLaunchBindingError(name);
+    }
+    if (name === "user-data-dir" || name === "maskpilot-profile-id" || name === "maskpilot-runtime-config" || name === "maskpilot-renderer-config" || name === "maskpilot-proxy-auth-config" || name === "maskpilot-network-config") {
+      throw new RuntimeLaunchBindingError(name);
+    }
+    const removesImplicitLoopbackBypass = name === "proxy-bypass-list" && argument.trim().split("=").slice(1).join("=") === "<-loopback>";
+    if ((proxyRouteBound || input.hasProxyAuthentication) && name
+        && ["proxy-server", "proxy-pac-url", "proxy-auto-detect", "no-proxy-server", "proxy-bypass-list"].includes(name)
+        && !removesImplicitLoopbackBypass) {
+      throw new RuntimeAdapterError("A Profile proxy route cannot be replaced by extra launch arguments.", ["proxy routing is assigned by Browser Bridge"]);
+    }
+    if (display && name === "force-device-scale-factor") {
+      throw new RuntimeAdapterError("Profile device scale cannot be replaced by an extra launch argument.", ["display scale is owned by Fingerprint Core"]);
+    }
+  }
+  try {
+    if (extraArgs.length && !input.validateLaunchArguments) throw new Error("Trusted argument validation is unavailable.");
+    input.validateLaunchArguments?.(extraArgs);
+  }
+  catch { throw new RuntimeAdapterError("Unsafe runtime launch arguments were rejected before browser startup.", ["launch arguments must preserve isolation and private debugging"]); }
+}
 
 export function buildChromiumLaunchArgs(input: {
   readonly plan?: ExecutionPlan;
@@ -13,7 +52,10 @@ export function buildChromiumLaunchArgs(input: {
   readonly proxyAuthenticationPath?: string;
   readonly startupUrl: string;
   readonly extraArgs?: readonly string[];
+  readonly validateLaunchArguments?: (arguments_: readonly string[]) => void;
 }): readonly string[] {
+  const extraArgs = input.extraArgs ?? [];
+  assertChromiumLaunchArguments({ ...input, hasProxyAuthentication: Boolean(input.proxyAuthenticationPath) });
   const launchPolicy = input.plan?.requirements.find((requirement) => requirement.id === "runtime.launch")?.expectedValue as {
     readonly headless?: boolean;
     readonly browserUiLocale?: string;
@@ -21,27 +63,14 @@ export function buildChromiumLaunchArgs(input: {
   } | undefined;
   const display = input.plan ? chromiumDisplayConfiguration(input.plan, "display.viewport") : undefined;
   const webRtcArgs = chromiumWebRtcLaunchArgs(input.plan);
-  for (const argument of input.extraArgs ?? []) {
-    const name = chromiumSwitchName(argument);
-    if (webRtcArgs.length && (name === "webrtc-ip-handling-policy" || name === "force-webrtc-ip-handling-policy")) {
-      throw new RuntimeLaunchBindingError(name);
-    }
-    if (name === "user-data-dir" || name === "maskpilot-profile-id" || name === "maskpilot-runtime-config" || name === "maskpilot-renderer-config" || name === "maskpilot-proxy-auth-config" || name === "maskpilot-network-config") {
-      throw new RuntimeLaunchBindingError(name);
-    }
-    if (input.proxyAuthenticationPath && name && ["proxy-server", "proxy-pac-url", "proxy-auto-detect", "no-proxy-server", "proxy-bypass-list"].includes(name)) {
-      throw new RuntimeAdapterError("An authenticated Profile proxy route cannot be replaced by extra launch arguments.", ["proxy routing is assigned by Browser Bridge"]);
-    }
-    if (display && name === "force-device-scale-factor") {
-      throw new RuntimeAdapterError("Profile device scale cannot be replaced by an extra launch argument.", ["display scale is owned by Fingerprint Core"]);
-    }
-  }
+  const proxyRouteBound = input.plan?.requirements.some(requirement => requirement.id === "network.proxy") === true;
+  const nativePath = (path: string) => process.platform === "win32" && isAbsolute(path) ? toNamespacedPath(path) : path;
   return [
-    `--user-data-dir=${input.userDataDir}`,
+    `--user-data-dir=${nativePath(input.userDataDir)}`,
     `--remote-debugging-port=${input.cdpPort}`,
     `--maskpilot-profile-id=${input.profileId}`,
-    ...(input.runtimeConfigPath ? [`--maskpilot-runtime-config=${input.runtimeConfigPath}`] : []),
-    ...(input.proxyAuthenticationPath ? [`--maskpilot-proxy-auth-config=${input.proxyAuthenticationPath}`] : []),
+    ...(input.runtimeConfigPath ? [`--maskpilot-runtime-config=${nativePath(input.runtimeConfigPath)}`] : []),
+    ...(input.proxyAuthenticationPath ? [`--maskpilot-proxy-auth-config=${nativePath(input.proxyAuthenticationPath)}`] : []),
     "--no-first-run",
     "--no-default-browser-check",
     "--disable-background-networking",
@@ -51,7 +80,7 @@ export function buildChromiumLaunchArgs(input: {
     ...(display ? [`--window-size=${display.width},${display.height}`, `--force-device-scale-factor=${display.deviceScaleFactor}`] : []),
     ...proxyLaunchArgs(input.plan),
     ...webRtcArgs,
-    ...chromiumRenderingArgs(input.extraArgs ?? [], launchPolicy?.headless === true),
+    ...chromiumRenderingArgs(extraArgs, launchPolicy?.headless === true),
     input.startupUrl
   ];
 }

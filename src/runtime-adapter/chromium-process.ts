@@ -1,9 +1,9 @@
 import { requireRunningRuntimeSession } from "./execution.js";
-import { buildChromiumLaunchArgs } from "./launch-arguments.js";
-import { type RuntimeAdapter, RuntimeAdapterError, RuntimeNativeConfigurationError, type RuntimeSession, type RuntimeSessionId, type RuntimeSessionRepository } from "./model.js";
+import { assertChromiumLaunchArguments, buildChromiumLaunchArgs } from "./launch-arguments.js";
+import { type RuntimeAdapter, RuntimeAdapterError, RuntimeNativeConfigurationError, RuntimeProcessExitError, RuntimeNativeShutdownError, type RuntimeSession, type RuntimeSessionId, type RuntimeSessionRepository } from "./model.js";
 import { attachRuntimeCdp, createRuntimeSession, failRuntimeSession, markRuntimeSessionRunning, stopRuntimeSession } from "./sessions.js";
 import { type ChildProcess, spawn } from "node:child_process";
-import { type ChromiumConnection, openChromiumConnection, withChromiumConnection, readChromiumInventory, isReadableChromiumPage, matchesChromiumDebuggerEndpoint } from "./chromium-connection.js";
+import { type ChromiumConnection, openChromiumConnection, withChromiumConnection, readChromiumInventory, isReadableChromiumPage, matchesChromiumDebuggerEndpoint, bindChromiumDebuggerCapability } from "./chromium-connection.js";
 import { rm, access, mkdir } from "node:fs/promises";
 import { collectChromiumBrowserSnapshot } from "./browser-snapshot.js";
 import { executeChromiumCookieOperation } from "./browser-cookies.js";
@@ -11,8 +11,11 @@ import { assertBrowserControlExecutionPlan } from "../browser-bridge/index.js";
 import { executeChromiumBrowserControl } from "./browser-control.js";
 import { resolve, join, dirname } from "node:path";
 import { resolveRuntimeProfileDirectory } from "./profile-directory.js";
-import { writeChromiumRuntimeConfiguration } from "./chromium-runtime-config.js";
-import { writeChromiumProxyAuthentication } from "./chromium-proxy-auth.js";
+import { writeChromiumRuntimeConfiguration, assertChromiumRuntimeConfigurationReady } from "./chromium-runtime-config.js";
+import { RUNTIME_CONFIGURATION_OWNERSHIP_CONTRACT } from "../browser-carriers/index.js";
+import { writeChromiumProxyAuthentication, assertChromiumProxyAuthenticationReady } from "./chromium-proxy-auth.js";
+import { PROXY_AUTHENTICATION_RUNTIME_CONTRACT } from "../browser-carriers/chromium-proxy-auth.js";
+import type { RuntimePrivateInputProtection } from "./model.js";
 import { createServer } from "node:net";
 import { inspectChromiumProfile } from "./profile-inspection.js";
 import { chromiumFixedLocationConfiguration, chromiumMobileConfiguration, chromiumDisplayConfiguration } from "../browser-carriers/chromium-runtime-config.js";
@@ -21,11 +24,14 @@ import { readChromiumTimezoneStatus } from "./chromium-timezone.js";
 import { readChromiumDoNotTrackStatus } from "./chromium-privacy.js";
 import { assertChromiumCookieStoreReady } from "./chromium-cookie-store.js";
 import { verifyChromiumRuntimeArtifact } from "./chromium-runtime-artifact.js";
-import { requiredChromiumRuntimeContracts, chromiumMediaMetadataConfiguration, type ChromiumMediaMetadataConfiguration } from "../browser-carriers/index.js";
+import { requiredChromiumRuntimeContracts, chromiumMediaMetadataConfiguration, WINDOWS_STORAGE_RUNTIME_CONTRACT, WINDOWS_PROFILE_DIRECTORY_RUNTIME_CONTRACT, WINDOWS_NETWORK_SANDBOX_RUNTIME_CONTRACT, PRIVATE_DEBUGGER_RUNTIME_CONTRACT, NATIVE_SHUTDOWN_RUNTIME_CONTRACT, type ChromiumMediaMetadataConfiguration } from "../browser-carriers/index.js";
+import { assertChromiumWindowsStorageReady } from "./chromium-windows-storage.js";
 import { assertChromiumMediaMetadataReady } from "./chromium-media-metadata.js";
 import { chromiumGraphicsConstraintsConfiguration, type ChromiumGraphicsConstraintsConfiguration } from "../browser-carriers/index.js";
 import { assertChromiumGraphicsConstraintsReady } from "./chromium-graphics-constraints.js";
 import { assertChromiumMobileReady, type ChromiumMobileReadinessExpectation } from "./chromium-mobile.js";
+import { chromiumProcessEnvironment } from "./chromium-environment.js";
+import { trackChromiumNativeShutdown, hasChromiumNativeShutdownAcknowledgement, waitForChromiumNativeShutdownResult, CHROMIUM_NORMAL_SHUTDOWN_GRACE_MS } from "./chromium-native-lifecycle.js";
 
 export function createChromiumProcessRuntimeAdapter(input: {
   readonly sessions?: RuntimeSessionRepository;
@@ -34,6 +40,9 @@ export function createChromiumProcessRuntimeAdapter(input: {
   readonly defaultRuntimeConfigRoot?: string;
   readonly defaultStartupUrl?: string;
   readonly extraLaunchArgs?: readonly string[];
+  readonly privateInputProtection?: RuntimePrivateInputProtection;
+  readonly validateLaunchArguments?: (arguments_: readonly string[]) => void;
+  readonly protectOwnedDirectory?: (path: string, cache?: boolean) => Promise<void>;
 }): RuntimeAdapter {
   const processes = new Map<RuntimeSessionId, ChildProcess>();
   const knownSessions = new Map<RuntimeSessionId, RuntimeSession>();
@@ -48,6 +57,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
   const mobileConfigurations = new Map<RuntimeSessionId, ChromiumMobileReadinessExpectation>();
   const permissionBindings = new Map<RuntimeSessionId, { readonly connection: ChromiumConnection; readonly release: () => void; readonly geolocation: Map<string, string> }>();
   const permissionConnectionFailures = new Map<RuntimeSessionId, Promise<void>>();
+  const processFinalizations = new Map<RuntimeSessionId, Promise<void>>();
   const stoppingSessions = new Set<RuntimeSessionId>();
 
   function releasePermissionBinding(sessionId: string) {
@@ -59,7 +69,10 @@ export function createChromiumProcessRuntimeAdapter(input: {
     if (permissionBindings.get(session.id)?.connection !== connection) return;
     releasePermissionBinding(session.id);
     const child = processes.get(session.id);
+    const started = Date.now();
     if (!child || await waitForChromiumExit(child)) return;
+    if (hasChromiumNativeShutdownAcknowledgement(child) && await waitForChromiumExit(child,
+      Math.max(1, CHROMIUM_NORMAL_SHUTDOWN_GRACE_MS - (Date.now() - started)))) return;
     await terminateChromiumProcess(child);
     const current = knownSessions.get(session.id);
     if (current && current.status !== "stopped" && !stoppingSessions.has(session.id)) knownSessions.set(session.id, failRuntimeSession(current, {
@@ -225,15 +238,9 @@ export function createChromiumProcessRuntimeAdapter(input: {
           throw new RuntimeAdapterError("Timezone configuration is invalid.", ["native timezone intent must be a nonempty string"]);
         }
         const executablePath = resolveRequiredPath(request.executablePath ?? input.defaultExecutablePath, "executablePath");
-        if (request.userDataDir !== undefined && request.userDataRoot !== undefined) {
-          throw new RuntimeAdapterError("Specify either an explicit user data directory or a Profile directory root.", ["userDataDir and userDataRoot are mutually exclusive"]);
-        }
-        const directory: { readonly path: string; readonly notice?: string } = request.userDataDir !== undefined
-          ? { path: resolve(request.userDataDir) }
-          : await resolveRuntimeProfileDirectory({ profileId: request.plan.profileId,
-            userDataRoot: request.userDataRoot ?? input.defaultUserDataRoot ?? "runtime/profiles", bindings: request.profileDirectoryBindings });
-        const userDataDir = directory.path;
         const launchArgs = [...(input.extraLaunchArgs ?? []), ...(request.launchArgs ?? [])];
+        assertChromiumLaunchArguments({ plan: request.plan, extraArgs: launchArgs,
+          hasProxyAuthentication: Boolean(request.proxyCredentials), validateLaunchArguments: input.validateLaunchArguments });
         const requestedPort = [...launchArgs].reverse().find((arg) => arg.startsWith("--remote-debugging-port="))?.split("=")[1];
         if (requestedPort !== undefined && (!/^\d+$/u.test(requestedPort) || Number(requestedPort) > 65535)) {
           throw new RuntimeAdapterError("Remote debugging port is invalid.", ["port must be an integer between 0 and 65535"]);
@@ -242,9 +249,30 @@ export function createChromiumProcessRuntimeAdapter(input: {
         if (!Number.isInteger(port) || port < 0 || port > 65535) {
           throw new RuntimeAdapterError("Remote debugging port is invalid.", ["port must be an integer between 0 and 65535"]);
         }
+        const verifiedExecutablePath = await verifyChromiumRuntimeArtifact(executablePath, [...requiredChromiumRuntimeContracts(request.plan), RUNTIME_CONFIGURATION_OWNERSHIP_CONTRACT,
+          ...(process.platform === "win32" ? [WINDOWS_STORAGE_RUNTIME_CONTRACT, WINDOWS_PROFILE_DIRECTORY_RUNTIME_CONTRACT, WINDOWS_NETWORK_SANDBOX_RUNTIME_CONTRACT, PRIVATE_DEBUGGER_RUNTIME_CONTRACT, NATIVE_SHUTDOWN_RUNTIME_CONTRACT] : []),
+          ...(request.proxyCredentials ? [PROXY_AUTHENTICATION_RUNTIME_CONTRACT] : [])]);
+        if (request.userDataDir !== undefined && request.userDataRoot !== undefined) {
+          throw new RuntimeAdapterError("Specify either an explicit user data directory or a Profile directory root.", ["userDataDir and userDataRoot are mutually exclusive"]);
+        }
+        if (process.platform === "win32" && !input.protectOwnedDirectory) {
+          throw new RuntimeAdapterError("Private browser directory protection is unavailable.", ["restore the configured Windows directory protection provider"]);
+        }
+        const directory: { readonly path: string; readonly notice?: string } = request.userDataDir !== undefined
+          ? { path: resolve(request.userDataDir) }
+          : await resolveRuntimeProfileDirectory({ profileId: request.plan.profileId,
+            userDataRoot: request.userDataRoot ?? input.defaultUserDataRoot ?? "runtime/profiles", bindings: request.profileDirectoryBindings });
+        const userDataDir = directory.path;
         const cdpPort = await getAvailablePort(port);
         await access(executablePath);
         await mkdir(userDataDir, { recursive: true });
+        if (process.platform === "win32") {
+          await input.protectOwnedDirectory!(userDataDir);
+          if (!request.runtimeConfigPath && input.defaultRuntimeConfigRoot) {
+            await mkdir(input.defaultRuntimeConfigRoot, { recursive: true });
+            await input.protectOwnedDirectory!(resolve(input.defaultRuntimeConfigRoot), false);
+          }
+        }
         const runtimeConfigPath = request.runtimeConfigPath
           ? resolve(request.runtimeConfigPath)
           : await writeChromiumRuntimeConfiguration(request.plan, input.defaultRuntimeConfigRoot ?? join(userDataDir, "maskpilot-config"));
@@ -254,7 +282,7 @@ export function createChromiumProcessRuntimeAdapter(input: {
           await access(runtimeConfigPath);
         }
 
-        const proxyAuthenticationPath = await writeChromiumProxyAuthentication(request.plan, request.proxyCredentials, join(userDataDir, "maskpilot-auth"));
+        const proxyAuthenticationPath = await writeChromiumProxyAuthentication(request.plan, request.proxyCredentials, join(userDataDir, "maskpilot-auth"), input.privateInputProtection);
         if (proxyAuthenticationPath) managedProxyAuthentication.set(request.sessionId, proxyAuthenticationPath);
         const startupUrl = request.startupUrl ?? input.defaultStartupUrl ?? "about:blank";
         const args = buildChromiumLaunchArgs({
@@ -264,13 +292,14 @@ export function createChromiumProcessRuntimeAdapter(input: {
           cdpPort,
           runtimeConfigPath,
           proxyAuthenticationPath,
-          startupUrl: request.deferStartupUntilCarriers || fixedLocation || doNotTrack !== undefined || mediaMetadata || constraints || mobile ? "about:blank" : startupUrl,
+          validateLaunchArguments: input.validateLaunchArguments,
+          startupUrl: process.platform === "win32" || request.deferStartupUntilCarriers || fixedLocation || doNotTrack !== undefined || mediaMetadata || constraints || mobile ? "about:blank" : startupUrl,
           extraArgs: launchArgs.filter((arg) => !arg.startsWith("--remote-debugging-port="))
         });
-        const verifiedExecutablePath = await verifyChromiumRuntimeArtifact(executablePath, requiredChromiumRuntimeContracts(request.plan));
         child = spawn(verifiedExecutablePath, args, {
           detached: false,
           stdio: ["ignore", "ignore", "pipe"],
+          env: chromiumProcessEnvironment(),
           windowsHide: false
         });
         const launchedProcess = child;
@@ -278,7 +307,28 @@ export function createChromiumProcessRuntimeAdapter(input: {
           launchedProcess.once("spawn", complete);
           launchedProcess.once("error", reject);
         });
-        await waitForChromiumReady(launchedProcess, cdpPort);
+        launchedProcess.once("exit", (code, signal) => {
+          const pending = (async () => {
+            const nativeResult = code === 0 && signal === null ? await waitForChromiumNativeShutdownResult(launchedProcess) : undefined;
+            const current = knownSessions.get(request.sessionId);
+            if (current && ["starting", "running", "stopping"].includes(current.status)) {
+              const normal = code === 0 && signal === null;
+              const confirmed = nativeResult === undefined || nativeResult === "complete";
+              knownSessions.set(request.sessionId, normal && confirmed ? stopRuntimeSession(current)
+                : failRuntimeSession(current, normal
+                  ? { reason: "carrier-failure", code: "MP_RUNTIME_NATIVE_SHUTDOWN_UNCONFIRMED", message: new RuntimeNativeShutdownError().message }
+                  : { reason: "crash", code: "MP_RUNTIME_ABNORMAL_EXIT", message: new RuntimeProcessExitError().message }));
+            }
+            processes.delete(request.sessionId);
+            void releaseControlConnection(request.sessionId).catch(() => { /* Status/Stop retries retained cleanup. */ });
+            void cleanupConfiguration(request.sessionId).catch(() => { /* Retain the path for a subsequent cleanup attempt. */ });
+          })();
+          processFinalizations.set(request.sessionId, pending);
+          void pending.then(() => {
+            if (processFinalizations.get(request.sessionId) === pending) processFinalizations.delete(request.sessionId);
+          }).catch(() => { /* Retain unavailable finalization instead of inferring a normal stop. */ });
+        });
+        await waitForChromiumReady(launchedProcess, cdpPort, { requireNativeShutdownResult: process.platform === "win32" });
 
         const session = markRuntimeSessionRunning({
           ...createRuntimeSession({
@@ -294,6 +344,9 @@ export function createChromiumProcessRuntimeAdapter(input: {
           ...(directory.notice ? { directoryNotice: directory.notice, directoryNoticeCode: "existing-directory-not-adopted" as const } : {})
         });
 
+        await withChromiumConnection(session, "browser", connection => assertChromiumRuntimeConfigurationReady(connection, Boolean(mobile)));
+        if (process.platform === "win32") await withChromiumConnection(session, "browser", assertChromiumWindowsStorageReady);
+        if (proxyAuthenticationPath) await withChromiumConnection(session, "browser", assertChromiumProxyAuthenticationReady);
         if (fixedLocation) {
           if (await readChromiumFixedLocationGate(session) !== true) throw new RuntimeAdapterError(
             "Runtime Adapter cannot confirm the native fixed-location provider; startup was cancelled.", ["native fixed-location acknowledgement is unavailable"]);
@@ -305,10 +358,11 @@ export function createChromiumProcessRuntimeAdapter(input: {
         if (!request.deferStartupUntilCarriers && mediaMetadata) await withChromiumConnection(session, "browser", connection => assertChromiumMediaMetadataReady(connection, mediaMetadata));
         if (!request.deferStartupUntilCarriers && constraints) await withChromiumConnection(session, "browser", connection => assertChromiumGraphicsConstraintsReady(connection, constraints));
         if (!request.deferStartupUntilCarriers && mobile) await withChromiumConnection(session, "page", connection => assertChromiumMobileReady(connection, mobile));
-        if (!request.deferStartupUntilCarriers && (fixedLocation || doNotTrack !== undefined || mediaMetadata || constraints || mobile) && startupUrl !== "about:blank") {
+        if (!request.deferStartupUntilCarriers && (process.platform === "win32" || fixedLocation || doNotTrack !== undefined || mediaMetadata || constraints || mobile) && startupUrl !== "about:blank") {
           const navigation = await withChromiumConnection(session, "page", connection => connection.send<{ errorText?: string }>("Page.navigate", { url: startupUrl }));
           if (navigation.errorText) throw new RuntimeAdapterError("Runtime Adapter native configuration startup navigation failed.", ["startup navigation is unavailable"]);
         }
+        if (launchedProcess.exitCode !== null || launchedProcess.signalCode !== null) throw new RuntimeProcessExitError();
         knownSessions.set(request.sessionId, session);
         if (mobile) mobileConfigurations.set(request.sessionId, mobile);
         processes.set(request.sessionId, child);
@@ -317,14 +371,6 @@ export function createChromiumProcessRuntimeAdapter(input: {
         if (request.deferStartupUntilCarriers && mediaMetadata) pendingMediaMetadata.set(request.sessionId, mediaMetadata);
         if (request.deferStartupUntilCarriers && constraints) pendingGraphicsConstraints.set(request.sessionId, constraints);
         if (request.deferStartupUntilCarriers && startupUrl !== "about:blank") deferredStartup.set(request.sessionId, startupUrl);
-        child.once("exit", () => {
-          processes.delete(request.sessionId);
-          void releaseControlConnection(request.sessionId);
-          void cleanupConfiguration(request.sessionId).catch(() => {
-            // Retain the path for a subsequent status/Stop cleanup attempt.
-          });
-        });
-
         return session;
       } catch (error) {
         try {
@@ -336,13 +382,26 @@ export function createChromiumProcessRuntimeAdapter(input: {
       }
     },
     async shutdown(sessionId, requestedAt) {
-      const session = await input.sessions?.read(sessionId) ?? knownSessions.get(sessionId);
+      const stored = await input.sessions?.read(sessionId);
+      await processFinalizations.get(sessionId);
+      const session = knownSessions.get(sessionId) ?? stored;
       if (!session) {
         throw new RuntimeAdapterError("Runtime session was not found.", [`session not found: ${sessionId}`]);
       }
       const child = processes.get(sessionId);
       stoppingSessions.add(sessionId);
       try {
+        if (session.failure?.code === "MP_RUNTIME_NATIVE_SHUTDOWN_UNCONFIRMED") {
+          await releaseControlConnection(sessionId); await cleanupConfiguration(sessionId);
+          throw new RuntimeNativeShutdownError();
+        }
+        if (session.status === "crashed") {
+          await releaseControlConnection(sessionId); await cleanupConfiguration(sessionId);
+          throw new RuntimeProcessExitError();
+        }
+        if (!child && ["starting", "running", "stopping"].includes(session.status)) {
+          throw new RuntimeAdapterError("Runtime Adapter cannot confirm native process ownership for shutdown.", ["owned process outcome is unavailable"]);
+        }
         if (child) await closeChromiumProcess(child, session);
         processes.delete(sessionId);
         await releaseControlConnection(sessionId);
@@ -355,16 +414,19 @@ export function createChromiumProcessRuntimeAdapter(input: {
         const binding = permissionBindings.get(sessionId);
         if (binding?.connection.isClosed()) startPermissionConnectionFailure(session, binding.connection);
         else if (!binding) await releaseControlConnection(sessionId);
+        if (child && (child.exitCode !== null || child.signalCode !== null)) await cleanupConfiguration(sessionId);
         throw error;
       } finally { stoppingSessions.delete(sessionId); }
     },
     async status(sessionId) {
       await permissionConnectionFailures.get(sessionId);
-      const known = knownSessions.get(sessionId);
-      const session = known?.failure?.code === "MP_RUNTIME_PERMISSION_CONNECTION_LOST" ? known : await input.sessions?.read(sessionId) ?? known;
+      const stored = await input.sessions?.read(sessionId);
+      await processFinalizations.get(sessionId);
+      const session = knownSessions.get(sessionId) ?? stored;
       if (!session) return undefined;
 
       if (session.status !== "running" && session.status !== "starting") {
+        await releaseControlConnection(sessionId); await cleanupConfiguration(sessionId);
         return session;
       }
 
@@ -374,7 +436,9 @@ export function createChromiumProcessRuntimeAdapter(input: {
         return session;
       }
 
-      const stopped = stopRuntimeSession(session);
+      if (!child) throw new RuntimeAdapterError("Runtime Adapter cannot confirm the native process outcome.", ["owned process outcome is unavailable"]);
+      const stopped = child.exitCode === 0 && child.signalCode === null ? stopRuntimeSession(session)
+        : failRuntimeSession(session, { reason: "crash", code: "MP_RUNTIME_ABNORMAL_EXIT", message: new RuntimeProcessExitError().message });
       await cleanupConfiguration(sessionId);
       knownSessions.set(sessionId, stopped);
       return stopped;
@@ -404,11 +468,12 @@ export function createChromiumConfigurationCleanup(
   };
 }
 
-export async function waitForChromiumReady(child: ChildProcess, port: number): Promise<void> {
+export async function waitForChromiumReady(child: ChildProcess, port: number, options: { readonly requireNativeShutdownResult?: boolean } = {}): Promise<void> {
   const deadline = Date.now() + 10000;
   const origin = new URL(`http://127.0.0.1:${port}`);
   let output = "";
   let ownedEndpoint: string | undefined;
+  let capabilityBound = false;
   const capture = (chunk: Buffer) => {
     output = `${output}${String(chunk)}`.slice(-8192);
     ownedEndpoint = output.match(/DevTools listening on (ws:\/\/[^\s]+\/devtools\/browser\/[^\s]+)/u)?.[1] ?? ownedEndpoint;
@@ -417,9 +482,19 @@ export async function waitForChromiumReady(child: ChildProcess, port: number): P
   try {
     while (Date.now() < deadline) {
       if (child.exitCode !== null || child.signalCode !== null) {
+        if (child.exitCode !== 0 || child.signalCode !== null) throw new RuntimeProcessExitError();
         throw new RuntimeAdapterError("Chromium exited before runtime readiness.", ["product process exited before its debugging listener became ready"]);
       }
       if (ownedEndpoint && matchesChromiumDebuggerEndpoint(ownedEndpoint, origin, "browser")) {
+        if (!capabilityBound) {
+          const releaseCapability = bindChromiumDebuggerCapability(origin, ownedEndpoint);
+          if (child.exitCode !== null || child.signalCode !== null) releaseCapability();
+          else {
+            child.once("exit", releaseCapability);
+            trackChromiumNativeShutdown(child, ownedEndpoint, options.requireNativeShutdownResult === true);
+          }
+          capabilityBound = true;
+        }
         try {
           const remaining = () => Math.max(1, Math.min(500, deadline - Date.now()));
           const version = await readChromiumInventory(origin, "/json/version", remaining()) as { webSocketDebuggerUrl?: unknown };
@@ -440,18 +515,20 @@ export async function waitForChromiumReady(child: ChildProcess, port: number): P
   throw new RuntimeAdapterError("Chromium runtime readiness timed out.", ["debugging listener did not become ready within 10 seconds"]);
 }
 
-export async function terminateChromiumProcess(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null || !child.pid) return;
-  await new Promise<void>((complete, reject) => {
+export async function terminateChromiumProcess(child: ChildProcess): Promise<boolean> {
+  if (child.exitCode !== null || child.signalCode !== null || !child.pid) return false;
+  return new Promise<boolean>((complete, reject) => {
+    let terminationAccepted = false;
     const release = () => { clearTimeout(timeout); child.off("exit", onExit); };
-    const onExit = () => { release(); complete(); };
+    const onExit = () => { release(); queueMicrotask(() => complete(terminationAccepted)); };
     const timeout = setTimeout(() => {
       release();
       reject(new RuntimeAdapterError("Chromium shutdown timed out.", ["product process did not exit within 5 seconds"]));
     }, 5000);
     child.once("exit", onExit);
     try {
-      if (!child.kill()) {
+      terminationAccepted = child.kill();
+      if (!terminationAccepted) {
         // Native kill can report an already-dead process before its exit callback arrives.
         // Keep the bounded listener; a false result alone proves neither success nor failure.
         if (child.exitCode !== null || child.signalCode !== null) onExit();
@@ -464,20 +541,28 @@ export async function terminateChromiumProcess(child: ChildProcess): Promise<voi
 }
 
 export async function closeChromiumProcess(child: ChildProcess, session: RuntimeSession): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  try {
-    await withChromiumConnection(session, "browser", (connection) => connection.send("Browser.close"));
-  } catch {
-    // Browser.close can close its own connection before acknowledging the command.
+  if (child.exitCode === null && child.signalCode === null) {
+    try {
+      await withChromiumConnection(session, "browser", (connection) => connection.send("Browser.close"));
+    } catch {
+      // Browser.close can close its own connection before acknowledging the command.
+    }
+    // Native Network Service cleanup permits a 10-second Cookie/cache flush.
+    // Leave bounded headroom for remaining teardown without extending fault cleanup.
+    if (!await waitForChromiumExit(child, CHROMIUM_NORMAL_SHUTDOWN_GRACE_MS)) {
+      if (await terminateChromiumProcess(child)) throw new RuntimeProcessExitError("forced-termination");
+    }
   }
-  if (!await waitForChromiumExit(child)) await terminateChromiumProcess(child);
+  if (child.exitCode !== 0 || child.signalCode !== null) throw new RuntimeProcessExitError();
+  const nativeResult = await waitForChromiumNativeShutdownResult(child);
+  if (nativeResult !== undefined && nativeResult !== "complete") throw new RuntimeNativeShutdownError();
 }
 
-export async function waitForChromiumExit(child: ChildProcess): Promise<boolean> {
+export async function waitForChromiumExit(child: ChildProcess, timeoutMs = 3000): Promise<boolean> {
   if (child.exitCode !== null || child.signalCode !== null) return true;
   return new Promise<boolean>((complete) => {
     const onExit = () => { clearTimeout(timeout); complete(true); };
-    const timeout = setTimeout(() => { child.off("exit", onExit); complete(false); }, 3000);
+    const timeout = setTimeout(() => { child.off("exit", onExit); complete(false); }, timeoutMs);
     child.once("exit", onExit);
   });
 }

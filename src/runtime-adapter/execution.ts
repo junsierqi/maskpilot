@@ -1,4 +1,4 @@
-import { type RuntimeAdapter, RuntimeAdapterError, RuntimeNativeConfigurationError, RuntimeCookieStoreUnavailableError, type RuntimeControlPort, type RuntimeControlResult, type RuntimeEvent, type RuntimeEventKind, type RuntimeEventSink, type RuntimeExecutionBridge, type RuntimeLaunchRequest, type RuntimeLaunchResult, type RuntimeSession, type RuntimeSessionId, type RuntimeSessionRepository } from "./model.js";
+import { type RuntimeAdapter, RuntimeAdapterError, RuntimeNativeConfigurationError, RuntimeCookieStoreUnavailableError, RuntimeProcessExitError, RuntimeNativeShutdownError, type RuntimeControlPort, type RuntimeControlResult, type RuntimeEvent, type RuntimeEventKind, type RuntimeEventSink, type RuntimeExecutionBridge, type RuntimeLaunchRequest, type RuntimeLaunchResult, type RuntimeSession, type RuntimeSessionId, type RuntimeSessionRepository } from "./model.js";
 import { failRuntimeSession, markRuntimeSessionRunning, runtimeEvent } from "./sessions.js";
 import { type CarrierExecutorRegistry, createCarrierResult, type BrowserCarrierRuntimePort, type CarrierExecutionContext, executeCarrierRequirements } from "../browser-carriers/index.js";
 import { assertBrowserControlExecutionPlan, type ExecutionPlan, type BrowserControlExecutionPlan } from "../browser-bridge/index.js";
@@ -67,7 +67,21 @@ export function createRuntimeExecutionBridge(input: {
         }
       }
       await input.sessions.save(result.session);
-      if (result.session.status !== "running") await input.adapter.shutdown(result.session.id, request.requestedAt);
+      if (result.session.status !== "running") {
+        try {
+          const released = await input.adapter.shutdown(result.session.id, request.requestedAt);
+          assertRuntimeSessionMatchesCurrent(released, result.session);
+          if (released.status !== "stopped") throw new RuntimeAdapterError("Failed-start runtime cleanup was not confirmed.", ["adapter did not report a stopped session"]);
+        } catch (error) {
+          // These typed failures confirm native exit without claiming durable cleanup.
+          const cleanupError = error instanceof RuntimeNativeShutdownError ? new RuntimeNativeShutdownError()
+            : error instanceof RuntimeProcessExitError ? new RuntimeProcessExitError(error.reason) : undefined;
+          if (!cleanupError) throw error;
+          const cleanupEvent = runtimeEvent(result.session, "launch-failed", "error", cleanupError.message,
+            { phase: "failed-start-cleanup", errorCode: cleanupError.code });
+          result = { ...result, events: [...result.events, { ...cleanupEvent, id: `${cleanupEvent.id}:cleanup` }] };
+        }
+      }
 
       for (const event of result.events) {
         await input.events?.record(event);
@@ -90,6 +104,11 @@ export function createRuntimeExecutionBridge(input: {
       const stopped = await input.adapter.shutdown(sessionId, requestedAt);
       assertRuntimeSessionMatchesCurrent(stopped, current);
       await input.sessions.save(stopped);
+      if (stopped.status === "crashed") {
+        await input.events?.record(runtimeEvent(stopped, "crashed", "error", "MaskPilot runtime session exited abnormally.", undefined, requestedAt));
+        throw new RuntimeProcessExitError();
+      }
+      if (stopped.status !== "stopped") throw new RuntimeAdapterError("Runtime shutdown was not confirmed.", ["adapter did not report a stopped session"]);
       await input.events?.record(runtimeEvent(stopped, "stopped", "info", "MaskPilot runtime session stopped.", undefined, requestedAt));
       return stopped;
     },
@@ -98,6 +117,9 @@ export function createRuntimeExecutionBridge(input: {
       const live = await input.adapter.status(sessionId);
       if (live) {
         await input.sessions.save(live);
+        if (live.status === "crashed" && stored?.status !== "crashed") {
+          await input.events?.record(runtimeEvent(live, "crashed", "error", "MaskPilot runtime session exited abnormally."));
+        }
         return live;
       }
 

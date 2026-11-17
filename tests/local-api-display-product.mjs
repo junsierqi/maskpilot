@@ -8,7 +8,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumWebSocket } from "./helpers/chromium-cdp.mjs";
-import { cleanupNativeFixture, assertProfileStopAcknowledged, assertNativeProfileAbsent } from "./helpers/native-fixture-cleanup.mjs";
+import { cleanupNativeFixture, assertProfileStopAcknowledged, assertNativeProfileAbsent, assertNativeFixtureRootAbsent } from "./helpers/native-fixture-cleanup.mjs";
 import { displayContextSnapshot, displaySnapshotIssues } from "../scripts/chromium/display-observation.mjs";
 
 function ownedProfile(root, label) {
@@ -269,7 +269,7 @@ test("native display parser preserves absent invalid and partial configuration b
       import {basename} from "node:path";
       import {createFingerprint} from "./src/fingerprint-core/index.ts";
       import {createExecutionPlan} from "./src/browser-bridge/index.ts";
-      import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";
+      import {createChromiumProcessRuntimeAdapter} from "./tests/helpers/native-runtime-adapter.mjs";
       const root=process.env.MASKPILOT_PARSER_ROOT;
       const adapter=createChromiumProcessRuntimeAdapter({defaultExecutablePath:process.env.MASKPILOT_PARSER_EXECUTABLE,defaultUserDataRoot:root});
       const base=createExecutionPlan({profileId:"parser",fingerprint:createFingerprint({id:"fp",name:"Parser"}),runtimeSettings:{id:"settings",target:"chromium",headless:true}});
@@ -340,8 +340,9 @@ test("native scale switch aliases cannot replace Profile identity through Local 
       const launch = await api.request(`/v1/profiles/${id}/launch`, { method: "POST", body: {} });
       assert.equal(launch.status, 503, JSON.stringify({ variant: index, response: launch.body }));
       assert.equal(launch.body.profile.status, "failed");
-      await nativeAbsence(api, root, id); running.delete(id);
-      assert.deepEqual(await readdir(join(root, "runtime-configs")), []);
+      await assertNativeFixtureRootAbsent(root); running.delete(id);
+      await assert.rejects(readdir(join(root, "runtime-configs")), { code: "ENOENT" });
+      await assert.rejects(readdir(join(root, "profiles")), { code: "ENOENT" });
     }
     console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API", nativeScaleAliasesRejected: flags.length, failedLaunchConfigurationsReleased: true }));
   } catch (error) { failure = error; throw error; }

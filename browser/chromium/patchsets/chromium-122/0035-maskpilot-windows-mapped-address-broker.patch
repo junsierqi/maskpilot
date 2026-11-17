@@ -1,0 +1,47 @@
+diff --git a/services/network/broker_helper_win.cc b/services/network/broker_helper_win.cc
+index 19474a1c43dbd..412ed343f3040 100644
+--- a/services/network/broker_helper_win.cc
++++ b/services/network/broker_helper_win.cc
+@@ -40,11 +40,15 @@ bool BrokerHelperWin::ShouldBroker(const net::IPAddress& address) const {
+   if (delegate_) {
+     return delegate_->ShouldBroker();
+   }
+-  if (address.IsLoopback())
++  // Classify mapped addresses identically without changing socket destinations.
++  const net::IPAddress normalized_address =
++      address.IsIPv4MappedIPv6() ? net::ConvertIPv4MappedIPv6ToIPv4(address)
++                                 : address;
++  if (normalized_address.IsLoopback())
+     return true;
+ 
+   for (const auto& network_interface : interfaces_) {
+-    if (network_interface.address == address)
++    if (network_interface.address == normalized_address)
+       return true;
+   }
+   return false;
+diff --git a/services/network/broker_helper_win_unittest.cc b/services/network/broker_helper_win_unittest.cc
+index dd1127f4308b5..ebe082c1e2b29 100644
+--- a/services/network/broker_helper_win_unittest.cc
++++ b/services/network/broker_helper_win_unittest.cc
+@@ -40,6 +40,20 @@ TEST_F(BrokerHelperWinTest, LocalInterface) {
+   }
+ 
+   EXPECT_TRUE(helper_.ShouldBroker(interfaces[0].address));
++  if (interfaces[0].address.IsIPv4()) {
++    EXPECT_TRUE(helper_.ShouldBroker(
++        net::ConvertIPv4ToIPv4MappedIPv6(interfaces[0].address)));
++  }
++}
++
++TEST_F(BrokerHelperWinTest, MappedLoopback) {
++  for (const net::IPAddress address : {net::IPAddress(127, 0, 0, 1),
++                                      net::IPAddress(127, 9, 8, 7)}) {
++    EXPECT_TRUE(helper_.ShouldBroker(net::ConvertIPv4ToIPv4MappedIPv6(address)));
++  }
++  EXPECT_TRUE(helper_.ShouldBroker(net::IPAddress::IPv6Localhost()));
++  EXPECT_FALSE(helper_.ShouldBroker(
++      net::ConvertIPv4ToIPv4MappedIPv6(net::IPAddress(8, 8, 8, 8))));
+ }
+ 
+ TEST_F(BrokerHelperWinTest, NotLocal) {

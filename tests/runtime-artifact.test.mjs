@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
-import { mkdtemp, writeFile, rm, mkdir, realpath, symlink, unlink } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile, rm, mkdir, realpath, symlink, unlink, lstat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { register } from "tsx/esm/api";
@@ -10,6 +10,36 @@ const { parseRuntimeArtifactManifest } = await import("../src/browser-carriers/i
 const { verifyChromiumRuntimeArtifact, RuntimeArtifactVerificationError } = await import("../src/runtime-adapter/index.ts");
 const hash = value => createHash("sha256").update(value).digest("hex");
 const value = () => ({ schemaVersion: 1, product: "MaskPilot", contracts: ["cookie-store-state/v1"], executable: "chrome.exe", engineProduct: "Chrome/149.0.7827.115", files: { "chrome.exe": hash("native"), "chrome.dll": hash("library") } });
+
+test("unverified required launch contracts reject before Profile directory or private input creation", async () => {
+  const { createChromiumProcessRuntimeAdapter } = await import("../src/runtime-adapter/index.ts");
+  const root = await mkdtemp(join(tmpdir(), "maskpilot-artifact-before-profile-"));
+  try {
+    const exe = join(root, "chrome.exe"), profileRoot = join(root, "profiles"), privateRoot = join(root, "private-inputs");
+    await writeFile(exe, "native"); await writeFile(join(root, "chrome.dll"), "library");
+    await writeFile(join(root, "maskpilot-runtime.json"), JSON.stringify(value()));
+    const adapter = createChromiumProcessRuntimeAdapter({ defaultExecutablePath: exe, defaultUserDataRoot: profileRoot, defaultRuntimeConfigRoot: privateRoot });
+    await assert.rejects(adapter.launch({ sessionId: "not-started", plan: { id: "plan", profileId: "owner", requirements: [] }, requestedAt: new Date() }), RuntimeArtifactVerificationError);
+    for (const directory of [profileRoot, privateRoot]) await assert.rejects(lstat(directory), error => error.code === "ENOENT");
+    if (process.platform === "win32") {
+      const required = ["cookie-store-state/v1", "runtime-config-ownership/v1", "windows-storage-path/v1",
+        "windows-profile-directory/v1", "windows-network-sandbox/v1", "private-debugger-capability/v1", "native-shutdown-ack/v2"];
+      for (const missing of required) {
+        await writeFile(join(root, "maskpilot-runtime.json"), JSON.stringify({ ...value(), contracts: required.filter(contract => contract !== missing) }));
+        await assert.rejects(adapter.launch({ sessionId: "missing-" + missing, plan: { id: "plan", profileId: "owner", requirements: [] }, requestedAt: new Date() }), RuntimeArtifactVerificationError);
+        for (const directory of [profileRoot, privateRoot]) await assert.rejects(lstat(directory), error => error.code === "ENOENT");
+      }
+      await writeFile(join(root, "maskpilot-runtime.json"), JSON.stringify({ ...value(), contracts: required }));
+      await assert.rejects(adapter.launch({ sessionId: "missing-directory-provider", plan: { id: "plan", profileId: "owner", requirements: [] }, requestedAt: new Date() }), /directory protection is unavailable/);
+      for (const directory of [profileRoot, privateRoot]) await assert.rejects(lstat(directory), error => error.code === "ENOENT");
+      await writeFile(join(root, "maskpilot-runtime.json"), JSON.stringify(value()));
+    }
+    const existing = join(root, "existing"); await mkdir(existing);
+    const sentinel = join(existing, "retained.json"), bytes = Buffer.from('{"retained":"before rejected launch"}'); await writeFile(sentinel, bytes);
+    await assert.rejects(adapter.launch({ sessionId: "also-not-started", plan: { id: "plan", profileId: "owner", requirements: [] }, userDataDir: existing, requestedAt: new Date() }), RuntimeArtifactVerificationError);
+    assert.deepEqual(await readFile(sentinel), bytes);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 test("coalesced and cached artifact verification enforces each caller's required contracts independently", async () => {
   const root = await mkdtemp(join(tmpdir(), "maskpilot-artifact-contract-"));

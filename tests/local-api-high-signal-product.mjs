@@ -175,7 +175,7 @@ test("optional hardware visibility uses native bindings across contexts and Prof
       id: profiles[1].id, name: "Independent optional hardware", fingerprintId: profiles[1].fp,
       browserStorageId: "hardware-storage", proxyId: "hardware-proxy", runtimeSettingsId: profiles[1].settings
     } } })).status, 201);
-    const featureArgs = ["--no-proxy-server", "--enable-experimental-web-platform-features",
+    const featureArgs = ["--enable-experimental-web-platform-features",
       "--enable-blink-features=Serial,WebBluetooth,WebBluetoothGetDevices,WebBluetoothScanning,WebBluetoothWatchAdvertisements,WebHID,WebHIDOnServiceWorkers,WebUSB,WebUSBOnDedicatedWorkers,WebUSBOnServiceWorkers",
       "--host-resolver-rules=MAP maskpilot-insecure.test 127.0.0.1"];
     for (const profile of profiles) {
@@ -250,7 +250,7 @@ test("native optional hardware parser applies only exact hidden including media-
       import {createServer} from "node:http";import {createServer as portServer} from "node:net";
       import {createFingerprint} from "./src/fingerprint-core/index.ts";
       import {createExecutionPlan} from "./src/browser-bridge/index.ts";
-      import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";
+      import {createChromiumProcessRuntimeAdapter} from "./tests/helpers/native-runtime-adapter.mjs";
       import {connectChromiumPage,navigateChromiumFixture} from "./tests/helpers/chromium-cdp.mjs";
       import {releaseNativeResources,assertNativeProfileAbsent} from "./tests/helpers/native-fixture-cleanup.mjs";
       const root=process.env.MASKPILOT_HARDWARE_PARSER_ROOT,probe=${JSON.stringify(hardwareInventory.toString())};

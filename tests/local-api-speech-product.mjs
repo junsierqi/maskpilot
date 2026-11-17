@@ -163,7 +163,7 @@ test("native speech parser preserves default catalog for absent malformed and no
       import assert from "node:assert/strict";import {execFileSync} from "node:child_process";import {readFile,writeFile} from "node:fs/promises";import {join} from "node:path";
       import {createServer} from "node:http";import {createServer as netServer} from "node:net";
       import {createFingerprint} from "./src/fingerprint-core/index.ts";import {createExecutionPlan} from "./src/browser-bridge/index.ts";
-      import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";
+      import {createChromiumProcessRuntimeAdapter} from "./tests/helpers/native-runtime-adapter.mjs";
       import {releaseNativeResources} from "./tests/helpers/native-fixture-cleanup.mjs";
 import {connectChromiumPage,connectChromiumWebSocket,navigateChromiumFixture} from "./tests/helpers/chromium-cdp.mjs";
       const root=process.env.MASKPILOT_SPEECH_PARSER_ROOT,probe=${JSON.stringify(speechProbe.toString())};

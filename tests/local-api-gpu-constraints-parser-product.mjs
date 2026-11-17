@@ -11,7 +11,7 @@ test("native GPU parser rejects invalid constraints atomically and preserves nat
   await withGpuConstraintsFixture("webgl", "const gpuConstraintProbe=()=>true;", async f => {
     const { register } = await import("tsx/esm/api"); register();
     const { createFingerprint } = await import("../src/fingerprint-core/index.ts"), { createExecutionPlan } = await import("../src/browser-bridge/index.ts");
-    const { createChromiumProcessRuntimeAdapter } = await import("../src/runtime-adapter/index.ts");
+    const { createChromiumProcessRuntimeAdapter } = await import("./helpers/native-runtime-adapter.mjs");
     const executable = f.api.connection.productExecutablePath, profileId = "raw-" + basename(f.root);
     const adapter = createChromiumProcessRuntimeAdapter({ defaultExecutablePath: executable, defaultUserDataRoot: join(f.root, "profiles") });
     const owned = new Set(), pages = new Set(), observations = []; let failure;

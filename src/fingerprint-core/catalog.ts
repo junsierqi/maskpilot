@@ -14,8 +14,11 @@ export const desktopMacosChromeUsSchema: FingerprintSchema = {
     browserFamily: "chromium",
     majorVersion: 126,
     userAgent:
-      "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-    clientHintsPlatform: "macOS"
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    clientHintsPlatform: "macOS",
+    clientHintsPlatformVersion: "14.5.0",
+    clientHintsArchitecture: "arm",
+    clientHintsBitness: "64"
   },
   locale: {
     locale: "en-US",
@@ -30,7 +33,7 @@ export const desktopMacosChromeUsSchema: FingerprintSchema = {
   },
   hardware: {
     concurrency: 8,
-    deviceMemory: 16,
+    deviceMemory: 8,
     platform: "MacIntel"
   },
   graphics: {
@@ -41,7 +44,7 @@ export const desktopMacosChromeUsSchema: FingerprintSchema = {
     webgpu: "disabled"
   },
   fontText: {
-    expectedFamilies: ["Arial", "Helvetica", "Menlo", "SF Pro Text", "Times"],
+    expectedFamilies: ["Arial", "Times New Roman"],
     clientRects: "native"
   },
   media: {
@@ -129,7 +132,7 @@ const androidChromeUsSchema: FingerprintSchema = {
   mobile: { mode: "android", model: "MaskPilot Android", orientation: "portrait", maxTouchPoints: 5 },
   browser: {
     ...defaultSchema.browser,
-    userAgent: `Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${defaultSchema.browser.majorVersion}.0.0.0 Mobile Safari/537.36`,
+    userAgent: `Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${defaultSchema.browser.majorVersion}.0.0.0 Mobile Safari/537.36`,
     clientHintsPlatform: "Android", clientHintsPlatformVersion: "14.0.0",
     clientHintsArchitecture: "arm", clientHintsBitness: "64", clientHintsMobile: true
   },

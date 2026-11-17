@@ -1,4 +1,5 @@
 import { createOperationalEvidence } from "./operational-evidence.js";
+import { adaptPersistenceAvailability } from "./persistence-availability.js";
 import { type MaskPilotApplication } from "./model.js";
 import { createProfileManagement, createProfileReferenceResolver } from "./profile-management.js";
 import { persistenceRecord } from "./records.js";
@@ -6,7 +7,7 @@ import { createPersistentBrowserStorageRepository, createPersistentDiagnosticRep
 import { normalizeFingerprintCreate, normalizeFingerprintUpdate, normalizeRuntimeSettingsUpdate, updateRuntimeSettingsRecord, withFingerprintErrorBoundary } from "./resource-inputs.js";
 import { listFingerprints, requireFingerprint, requireProfile, requireRuntimeSettings, toFingerprintProjection } from "./resources.js";
 import { createUnconfiguredRuntimeAdapter } from "./unconfigured-runtime.js";
-import { type RuntimeAdapter, createInMemoryRuntimeSessionRepository, createRuntimeExecutionBridge, RuntimeLaunchBindingError, RuntimeProfileDirectoryError, RuntimeCookieStoreUnavailableError, RuntimeArtifactVerificationError, type RuntimeControlResult, runtimeNavigationOutcome } from "../../runtime-adapter/index.js";
+import { type RuntimeAdapter, createInMemoryRuntimeSessionRepository, createRuntimeExecutionBridge, RuntimeLaunchBindingError, RuntimeProfileDirectoryError, RuntimeCookieStoreUnavailableError, RuntimeArtifactVerificationError, RuntimeProcessExitError, RuntimeNativeShutdownError, RuntimeNativeConfigurationError, type RuntimeControlResult, runtimeNavigationOutcome } from "../../runtime-adapter/index.js";
 import { type RuntimePathPolicy, RUNTIME_SETTINGS_REDACTION_PATHS, inspectRuntimeSettings, toRuntimeSettingsBridgeInput } from "../../runtime-settings/index.js";
 import { type ProxyCheckerPort, createProxyManagementService, toProxyBridgeInput } from "../../proxy-core/index.js";
 import { createPersistenceRepositories, buildSensitiveFieldRules, createPersistenceCoordinator, PersistenceCoordinationError } from "../../persistence/index.js";
@@ -39,7 +40,8 @@ export function createMaskPilotApplication(input: {
     ...PROFILE_ANNOTATION_REDACTION_PATHS.map(path => ({ dataset:"profiles" as const, path, policy:"redacted" as const, reason:"Profile-owned annotation data is excluded from redacted exports." })),
     ...RUNTIME_SETTINGS_REDACTION_PATHS.map(path => ({ dataset:"runtimeSettings" as const, path, policy:"redacted" as const, reason:"Configured startup URLs are excluded from redacted exports." }))
   ];
-  const persistenceRepositories = createPersistenceRepositories({ backend: input.persistenceRoot ? "file-store" : "memory", fileStoreRoot: input.persistenceRoot, rules });
+  const rawRepositories = createPersistenceRepositories({ backend: input.persistenceRoot ? "file-store" : "memory", fileStoreRoot: input.persistenceRoot, rules });
+  const persistenceRepositories = Object.fromEntries(Object.entries(rawRepositories).map(([dataset, repository]) => [dataset, adaptPersistenceAvailability(repository)])) as typeof rawRepositories;
   const operationalEvidence = createOperationalEvidence(persistenceRepositories.auditEvents);
   const profilesRepository = createPersistentProfileRepository(persistenceRepositories.profiles);
   const fingerprintsRepository = createPersistentFingerprintRepository(persistenceRepositories.fingerprints);
@@ -131,6 +133,12 @@ export function createMaskPilotApplication(input: {
     return reference;
   }
   const profileRuntimePort: ProfileRuntimePort = {
+    async failureDetails(profileId) {
+      const latest = (await runtime.listByProfile(profileId)).at(-1);
+      if (latest?.failure?.code !== "MP_RUNTIME_NATIVE_SHUTDOWN_UNCONFIRMED") return undefined;
+      const error = new RuntimeNativeShutdownError();
+      return { message: error.message, errorCode: error.code };
+    },
     async inspectUntracked(profile) {
       const settings = await runtimeSettingsRepository.read(profile.references.runtimeSettingsId);
       if (!settings || settings.profileId && settings.profileId !== profile.id || !runtimeAdapter.inspectProfile) return { state: "unavailable" };
@@ -177,7 +185,7 @@ export function createMaskPilotApplication(input: {
           requestedAt: intent.requestedAt
         });
       } catch (error) {
-        if (error instanceof RuntimeLaunchBindingError || error instanceof RuntimeProfileDirectoryError || error instanceof RuntimeCookieStoreUnavailableError || error instanceof RuntimeArtifactVerificationError || error instanceof ChromiumProxyAuthenticationError) {
+        if (error instanceof RuntimeLaunchBindingError || error instanceof RuntimeProfileDirectoryError || error instanceof RuntimeCookieStoreUnavailableError || error instanceof RuntimeArtifactVerificationError || error instanceof ChromiumProxyAuthenticationError || error instanceof RuntimeNativeConfigurationError || error instanceof RuntimeProcessExitError || error instanceof RuntimeNativeShutdownError) {
           return { status: "failed", message: error.message, errorCode: error.code, context: error instanceof RuntimeLaunchBindingError ? { binding: error.bindingName } : error instanceof RuntimeProfileDirectoryError ? { reason: error.reason } : undefined };
         }
         throw error;
@@ -240,7 +248,16 @@ export function createMaskPilotApplication(input: {
         throw new ProfileRuntimeUnavailableError("No owned runtime session is available for Stop.");
       }
 
-      await runtime.shutdown(active.id, intent.requestedAt);
+      try { await runtime.shutdown(active.id, intent.requestedAt); }
+      catch (error) {
+        if (error instanceof RuntimeNativeShutdownError) {
+          carrierEvidence.delete(active.id); startupEvidence.delete(active.id);
+          return { status: "failed", message: error.message, errorCode: error.code };
+        }
+        if (!(error instanceof RuntimeProcessExitError)) throw error;
+        carrierEvidence.delete(active.id); startupEvidence.delete(active.id);
+        return { status: "crashed", message: error.message, errorCode: error.code };
+      }
       carrierEvidence.delete(active.id);
       startupEvidence.delete(active.id);
       return { status: "stopped", message: "Profile stopped through composed MaskPilot services." };

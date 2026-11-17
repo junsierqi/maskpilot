@@ -51,11 +51,51 @@ test("prepared carriers do not claim application and failed carrier launches cle
         await assert.rejects(adapter.launch({ sessionId: "invalid-port", plan, adapterKind: "chromium", cdpPort, requestedAt: new Date() }), /port is invalid/);
       }
       await assert.rejects(adapter.launch({ sessionId: "not-a-browser", plan, adapterKind: "chromium", requestedAt: new Date() }));
-      assert.deepEqual(await readdir(join(root, "configs")), []);
+      await assert.rejects(readdir(join(root, "configs")), error => error.code === "ENOENT");
+      await assert.rejects(readdir(join(root, "profiles")), error => error.code === "ENOENT");
     } finally {
       await rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
     console.log("prepared evidence, failure cleanup, and unavailable runtime states passed");
   `], { encoding: "utf8", timeout: 20000 });
   assert.match(output, /unavailable runtime states passed/);
+});
+
+test("failed startup retains its primary cause and safe distinct terminal cleanup evidence", () => {
+  const output = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    import assert from 'node:assert/strict';
+    import {createFingerprint} from './src/fingerprint-core/index.ts';
+    import {createExecutionPlan} from './src/browser-bridge/index.ts';
+    import {createDefaultCarrierExecutorRegistry} from './src/browser-carriers/index.ts';
+    import {createRuntimeExecutionBridge,createInMemoryRuntimeSessionRepository,createRuntimeSession,stopRuntimeSession,
+      RuntimeCookieStoreUnavailableError,RuntimeNativeShutdownError,RuntimeProcessExitError} from './src/runtime-adapter/index.ts';
+    const plan=createExecutionPlan({profileId:'cleanup-profile',fingerprint:createFingerprint({id:'cleanup-f',name:'Fixture'}),runtimeSettings:{id:'cleanup-r',target:'chromium',headless:true}});
+    for(const mode of ['normal','incomplete','abnormal','forced','unknown','foreign','nonterminal']) {
+      const sessions=createInMemoryRuntimeSessionRepository(),events=[];let launched,releases=0;
+      const unknown=Error('controlled-unconfirmed-cleanup');
+      const adapter={kind:'chromium',async launch(request){launched=createRuntimeSession({request,processId:1234});return launched},
+        async completeLaunch(){throw new RuntimeCookieStoreUnavailableError('unavailable')},
+        async shutdown(){releases++;if(mode==='unknown')throw unknown;
+          const error=mode==='incomplete'?new RuntimeNativeShutdownError():['abnormal','forced'].includes(mode)?new RuntimeProcessExitError(mode==='forced'?'forced-termination':'abnormal-exit'):undefined;
+          if(error){error.message='private-cleanup-marker';throw error}
+          const stopped=stopRuntimeSession(launched);return mode==='foreign'?{...stopped,id:'foreign'}:mode==='nonterminal'?{...stopped,status:'running'}:stopped},
+        async status(){return launched},async attachCdp(){throw Error('unused')}};
+      const bridge=createRuntimeExecutionBridge({adapter,sessions,carrierRegistry:createDefaultCarrierExecutorRegistry(),events:{async record(event){events.push(event)}}});
+      const launch=()=>bridge.launch({sessionId:'cleanup-session',plan,adapterKind:'chromium',requestedAt:new Date()});
+      if(mode==='unknown')await assert.rejects(launch,error=>error===unknown);
+      else if(mode==='foreign')await assert.rejects(launch,/outside the tracked/);
+      else if(mode==='nonterminal')await assert.rejects(launch,/cleanup was not confirmed/);
+      else {
+        const result=await launch();assert.equal(result.session.status,'failed');assert.equal(result.session.failure.code,'MP_RUNTIME_COOKIE_STORE_UNAVAILABLE');
+        const cleanup=result.events.filter(event=>event.data?.phase==='failed-start-cleanup');assert.equal(cleanup.length,mode==='normal'?0:1);
+        if(cleanup.length){assert.equal(cleanup[0].severity,'error');assert.equal(cleanup[0].data.errorCode,mode==='incomplete'?'MP_RUNTIME_NATIVE_SHUTDOWN_UNCONFIRMED':'MP_RUNTIME_ABNORMAL_EXIT');assert.ok(cleanup[0].message.includes('Browser state may be incomplete'));assert.ok(events.some(event=>event.id===cleanup[0].id));}
+        assert.equal(JSON.stringify(result).includes('private-cleanup-marker'),false);
+        assert.ok(events.some(event=>event.kind==='launch-failed'&&event.message==='MaskPilot runtime launch failed.'));
+      }
+      assert.equal(releases,1);assert.equal((await sessions.read('cleanup-session')).failure.code,'MP_RUNTIME_COOKIE_STORE_UNAVAILABLE');
+      assert.equal(events.some(event=>['launch-ready','stopped'].includes(event.kind)),false);
+    }
+    console.log(JSON.stringify({validationType:'mock-only',primaryStartupCauseRetained:true,terminalCleanupEvidenceDistinct:true,unknownCleanupPropagated:true,foreignAndNonterminalCleanupRejected:true,noFalseSuccess:true}));
+  `], {encoding:"utf8",timeout:20000,windowsHide:true});
+  assert.match(output, /"primaryStartupCauseRetained":true/u);
 });

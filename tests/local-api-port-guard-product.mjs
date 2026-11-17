@@ -10,7 +10,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 import { WebSocketServer } from "ws";
-import { cleanupNativeFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
+import { cleanupNativeFixture, assertProfileStopAcknowledged, assertNativeFixtureRootAbsent } from "./helpers/native-fixture-cleanup.mjs";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage, connectChromiumWebSocket } from "./helpers/chromium-cdp.mjs";
 import { observeLocalPorts, observePortContext } from "./helpers/local-port-observation.mjs";
@@ -25,7 +25,7 @@ async function availablePort() {
   return port;
 }
 
-async function networkPolicyBinding(port, expectedBitmap, inProcess = false) {
+async function networkPolicyBinding(port, expectedBitmap) {
   const version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
   const browser = await connectChromiumWebSocket(version.webSocketDebuggerUrl);
   try {
@@ -45,7 +45,6 @@ async function networkPolicyBinding(port, expectedBitmap, inProcess = false) {
       }));
     }
     const network = commands.filter(command => command.includes("--utility-sub-type=network.mojom.NetworkService"));
-    if (inProcess) { assert.equal(network.length, 0, "The controlled in-process feature must actually take effect."); return { inProcess: true }; }
     assert.ok(network.length > 0, "The launched browser must expose its Network Service binding.");
     for (const command of network) {
       assert.ok(command.includes("--maskpilot-network-config="));
@@ -108,6 +107,7 @@ test("Profile local port policy blocks native HTTP and WebSocket traffic with ex
   const independent = { id: "port-independent", fingerprint: "port-independent-fp", settings: "port-independent-settings" };
   let targets = [];
   const samples = [];
+  const mappedNetworkEvents = [];
   async function launch(profile, navigate = true) {
     // Own a pending launch before its response can be lost.
     running.set(profile.id,undefined);
@@ -116,6 +116,20 @@ test("Profile local port policy blocks native HTTP and WebSocket traffic with ex
     assert.equal(result.status, 202, JSON.stringify(result.body));
     const page = await connectChromiumPage(profile.port);
     running.set(profile.id, page);
+    const mappedRequests = new Set();
+    page.on("Network.requestWillBeSent", event => {
+      if (event.request.url.includes("[::ffff:")) {
+        mappedRequests.add(event.requestId);
+        mappedNetworkEvents.push({ profile: profile.id, event: "request", requestId: event.requestId, url: event.request.url });
+      }
+    });
+    page.on("Network.loadingFailed", event => {
+      if (mappedRequests.has(event.requestId)) mappedNetworkEvents.push({ profile: profile.id, event: "failed", requestId: event.requestId, errorText: event.errorText, canceled: event.canceled, blockedReason: event.blockedReason });
+    });
+    page.on("Network.responseReceived", event => {
+      if (mappedRequests.has(event.requestId)) mappedNetworkEvents.push({ profile: profile.id, event: "response", requestId: event.requestId, status: event.response.status });
+    });
+    await page.send("Network.enable");
     if (!navigate) return;
     await page.send("Page.navigate", { url: `http://127.0.0.1:${origin.address().port}/` });
     for (let attempt = 0; attempt < 50; attempt++) {
@@ -155,7 +169,7 @@ test("Profile local port policy blocks native HTTP and WebSocket traffic with ex
       observed = result.result.value;
     }
     samples.push({tag,profile:profile.id,context,...observed});
-    await writeFile(join(root,"port-observations.json"),JSON.stringify({samples,counters,providerFailures:providerFailures.map(error=>error.message)},null,2));
+    await writeFile(join(root,"port-observations.json"),JSON.stringify({samples,counters,mappedNetworkEvents,providerFailures:providerFailures.map(error=>error.message)},null,2));
     if (observed.applicable === false) return;
     assert.equal(observed.nativeFetch, true);
     assert.equal(observed.invalidFetch, "TypeError");
@@ -225,7 +239,8 @@ test("Profile local port policy blocks native HTTP and WebSocket traffic with ex
       const rejected = await api.request(`/v1/profiles/${primary.id}/launch`, { method: "POST", body: {} });
       assert.equal(rejected.status, 503, JSON.stringify(rejected.body));
       assert.equal(rejected.body.profile.status, "failed");
-      assert.deepEqual(await readdir(join(root, "runtime-configs")), []);
+      await assert.rejects(readdir(join(root, "runtime-configs")), { code: "ENOENT" });
+      await assert.rejects(readdir(join(root, "profiles")), { code: "ENOENT" });
       const logs = await api.request(`/v1/profiles/${primary.id}/launch-logs`);
       assert.ok(logs.body.launchLogs.some(log => log.operation === "failure" && log.detail.includes("--maskpilot-network-config")));
       assert.ok(logs.body.launchLogs.every(log => !log.detail.includes("untrusted")));
@@ -288,13 +303,18 @@ test("Profile local port policy blocks native HTTP and WebSocket traffic with ex
     const emptyBinding = await networkPolicyBinding(primary.port, Buffer.alloc(8192).toString("base64"));
     await stop(primary);
     await policyUpdate("block-localhost", [origin.address().port]);
-    assert.equal((await api.request(`/v1/runtime-settings/${primary.settings}`, { method: "PATCH", body: { runtimeSettings: { launchArgs: {
+    const settingsFile = join(root, "persistence", "runtimeSettings.json");
+    const settingsBefore = await readFile(settingsFile), countersBefore = { ...counters };
+    await assertNativeFixtureRootAbsent(root);
+    const inProcessRejection = await api.request(`/v1/runtime-settings/${primary.settings}`, { method: "PATCH", body: { runtimeSettings: { launchArgs: {
       extraArgs: [`--remote-debugging-port=${primary.port}`, "--enable-features=NetworkServiceInProcess2"]
-    } } } })).status, 200);
-    await launch(primary);
-    await observe(primary, "in-process-network", "page", true);
-    const inProcessBinding = await networkPolicyBinding(primary.port, undefined, true);
-    await stop(primary);
+    } } } });
+    assert.equal(inProcessRejection.status, 400, JSON.stringify(inProcessRejection.body));
+    assert.equal(inProcessRejection.body.error.details?.field, "launchArgs.extraArgs[1]");
+    assert.deepEqual(await readFile(settingsFile), settingsBefore);
+    assert.deepEqual(counters, countersBefore);
+    await assertNativeFixtureRootAbsent(root);
+    const rejectedUnsafeNetworkPolicy = { status: 400, field: "launchArgs.extraArgs[1]", persistedBytesUnchanged: true, endpointCountersUnchanged: true, nativeProcessesAbsent: true };
     assert.equal((await api.request(`/v1/runtime-settings/${primary.settings}`, { method: "PATCH", body: { runtimeSettings: { launchArgs: {
       extraArgs: [`--remote-debugging-port=${primary.port}`]
     } } } })).status, 200);
@@ -334,7 +354,7 @@ test("Profile local port policy blocks native HTTP and WebSocket traffic with ex
     await stop(primary);
     console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API/owned native HTTP and WebSocket/Stop", controlledTlsCertificateOnly: true,
       actualHttpAndWebSocketPayloads: true, publicAllProtocolOrDnsRebindingProtectionProven: false,
-      nativeBinding: { largeBinding, emptyBinding, inProcessBinding }, invalidNetworksRejectedWithoutMutation: invalidNetworks.length,
+      nativeBinding: { largeBinding, emptyBinding }, rejectedUnsafeNetworkPolicy, invalidNetworksRejectedWithoutMutation: invalidNetworks.length,
       unavailableFixtures, samples }));
     for (const diagnostics of secureDiagnostics) assert.deepEqual(diagnostics.failures, []);
     assert.deepEqual(providerFailures, []);

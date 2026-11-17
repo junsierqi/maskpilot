@@ -8,9 +8,10 @@ test("relay-only routing follows the Bridge requirement and rejects native switc
     import {createExecutionPlan} from "./src/browser-bridge/index.ts";
     import {chromiumWebRtcLaunchArgs} from "./src/browser-carriers/chromium-network.ts";
     import {buildChromiumLaunchArgs} from "./src/runtime-adapter/index.ts";
+    import {assertRuntimeLaunchArgumentsSafe} from "./src/runtime-settings/index.ts";
     const make = policy => createExecutionPlan({profileId:"profile",fingerprint:createFingerprint({id:"fp",name:"Routing",schema:{network:{webRtc:policy}}}),
       proxy:{id:"proxy",mode:"http",endpoint:"http://127.0.0.1:12345"},runtimeSettings:{id:"runtime",target:"chromium",headless:true}});
-    const input = {profileId:"profile",userDataDir:"owned",cdpPort:1,startupUrl:"about:blank"};
+    const input = {validateLaunchArguments:assertRuntimeLaunchArgumentsSafe,profileId:"profile",userDataDir:"owned",cdpPort:1,startupUrl:"about:blank"};
     const relay = make("relay-only"), before = JSON.stringify(relay);
     const managed = "--webrtc-ip-handling-policy=disable_non_proxied_udp";
     assert.deepEqual(chromiumWebRtcLaunchArgs(relay), [managed]);

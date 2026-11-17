@@ -83,15 +83,18 @@ test("owned runtime orders initial permission reads preserves native choices and
       import assert from "node:assert/strict";
       import {createServer} from "node:http";
       import {ChildProcess} from "node:child_process";
+      import {WebSocket as NativeWebSocket} from "undici";
       import {mkdir,readdir,writeFile} from "node:fs/promises";
       import {join} from "node:path";
       import {createFingerprint} from "./src/fingerprint-core/index.ts";
       import {createExecutionPlan} from "./src/browser-bridge/index.ts";
       import {createDefaultCarrierExecutorRegistry} from "./src/browser-carriers/index.ts";
-      import {createChromiumProcessRuntimeAdapter,createRuntimeExecutionBridge,createInMemoryRuntimeSessionRepository} from "./src/runtime-adapter/index.ts";
+      import {createRuntimeExecutionBridge,createInMemoryRuntimeSessionRepository} from "./src/runtime-adapter/index.ts";
+      import {createChromiumProcessRuntimeAdapter} from "./tests/helpers/native-runtime-adapter.mjs";
       import {withChromiumConnection} from "./src/runtime-adapter/chromium-connection.ts";
       import {releaseNativeResources,assertNativeProfileAbsent} from "./tests/helpers/native-fixture-cleanup.mjs";
-      const NativeWebSocket=globalThis.WebSocket,nativeKill=ChildProcess.prototype.kill,sockets=[],navigationErrors=[];
+      const nativeSocketSend=NativeWebSocket.prototype.send,nativeKill=ChildProcess.prototype.kill,sockets=[],navigationErrors=[];
+      const faultActivity={closeRefusals:0,startupDrops:0,permissionDrops:0};
       let dropStartup=false,refuseClose=false,refuseKill=false,loseDuringStop=false,failedChild,listenersAtKill;
       ChildProcess.prototype.kill=function(...args){if(refuseKill){
         failedChild=this;listenersAtKill=this.listenerCount("exit");
@@ -111,14 +114,15 @@ test("owned runtime orders initial permission reads preserves native choices and
         }catch(error){console.log(JSON.stringify({exitRaceFixtureFailure:true,name:error.name,message:error.message,code:error.code,stderr:error.stderr?.toString()}));throw error;}
         if(refuseKill==="false")return false;if(refuseKill==="timeout")return true;throw Error("Controlled termination refusal");
       }return nativeKill.apply(this,args);};
-      globalThis.WebSocket=class extends NativeWebSocket {
-        constructor(...args){super(...args);sockets.push(this);this.addEventListener("message",event=>{const result=JSON.parse(String(event.data)).result;if(result?.errorText)navigationErrors.push(result.errorText);});}
-        send(data){const message=JSON.parse(String(data));
+      NativeWebSocket.prototype.send=function(data){
+          if(!sockets.includes(this)){sockets.push(this);this.addEventListener("message",event=>{const result=JSON.parse(String(event.data)).result;if(result?.errorText)navigationErrors.push(result.errorText);});}
+          const message=JSON.parse(String(data));
           if(refuseClose&&message.method==="Browser.close"){
-            if(loseDuringStop){loseDuringStop=false;sockets.find(socket=>socket!==this&&socket.readyState===NativeWebSocket.OPEN&&new URL(socket.url).pathname.startsWith("/devtools/browser/"))?.close();}
+            faultActivity.closeRefusals++;
+            if(loseDuringStop){loseDuringStop=false;const lost=sockets.find(socket=>socket!==this&&socket.readyState===NativeWebSocket.OPEN&&new URL(socket.url).pathname.startsWith("/devtools/browser/"));assert.ok(lost,"The controlled permission transport must actually exist");faultActivity.permissionDrops++;lost.close();}
             queueMicrotask(()=>this.dispatchEvent(new MessageEvent("message",{data:JSON.stringify({id:message.id,error:{code:-32000,message:"Controlled close refusal"}})})));return;
           }
-          if(dropStartup&&message.method==="Page.navigate"){dropStartup=false;this.close();return;}super.send(data);}
+          if(dropStartup&&message.method==="Page.navigate"){dropStartup=false;faultActivity.startupDrops++;this.close();return;}return nativeSocketSend.call(this,data);
       };
       const root=process.env.MASKPILOT_PERMISSION_ROOT,origin=process.env.MASKPILOT_PERMISSION_ORIGIN,configRoot=join(root,"native-configs");
       const adapter=createChromiumProcessRuntimeAdapter({defaultExecutablePath:process.env.MASKPILOT_PERMISSION_EXECUTABLE,defaultUserDataRoot:join(root,"native"),defaultRuntimeConfigRoot:configRoot});
@@ -167,9 +171,9 @@ test("owned runtime orders initial permission reads preserves native choices and
         assert.ok(navigationErrors.some(error=>error.includes("ERR_CONNECTION_REFUSED")));await stop(network.session.id);
         if(process.platform==="win32") {
           const race=await launch(granted,"queued-native-exit");assert.equal(race.session.status,"running");refuseClose=true;refuseKill="exit-race";
-          try {await stop(race.session.id);}finally{refuseClose=false;refuseKill=false;}
+          try {await assert.rejects(()=>bridge.shutdown(race.session.id,new Date()),error=>error.code==="MP_RUNTIME_ABNORMAL_EXIT");}finally{refuseClose=false;refuseKill=false;}
           assert.notEqual(failedChild.exitCode??failedChild.signalCode,null,"Shutdown must observe the queued owned exit before completing");
-          assert.equal((await adapter.status(race.session.id)).status,"stopped");await configsReleased();
+          assert.equal((await adapter.status(race.session.id)).status,"crashed");running.delete(race.session.id);attempted.delete(race.session.id);await configsReleased();
         }
         for(const mode of ["throw","false","timeout"]) {
           const tag="stop-failure-"+mode,retained=await launch(granted,tag);assert.equal(retained.session.status,"running");refuseClose=true;refuseKill=mode;
@@ -183,14 +187,15 @@ test("owned runtime orders initial permission reads preserves native choices and
         await assert.rejects(()=>bridge.shutdown(lostOnStop.session.id,new Date()));refuseClose=false;refuseKill=false;
         const lostStop=await adapter.status(lostOnStop.session.id);assert.equal(lostStop.status,"failed");assert.equal(lostStop.failure.code,"MP_RUNTIME_PERMISSION_CONNECTION_LOST");running.delete(lostOnStop.session.id);await configsReleased();
         dropStartup=true;const failed=await launch(granted,"startup-transport-failure");assert.equal(failed.session.status,"failed");assert.equal(failed.session.failure.code,"MP_RUNTIME_STARTUP_FAILED");await configsReleased();
+        assert.equal(faultActivity.startupDrops,1);assert.equal(faultActivity.permissionDrops,1);assert.ok(faultActivity.closeRefusals>=(process.platform==="win32"?5:4));
         console.log(JSON.stringify({validationType:"real product-path",entry:"Runtime Adapter/Bridge configured startup and native permission lifetime",provesFormalApiOrDesktopWorkflow:false,
           initialNativeReadConfigured:true,persistentNativeChoiceRetained:true,canonicalDefaultDuplicate:true,globalOriginPolicy:true,
           normalBrowserCloseReconciles:true,networkErrorStartupStillRunning:true,privilegedConnectionLossFailsClosed:true,startupTransportFailureCleanup:true,
           failedStopRetainsNativePermission:true,failedTerminationWaitReleased:true,stopRetry:true,lostConnectionDuringFailedStopClosesBrowser:true,
           queuedNativeExitRace:process.platform==="win32"?"controlled native kill/exit timing, not normal Stop or user-window-close evidence":"not applicable",
-          transportFaultInjection:"Test WebSocket subclass closes owned native connections; not user-window-close or native crash acceptance"}));
+          transportFaultInjection:"Scoped Undici send-prototype fault injection around actual owned native sockets; not user-window-close or native crash acceptance",faultActivity}));
       } catch(error){failure=error;throw error;} finally {
-        refuseClose=false;refuseKill=false;loseDuringStop=false;globalThis.WebSocket=NativeWebSocket;ChildProcess.prototype.kill=nativeKill;
+        refuseClose=false;refuseKill=false;loseDuringStop=false;NativeWebSocket.prototype.send=nativeSocketSend;ChildProcess.prototype.kill=nativeKill;
         await releaseNativeResources({failure,operations:[
           ...[...attempted].map(id=>async()=>{const session=await adapter.status(id);if(session?.status==="running")await stop(id);}),
           ()=>assertNativeProfileAbsent({profileId,executablePath:process.env.MASKPILOT_PERMISSION_EXECUTABLE,userDataRoot:join(root,"native")})

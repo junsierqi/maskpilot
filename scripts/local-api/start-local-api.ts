@@ -19,6 +19,8 @@ import { parseProxyCheckKind, parseProxyCredentials, parseProxyType } from "../.
 import { createNodeProxyChecker } from "../../src/proxy-core/node-proxy-checker.js";
 import { installDesktopControl } from "./desktop-control.js";
 import { resolveProductExecutablePath } from "./product-runtime-path.js";
+import { migrateFileStoreSecretProtection, protectWindowsData, protectWindowsDirectory } from "../../src/persistence/index.js";
+import { assertRuntimeLaunchArgumentsSafe } from "../../src/runtime-settings/index.js";
 
 const allScopes: readonly AutomationApiScope[] = [
   "discovery:read",
@@ -44,6 +46,8 @@ const userDataRoot = join(appData, "profiles");
 const downloadRoot = join(appData, "downloads");
 
 await mkdir(appData, { recursive: true });
+if (process.platform === "win32") await protectWindowsDirectory(appData);
+await migrateFileStoreSecretProtection(persistenceRoot);
 
 const app = createMaskPilotApplication({
   persistenceRoot,
@@ -51,7 +55,10 @@ const app = createMaskPilotApplication({
   runtimeAdapter: createChromiumProcessRuntimeAdapter({
     defaultExecutablePath: productExecutablePath,
     defaultUserDataRoot: userDataRoot,
-    defaultRuntimeConfigRoot: runtimeConfigRoot
+    defaultRuntimeConfigRoot: runtimeConfigRoot,
+    validateLaunchArguments: assertRuntimeLaunchArgumentsSafe,
+    protectOwnedDirectory: process.platform === "win32" ? (path, cache) => protectWindowsDirectory(path, "data", cache) : undefined,
+    privateInputProtection: process.platform === "win32" ? { protect: protectWindowsData } : undefined
   }),
   runtimePaths: {
     productExecutablePath,

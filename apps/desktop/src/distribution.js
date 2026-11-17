@@ -1,7 +1,5 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
 import { lstat, readFile, readdir, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -11,30 +9,18 @@ const requiredFiles = [
   "resources/app/apps/desktop/src/electron-preload.cjs", "resources/app/apps/desktop/src/content-policy.js",
   "resources/app/renderer/index.html", "resources/app/runtime/scripts/local-api/start-local-api.js",
   "resources/app/runtime/node_modules/acorn/package.json", "resources/app/runtime/node_modules/undici/package.json",
+  "resources/app/runtime/src/persistence/windows-host.js", "resources/app/runtime/src/persistence/windows-assembly.js",
+  "resources/app/runtime/src/persistence/native/file-lease.cs", "resources/app/runtime/src/persistence/native/host.json",
   "resources/chromium/chrome.exe", "resources/chromium/maskpilot-runtime.json"
 ];
 
-/** Match the existing owned Chromium installation ACL, without write grants. */
-export async function prepareDesktopChromiumDirectory(directory) {
+/** Protect a newly owned installation through its explicitly supplied build provider. */
+export async function prepareDesktopChromiumDirectory(directory, protectDirectory) {
   if (process.platform !== "win32") throw new Error("Desktop Chromium staging requires Windows.");
-  const root = await realpath(resolve(directory));
-  if (!(await lstat(root)).isDirectory()) throw new Error("Desktop Chromium staging must be a directory.");
-  await promisify(execFile)("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `
-$ErrorActionPreference = 'Stop'
-$acl = Get-Acl -LiteralPath $env:MASKPILOT_DESKTOP_CHROMIUM_STAGE
-foreach ($capability in @(
-  'S-1-15-3-1024-3424233489-972189580-2057154623-747635277-1604371224-316187997-3786583170-1043257646',
-  'S-1-15-3-1024-2302894289-466761758-1166120688-1039016420-2430351297-4240214049-4028510897-3317428798'
-)) {
-  $sid = [Security.Principal.SecurityIdentifier]::new($capability)
-  $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid,
-    [Security.AccessControl.FileSystemRights]::ReadAndExecute,
-    ([Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit),
-    [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow)
-  $acl.AddAccessRule($rule)
-}
-Set-Acl -LiteralPath $env:MASKPILOT_DESKTOP_CHROMIUM_STAGE -AclObject $acl
-`], { env: { ...process.env, MASKPILOT_DESKTOP_CHROMIUM_STAGE: root }, windowsHide: true, timeout: 15000 });
+  const requested = resolve(directory), info = await lstat(requested);
+  if (!info.isDirectory() || info.isSymbolicLink()) throw new Error("Desktop Chromium staging must be an ordinary directory.");
+  if (typeof protectDirectory !== "function") throw new Error("Desktop staging protection provider is unavailable.");
+  await protectDirectory(await realpath(requested), "installation");
 }
 
 export function isWithinDirectory(root, path) {
@@ -118,6 +104,8 @@ export function parseDesktopManifest(input) {
     identities.add(path.toLowerCase());
   }
   if (requiredFiles.some(path => !Object.hasOwn(input.files, path))) throw new Error("Desktop distribution is missing a required runtime file.");
+  const persistenceAssemblies = entries.filter(([path]) => /^resources\/app\/runtime\/src\/persistence\/native\/p-[a-f0-9]{24}\.dll$/u.test(path));
+  if (persistenceAssemblies.length !== 1) throw new Error("Desktop distribution requires exactly one owned persistence assembly.");
   return input;
 }
 

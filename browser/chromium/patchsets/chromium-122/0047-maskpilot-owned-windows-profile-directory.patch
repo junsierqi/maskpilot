@@ -1,0 +1,245 @@
+diff --git a/chrome/install_static/user_data_dir.cc b/chrome/install_static/user_data_dir.cc
+index 1d15b57..f2033d3 100644
+--- a/chrome/install_static/user_data_dir.cc
++++ b/chrome/install_static/user_data_dir.cc
+@@ -55,6 +55,20 @@ std::wstring MakeAbsoluteFilePath(const std::wstring& input) {
+   return file_path;
+ }
+ 
++// Resolve owned paths without the CRT MAX_PATH output buffer.
++std::wstring MakeOwnedAbsoluteFilePath(const std::wstring& input) {
++  const DWORD size = ::GetFullPathNameW(input.c_str(), 0, nullptr, nullptr);
++  if (size == 0 || size > 32768)
++    return std::wstring();
++  std::wstring result(size, L'\0');
++  const DWORD written =
++      ::GetFullPathNameW(input.c_str(), size, result.data(), nullptr);
++  if (written == 0 || written >= size)
++    return std::wstring();
++  result.resize(written);
++  return result;
++}
++
+ // The same as GetUserDataDirectory(), but directly queries the global command
+ // line object for the --user-data-dir flag. This is the more commonly used
+ // function, where GetUserDataDirectory() is used primiarily for testing.
+@@ -64,7 +78,9 @@ bool GetUserDataDirectoryUsingProcessCommandLine(
+     std::wstring* invalid_supplied_directory) {
+   return GetUserDataDirectoryImpl(
+       GetSwitchValueFromCommandLine(::GetCommandLine(), kUserDataDirSwitch),
+-      mode, result, invalid_supplied_directory);
++      mode, result, invalid_supplied_directory,
++      !GetSwitchValueFromCommandLine(::GetCommandLine(),
++                                     L"maskpilot-profile-id").empty());
+ }
+ 
+ // Populates |result| with the default User Data directory for the current
+@@ -105,10 +121,21 @@ bool GetUserDataDirectoryImpl(
+     const std::wstring& user_data_dir_from_command_line,
+     const InstallConstants& mode,
+     std::wstring* result,
+-    std::wstring* invalid_supplied_directory) {
++    std::wstring* invalid_supplied_directory,
++    bool owned_profile) {
+   std::wstring user_data_dir = user_data_dir_from_command_line;
+ 
+-  GetUserDataDirFromRegistryPolicyIfSet(mode, &user_data_dir);
++  // Product-owned Profiles cannot be redirected into a shared policy directory.
++  if (owned_profile) {
++    result->clear();
++    invalid_supplied_directory->clear();
++    if (user_data_dir.empty() || user_data_dir.size() >= 32767) {
++      *invalid_supplied_directory = user_data_dir;
++      return false;
++    }
++  } else {
++    GetUserDataDirFromRegistryPolicyIfSet(mode, &user_data_dir);
++  }
+ 
+   // On Windows, trailing separators leave Chrome in a bad state. See
+   // crbug.com/464616.
+@@ -121,6 +148,8 @@ bool GetUserDataDirectoryImpl(
+       !user_data_dir.empty() && RecursiveDirectoryCreate(user_data_dir);
+   if (!got_valid_directory) {
+     *invalid_supplied_directory = user_data_dir;
++    if (owned_profile)
++      return false;
+     got_valid_directory = GetDefaultUserDataDirectory(mode, &user_data_dir);
+   }
+ 
+@@ -131,8 +160,9 @@ bool GetUserDataDirectoryImpl(
+   if (!got_valid_directory)
+     return false;
+ 
+-  *result = MakeAbsoluteFilePath(user_data_dir);
+-  return true;
++  *result = owned_profile ? MakeOwnedAbsoluteFilePath(user_data_dir)
++                          : MakeAbsoluteFilePath(user_data_dir);
++  return !result->empty();
+ }
+ 
+ bool GetUserDataDirectory(std::wstring* user_data_dir,
+diff --git a/chrome/install_static/user_data_dir.h b/chrome/install_static/user_data_dir.h
+index af6234e..411f46b 100644
+--- a/chrome/install_static/user_data_dir.h
++++ b/chrome/install_static/user_data_dir.h
+@@ -11,6 +11,8 @@ namespace install_static {
+ 
+ struct InstallConstants;
+ 
++// Owned Profiles require their explicit usable directory, without registry
++// redirection or fallback. Ordinary unconfigured callers keep native defaults.
+ // Populates |result| with the user data dir, respecting various overrides in
+ // the manner of chrome_main_delegate.cc InitializeUserDataDir(). This includes
+ // overrides on the command line, overrides by registry policy, and fallback to
+@@ -31,7 +33,8 @@ bool GetUserDataDirectoryImpl(
+     const std::wstring& user_data_dir_from_command_line,
+     const InstallConstants& mode,
+     std::wstring* result,
+-    std::wstring* invalid_supplied_directory);
++    std::wstring* invalid_supplied_directory,
++    bool owned_profile = false);
+ 
+ // Retrieves the user data directory, and any invalid directory specified on the
+ // command line, for reporting an error to the user. These values are cached on
+diff --git a/chrome/install_static/user_data_dir_win_unittest.cc b/chrome/install_static/user_data_dir_win_unittest.cc
+index 1e54ace..f1aea00 100644
+--- a/chrome/install_static/user_data_dir_win_unittest.cc
++++ b/chrome/install_static/user_data_dir_win_unittest.cc
+@@ -5,6 +5,8 @@
+ #include "chrome/install_static/user_data_dir.h"
+ 
+ #include "base/ranges/algorithm.h"
++#include "base/files/file_util.h"
++#include "base/files/scoped_temp_dir.h"
+ #include "base/test/test_reg_util_win.h"
+ #include "build/branding_buildflags.h"
+ #include "chrome/chrome_elf/nt_registry/nt_registry.h"
+@@ -160,5 +162,80 @@ TEST(UserDataDir, RegistrySettingWithPathExpansionHKCU) {
+   EXPECT_EQ(std::wstring(), invalid);
+ }
+ 
++
++// Both entry variants must preserve the exact explicit owned path.
++bool GetMaskPilotOwnedDirectoryForTesting(const std::wstring& path,
++                                         std::wstring* result,
++                                         std::wstring* invalid) {
++  return GetUserDataDirectoryImpl(path, kFakeInstallConstants, result, invalid, true);
++}
++
++TEST(UserDataDir, MaskPilotOwnedExtendedUnicodeDirectory) {
++  base::ScopedTempDir root;
++  ASSERT_TRUE(root.CreateUniqueTempDir());
++  base::FilePath original = root.Take();
++  ASSERT_TRUE(root.Set(base::FilePath(L"\\\\?\\" + original.value())));
++  base::FilePath directory = root.GetPath();
++  for (int depth = 0; depth < 4; ++depth) {
++    directory = directory.Append(std::wstring(70, L'x') + L"\u4e2d\u6587\U0001f600");
++  }
++  ASSERT_GT(directory.value().size(), static_cast<size_t>(MAX_PATH));
++  ASSERT_TRUE(base::CreateDirectory(directory));
++  std::wstring result, invalid;
++  ASSERT_TRUE(GetMaskPilotOwnedDirectoryForTesting(directory.value(), &result,
++                                                  &invalid));
++  EXPECT_EQ(directory.value(), result);
++  EXPECT_TRUE(base::FilePath(result).IsAbsolute());
++  EXPECT_TRUE(invalid.empty());
++}
++
++TEST(UserDataDir, MaskPilotOwnedInvalidNeverUsesDefaultDirectory) {
++  for (const std::wstring& path : {std::wstring(), std::wstring(L"<>|:")}) {
++    std::wstring result = L"must not survive failure", invalid;
++    EXPECT_FALSE(GetMaskPilotOwnedDirectoryForTesting(path, &result, &invalid));
++    EXPECT_TRUE(result.empty());
++    EXPECT_EQ(path, invalid);
++  }
++}
++
++TEST(UserDataDir, MaskPilotOwnedFileCollisionNeverUsesDefaultDirectory) {
++  base::ScopedTempDir root;
++  ASSERT_TRUE(root.CreateUniqueTempDir());
++  const base::FilePath file = root.GetPath().Append(L"not-a-directory");
++  ASSERT_TRUE(base::WriteFile(file, "retain-owned-control"));
++  std::wstring result, invalid;
++  EXPECT_FALSE(GetMaskPilotOwnedDirectoryForTesting(file.value(), &result,
++                                                   &invalid));
++  EXPECT_TRUE(result.empty());
++  EXPECT_EQ(file.value(), invalid);
++  std::string retained;
++  ASSERT_TRUE(base::ReadFileToString(file, &retained));
++  EXPECT_EQ("retain-owned-control", retained);
++}
++
++TEST(UserDataDir, MaskPilotOwnedDirectoryIgnoresUnrelatedRegistryOverrides) {
++  registry_util::RegistryOverrideManager override_manager;
++  std::wstring machine, user;
++  ASSERT_NO_FATAL_FAILURE(
++      override_manager.OverrideRegistry(HKEY_LOCAL_MACHINE, &machine));
++  ASSERT_NO_FATAL_FAILURE(
++      override_manager.OverrideRegistry(HKEY_CURRENT_USER, &user));
++  ScopedNTRegistryTestingOverride machine_override(nt::HKLM, machine);
++  ScopedNTRegistryTestingOverride user_override(nt::HKCU, user);
++  base::win::RegKey machine_key(HKEY_LOCAL_MACHINE, kPolicyRegistryKey, KEY_WRITE);
++  base::win::RegKey user_key(HKEY_CURRENT_USER, kPolicyRegistryKey, KEY_WRITE);
++  ASSERT_EQ(ERROR_SUCCESS,
++            machine_key.WriteValue(kUserDataDirRegistryKey, L"unrelated-machine"));
++  ASSERT_EQ(ERROR_SUCCESS,
++            user_key.WriteValue(kUserDataDirRegistryKey, L"unrelated-user"));
++  base::ScopedTempDir root;
++  ASSERT_TRUE(root.CreateUniqueTempDir());
++  std::wstring result, invalid;
++  ASSERT_TRUE(GetMaskPilotOwnedDirectoryForTesting(root.GetPath().value(),
++                                                  &result, &invalid));
++  EXPECT_EQ(root.GetPath().value(), result);
++  EXPECT_TRUE(invalid.empty());
++}
++
+ }  // namespace
+ }  // namespace install_static
+diff --git a/chrome/app/chrome_main_delegate.cc b/chrome/app/chrome_main_delegate.cc
+index 227843d..715b899 100644
+--- a/chrome/app/chrome_main_delegate.cc
++++ b/chrome/app/chrome_main_delegate.cc
+@@ -617,20 +617,23 @@ void InitializeUserDataDir(base::CommandLine* command_line) {
+ #if BUILDFLAG(IS_WIN)
+   // Reach out to chrome_elf for the truth on the user data directory.
+   // Note that in tests, this links to chrome_elf_test_stubs.
+-  wchar_t user_data_dir_buf[MAX_PATH], invalid_user_data_dir_buf[MAX_PATH];
++  std::wstring user_data_dir_buf(32768, L'\0');
++  std::wstring invalid_user_data_dir_buf(32768, L'\0');
+ 
+   // In tests this may return false, implying the user data dir should be unset.
+-  if (GetUserDataDirectoryThunk(user_data_dir_buf, std::size(user_data_dir_buf),
+-                                invalid_user_data_dir_buf,
++  if (GetUserDataDirectoryThunk(user_data_dir_buf.data(),
++                                std::size(user_data_dir_buf),
++                                invalid_user_data_dir_buf.data(),
+                                 std::size(invalid_user_data_dir_buf))) {
+-    base::FilePath user_data_dir(user_data_dir_buf);
+-    if (invalid_user_data_dir_buf[0] != 0) {
++    base::FilePath user_data_dir(user_data_dir_buf.c_str());
++    if (invalid_user_data_dir_buf.at(0) != 0) {
+       chrome::SetInvalidSpecifiedUserDataDir(
+-          base::FilePath(invalid_user_data_dir_buf));
++          base::FilePath(invalid_user_data_dir_buf.c_str()));
+       command_line->AppendSwitchPath(switches::kUserDataDir, user_data_dir);
+     }
++    CHECK(user_data_dir.IsAbsolute());
+     CHECK(base::PathService::OverrideAndCreateIfNeeded(
+-        chrome::DIR_USER_DATA, user_data_dir, false, true));
++        chrome::DIR_USER_DATA, user_data_dir, true, true));
+   }
+ #else  // BUILDFLAG(IS_WIN)
+   base::FilePath user_data_dir =
+diff --git a/content/browser/devtools/protocol/browser_handler.cc b/content/browser/devtools/protocol/browser_handler.cc
+index 1bffb5d..d65dd75 100644
+--- a/content/browser/devtools/protocol/browser_handler.cc
++++ b/content/browser/devtools/protocol/browser_handler.cc
+@@ -559,6 +559,7 @@ Response BrowserHandler::GetMaskPilotCapabilities(
+   (*contracts)->emplace_back("runtime-config-ownership/v1");
+ #if BUILDFLAG(IS_WIN)
+   (*contracts)->emplace_back("windows-storage-path/v1");
++  (*contracts)->emplace_back("windows-profile-directory/v1");
+   (*contracts)->emplace_back("proxy-credentials-dpapi/v1");
+ #endif
+   *media_metadata_valid = config.config_file_valid && config.media_metadata_valid;

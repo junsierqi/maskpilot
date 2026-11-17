@@ -67,12 +67,12 @@ test("Desktop retains retry access on failed receipt, unavailable IPC, abnormal 
   const child = channel(), states = [], close = createSidecarShutdown({ timeoutMs: 25, onState: state => states.push(state) });
   let pending = close(child);
   child.emit("message", { type: "maskpilot.shutdown.result", id: child.messages[0].id, status: "failed" });
-  await assert.rejects(pending, /complete application shutdown/);
-  pending = close(child); child.emit("exit", 1, null); await assert.rejects(pending, /without a confirmed/);
-  pending = close(child); await assert.rejects(pending, /deadline/);
-  child.connected = false; await assert.rejects(close(child), /unavailable/);
-  child.connected = true; child.send = () => { throw Error("closed channel"); };
-  await assert.rejects(close(child), /control is unavailable/);
+  await assert.rejects(pending, { code: "service-failed", message: /complete application shutdown/ });
+  pending = close(child); child.emit("exit", 1, null); await assert.rejects(pending, { code: "abnormal-service-exit", message: /without a confirmed/ });
+  pending = close(child); await assert.rejects(pending, { code: "confirmation-deadline", message: /deadline/ });
+  child.connected = false; await assert.rejects(close(child), { code: "control-unavailable", message: /unavailable/ });
+  child.connected = true; child.send = () => { throw Error("private-transport-marker"); };
+  await assert.rejects(close(child), { code: "control-error", message: "Local service shutdown control is unavailable." });
   assert.equal(child.listenerCount("message"), 0); assert.equal(child.listenerCount("exit"), 0);
   assert.equal(states.filter(state => state === "failed").length, 5);
   assert.throws(() => createSidecarShutdown({ timeoutMs: 0 }), /positive/);

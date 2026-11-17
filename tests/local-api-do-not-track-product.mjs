@@ -253,7 +253,7 @@ test("native Do Not Track parser keeps absent and invalid wire inputs native wit
     const { register } = await import("tsx/esm/api"); register();
     const { createFingerprint } = await import("../src/fingerprint-core/index.ts");
     const { createExecutionPlan } = await import("../src/browser-bridge/index.ts");
-    const { createChromiumProcessRuntimeAdapter } = await import("../src/runtime-adapter/index.ts");
+    const { createChromiumProcessRuntimeAdapter } = await import("./helpers/native-runtime-adapter.mjs");
     const fingerprint = createFingerprint({ id: profileId + "-fp", name: "Native parser" });
     const plan = createExecutionPlan({ profileId, fingerprint, runtimeSettings: { id: "raw-settings", target: "chromium", headless: true } });
     adapter = createChromiumProcessRuntimeAdapter({ defaultExecutablePath: executable, defaultUserDataRoot: join(root, "profiles") });

@@ -144,7 +144,7 @@ test("native permission origin scope parser requires its exact opt-in token and 
     const output = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
       import assert from 'node:assert/strict';import {writeFile,readFile} from 'node:fs/promises';import {join} from 'node:path';import {createServer} from 'node:net';
       import {createFingerprint} from './src/fingerprint-core/index.ts';import {createExecutionPlan} from './src/browser-bridge/index.ts';
-      import {createChromiumProcessRuntimeAdapter} from './src/runtime-adapter/index.ts';
+      import {createChromiumProcessRuntimeAdapter} from "./tests/helpers/native-runtime-adapter.mjs";
       import {connectChromiumPage,connectChromiumWebSocket} from './tests/helpers/chromium-cdp.mjs';
       import {createPassivePermissionScopeServer,preparePassivePermissionScope,readPassivePermissionScope} from './tests/helpers/permissions-observation.mjs';
       import {nativeHistogramCount} from './tests/helpers/native-histogram-observation.mjs';
@@ -309,7 +309,7 @@ test("owned fixed location preserves native permission, context, watch, isolatio
     await patch({ location: first }); assert.equal((await diagnose()).status, "failed"); assert.equal(await count(browser), before); await stop();
     step("nontrustworthy HTTP origin retains native geolocation denial");
     await patch({ capabilities: { permissions: [] } });
-    const insecureArgs = [...args, "--no-proxy-server", "--host-resolver-rules=MAP maskpilot-location.test 127.0.0.1"];
+    const insecureArgs = [...args, "--host-resolver-rules=MAP maskpilot-location.test 127.0.0.1"];
     await request("/v1/runtime-settings/runtime-settings-1", "PATCH", { runtimeSettings: { launchArgs: { allowlist: insecureArgs, extraArgs: insecureArgs } } });
     const insecureUrl = origin.replace("127.0.0.1", "maskpilot-location.test") + "/?tag=insecure&context=insecure&run=1";
     await request("/v1/profiles/profile-1", "PATCH", { profile: { startupUrl: insecureUrl } });
@@ -409,7 +409,7 @@ test("native location file parser bounds values and fixed-provider startup fails
     const output = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
       import assert from "node:assert/strict";import {writeFile,readFile} from "node:fs/promises";import {join} from "node:path";import {createServer} from "node:http";
       import {createFingerprint} from "./src/fingerprint-core/index.ts";import {createExecutionPlan} from "./src/browser-bridge/index.ts";
-      import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";
+      import {createChromiumProcessRuntimeAdapter} from "./tests/helpers/native-runtime-adapter.mjs";
       import {releaseNativeResources} from "./tests/helpers/native-fixture-cleanup.mjs";
       import {connectChromiumWebSocket} from "./tests/helpers/chromium-cdp.mjs";
       const root=process.env.MASKPILOT_LOCATION_PARSER_ROOT;

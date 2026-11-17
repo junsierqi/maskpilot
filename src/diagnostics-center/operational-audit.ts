@@ -93,6 +93,7 @@ function operationalMessage(event: OperationalAuditRecord): string {
     MP_PROFILE_STARTUP_NAVIGATION_FAILED: "Configured startup navigation failed; check the URL and network before retrying.",
     MP_PROFILE_RUNTIME_LAUNCH_FAILED: "Profile runtime launch was unavailable or failed.",
     MP_PROFILE_RUNTIME_STOP_FAILED: "Profile runtime stop was unavailable or failed.",
+    MP_PROFILE_RUNTIME_FAILED: "Profile runtime failed. Additional failure details are unavailable; inspect the Profile before restarting.",
     MP_RUNTIME_CARRIER_FAILED: "Browser Carrier execution failed.",
     MP_RUNTIME_STARTUP_FAILED: "Product startup navigation failed.",
     MP_RUNTIME_ARTIFACT_UNVERIFIED: "The selected browser package could not be verified. Select a complete, compatible MaskPilot package.",
@@ -117,6 +118,12 @@ function operationalMessage(event: OperationalAuditRecord): string {
     MP_RUNTIME_VOICE_NAMES_MISMATCH: "Native voice name configuration does not match this launch.",
     MP_RUNTIME_VOICE_NAMES_UNAVAILABLE: "Native voice name configuration could not be confirmed.",
     MP_RUNTIME_PERMISSION_CONNECTION_LOST: "Native permission connection was lost.",
+    MP_RUNTIME_ABNORMAL_EXIT: "The native browser exited abnormally or required termination. Browser state may be incomplete; inspect the Profile before restarting.",
+    MP_RUNTIME_NATIVE_SHUTDOWN_UNCONFIRMED: "Native browser storage shutdown could not be confirmed. Browser state may be incomplete; inspect the Profile before restarting.",
+    MP_RUNTIME_CONFIGURATION_UNSUPPORTED: "The selected browser cannot confirm owned launch configuration. Select a compatible MaskPilot package.",
+    MP_RUNTIME_CONFIGURATION_MISMATCH: "Native browser mode does not match this launch. Startup was cancelled before configured navigation.",
+    MP_RUNTIME_CONFIGURATION_UNAVAILABLE: "Native launch configuration could not be read or validated. Preserve Profile data and restore the local dependency before retrying.",
+    MP_PROFILE_RUNTIME_CRASHED: "The native browser stopped unexpectedly. Browser state may be incomplete; inspect the Profile before restarting.",
     MP_PROFILE_MANAGER_SESSION_LOST: "The previous manager session has no matching native product process. Profile resources and browser data were retained for a new Start."
   };
   const message = messages[event.errorCode ?? ""] ?? `${event.kind === "profile-operation" ? "Profile" : "Proxy"} operation recorded: ${event.status}.`;

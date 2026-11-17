@@ -157,7 +157,7 @@ test("native WebRTC parser activates blocking only for the exact supported polic
       import {writeFile} from "node:fs/promises";import {join} from "node:path";
       import {createServer} from "node:net";
       import {createFingerprint} from "./src/fingerprint-core/index.ts";import {createExecutionPlan} from "./src/browser-bridge/index.ts";
-      import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";import {connectChromiumPage} from "./tests/helpers/chromium-cdp.mjs";
+      import {createChromiumProcessRuntimeAdapter} from "./tests/helpers/native-runtime-adapter.mjs";import {connectChromiumPage} from "./tests/helpers/chromium-cdp.mjs";
       const root=process.env.MASKPILOT_PARSER_ROOT;
       const adapter=createChromiumProcessRuntimeAdapter({defaultExecutablePath:process.env.MASKPILOT_PARSER_EXECUTABLE,defaultUserDataRoot:root});
       const base=createExecutionPlan({profileId:"parser",fingerprint:createFingerprint({id:"fp",name:"Parser"}),runtimeSettings:{id:"settings",target:"chromium",headless:true}});

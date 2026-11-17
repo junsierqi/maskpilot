@@ -41,3 +41,29 @@ test("Core observations and action projections respect pending and newer runtime
     console.log(JSON.stringify({validationType:"mock-only",pendingStatePreserved:true,actionsRestored:true,staleObservationRejected:true,independentProfile:true}));
   `], { stdio: "pipe", timeout: 20000, windowsHide: true });
 });
+
+test("observed runtime failure records its safe cause once and rejects stale detail observations", () => {
+  execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    import assert from 'node:assert/strict';
+    import {createProfileApplicationService} from './src/profile-core/index.ts';
+    const rows=new Map(),events=[],references={fingerprintId:'f',browserStorageId:'s',proxyId:'p',runtimeSettingsId:'r'};
+    const repository={async create(p){rows.set(p.id,p)},async read(id){return rows.get(id)},async update(p){rows.set(p.id,p)},async delete(id){rows.delete(id)}};
+    let live,held,unavailable=false;
+    const runtime={async status(){return live},async launch(){return {status:'running'}},async stop(){return {status:'stopped'}},
+      async failureDetails(){if(held)return held;if(unavailable)throw Error('private-details-marker');return {message:'Native storage cleanup was not confirmed.',errorCode:'MP_RUNTIME_NATIVE_SHUTDOWN_UNCONFIRMED'}}};
+    const service=createProfileApplicationService({profiles:repository,runtime,operations:{async record(event){events.push(event)}}});
+    await service.create({id:'observed',name:'Observed',status:'ready',references});await service.launch('observed');live='failed';
+    assert.equal((await service.reconcileStatus('observed')).status,'failed');
+    let failures=events.filter(row=>row.kind==='failure');assert.equal(failures.length,1);assert.equal(failures[0].errorCode,'MP_RUNTIME_NATIVE_SHUTDOWN_UNCONFIRMED');
+    await service.reconcileStatus('observed');assert.equal(events.filter(row=>row.kind==='failure').length,1);
+    live=undefined;await service.launch('observed');live='failed';unavailable=true;
+    assert.equal((await service.reconcileStatus('observed')).status,'failed');
+    failures=events.filter(row=>row.kind==='failure');assert.equal(failures.length,2);assert.equal(failures[1].errorCode,'MP_PROFILE_RUNTIME_FAILED');assert.equal(JSON.stringify(failures).includes('private-details-marker'),false);
+    live=undefined;await service.launch('observed');live='failed';let release;
+    held=new Promise(done=>release=done);const pending=service.reconcileStatus('observed');await new Promise(done=>setImmediate(done));
+    await service.stop('observed');held=undefined;release({message:'Stale failure',errorCode:'MP_RUNTIME_NATIVE_SHUTDOWN_UNCONFIRMED'});
+    assert.equal((await pending).status,'stopped');assert.equal(events.filter(row=>row.kind==='failure').length,2);
+    assert.deepEqual((await service.read('observed')).references,references);
+    console.log(JSON.stringify({validationType:'mock-only',safeObservedFailureRecorded:true,duplicateFailureSuppressed:true,unavailableDetailsExplicit:true,staleDetailsRejected:true}));
+  `], {stdio:"pipe",timeout:20000,windowsHide:true});
+});

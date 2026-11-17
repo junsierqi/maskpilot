@@ -29,8 +29,8 @@ test("formatted Cookie imports preserve actual host scope, HttpOnly, expiry and 
       const listener = createPortServer(); await new Promise(resolve => listener.listen(0, "127.0.0.1", resolve));
       const port = listener.address().port; await new Promise(resolve => listener.close(resolve));
       assert.equal((await api.request(`/v1/runtime-settings/${id}-rs`, { method: "PATCH", body: { runtimeSettings: { mode: "headless", launchArgs: {
-        allowlist: ["--remote-debugging-port=*", "--host-resolver-rules=*", "--no-proxy-server"],
-        extraArgs: [`--remote-debugging-port=${port}`, "--host-resolver-rules=MAP *.local.test 127.0.0.1", "--no-proxy-server"]
+        allowlist: ["--remote-debugging-port=*", "--host-resolver-rules=*"],
+        extraArgs: [`--remote-debugging-port=${port}`, "--host-resolver-rules=MAP *.local.test 127.0.0.1"]
       } } } })).status, 200);
       const launched = await api.request(`/v1/profiles/${id}/launch`, { method: "POST", body: {} });
       if (launched.body.profile?.status === "running") running.add(id);

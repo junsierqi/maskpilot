@@ -1,12 +1,12 @@
-import { watch } from "node:fs";
-import { createHash, randomUUID } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createServer as createPortServer } from "node:net";
-import { mkdtemp, mkdir, readFile, writeFile, rename, lstat } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir, networkInterfaces } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 import { register } from "tsx/esm/api";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage } from "./helpers/chromium-cdp.mjs";
@@ -23,38 +23,29 @@ const cases = [
   { catalog: true, model: "MaskPilot Android", width: 390, height: 844, dpr: 2.625, orientation: "portrait", points: 5, mobile: true, meta: true }
 ];
 
-// Deliberate isolated preflight fault: atomically replace only the generated native model.
+async function startMobileApiFixture(root) {
+  const previousOptions = process.env.NODE_OPTIONS, previousRoot = process.env.MASKPILOT_MOBILE_FIXTURE_ROOT;
+  try {
+    process.env.NODE_OPTIONS = [previousOptions, "--import=" + pathToFileURL(resolve("tests/helpers/mobile-model-fault-preload.mjs")).href].filter(Boolean).join(" ");
+    process.env.MASKPILOT_MOBILE_FIXTURE_ROOT = root;
+    return await startLocalApi(root, { ipc: true });
+  } finally {
+    if (previousOptions === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = previousOptions;
+    if (previousRoot === undefined) delete process.env.MASKPILOT_MOBILE_FIXTURE_ROOT; else process.env.MASKPILOT_MOBILE_FIXTURE_ROOT = previousRoot;
+  }
+}
+
+// Mutate only the validated generated model immediately before the owned native spawn.
 async function observeAndChangeNativeModel(root, profileId) {
-  const directory = join(root, "runtime-configs"); await mkdir(directory, { recursive: true });
-  let done = false, watcher, timer, resolve, reject;
-  const wait = new Promise((yes, no) => { resolve = yes; reject = no; });
-  const finish = (error, value) => { if (done) return; done = true; clearTimeout(timer); watcher?.close(); error ? reject(error) : resolve(value); };
-  const pending = new Set();
-  watcher = watch(directory, { persistent: false, encoding: "utf8" }, (_event, filename) => {
-    if (done || typeof filename !== "string" || basename(filename) !== filename || !filename.endsWith(".json") || pending.has(filename)) return;
-    pending.add(filename);
-    void (async () => {
-      const path = join(directory, filename);
-      for (let attempt = 0; attempt < 40 && !done; attempt++) {
-        let before, source;
-        try { before = await readFile(path); source = JSON.parse(before.toString("utf8")); }
-        catch (error) {
-          if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
-          await new Promise(complete => setTimeout(complete, 10)); continue;
-        }
-        if (source.profileId !== profileId || source.fingerprint?.mobile?.mode !== "android") return;
-        const info = await lstat(path); assert.equal(info.isFile() && !info.isSymbolicLink(), true);
-        const changed = structuredClone(source); changed.fingerprint.mobile.model = "Injected native model mismatch";
-        const restored = structuredClone(changed); restored.fingerprint.mobile.model = source.fingerprint.mobile.model; assert.deepEqual(restored, source);
-        const bytes = Buffer.from(JSON.stringify(changed)), staged = join(directory, `${randomUUID()}.model-fault.tmp`);
-        if (done) return; await writeFile(staged, bytes, { flag: "wx" }); await rename(staged, path);
-        finish(undefined, { changedOnlyMobileModel: true, beforeHash: createHash("sha256").update(before).digest("hex"), afterHash: createHash("sha256").update(bytes).digest("hex") }); return;
-      }
-    })().catch(error => finish(error)).finally(() => pending.delete(filename));
-  });
-  watcher.once("error", error => finish(error));
-  timer = setTimeout(() => finish(new Error("Task-owned native configuration fault was not installed")), 4000);
-  return { wait, close() { clearTimeout(timer); watcher.close(); done = true; } };
+  const state = join(root, "mobile-model-fault.json"), receipt = join(root, "mobile-model-fault-activation.json");
+  await writeFile(state, JSON.stringify({ active: true, profileId }), { flag: "wx" });
+  return {
+    async read() {
+      try { return JSON.parse(await readFile(receipt, "utf8")); }
+      catch (cause) { throw new Error("Task-owned native configuration fault was not installed before the completed launch.", { cause }); }
+    },
+    close() { writeFileSync(state, JSON.stringify({ active: false })); }
+  };
 }
 
 test("owned mobile Profile startup, initial Cookies, native control, live diagnostics and reopen use the real product path", { timeout: 300000 }, async () => {
@@ -112,7 +103,7 @@ test("owned mobile Profile startup, initial Cookies, native control, live diagno
   };
   const ids = [];
   try {
-    await new Promise(done => server.listen(0, "0.0.0.0", done)); api = await startLocalApi(root, { ipc: true });
+    await new Promise(done => server.listen(0, "0.0.0.0", done)); api = await startMobileApiFixture(root);
     for (const [index, config] of cases.entries()) {
       const id = `mobile-${major}-${basename(root)}-${index}`; ids.push(id);
       const listener = createPortServer(); await new Promise(done => listener.listen(0, "127.0.0.1", done)); const port = listener.address().port; await new Promise(done => listener.close(done));
@@ -143,7 +134,7 @@ test("owned mobile Profile startup, initial Cookies, native control, live diagno
         await record({ phase: "native-model-mismatch-launch-attempt", profileId: id });
         const attempted = api.request(`/v1/profiles/${id}/launch`, { method: "POST", body: {} }).then(result => ({ result }), error => ({ error }));
         let injected, outcome;
-        try { injected = await fault.wait; outcome = await attempted; }
+        try { outcome = await attempted; if (!outcome.error) injected = await fault.read(); }
         finally { fault.close(); outcome ??= await attempted; }
         if (outcome.error) throw outcome.error;
         assert.equal(outcome.result.status, 503, JSON.stringify(outcome.result.body)); assert.equal(outcome.result.body.profile.status, "failed");
@@ -231,7 +222,7 @@ test("owned mobile Profile startup, initial Cookies, native control, live diagno
       }
       await stop(id); await record({ phase: "control-and-live-intent-validated", profileId: id });
     }
-    const saved = await fingerprints(); await api.shutdown(); api = await startLocalApi(root, { ipc: true }); assert.deepEqual(await fingerprints(), saved);
+    const saved = await fingerprints(); await api.shutdown(); api = await startMobileApiFixture(root); assert.deepEqual(await fingerprints(), saved);
     const id = ids[1]; await record({ phase: "independent-api-reopen-launch-attempt", profileId: id });
     assert.equal((await request(`/v1/profiles/${id}/launch`, "POST", {}, 202)).profile.status, "running");
     assert.equal(observed(await diagnose(id), "mobile.android").status, "passed");

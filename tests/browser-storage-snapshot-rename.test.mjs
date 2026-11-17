@@ -115,9 +115,13 @@ test("actual snapshot Rename rejects invalid ownership, preserves concurrent con
     await second.stop(); second = undefined;
     await first.stop(); first = undefined;
     // Historical-record setup is a fixture; recovery is exercised through actual API commands.
-    const records = JSON.parse(await readFile(file, "utf8"));
-    records.find(row => row.data.kind === "cookieSnapshot" && row.data.id === "rename-one").data.name = "x".repeat(257);
-    await writeFile(file, JSON.stringify(records));
+    execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+      import {createFileStorePersistenceRepository} from './src/persistence/index.ts';
+      const repository=createFileStorePersistenceRepository('browserStorage',process.env.MASKPILOT_SNAPSHOT_FIXTURE_ROOT);
+      const row=(await repository.list()).records.find(row=>row.data.kind==='cookieSnapshot'&&row.data.id==='rename-one');
+      if(!row)throw new Error('Controlled snapshot is absent.');
+      await repository.mutate(row.id,current=>({...current,data:{...current.data,name:'x'.repeat(257)}}));
+    `], { env: { ...process.env, MASKPILOT_SNAPSHOT_FIXTURE_ROOT: dirname(file) }, windowsHide: true, timeout: 15000 });
     first = await startLocalApi(root);
     assert.equal((await snapshot(first)).name.length, 257);
     assert.equal((await rename(first, "Explicitly repaired")).status, 200);

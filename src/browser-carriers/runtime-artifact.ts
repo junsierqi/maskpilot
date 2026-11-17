@@ -3,6 +3,12 @@ export const COOKIE_STORE_RUNTIME_CONTRACT = "cookie-store-state/v1";
 export const MEDIA_METADATA_RUNTIME_CONTRACT = "media-metadata/v1";
 export const GPU_CONSTRAINTS_RUNTIME_CONTRACT = "gpu-constraints/v2";
 export const ANDROID_MOBILE_RUNTIME_CONTRACT = "android-mobile/v3";
+export const WINDOWS_STORAGE_RUNTIME_CONTRACT = "windows-storage-path/v1";
+export const WINDOWS_PROFILE_DIRECTORY_RUNTIME_CONTRACT = "windows-profile-directory/v1";
+export const WINDOWS_NETWORK_SANDBOX_RUNTIME_CONTRACT = "windows-network-sandbox/v1";
+export const PRIVATE_DEBUGGER_RUNTIME_CONTRACT = "private-debugger-capability/v1";
+export const NATIVE_SHUTDOWN_RUNTIME_CONTRACT = "native-shutdown-ack/v2";
+export const RUNTIME_CONFIGURATION_OWNERSHIP_CONTRACT = "runtime-config-ownership/v1";
 export const CHROMIUM_CAPABILITIES_METHOD = "Browser.getMaskPilotCapabilities";
 
 /** Native package evidence, separate from Profile and fingerprint input data. */

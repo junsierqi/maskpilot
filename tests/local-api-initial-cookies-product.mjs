@@ -7,7 +7,7 @@ import { basename, join } from "node:path";
 import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage } from "./helpers/chromium-cdp.mjs";
-import { cleanupNativeFixture, assertProfileStopAcknowledged, assertNativeProfileAbsent } from "./helpers/native-fixture-cleanup.mjs";
+import { cleanupNativeFixture, assertProfileStopAcknowledged, assertNativeProfileAbsent, assertNativeFixtureRootAbsent } from "./helpers/native-fixture-cleanup.mjs";
 
 test("initial Cookies persist before launch apply only to their owner and do not replay after acknowledgement", { timeout: 180000 }, async () => {
   const root = await mkdtemp(join(tmpdir(), "maskpilot-initial-product-"));
@@ -35,7 +35,7 @@ test("initial Cookies persist before launch apply only to their owner and do not
     await writeFile(join(root, "observations.json"), JSON.stringify(observations, null, 2));
     assert.equal(response.status, expectedStatus, JSON.stringify(response.body));
     if (expectedStatus === 202) { assert.equal(response.body.profile?.id, id); assert.equal(response.body.profile?.status, "running"); }
-    else { row.absence = await absence(id); running.delete(id); }
+    else { row.absence = await assertNativeFixtureRootAbsent(root); running.delete(id); }
     return response;
   }
   async function stopOwned(id) {

@@ -5,6 +5,9 @@ artifacts/
 runtime/
 *.log
 *.tsbuildinfo
+src/persistence/native/*.dll
+src/persistence/native/host.json
+src/persistence/native/host.json.*.tmp
 config/chromium/chromium-paths.local.json
 browser/chromium/build/*
 browser/chromium/dist/*

@@ -43,9 +43,20 @@ test("Local API rejects native binding overrides before writing supplied paths o
       for (const flag of variants) {
         const id = `binding-${count++}`;
         await createProfile(api, id);
-        assert.equal((await api.request(`/v1/runtime-settings/${id}-settings`, { method: "PATCH", body: { runtimeSettings: {
+        const stored = join(root, "persistence", "runtimeSettings.json"), before = await readFile(stored);
+        const patched = await api.request(`/v1/runtime-settings/${id}-settings`, { method: "PATCH", body: { runtimeSettings: {
           mode: "headless", launchArgs: { allowlist: ["*"], extraArgs: [flag, ...(flag === `--${key}` ? [value] : [])] }
-        } } })).status, 200);
+        } } });
+        if (flag === `--${key}`) {
+          assert.equal(patched.status, 400, JSON.stringify(patched.body));
+          assert.equal(patched.body.error.details.field, "launchArgs.extraArgs[1]");
+          assert.deepEqual(await readFile(stored), before);
+          await assert.rejects(readdir(join(root, "runtime-configs")), { code: "ENOENT" });
+          await assert.rejects(readdir(join(root, "profiles")), { code: "ENOENT" });
+          assert.equal(await readFile(replacement, "utf8"), bytes);
+          continue;
+        }
+        assert.equal(patched.status, 200, JSON.stringify(patched.body));
         const launch = await api.request(`/v1/profiles/${id}/launch`, { method: "POST", body: {} });
         if (launch.body.profile?.status === "running") running.add(id);
         assert.equal(launch.status, 503, JSON.stringify({ key, response: launch.body }));
@@ -58,7 +69,8 @@ test("Local API rejects native binding overrides before writing supplied paths o
         assert.match(failure.detail, /Runtime-owned Profile binding .*Remove this extra launch argument/iu);
         assert.ok(failure.detail.includes(`--${key}`));
         assert.ok(!failure.detail.includes(value), "Launch-log failure must not expose the supplied value");
-        assert.deepEqual(await readdir(join(root, "runtime-configs")), []);
+        await assert.rejects(readdir(join(root, "runtime-configs")), { code: "ENOENT" });
+        await assert.rejects(readdir(join(root, "profiles")), { code: "ENOENT" });
         assert.equal(await readFile(replacement, "utf8"), bytes);
         assert.equal(await readdir(join(root, "must-not-be-used")).then(() => true, error => { assert.equal(error.code, "ENOENT"); return false; }), false);
       }

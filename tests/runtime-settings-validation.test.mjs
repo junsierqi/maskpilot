@@ -44,6 +44,12 @@ test("actual Settings APIs reject invalid writes, preserve concurrent patches an
       assert.equal(unchanged.body.runtimeSettings.mode, initial.mode); assert.equal(unchanged.body.runtimeSettings.createdAt, initial.createdAt);
     }
     const initialBytes = await readFile(file);
+    for (const arg of ["--no-sandbox", "/NO-SANDBOX=0", "--disable-web-security", "--remote-debugging-address=0.0.0.0", "--remote-allow-origins=*", "https://unrequested.invalid/", "--disable-features=Other,NetworkServiceSandbox", "--ignore-certificate-errors", "/IGNORE-CERTIFICATE-ERRORS-SPKI-LIST=synthetic-pin", "--allow-insecure-localhost", "--allow-running-insecure-content", "--unsafely-treat-insecure-origin-as-secure=http://controlled.invalid"]) {
+      const rejected = await first.request(path, { method: "PATCH", body: { runtimeSettings: { launchArgs: { allowlist: ["*"], denylist: [], extraArgs: [arg] } } } });
+      assert.equal(rejected.status, 400, JSON.stringify(rejected.body));
+      assert.equal(rejected.body.error.details?.field, "launchArgs.extraArgs[0]");
+      assert.deepEqual(await readFile(file), initialBytes);
+    }
     for (const body of [null, [], false, 42, "private-root-marker", { runtimeSettings: { mode: "invalid" } }, { runtimeSettings: { target: "other" } }, { runtimeSettings: { certificateErrorPolicy: "other" } }, { runtimeSettings: { allowedCarriers: ["other"] } }, { runtimeSettings: { extensionPolicy: { mode: "other" } } }, { runtimeSettings: { browserMajorVersion: "143" } }, { runtimeSettings: { paths: { userDataRoot: false } } }, { runtimeSettings: { launchArgs: { extraArgs: "--lang=en-US,--lang=zh-CN" } } }, { runtimeSettings: { launchArgs: { extraArgs: [3] } } }, { runtimeSettings: { id: "foreign" } }, { runtimeSettings: { profileId: "foreign" } }, { runtimeSettings: [] }, { runtimeSettings: { mode: "headless" }, unknown: true }]) {
       const rejected = await first.request(path, { method: "PATCH", body }); assert.equal(rejected.status, 400, JSON.stringify(rejected.body)); assert.ok(rejected.body.error.details?.field);
       assert.equal(JSON.stringify(rejected.body).includes("private-root-marker"), false);

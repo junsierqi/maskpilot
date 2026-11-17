@@ -1,3 +1,6 @@
+import { WebSocket } from "undici";
+import { privateDebuggerHeaders } from "./private-debugger-client.mjs";
+
 export async function connectChromiumPage(port) {
   const deadline = Date.now() + 15000;
   let endpoint;
@@ -55,14 +58,15 @@ export async function navigateChromiumFixture(page, url, { timeoutMs = 10000 } =
   }
 }
 
-export async function connectChromiumWebSocket(endpoint) {
-  const socket = new WebSocket(endpoint);
+export async function connectChromiumWebSocket(endpoint, { observeTransport } = {}) {
+  const socket = new WebSocket(endpoint, { headers: await privateDebuggerHeaders(endpoint) });
   await new Promise((complete, reject) => {
     const timeout = setTimeout(() => { socket.close(); reject(new Error("Chromium CDP connection timed out.")); }, 5000);
     socket.addEventListener("open", () => { clearTimeout(timeout); complete(); }, { once: true });
     socket.addEventListener("error", () => { clearTimeout(timeout); reject(new Error("Product Chromium CDP connection failed.")); }, { once: true });
     socket.addEventListener("close", () => { clearTimeout(timeout); reject(new Error("Chromium CDP closed before opening.")); }, { once: true });
   });
+  try { observeTransport?.(socket); } catch (error) { socket.close(); throw error; }
   let terminalFailure;
   const sessionFailures=new Map();
   let nextId = 0;
@@ -91,6 +95,7 @@ export async function connectChromiumWebSocket(endpoint) {
     else request.complete(response.result);
   });
   socket.addEventListener("close", () => {
+    terminalFailure ??= new Error("Product Chromium closed the diagnostic connection.");
     for (const request of pending.values()) {
       clearTimeout(request.timeout);
       request.reject(new Error("Product Chromium closed the diagnostic connection."));

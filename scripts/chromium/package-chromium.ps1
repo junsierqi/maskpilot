@@ -92,20 +92,10 @@ function Publish-PackageDirectory([string]$Staging, [string]$Target) {
 }
 
 function Enable-ChromiumInstallationAccess([string]$Target) {
-  # Match Chromium installer ConfigureAppContainerSandbox; grant no write access.
-  $acl = Get-Acl -LiteralPath $Target
-  foreach ($capability in @(
-    "S-1-15-3-1024-3424233489-972189580-2057154623-747635277-1604371224-316187997-3786583170-1043257646",
-    "S-1-15-3-1024-2302894289-466761758-1166120688-1039016420-2430351297-4240214049-4028510897-3317428798"
-  )) {
-    $sid = [Security.Principal.SecurityIdentifier]::new($capability)
-    $rule = [Security.AccessControl.FileSystemAccessRule]::new($sid,
-      [Security.AccessControl.FileSystemRights]::ReadAndExecute,
-      ([Security.AccessControl.InheritanceFlags]::ContainerInherit -bor [Security.AccessControl.InheritanceFlags]::ObjectInherit),
-      [Security.AccessControl.PropagationFlags]::None, [Security.AccessControl.AccessControlType]::Allow)
-    $acl.AddAccessRule($rule)
-  }
-  Set-Acl -LiteralPath $Target -AclObject $acl
+  & node --import tsx (Join-Path $repoRoot "scripts/persistence/build-windows-host.mjs")
+  if ($LASTEXITCODE -ne 0) { throw "Windows packaging protection provider build failed." }
+  & node --import tsx (Join-Path $repoRoot "scripts/persistence/secure-windows-directory.ts") installation $Target
+  if ($LASTEXITCODE -ne 0) { throw "Windows installation directory protection failed; previous package is retained." }
 }
 
 function Copy-TargetRuntime([string]$Target, [string[]]$FixturePatterns) {

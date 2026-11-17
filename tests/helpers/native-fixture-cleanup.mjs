@@ -14,7 +14,18 @@ export async function cleanupNativeFixture({ root, prefix, operations, retainRea
   if (errors.length || retainReason || failure) console.log(JSON.stringify({ nativeFixtureCleanup: "temporary-data-retained", root: target,
     reason: errors.length ? "cleanup-unconfirmed" : retainReason ?? "validation-failed" }));
   else await rm(target, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
-  if (errors.length) throw new AggregateError([...(failure ? [failure] : []), ...errors], "Native fixture cleanup failed; temporary Profile retained.");
+  if (errors.length) {
+    // Preserve both errors while keeping failure diagnostics free of Profile values.
+    const summaries = [...(failure ? [failure] : []), ...errors].map(error => ({
+      name: error?.name,
+      code: error?.code,
+      actual: typeof error?.actual === "number" ? error.actual : undefined,
+      expected: typeof error?.expected === "number" ? error.expected : undefined,
+      stack: typeof error?.stack === "string" ? error.stack.split("\n").filter(line => line.trim().startsWith("at ")).slice(0, 3) : []
+    }));
+    console.log(JSON.stringify({ nativeFixtureCleanupFailures: summaries }));
+    throw new AggregateError([...(failure ? [failure] : []), ...errors], "Native fixture cleanup failed; temporary Profile retained.");
+  }
 }
 
 
@@ -156,6 +167,9 @@ async function readNativeFixtureRoots(roots) {
   const payload = Buffer.from(JSON.stringify({ roots }), "utf8").toString("base64");
   const script = `$ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
+$PSModuleAutoLoadingPreference='None'
+Import-Module ([IO.Path]::Combine($PSHOME,'Modules','Microsoft.PowerShell.Utility','Microsoft.PowerShell.Utility.psd1'))
+Import-Module ([IO.Path]::Combine($PSHOME,'Modules','CimCmdlets','CimCmdlets.psd1'))
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $fixtureRequest=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${payload}')) | ConvertFrom-Json
 $nativeRows=@(Get-CimInstance Win32_Process -ErrorAction Stop | Where-Object {$_.Name -ieq 'chrome.exe'})

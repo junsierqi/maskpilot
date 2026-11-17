@@ -319,9 +319,9 @@ test("native media parser rejects malformed active aliases atomically and preser
     api = await startLocalApi(root); executable = api.connection.productExecutablePath;
     const { register } = await import("tsx/esm/api"); register();
     const { createFingerprint } = await import("../src/fingerprint-core/index.ts"), { createExecutionPlan } = await import("../src/browser-bridge/index.ts");
-    const { createChromiumProcessRuntimeAdapter } = await import("../src/runtime-adapter/index.ts");
+    const { createNativeParserRuntime } = await import("./helpers/native-parser-runtime.mjs");
     const plan = createExecutionPlan({ profileId, fingerprint: createFingerprint({ id: profileId + "-fp", name: "Native parser" }), runtimeSettings: { id: "raw-settings", target: "chromium", headless: true } });
-    adapter = createChromiumProcessRuntimeAdapter({ defaultExecutablePath: executable, defaultUserDataRoot: join(root, "profiles") });
+    adapter = createNativeParserRuntime({ defaultExecutablePath: executable, defaultUserDataRoot: join(root, "profiles") });
     const voiceAliases = Array.from({ length: 32 }, (_, index) => ({ voiceURI: "Native source " + index, name: "Display " + index }));
     const emoji = String.fromCodePoint(0x1f600);
     const cases = [
@@ -364,7 +364,7 @@ test("native media parser rejects malformed active aliases atomically and preser
       await writeFile(join(root, "observations.json"), JSON.stringify(observations, null, 2));
       page.close(); pages.delete(page); await release(id);
     }
-    console.log(JSON.stringify({ validationType: "real product-path", entry: "lower Runtime Adapter/owned native JSON parser", cases: cases.length,
+    console.log(JSON.stringify({ validationType: "fixture-only actual owned native parser", entry: "raw owned native JSON parser; Profile admission not exercised", cases: cases.length,
       activeRulesAtomic: true, inactiveRulesNotExecuted: true, unicodeAndBoundariesObserved: true, capabilityCountsOnlyForUnmatchedVoices: true,
       permissionSetup: "explicit lower-level Browser.setPermission fixture", localApiWorkflowOrFormalDesktopProven: false }));
   } catch (error) { failure = error; throw error; }

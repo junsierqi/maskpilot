@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { realpath, stat } from "node:fs/promises";
-import { basename, isAbsolute, resolve } from "node:path";
+import { basename, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { inspectRuntimeProfileDirectory } from "./profile-directory.js";
+import { chromiumProcessEnvironment } from "./chromium-environment.js";
 import type { RuntimeProfileInspection } from "./model.js";
 
 interface ProcessMetadata { readonly pid: number; readonly executablePath: string | null; readonly arguments: readonly string[] | null }
@@ -69,6 +70,9 @@ async function readWindowsProcesses(name: string): Promise<readonly ProcessMetad
   const request = Buffer.from(JSON.stringify({ name }), "utf8").toString("base64");
   const script = `$ErrorActionPreference='Stop'
 $ProgressPreference='SilentlyContinue'
+$PSModuleAutoLoadingPreference='None'
+Import-Module ([IO.Path]::Combine($PSHOME,'Modules','Microsoft.PowerShell.Utility','Microsoft.PowerShell.Utility.psd1'))
+Import-Module ([IO.Path]::Combine($PSHOME,'Modules','CimCmdlets','CimCmdlets.psd1'))
 [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
 $request=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${request}')) | ConvertFrom-Json
 Add-Type -TypeDefinition @'
@@ -92,6 +96,10 @@ $rows=@(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop | Where-Objec
   if($_.Name -ieq $request.name -or $profileSwitch) {[PSCustomObject]@{pid=$_.ProcessId;executablePath=$_.ExecutablePath;arguments=$arguments}}
 })
 ConvertTo-Json -InputObject $rows -Compress -Depth 6`;
-  const result = await execute("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")], { windowsHide: true, timeout: 5000, maxBuffer: 4 * 1024 * 1024, encoding: "utf8" });
+  const systemRoot = process.env.SystemRoot;
+  if (!systemRoot || !isAbsolute(systemRoot)) throw new Error("Windows process inspection dependency is unavailable.");
+  const result = await execute(join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+    ["-NoProfile", "-NonInteractive", "-EncodedCommand", Buffer.from(script, "utf16le").toString("base64")],
+    { windowsHide: true, timeout: 5000, maxBuffer: 4 * 1024 * 1024, encoding: "utf8", env: chromiumProcessEnvironment() });
   return JSON.parse(result.stdout.trim()) as readonly ProcessMetadata[];
 }

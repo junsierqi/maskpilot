@@ -198,7 +198,7 @@ test("native ClientRects parser preserves default geometry and forwards policy-o
       import {basename,join} from "node:path";
       import {createFingerprint} from "./src/fingerprint-core/index.ts";
       import {createExecutionPlan} from "./src/browser-bridge/index.ts";
-      import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";
+      import {createChromiumProcessRuntimeAdapter} from "./tests/helpers/native-runtime-adapter.mjs";
       import {releaseNativeResources,assertNativeProfileAbsent} from "./tests/helpers/native-fixture-cleanup.mjs";
       import {connectChromiumPage,connectChromiumWebSocket} from "./tests/helpers/chromium-cdp.mjs";
       const root=process.env.MASKPILOT_RECTS_PARSER_ROOT;

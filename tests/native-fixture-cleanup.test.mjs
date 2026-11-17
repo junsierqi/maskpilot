@@ -118,7 +118,8 @@ test("initial-Cookie acceptance retains failed data and owns every pending launc
   assert.equal((source.match(/api.request\(`\/v1\/profiles\/\$\{id\}\/launch`/gu) ?? []).length, 1);
   assert.ok(source.indexOf("running.add(id)") < source.indexOf("const response = await api.request(`/v1/profiles/${id}/launch`"));
   assert.match(source, /assertProfileStopAcknowledged\(response, id\)/u);
-  assert.match(source, /row.absence = await absence\(id\)/u);
+  assert.match(source, /row.absence = await assertNativeFixtureRootAbsent\(root\)/u);
+  assert.match(source, /const nativeAbsence = await absence\(id\)/u);
 });
 
 

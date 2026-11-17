@@ -2,8 +2,13 @@ import { cp, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from "n
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { execFileSync } from "node:child_process";
+import { pathToFileURL } from "node:url";
+import { windowsPersistenceHostFiles } from "../../src/persistence/index.ts";
 import { probeChromiumPackage, verifyChromiumRuntimeArtifact } from "../../src/runtime-adapter/index.ts";
 import { DESKTOP_MANIFEST, desktopFileInventory, isWithinDirectory, prepareDesktopChromiumDirectory, resolveDesktopCandidateOutput, verifyDesktopDistribution } from "../../apps/desktop/src/distribution.js";
+
+const { protectWindowsDirectory } = await import("../../src/persistence/index.ts");
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const args = process.argv.slice(2);
@@ -17,7 +22,7 @@ if (process.platform !== "win32" || process.arch !== "x64") throw new Error("Thi
 if (!options.chromium || !options.output) throw new Error("Both --chromium and --output are required.");
 
 const nativeExecutable = await verifyChromiumRuntimeArtifact(resolve(options.chromium), [
-  "cookie-store-state/v1", "media-metadata/v1", "gpu-constraints/v2", "android-mobile/v3"
+  "cookie-store-state/v1", "media-metadata/v1", "gpu-constraints/v2", "android-mobile/v3", "windows-storage-path/v1", "windows-profile-directory/v1", "windows-network-sandbox/v1", "private-debugger-capability/v1", "native-shutdown-ack/v2", "proxy-credentials-dpapi/v1", "runtime-config-ownership/v1"
 ]);
 const nativeRoot = dirname(nativeExecutable);
 const nativeManifest = JSON.parse(await readFile(join(nativeRoot, "maskpilot-runtime.json"), "utf8"));
@@ -27,10 +32,14 @@ const destination = await resolveDesktopCandidateOutput(options.output, repoRoot
   ...["apps", "src", "scripts", "tests", "docs", "config", "browser", "node_modules", ".git"].map(path => join(repoRoot, path))]);
 await mkdir(dirname(destination), { recursive: true });
 const parent = await realpath(dirname(destination));
+execFileSync(process.execPath, ["--import", pathToFileURL(join(repoRoot, "node_modules/tsx/dist/loader.mjs")).href,
+  join(repoRoot, "scripts/persistence/build-windows-host.mjs")], { cwd: repoRoot, stdio: "inherit", windowsHide: true, timeout: 150000 });
+const persistenceHostFiles = windowsPersistenceHostFiles();
 
 const stage = await mkdtemp(join(parent, `${basename(destination)}.staging-`));
 let published = false;
 try {
+  await protectWindowsDirectory(stage, "installation");
   await cp(electronRoot, stage, { recursive: true, dereference: false,
     filter: path => basename(path) !== "default_app.asar" });
   await rename(join(stage, "electron.exe"), join(stage, "MaskPilot.exe"));
@@ -50,6 +59,9 @@ try {
   await mkdir(runtimeRoot, { recursive: true });
   await writeFile(join(runtimeRoot, "package.json"), JSON.stringify({ name: "maskpilot-runtime", type: "module", private: true }));
   emitProductionRuntime(runtimeRoot);
+  const persistenceNativeRoot = join(runtimeRoot, "src/persistence/native");
+  await mkdir(persistenceNativeRoot, { recursive: true });
+  for (const file of Object.values(persistenceHostFiles)) await cp(file, join(persistenceNativeRoot, basename(file)), { dereference: false });
   const dependencies = new Map();
   async function copyDependency(name) {
     if (!/^(?:@[a-z0-9._-]+\/)?[a-z0-9._-]+$/u.test(name)) throw new Error("Invalid production dependency name.");
@@ -65,7 +77,7 @@ try {
   for (const name of Object.keys(product.dependencies)) await copyDependency(name);
   const chromiumRoot = join(stage, "resources/chromium");
   await mkdir(chromiumRoot, { recursive: true });
-  await prepareDesktopChromiumDirectory(chromiumRoot);
+  await prepareDesktopChromiumDirectory(chromiumRoot, protectWindowsDirectory);
   for (const path of [...Object.keys(nativeManifest.files), "maskpilot-runtime.json"]) {
     const target = join(chromiumRoot, path);
     if (!isWithinDirectory(chromiumRoot, target)) throw new Error("Owned runtime inventory escapes the candidate.");

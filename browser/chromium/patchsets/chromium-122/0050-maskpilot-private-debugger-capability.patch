@@ -1,0 +1,168 @@
+diff --git a/content/browser/devtools/devtools_http_handler.cc b/content/browser/devtools/devtools_http_handler.cc
+index b7430b7..556efc1 100644
+--- a/content/browser/devtools/devtools_http_handler.cc
++++ b/content/browser/devtools/devtools_http_handler.cc
+@@ -46,6 +46,7 @@
+ #include "content/public/common/content_switches.h"
+ #include "content/public/common/url_constants.h"
+ #include "content/public/common/user_agent.h"
++#include "crypto/secure_util.h"
+ #include "net/base/io_buffer.h"
+ #include "net/base/ip_endpoint.h"
+ #include "net/base/net_errors.h"
+@@ -86,6 +87,14 @@ const char kTargetDescriptionField[] = "description";
+ const char kTargetUrlField[] = "url";
+ const char kTargetFaviconUrlField[] = "faviconUrl";
+ const char kTargetWebSocketDebuggerUrlField[] = "webSocketDebuggerUrl";
++
++bool IsMaskPilotOwnedDebugger() {
++#if BUILDFLAG(IS_WIN)
++  return base::CommandLine::ForCurrentProcess()->HasSwitch("maskpilot-profile-id");
++#else
++  return false;
++#endif
++}
+ const char kTargetDevtoolsFrontendUrlField[] = "devtoolsFrontendUrl";
+ 
+ const int32_t kSendBufferSizeForDevTools = 256 * 1024 * 1024;  // 256Mb
+@@ -141,7 +150,8 @@ class ServerWrapper : net::HttpServer::Delegate {
+   ServerWrapper(base::WeakPtr<DevToolsHttpHandler> handler,
+                 std::unique_ptr<net::ServerSocket> socket,
+                 const base::FilePath& debug_frontend_dir,
+-                bool bundles_resources);
++                bool bundles_resources,
++                const std::string& browser_guid);
+ 
+   int GetLocalAddress(net::IPEndPoint* address);
+ 
+@@ -160,6 +170,9 @@ class ServerWrapper : net::HttpServer::Delegate {
+   ~ServerWrapper() override {}
+ 
+  private:
++  bool Authorize(const net::HttpServerRequestInfo& request, bool websocket) const;
++  void DenyControl(int connection_id);
++
+   // net::HttpServer::Delegate implementation.
+   void OnConnect(int connection_id) override {}
+   void OnHttpRequest(int connection_id,
+@@ -173,16 +186,47 @@ class ServerWrapper : net::HttpServer::Delegate {
+   std::unique_ptr<net::HttpServer> server_;
+   base::FilePath debug_frontend_dir_;
+   bool bundles_resources_;
++  const std::string maskpilot_capability_;
+ };
+ 
+ ServerWrapper::ServerWrapper(base::WeakPtr<DevToolsHttpHandler> handler,
+                              std::unique_ptr<net::ServerSocket> socket,
+                              const base::FilePath& debug_frontend_dir,
+-                             bool bundles_resources)
++                             bool bundles_resources,
++                             const std::string& browser_guid)
+     : handler_(handler),
+       server_(new net::HttpServer(std::move(socket), this)),
+       debug_frontend_dir_(debug_frontend_dir),
+-      bundles_resources_(bundles_resources) {}
++      bundles_resources_(bundles_resources),
++      maskpilot_capability_(IsMaskPilotOwnedDebugger() ? browser_guid : "") {}
++
++bool ServerWrapper::Authorize(const net::HttpServerRequestInfo& request,
++                              bool websocket) const {
++  if (maskpilot_capability_.empty())
++    return true;
++  if (!request.peer.address().IsLoopback())
++    return false;
++  const auto equal = [this](const std::string& value) {
++    return value.size() == maskpilot_capability_.size() &&
++           crypto::SecureMemEqual(value.data(), maskpilot_capability_.data(),
++                                  value.size());
++  };
++  if (equal(request.GetHeaderValue("x-maskpilot-debug-capability")))
++    return true;
++  if (!websocket)
++    return false;
++  // The unguessable browser endpoint is already a bearer capability.
++  if (equal(request.path))
++    return true;
++  return false;
++}
++
++void ServerWrapper::DenyControl(int connection_id) {
++  net::HttpServerResponseInfo response(net::HTTP_FORBIDDEN);
++  response.SetBody("Forbidden", "text/plain");
++  response.AddHeader("Cache-Control", "no-store");
++  SendResponse(connection_id, response);
++}
+ 
+ int ServerWrapper::GetLocalAddress(net::IPEndPoint* address) {
+   return server_->GetLocalAddress(address);
+@@ -281,7 +325,8 @@ void StartServerOnHandlerThread(
+   if (server_socket) {
+     server_wrapper =
+         std::make_unique<ServerWrapper>(handler, std::move(server_socket),
+-                                        debug_frontend_dir, bundles_resources);
++                                        debug_frontend_dir, bundles_resources,
++                                        browser_guid);
+     if (server_wrapper->GetLocalAddress(ip_address.get()) != net::OK)
+       ip_address.reset();
+   } else {
+@@ -444,6 +489,10 @@ static std::string GetMimeType(const std::string& filename) {
+ 
+ void ServerWrapper::OnHttpRequest(int connection_id,
+                                   const net::HttpServerRequestInfo& info) {
++  if (!Authorize(info, false)) {
++    DenyControl(connection_id);
++    return;
++  }
+   if (!RequestIsSafeToServe(info)) {
+     Send500(connection_id,
+             "Host header is specified and is not an IP address or localhost.");
+@@ -498,6 +547,10 @@ void ServerWrapper::OnHttpRequest(int connection_id,
+ void ServerWrapper::OnWebSocketRequest(
+     int connection_id,
+     const net::HttpServerRequestInfo& request) {
++  if (!Authorize(request, true)) {
++    DenyControl(connection_id);
++    return;
++  }
+   GetUIThreadTaskRunner({})->PostTask(
+       FROM_HERE, base::BindOnce(&DevToolsHttpHandler::OnWebSocketRequest,
+                                 handler_, connection_id, request));
+@@ -826,7 +879,7 @@ DevToolsHttpHandler::DevToolsHttpHandler(
+     const base::FilePath& debug_frontend_dir)
+     : delegate_(delegate) {
+   browser_guid_ =
+-      delegate_->IsBrowserTargetDiscoverable()
++      !IsMaskPilotOwnedDebugger() && delegate_->IsBrowserTargetDiscoverable()
+           ? kBrowserUrlPrefix
+           : base::StringPrintf(
+                 "%s/%s", kBrowserUrlPrefix,
+diff --git a/chrome/browser/devtools/remote_debugging_server.cc b/chrome/browser/devtools/remote_debugging_server.cc
+index 000bd67..a9ec5e3 100644
+--- a/chrome/browser/devtools/remote_debugging_server.cc
++++ b/chrome/browser/devtools/remote_debugging_server.cc
+@@ -101,7 +101,12 @@ RemoteDebuggingServer::RemoteDebuggingServer() {
+     return;
+ 
+   base::FilePath output_dir;
+-  if (!port) {
++  bool maskpilot_owned_debugger = false;
++#if BUILDFLAG(IS_WIN)
++  maskpilot_owned_debugger = base::CommandLine::ForCurrentProcess()->HasSwitch(
++      "maskpilot-profile-id");
++#endif
++  if (!port || maskpilot_owned_debugger) {
+     // The client requested an ephemeral port. Must write the selected
+     // port to a well-known location in the profile directory to
+     // bootstrap the connection process.
+diff --git a/content/browser/devtools/protocol/browser_handler.cc b/content/browser/devtools/protocol/browser_handler.cc
+index 07aff2d..4fcdba0 100644
+--- a/content/browser/devtools/protocol/browser_handler.cc
++++ b/content/browser/devtools/protocol/browser_handler.cc
+@@ -561,6 +561,7 @@ Response BrowserHandler::GetMaskPilotCapabilities(
+   (*contracts)->emplace_back("windows-storage-path/v1");
+   (*contracts)->emplace_back("windows-profile-directory/v1");
+   (*contracts)->emplace_back("windows-network-sandbox/v1");
++  (*contracts)->emplace_back("private-debugger-capability/v1");
+   (*contracts)->emplace_back("proxy-credentials-dpapi/v1");
+ #endif
+   *media_metadata_valid = config.config_file_valid && config.media_metadata_valid;

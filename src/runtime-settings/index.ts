@@ -1,5 +1,7 @@
 import { RuntimeSettingsValidationError } from "./errors.js";
 import { parseStartupUrl } from "./startup.js";
+import { assertRuntimeLaunchArgumentsSafe, runtimeLaunchArgumentSafetyIssue } from "./launch-safety.js";
+export { assertRuntimeLaunchArgumentsSafe } from "./launch-safety.js";
 export { RuntimeSettingsValidationError, RuntimeSettingsRecordError } from "./errors.js";
 export { parseStartupUrl, MAX_STARTUP_URL_LENGTH, RUNTIME_SETTINGS_REDACTION_PATHS } from "./startup.js";
 export * from "./model.js";
@@ -70,6 +72,8 @@ export function assertRuntimeSettingsProfile(settings: RuntimeSettings, profileI
 
 export function filterRuntimeArgs(settings: RuntimeSettings): readonly RuntimeArgDecisionRecord[] {
   return settings.launchArgs.extraArgs.map((arg) => {
+    const safetyIssue = runtimeLaunchArgumentSafetyIssue(arg);
+    if (safetyIssue) return { arg, decision: "blocked", reason: safetyIssue };
     if (matchesArgPolicy(arg, settings.launchArgs.denylist)) {
       return {
         arg,
@@ -95,6 +99,7 @@ export function filterRuntimeArgs(settings: RuntimeSettings): readonly RuntimeAr
 }
 
 export function toRuntimeSettingsBridgeInput(settings: RuntimeSettings): RuntimeSettingsBridgeInput {
+  assertRuntimeLaunchArgumentsSafe(settings.launchArgs.extraArgs);
   return {
     id: settings.id,
     target: settings.target,

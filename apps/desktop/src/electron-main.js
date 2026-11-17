@@ -43,8 +43,10 @@ function requestQuit() {
     if (localApiProcess && localApiProcess.exitCode === null) localApiProcess.kill();
     finishQuit(); return;
   }
-  void stopSidecar(localApiProcess).then(finishQuit).catch(() => {
+  void stopSidecar(localApiProcess).then(finishQuit).catch(error => {
     // Retain the window and service ownership for inspection and another Quit attempt.
+    const code = ["control-unavailable", "confirmation-deadline", "service-failed", "abnormal-service-exit", "control-error"].includes(error?.code) ? error.code : "unknown";
+    console.error(`MP_DESKTOP_SHUTDOWN_FAILED: ${code}`);
   });
 }
 

@@ -105,8 +105,10 @@ test("Profile identity preserves empty Client Hints, independent platform and ob
     const ua = initial.schema.browser.userAgent;
     const cases = [
       { id: "default", platform: "Win32", ch: "Windows", version: "", architecture: "x86", bitness: "64", defaults: true },
-      { id: "empty", platform: "MacIntel", ch: "macOS", version: "", architecture: "", bitness: "", contexts: true, timezone: "Etc/UTC" },
-      { id: "explicit", platform: "Linux x86_64", ch: "Linux", version: "10.0.0", architecture: "arm", bitness: "32", contexts: true, timezone: "US/Eastern" },
+      { id: "empty", platform: "MacIntel", ch: "macOS", version: "", architecture: "", bitness: "", contexts: true, timezone: "Etc/UTC",
+        ua: ua.replace(/Windows NT[^)]+/u, "Macintosh; Intel Mac OS X 14_5_0") },
+      { id: "explicit", platform: "Linux x86_64", ch: "Linux", version: "10.0.0", architecture: "arm", bitness: "32", contexts: true, timezone: "US/Eastern",
+        ua: ua.replace(/Windows NT[^)]+/u, "X11; Linux x86_64") },
       { id: "full-version", platform: "Win32", ch: "Windows", version: "12.3.4", architecture: "arm", bitness: "64", contexts: true,
         major: 130, ua: ua.replace(/Chrome\/[0-9.]+/u, "Chrome/130.7.8.9"),
         brands: [{ brand: "Chromium", version: "130" }, { brand: "IdentityAudit", version: "7" }] },
@@ -287,12 +289,12 @@ test("native identity parser distinguishes omitted wrong-type and explicit-empty
     const output = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
       import assert from "node:assert/strict";import {writeFile,readFile} from "node:fs/promises";import {join} from "node:path";import {createServer} from "node:http";
       import {createFingerprint} from "./src/fingerprint-core/index.ts";import {createExecutionPlan} from "./src/browser-bridge/index.ts";
-      import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";
+      import {createNativeParserRuntime} from "./tests/helpers/native-parser-runtime.mjs";
       import {releaseNativeResources} from "./tests/helpers/native-fixture-cleanup.mjs";
       import {connectChromiumPage,navigateChromiumFixture} from "./tests/helpers/chromium-cdp.mjs";
       const root=process.env.MASKPILOT_IDENTITY_PARSER_ROOT;
       const http=createServer((q,r)=>{r.writeHead(200,{"content-type":"text/html"});r.end("<!doctype html><title>Native identity parser</title>");});await new Promise(done=>http.listen(0,"127.0.0.1",done));
-      const adapter=createChromiumProcessRuntimeAdapter({defaultExecutablePath:process.env.MASKPILOT_IDENTITY_PARSER_EXECUTABLE,defaultUserDataRoot:root});
+      const adapter=createNativeParserRuntime({defaultExecutablePath:process.env.MASKPILOT_IDENTITY_PARSER_EXECUTABLE,defaultUserDataRoot:join(root,"profiles")});
       const base=createExecutionPlan({profileId:"parser",fingerprint:createFingerprint({id:"fp",name:"Parser"}),runtimeSettings:{id:"settings",target:"chromium",headless:true}});
       const cases=[{}, {clientHints:{}}, {clientHints:{platformVersion:false,architecture:3,bitness:[]}},
         ...["platformVersion","architecture","bitness"].map(key=>({clientHints:{[key]:""}})),
@@ -347,7 +349,7 @@ test("native identity parser distinguishes omitted wrong-type and explicit-empty
           console.log(JSON.stringify({nativeJsonVariant:variant,observedPlatform:nativeResult.platform,nativeFileLoaded:marker.includes("config_loaded=1"),nativeFileValid:marker.includes("config_valid=1")}));
         }
       }}finally{http.closeAllConnections();await new Promise(done=>http.close(done));}
-      console.log(JSON.stringify({validationType:"real product-path",entry:"Runtime Adapter native parser",nativeInputs:cases.length,nativeJsonExtensionCases:5,standardAndLegacyFileParsingObserved:true,callerFilesPreserved:true,absentAndWrongTypesPreserveBaseline:true,independentEmptyFields:true,hardwareOnlyRendererPropagation:true,legacyFallbackPreserved:true,formalDesktopProven:false}));
+      console.log(JSON.stringify({validationType:"fixture-only actual owned native parser",entry:"Scoped raw native parser; Profile admission not exercised",nativeInputs:cases.length,nativeJsonExtensionCases:5,standardAndLegacyFileParsingObserved:true,callerFilesPreserved:true,absentAndWrongTypesPreserveBaseline:true,independentEmptyFields:true,hardwareOnlyRendererPropagation:true,legacyFallbackPreserved:true,formalDesktopProven:false}));
     `], { env: { ...process.env, MASKPILOT_IDENTITY_PARSER_ROOT: root, MASKPILOT_IDENTITY_PARSER_EXECUTABLE: api.connection.productExecutablePath },
       encoding: "utf8", windowsHide: true, timeout: 140000 });
     assert.match(output, /"hardwareOnlyRendererPropagation":true/u); console.log(output.trim()); qualified = true;

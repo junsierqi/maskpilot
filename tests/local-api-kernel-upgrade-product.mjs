@@ -149,7 +149,7 @@ test("owned kernel upgrade preserves native storage and rejects the unsafe rever
     uncertain.add("profile-1"); await call("/v1/profiles/profile-1/launch", "POST", {}, 503);
     assert.equal((await profileFor("profile-1")).status, "failed");
     const inspections = JSON.parse(execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
-      import {createChromiumProcessRuntimeAdapter} from './src/runtime-adapter/index.ts';
+      import {createChromiumProcessRuntimeAdapter} from "./tests/helpers/native-runtime-adapter.mjs";
       const adapter=createChromiumProcessRuntimeAdapter({});const results=[],deadline=Date.now()+20000;
       do {
         const observation=await adapter.inspectProfile({profileId:'profile-1',executablePath:process.env.MASKPILOT_UPGRADE_EXECUTABLE,userDataRoot:process.env.MASKPILOT_UPGRADE_DATA_ROOT});results.push(observation);

@@ -72,14 +72,15 @@ test("mobile intent API preserves owner updates and history while refusing a fix
     const packageRoot = join(root, "incompatible-runtime-fixture"), executable = join(packageRoot, "chrome.exe"), executableBytes = Buffer.from("not a browser executable");
     await mkdir(packageRoot); await writeFile(executable, executableBytes);
     await writeFile(join(packageRoot, "maskpilot-runtime.json"), JSON.stringify({ schemaVersion: 1, product: "MaskPilot", executable: "chrome.exe", engineProduct: "Chrome/149.0.0.0",
-      contracts: ["cookie-store-state/v1", "media-metadata/v1", "gpu-constraints/v2"], files: { "chrome.exe": createHash("sha256").update(executableBytes).digest("hex") } }));
+      contracts: ["cookie-store-state/v1", "media-metadata/v1", "gpu-constraints/v2", "runtime-config-ownership/v1", "windows-storage-path/v1", "windows-profile-directory/v1", "windows-network-sandbox/v1", "private-debugger-capability/v1", "native-shutdown-ack/v2"], files: { "chrome.exe": createHash("sha256").update(executableBytes).digest("hex") } }));
     await call(`/v1/runtime-settings/${id}-rs`, "PATCH", { runtimeSettings: { paths: { productExecutablePath: executable } } });
     await assert.rejects(stat(settings.paths.userDataRoot), { code: "ENOENT" });
     for (let attempt = 0; attempt < 2; attempt++) {
       const rejected = await call(`/v1/profiles/${id}/launch`, "POST", {}, 503);
       assert.equal(rejected.profile.status, "failed");
       await assertNativeFixtureRootAbsent(root);
-      assert.deepEqual(await readdir(join(root, "runtime-configs")), []);
+      await assert.rejects(readdir(join(root, "runtime-configs")), { code: "ENOENT" });
+      await assert.rejects(stat(settings.paths.userDataRoot), { code: "ENOENT" });
       assert.deepEqual(await readFile(executable), executableBytes);
       assert.equal(requests, 0);
       assert.deepEqual(await readFile(path), bytes);

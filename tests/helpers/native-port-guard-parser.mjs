@@ -4,7 +4,8 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createFingerprint } from "../../src/fingerprint-core/index.ts";
 import { createExecutionPlan } from "../../src/browser-bridge/index.ts";
-import { createChromiumProcessRuntimeAdapter } from "../../src/runtime-adapter/index.ts";
+import { createChromiumProcessRuntimeAdapter } from "./native-runtime-adapter.mjs";
+import { createNativeParserRuntime } from "./native-parser-runtime.mjs";
 import { connectChromiumPage } from "./chromium-cdp.mjs";
 import { observeLocalPorts } from "./local-port-observation.mjs";
 
@@ -37,7 +38,8 @@ const cases = [
 const base = createExecutionPlan({ profileId: "port-parser", fingerprint: createFingerprint({ id: "fp", name: "Native parser" }),
   runtimeSettings: { id: "settings", target: "chromium", headless: true } });
 const plan = { ...base, requirements: base.requirements.filter(requirement => requirement.id !== "network.portGuard") };
-const adapter = createChromiumProcessRuntimeAdapter({ defaultExecutablePath: executable, defaultUserDataRoot: join(root, "native") });
+const admission = createChromiumProcessRuntimeAdapter({ defaultExecutablePath: executable, defaultUserDataRoot: join(root, "native") });
+const adapter = createNativeParserRuntime({ defaultExecutablePath: executable, defaultUserDataRoot: join(root, "native") });
 const observed = [];
 for (const [index, item] of cases.entries()) {
   const listener = createServer();
@@ -48,6 +50,11 @@ for (const [index, item] of cases.entries()) {
   await writeFile(path, JSON.stringify({ schemaVersion: 1, profileId: id, fingerprint: { network: { portGuard: item.value } } }));
   let session, page;
   try {
+    if (item.inProcess) {
+      await assert.rejects(admission.launch({ sessionId: id + "-refused", adapterKind: "chromium", plan: { ...plan, id, profileId: id },
+        runtimeConfigPath: path, launchArgs: ["--enable-features=NetworkServiceInProcess2"], requestedAt: new Date() }),
+      error => error.name === "RuntimeAdapterError" && /Unsafe runtime launch arguments/u.test(error.message));
+    }
     session = await adapter.launch({ sessionId: id, adapterKind: "chromium", plan: { ...plan, id, profileId: id }, runtimeConfigPath: path,
       launchArgs: [`--remote-debugging-port=${port}`, ...(item.inProcess ? ["--enable-features=NetworkServiceInProcess2"] : [])], requestedAt: new Date() });
     assert.equal(session.status, "running");
@@ -64,11 +71,11 @@ for (const [index, item] of cases.entries()) {
         else assert.ok(["native-error", "closed"].includes(request.error));
       }
     }
-    observed.push({ case: item.name, expectedAllowed: item.allowed, ...result });
+    observed.push({ case: item.name, expectedAllowed: item.allowed, productAdmissionRefused: item.inProcess === true, ...result });
   } finally {
     page?.close();
     if (session) await adapter.shutdown(session.id);
   }
 }
-console.log(JSON.stringify({ validationType: "real owned-runtime lower native parser", entry: "Runtime Adapter/direct managed native file",
+console.log(JSON.stringify({ validationType: "fixture-only actual owned native parser", entry: "verified owned native/raw bounded parser configuration; separate product policy refusal for in-process control",
   provesLocalApiOrFormalDesktopWorkflow: false, inputs: cases.length, observed }));

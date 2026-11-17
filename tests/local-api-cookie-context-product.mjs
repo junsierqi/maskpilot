@@ -7,14 +7,19 @@ import { tmpdir } from "node:os";
 import { register } from "tsx/esm/api";
 import { readRuntimeSettings, startLocalApi } from "./helpers/local-api-process.mjs";
 import { cleanupNativeFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
+import { bindPrivateDebuggerFixture } from "./helpers/private-debugger-client.mjs";
 register();
 const { getAvailablePort, waitForChromiumReady, waitForChromiumExit, terminateChromiumProcess } = await import("../src/runtime-adapter/chromium-process.ts");
 const { connectChromiumEndpoint, readChromiumInventory } = await import("../src/runtime-adapter/chromium-connection.ts");
 
-async function browserConnection(port) {
+async function browserConnection(port, options = {}) {
   const origin = new URL(`http://127.0.0.1:${port}`);
-  const version = await readChromiumInventory(origin, "/json/version");
-  return connectChromiumEndpoint(origin, version.webSocketDebuggerUrl, "browser");
+  const release = await bindPrivateDebuggerFixture(origin, options);
+  try {
+    const version = await readChromiumInventory(origin, "/json/version");
+    const connection = await connectChromiumEndpoint(origin, version.webSocketDebuggerUrl, "browser");
+    return { ...connection, close() { connection.close(); release(); } };
+  } catch (error) { release(); throw error; }
 }
 
 test("Profile-owned native Cookie readiness distinguishes persistent and memory contexts without sharing Cookies", { timeout: 120000 }, async () => {
@@ -75,7 +80,7 @@ for (const mode of ["malformed-owned", "unreadable-owned", "unconfigured-native"
       child = spawn(executable, args, { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
       const failed = new Promise((_, reject) => child.once("error", reject));
       await Promise.race([waitForChromiumReady(child, port), failed]);
-      browser = await browserConnection(port);
+      browser = await browserConnection(port, { allowUnowned: mode === "unconfigured-native" });
       if (mode === "unconfigured-native") {
         await assert.rejects(browser.send("Storage.getCookieStoreState"));
         assert.deepEqual((await browser.send("Storage.getCookies")).cookies, []);

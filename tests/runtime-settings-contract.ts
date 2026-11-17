@@ -25,7 +25,7 @@ const settings = createRuntimeSettings({
     downloadRoot: "C:/MaskPilot/downloads"
   },
   launchArgs: {
-    extraArgs: ["--lang=en-US", "--no-sandbox"]
+    extraArgs: ["--lang=en-US", "--unapproved-argument"]
   },
   extensionPolicy: {
     mode: "allowlist",

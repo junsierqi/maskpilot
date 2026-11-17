@@ -27,7 +27,8 @@ test("launch bindings reject native overrides without blocking supported extra a
   execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
     import assert from "node:assert/strict";
     import { buildChromiumLaunchArgs } from "./src/runtime-adapter/index.ts";
-    const input = {profileId:"owned", userDataDir:"owned-directory", runtimeConfigPath:"owned-config.json", cdpPort:1, startupUrl:"about:blank"};
+    import { assertRuntimeLaunchArgumentsSafe } from "./src/runtime-settings/index.ts";
+    const input = {validateLaunchArguments:assertRuntimeLaunchArgumentsSafe,profileId:"owned", userDataDir:"owned-directory", runtimeConfigPath:"owned-config.json", cdpPort:1, startupUrl:"about:blank"};
     for (const key of ["user-data-dir", "maskpilot-profile-id", "maskpilot-runtime-config", "maskpilot-renderer-config"]) {
       const variants = ["--"+key+"=other", "-"+key+"=other", " --"+key+" "];
       if (process.platform === "win32") variants.push("/"+key.toUpperCase()+"=other", String.fromCharCode(0x85)+"--"+key.toUpperCase()+"=other"+String.fromCharCode(0x85));
@@ -47,7 +48,8 @@ test("headful Windows rendering remains available with native feature argument p
   execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
     import assert from "node:assert/strict";
     import { buildChromiumLaunchArgs } from "./src/runtime-adapter/index.ts";
-    const input = {profileId:"owned", userDataDir:"owned-directory", cdpPort:1, startupUrl:"about:blank"};
+    import { assertRuntimeLaunchArgumentsSafe } from "./src/runtime-settings/index.ts";
+    const input = {validateLaunchArguments:assertRuntimeLaunchArgumentsSafe,profileId:"owned", userDataDir:"owned-directory", cdpPort:1, startupUrl:"about:blank"};
     const args = buildChromiumLaunchArgs(input);
     assert.equal(args.includes("--disable-features=CalculateNativeWinOcclusion"), process.platform === "win32");
     const { chromiumRenderingArgs: rendering } = await import("./src/runtime-adapter/chromium-launch-arguments.ts");

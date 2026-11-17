@@ -204,7 +204,7 @@ test("native PDF parser applies only exact hidden policy and retains durable use
     const output = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
       import assert from "node:assert/strict";import {readFile,writeFile,mkdir} from "node:fs/promises";import {join} from "node:path";
       import {createServer} from "node:http";import {createFingerprint} from "./src/fingerprint-core/index.ts";
-      import {createExecutionPlan} from "./src/browser-bridge/index.ts";import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";
+      import {createExecutionPlan} from "./src/browser-bridge/index.ts";import {createChromiumProcessRuntimeAdapter} from "./tests/helpers/native-runtime-adapter.mjs";
       import {releaseNativeResources} from "./tests/helpers/native-fixture-cleanup.mjs";
 
       import {connectChromiumPage} from "./tests/helpers/chromium-cdp.mjs";

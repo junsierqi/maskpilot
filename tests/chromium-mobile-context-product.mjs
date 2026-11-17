@@ -11,7 +11,7 @@ register();
 const {createFingerprint}=await import("../src/fingerprint-core/index.ts");
 const {createExecutionPlan}=await import("../src/browser-bridge/index.ts");
 const {buildChromiumRuntimeConfiguration}=await import("../src/browser-carriers/chromium-runtime-config.ts");
-const {createChromiumProcessRuntimeAdapter}=await import("../src/runtime-adapter/index.ts");
+const {createChromiumProcessRuntimeAdapter}=await import("./helpers/native-runtime-adapter.mjs");
 const {assertChromiumMobileReady}=await import("../src/runtime-adapter/chromium-mobile.ts");
 const {withChromiumConnection,createChromiumReaderContext}=await import("../src/runtime-adapter/chromium-connection.ts");
 async function mobileWorkerContexts() {
@@ -102,9 +102,9 @@ const adapter=createChromiumProcessRuntimeAdapter({defaultExecutablePath:process
 let browser,observer,rootSocket,session,failure,asyncFailure;const sessions=new Map(),tasks=new Set();
 try{
   await new Promise(done=>server.listen(0,"127.0.0.1",done));
-  const fingerprint=createFingerprint({id:`${id}-fp`,name:"Native graph experiment",schema:{display:{width:390,height:844,deviceScaleFactor:2.625},browser:{majorVersion:149,userAgent:"Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36",clientHintsPlatform:"Android",clientHintsMobile:true},hardware:{platform:"Linux armv8l"}}});
+  const fingerprint=createFingerprint({id:`${id}-fp`,name:"Native graph experiment",schema:{mobile:{mode:"android",model,orientation:"portrait",maxTouchPoints:5},display:{width:390,height:844,deviceScaleFactor:2.625},browser:{majorVersion:149,userAgent:"Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36",clientHintsPlatform:"Android",clientHintsMobile:true},hardware:{platform:"Linux armv8l"}}});
   const plan=createExecutionPlan({profileId:id,fingerprint,runtimeSettings:{id:`${id}-rs`,target:"chromium",headless:true}});
-  const configuration=buildChromiumRuntimeConfiguration(plan);configuration.fingerprint.mobile={mode:"android",model,orientation:"portrait",maxTouchPoints:5};
+  const configuration=buildChromiumRuntimeConfiguration(plan);
   const config=join(root,"native.json");await writeFile(config,JSON.stringify(configuration),{flag:"wx"});
   evidence.phases.push("lower-launch-attempt");await save();
   session=await adapter.launch({sessionId:sid,adapterKind:"chromium",plan,runtimeConfigPath:config,startupUrl:"about:blank",launchArgs:["--enable-logging",`--log-file=${join(root,"native.log")}`],requestedAt:new Date()});
@@ -118,9 +118,7 @@ try{
 
   const origin=session.cdpEndpoint,version=await(await fetch(`${origin}/json/version`)).json();
   // Capture only this real Node transport's close event; native replies are unchanged.
-  const RealSocket=globalThis.WebSocket;
-  globalThis.WebSocket=class extends RealSocket {constructor(...args){super(...args);rootSocket=this;}};
-  try{browser=await connectChromiumWebSocket(version.webSocketDebuggerUrl);}finally{globalThis.WebSocket=RealSocket;}
+  browser=await connectChromiumWebSocket(version.webSocketDebuggerUrl,{observeTransport:socket=>{rootSocket=socket;}});
   evidence.engine=await browser.send("Browser.getVersion");assert.equal(evidence.engine.product.match(/\/(\d+)\./u)[1],major);
   browser.on("Target.attachedToTarget",(params,parent)=>{
     const {sessionId,targetInfo,waitingForDebugger}=params;
@@ -248,8 +246,8 @@ try{
     evidence.gesturePinched=await observer.evaluate(viewport);await save();
     assert.ok(evidence.gesturePinched.scale>evidence.gestureScrolled.scale*1.2,"native touch pinch must increase visual scale");
     evidence.gestureSettled=await observer.evaluate(`new Promise((resolve,reject)=>{let last,stable=0,frames=0;const samples=[];const poll=()=>{const value={x:scrollX,y:scrollY,scale:visualViewport.scale,pageTop:visualViewport.pageTop,pageLeft:visualViewport.pageLeft};samples.push(value);stable=JSON.stringify(value)===JSON.stringify(last)?stable+1:0;last=value;if(stable>=12)resolve({value,samples});else if(++frames>=240)reject(Error('Native viewport did not settle'));else requestAnimationFrame(poll)};requestAnimationFrame(poll)})`);await save();
-    let readerSocket;globalThis.WebSocket=class extends RealSocket {constructor(...args){super(...args);readerSocket=this;}};
-    let reader;try{reader=await connectChromiumWebSocket(target.webSocketDebuggerUrl);}finally{globalThis.WebSocket=RealSocket;}
+    let readerSocket;
+    const reader=await connectChromiumWebSocket(target.webSocketDebuggerUrl,{observeTransport:socket=>{readerSocket=socket;}});
     let readerCloseTimer;
     const readerClosed=new Promise(resolve=>readerSocket.addEventListener("close",event=>resolve({code:event.code,wasClean:event.wasClean}),{once:true}));
     try { evidence.gestureReadOnlyBefore=await reader.evaluate(viewport); } finally { reader.close(); }

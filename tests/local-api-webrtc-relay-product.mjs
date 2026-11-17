@@ -113,7 +113,8 @@ test("Profile relay-only uses native TCP relay and prevents host fallback across
           const rejected = await api.request(`/v1/profiles/${profile.id}/launch`, { method: "POST", body: {} });
           assert.equal(rejected.status, 503, JSON.stringify(rejected.body));
           assert.equal(rejected.body.profile.status, "failed");
-          assert.deepEqual(await readdir(join(root, "runtime-configs")), []);
+          await assert.rejects(readdir(join(root, "runtime-configs")), { code: "ENOENT" });
+          await assert.rejects(readdir(join(root, "profiles")), { code: "ENOENT" });
           const logs = await api.request(`/v1/profiles/${profile.id}/launch-logs`);
           assert.ok(logs.body.launchLogs.some(log => log.operation === "failure" && log.status === "failed" && /binding --(?:force-)?webrtc-ip-handling-policy cannot be replaced/iu.test(log.detail)), JSON.stringify(logs.body));
           assert.ok(logs.body.launchLogs.every(log => !log.detail.includes("=default")), "Failure logs must not echo a supplied switch value.");

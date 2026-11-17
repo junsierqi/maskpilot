@@ -18,10 +18,32 @@ test("chromium 122 patch queue is migrated with an ordered series", () => {
     .filter(Boolean);
   const patchFiles = readdirSync(patchsetRoot).filter((name) => name.endsWith(".patch")).sort();
 
-  assert.equal(series.length, 36);
+  assert.equal(series.length, 46);
   assert.deepEqual(series, patchFiles);
   assert.equal(series[0], "0001-maskpilot-components-runtime-config.patch");
-  assert.equal(series.at(-1), "0043-maskpilot-native-allocation-alignment.patch");
+  assert.deepEqual(series.slice(-10), [
+    "0043-maskpilot-native-allocation-alignment.patch",
+    "0044-maskpilot-native-windows-storage-paths.patch",
+    "0045-maskpilot-protected-proxy-launch.patch",
+    "0046-maskpilot-runtime-configuration-ownership.patch",
+    "0047-maskpilot-owned-windows-profile-directory.patch",
+    "0048-maskpilot-owned-windows-network-sandbox.patch",
+    "0049-maskpilot-owned-windows-speech-shutdown.patch",
+    "0050-maskpilot-private-debugger-capability.patch",
+    "0051-maskpilot-authenticated-native-shutdown.patch",
+    "0052-maskpilot-native-storage-shutdown-result.patch"
+  ]);
+});
+
+test("Windows broker carriers normalize mapped addresses without removing sandboxing", () => {
+  for (const major of [122, 149]) {
+    const patch = readText("browser", "chromium", "patchsets", `chromium-${major}`, "0035-maskpilot-windows-mapped-address-broker.patch");
+    assert.match(patch, /ConvertIPv4MappedIPv6ToIPv4/);
+    assert.match(patch, /normalized_address\.IsLoopback/);
+    assert.match(patch, /MappedLoopback/);
+    assert.match(patch, /EXPECT_FALSE[\s\S]*IPAddress\(8, 8, 8, 8\)/);
+    assert.doesNotMatch(patch, /^\+[^+].*(?:disable-features|NetworkServiceSandbox)/mu);
+  }
 });
 
 test("chromium patch metadata references every migrated patch file exactly once", () => {
@@ -160,7 +182,7 @@ test("version-scoped149 queue owns every candidate carrier without inheriting122
   const root = join(repoRoot, "browser", "chromium", "patchsets", "chromium-149");
   const names = readFileSync(join(root, "series"), "utf8").trim().split(/\r?\n/u);
   const manifest = JSON.parse(readFileSync(join(root, "patch-carriers.json"), "utf8"));
-  assert.equal(names.length, 43);
+  assert.equal(names.length, 52);
   assert.deepEqual(names, readdirSync(root).filter(name => name.endsWith(".patch")).sort());
   assert.deepEqual(manifest.records.flatMap(record => record.patchFiles).sort(), [...names].sort());
   const broker=readFileSync(join(root,"0035-maskpilot-windows-mapped-address-broker.patch"),"utf8");

@@ -25,6 +25,21 @@ const taskSectionTitles = [
 ];
 const taskSectionTitleSet = new Set(taskSectionTitles);
 
+test("Chromium source downloads require explicit confirmation beyond general repair authority", () => {
+  const development = readFileSync("docs/engineering/03-development-rules.md", "utf8");
+  assert.match(development, /Starting or resuming any Chromium source download requires explicit maintainer confirmation for that download/u);
+  assert.match(development, /including clone, fetch, sync, and source-archive retrieval/u);
+  assert.match(development, /General authorization to repair, audit, build, or complete the project does not authorize downloading Chromium source or expanding the selected kernel versions/u);
+});
+
+test("dependent stages require terminal tool success and published-file readback", () => {
+  const development = readFileSync("docs/engineering/03-development-rules.md", "utf8");
+  assert.match(development, /A running tool session is not terminal success/u);
+  assert.match(development, /Await its terminal result and inspect the exit status before dependent edits, reads, validation, or stage transitions/u);
+  assert.match(development, /read back the intended result after terminal success/u);
+  assert.match(development, /must not assume its unfinished output or overwrite files it may still publish/u);
+});
+
 test("Unicode source editing and evidence rules stay in their owning documents", () => {
   const development = readFileSync("docs/engineering/03-development-rules.md", "utf8");
   const acceptance = readFileSync("docs/engineering/04-testing-and-acceptance.md", "utf8");
@@ -651,6 +666,29 @@ test("backlog tasks use the approved structure", () => {
     const acceptance = sectionBody(task.body, "Acceptance");
     assert.match(acceptance, new RegExp(`- ${task.id}/A\\d+:`), `${task.id} must include acceptance IDs`);
   }
+});
+
+function assertPlaceholderOnlyTemplate(markdown) {
+  const starts = [...markdown.matchAll(/^## Task Template\r?$/gm)];
+  const ends = [...markdown.matchAll(/^## Status Values\r?$/gm)];
+  assert.equal(starts.length, 1, "ledger requires one Task Template boundary");
+  assert.equal(ends.length, 1, "ledger requires one Status Values boundary");
+  assert.ok(ends[0].index > starts[0].index, "template boundaries must be ordered");
+  const template = markdown.slice(starts[0].index, ends[0].index);
+  const ids = [...template.matchAll(/\bMP-\d{3}\b/gu)].map(match => match[0]);
+  assert.ok(ids.length > 0, "template requires placeholder task identifiers");
+  assert.ok(ids.every(id => id === "MP-000"), "real-task evidence must not appear in the fenced Task Template");
+}
+
+test("ledger template rejects misplaced real-task evidence without mutating actual task records", () => {
+  assertPlaceholderOnlyTemplate(backlog);
+  const fixture = backlog.replace("### MP-000 Task title", "### MP-000 Task title\n- MP-094/V1: misplaced evidence");
+  assert.throws(() => assertPlaceholderOnlyTemplate(fixture), /real-task evidence/u);
+  assert.throws(() => assertPlaceholderOnlyTemplate(backlog.replace("## Task Template", "## Missing Template")), /Task Template boundary/u);
+  assert.throws(() => assertPlaceholderOnlyTemplate(backlog + "\n## Task Template\n"), /Task Template boundary/u);
+  const development = readFileSync("docs/engineering/03-development-rules.md", "utf8");
+  assert.match(development, /Scope ledger edits to the unique actual task heading/u);
+  assert.match(development, /outside fenced examples/u);
 });
 
 test("backlog template exposes structured acceptance and typed commits", () => {

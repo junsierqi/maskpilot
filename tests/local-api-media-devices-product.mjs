@@ -169,7 +169,7 @@ test("native media parser preserves baseline except exact empty and forwards med
     const output = execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
       import assert from "node:assert/strict";import {execFileSync} from "node:child_process";import {readFile,writeFile} from "node:fs/promises";import {join,basename} from "node:path";
       import {createServer} from "node:http";import {createFingerprint} from "./src/fingerprint-core/index.ts";
-      import {createExecutionPlan} from "./src/browser-bridge/index.ts";import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";
+      import {createExecutionPlan} from "./src/browser-bridge/index.ts";import {createChromiumProcessRuntimeAdapter} from "./tests/helpers/native-runtime-adapter.mjs";
       import {connectChromiumPage,connectChromiumWebSocket,navigateChromiumFixture} from "./tests/helpers/chromium-cdp.mjs";
       import {releaseNativeResources,assertNativeProfileAbsent} from "./tests/helpers/native-fixture-cleanup.mjs";
       const root=process.env.MASKPILOT_MEDIA_PARSER_ROOT,probe=${JSON.stringify(deviceProbe.toString())};

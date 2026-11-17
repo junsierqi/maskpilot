@@ -1,6 +1,7 @@
 import { RUNTIME_SETTING_ENUMS } from "./model.js";
 import { RuntimeSettingsValidationError } from "./errors.js";
 import { parseStartupUrl } from "./startup.js";
+import { assertRuntimeLaunchArgumentsSafe } from "./launch-safety.js";
 import type { RuntimeSettingsIssue, RuntimeSettingsUpdate } from "./model.js";
 
 export const RUNTIME_SETTINGS_LIMITS = { textLength: 32768, arrayLength: 256, localeLength: 128 } as const;
@@ -67,7 +68,11 @@ function parseField(key: typeof MUTABLE_SETTINGS_KEYS[number], value: unknown, f
     if (!full && raw === undefined && !(key === "paths" && !required)) continue;
     if (key === "paths") result[field] = text(raw, path, !required);
     else if (key === "extensionPolicy" && field === "mode") result[field] = member(raw, path, RUNTIME_SETTING_ENUMS.extensionMode);
-    else result[field] = strings(raw, path, key === "launchArgs");
+    else {
+      const values = strings(raw, path, key === "launchArgs");
+      if (key === "launchArgs" && field === "extraArgs") assertRuntimeLaunchArgumentsSafe(values);
+      result[field] = values;
+    }
     if (full && raw !== undefined && result[field] === undefined) invalid(path);
   }
   return result;

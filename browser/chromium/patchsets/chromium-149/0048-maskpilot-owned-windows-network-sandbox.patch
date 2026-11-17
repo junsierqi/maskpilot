@@ -1,0 +1,75 @@
+diff --git a/chrome/browser/metrics/chrome_feature_list_creator.cc b/chrome/browser/metrics/chrome_feature_list_creator.cc
+index d45b2a9..074fab5 100644
+--- a/chrome/browser/metrics/chrome_feature_list_creator.cc
++++ b/chrome/browser/metrics/chrome_feature_list_creator.cc
+@@ -7,6 +7,11 @@
+ #include <vector>
+ 
+ #include "base/command_line.h"
++#include "build/build_config.h"
++
++#if BUILDFLAG(IS_WIN)
++#include "sandbox/policy/features.h"
++#endif
+ #include "base/files/file_path.h"
+ #include "base/files/file_util.h"
+ #include "base/memory/scoped_refptr.h"
+@@ -264,6 +269,15 @@ void ChromeFeatureListCreator::SetUpFieldTrials() {
+ 
+   metrics_services_manager_->InstantiateFieldTrialList();
+   auto feature_list = std::make_unique<base::FeatureList>();
++#if BUILDFLAG(IS_WIN)
++  // Owned Profiles require sandboxing independently of trials and user flags.
++  if (!base::CommandLine::ForCurrentProcess()
++           ->GetSwitchValueNative("maskpilot-profile-id").empty()) {
++    feature_list->RegisterExtraFeatureOverrides(
++        {{std::cref(sandbox::policy::features::kNetworkServiceSandbox),
++          base::FeatureList::OVERRIDE_ENABLE_FEATURE}});
++  }
++#endif
+ #if BUILDFLAG(IS_CHROMEOS)
+   // On ChromeOS, the platform needs to be able to access the
+   // FeatureList::Accessor. On other platforms, this API should not be used.
+diff --git a/chrome/browser/net/system_network_context_manager.cc b/chrome/browser/net/system_network_context_manager.cc
+index 089a007..1ed2db8 100644
+--- a/chrome/browser/net/system_network_context_manager.cc
++++ b/chrome/browser/net/system_network_context_manager.cc
+@@ -254,6 +254,14 @@ void OnAuthPrefsChanged(PrefService* local_state,
+ }
+ 
+ NetworkSandboxState IsNetworkSandboxEnabledInternal() {
++#if BUILDFLAG(IS_WIN)
++  if (!base::CommandLine::ForCurrentProcess()
++           ->GetSwitchValueNative("maskpilot-profile-id").empty()) {
++    // An owned Profile must never retry a failed sandbox launch unsandboxed.
++    CHECK(sandbox::policy::features::IsNetworkSandboxSupported());
++    return NetworkSandboxState::kEnabledByPlatform;
++  }
++#endif
+   if (g_system_network_context_manager) {
+     // If previously an attempt to launch the sandboxed process failed, then
+     // launch unsandboxed.
+diff --git a/content/browser/devtools/protocol/browser_handler.cc b/content/browser/devtools/protocol/browser_handler.cc
+index 72bc86f..3a291f9 100644
+--- a/content/browser/devtools/protocol/browser_handler.cc
++++ b/content/browser/devtools/protocol/browser_handler.cc
+@@ -705,6 +705,7 @@ Response BrowserHandler::GetMaskPilotCapabilities(
+ #if BUILDFLAG(IS_WIN)
+   (*contracts)->emplace_back("windows-storage-path/v1");
+   (*contracts)->emplace_back("windows-profile-directory/v1");
++  (*contracts)->emplace_back("windows-network-sandbox/v1");
+   (*contracts)->emplace_back("proxy-credentials-dpapi/v1");
+ #endif
+   *media_metadata_valid = config.config_file_valid && config.media_metadata_valid;
+diff --git a/chrome/browser/metrics/BUILD.gn b/chrome/browser/metrics/BUILD.gn
+index feafb1b..799dae9 100644
+--- a/chrome/browser/metrics/BUILD.gn
++++ b/chrome/browser/metrics/BUILD.gn
+@@ -437,6 +437,7 @@ source_set("impl") {
+       "//chrome/browser/win",
+       "//chrome/browser/win:cloud_synced_folder_checker",
+       "//chrome/notification_helper:constants",
++      "//sandbox/policy",
+     ]
+   }
+ 

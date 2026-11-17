@@ -574,19 +574,21 @@
     },
     {
       "id": "chromium-149-native-proxy-authentication",
-      "capability": "Native HTTP Basic proxy challenge authentication from protected launch input",
+      "capability": "Native HTTP Basic proxy challenge authentication from OS-protected, execution-bound launch input",
       "inputOwner": "Proxy Core",
       "bridgeGroup": "Network Identity Bridge",
       "sourceImplementationLevel": "chromium-source",
-      "runtimeAdapterImpact": "Resolve a separate plan-bound credential snapshot before spawn, write an exclusive protected browser-only file, retain no secrets in fingerprint/public output, and clean launch resources on rejection, Stop and native exit. Browser startup consumes the validated file and holds an immutable memory snapshot independently of its manager.",
+      "runtimeAdapterImpact": "Protect the complete private descriptor before file creation through an injected OS port, bind plan/Profile/proxy/normalized endpoint metadata outside fingerprint data, require proxy-credentials-dpapi/v1 and configured native readiness before navigation, and preserve browser-only consumption, immutable snapshots and terminal cleanup.",
       "diagnosticsEvidence": [
         "Actual controlled native proxy challenge and authenticated request",
         "HTTP/HTTPS proxy routing, CONNECT and context evidence distinct from endpoint checker results",
         "Wrong/absent credentials and origin challenge isolation",
-        "Protected-input bindings, consumption, lifecycle cleanup and redacted public output"
+        "Protected-input bindings, consumption, lifecycle cleanup and redacted public output",
+        "Actual DPAPI spool bytes, metadata rebinding/tamper refusal and safe native configured/invalid readiness"
       ],
       "patchFiles": [
-        "0017-maskpilot-native-proxy-authentication.patch"
+        "0017-maskpilot-native-proxy-authentication.patch",
+        "0045-maskpilot-protected-proxy-launch.patch"
       ],
       "reopenCondition": "Reopen when Chromium proxy challenges, LoginDelegate callback lifetime, Basic authentication, browser-client startup, native proxy routing or launch-input protection changes.",
       "target": {
@@ -597,7 +599,7 @@
       "verification": [
         {
           "kind": "local-unit",
-          "command": "npm test",
+          "command": "node --test --test-concurrency=2 tests/native-runtime-config.test.mjs tests/chromium-source-assets.test.mjs tests/browser-carriers-patchset-artifact.test.mjs tests/proxy-authentication.test.mjs tests/runtime-launch-safety.test.mjs tests/runtime-launch-arguments.test.mjs tests/runtime-private-debugger.test.mjs tests/private-debugger-fixture-client.test.mjs tests/runtime-artifact.test.mjs tests/runtime-native-shutdown.test.mjs tests/runtime-configuration-readiness.test.mjs tests/runtime-environment.test.mjs",
           "required": true,
           "status": "passed"
         },
@@ -615,7 +617,7 @@
         },
         {
           "kind": "runtime-evidence",
-          "command": "node --test tests/local-api-proxy-auth-product.mjs",
+          "command": "MP-094 current owned149 full Native matrix (122/122) with selected-input/artifact receipts and actual formal candidate9 lifecycle/mode controls",
           "required": true,
           "status": "passed"
         }
@@ -1025,23 +1027,30 @@
     },
     {
       "id": "chromium-149-api-compatibility",
-      "capability": "Chromium149 native type, JSON, build target, allocation alignment and precise-permission compatibility",
+      "capability": "Chromium149 native type, JSON, build target, allocation alignment and precise-permission compatibility, extended Windows storage paths and safe SQL URI handling",
       "inputOwner": "Fingerprint Core",
       "bridgeGroup": "Config Bridge",
-      "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium build with runtime config switches and config file path support before source-level carriers can read profile-owned runtime values. Native allocation compatibility retains requested alignment without adding or reinterpreting fingerprint configuration.",
+      "runtimeAdapterImpact": "Runtime Adapter must launch a MaskPilot Chromium build with runtime config switches and config file path support before source-level carriers can read profile-owned runtime values. Native allocation compatibility retains requested alignment without adding or reinterpreting fingerprint configuration. Runtime Adapter emits owned Windows data paths in extended-length form; native SQL preserves the namespace without admitting query markers in filenames. Require windows-profile-directory/v1 for bounded early long-path handoff and explicit owned-directory binding without unrelated registry redirection or shared default fallback.",
       "diagnosticsEvidence": [
         "runtime config marker",
         "config loaded status",
         "config valid status",
         "native sampled alignment, zero-fill and fallback regression",
-        "native ordinary-allocation and observer regression"
+        "native ordinary-allocation and observer regression",
+        "native long Unicode/percent-path SQL persistence, exclusive locking and query rejection",
+        "same-origin native Profile storage isolation and normal reopen at original long paths",
+        "Mandatory native root schema/Profile/fingerprint validation and configuration-ownership contract before configured navigation",
+        "Native early long Unicode directory, invalid/file-collision refusal and registry-isolation controls; actual long-root protected launch and normal reopen"
       ],
       "sourceImplementationLevel": "chromium-source",
       "patchFiles": [
         "0026-maskpilot-chromium149-api-compatibility.patch",
-        "0043-maskpilot-native-allocation-alignment.patch"
+        "0043-maskpilot-native-allocation-alignment.patch",
+        "0044-maskpilot-native-windows-storage-paths.patch",
+        "0046-maskpilot-runtime-configuration-ownership.patch",
+        "0047-maskpilot-owned-windows-profile-directory.patch"
       ],
-      "reopenCondition": "Reopen when upstream native types, target boundaries, allocation override alignment or precision permission lifecycle changes.",
+      "reopenCondition": "Reopen when upstream native types, target boundaries, allocation override alignment or precision permission lifecycle changes. Reopen when Windows path normalization, native database URI handling or persistent browser storage compatibility changes.",
       "target": {
         "browserFamily": "chromium",
         "majorVersion": 149,
@@ -1050,7 +1059,7 @@
       "verification": [
         {
           "kind": "local-unit",
-          "command": "npm run typecheck && node --test tests/browser-carriers-patchset-artifact.test.mjs tests/browser-carriers-patchset-governance.test.mjs tests/browser-carriers-record-validation.test.mjs tests/chromium-source-assets.test.mjs",
+          "command": "node --test --test-concurrency=2 tests/native-runtime-config.test.mjs tests/chromium-source-assets.test.mjs tests/browser-carriers-patchset-artifact.test.mjs tests/proxy-authentication.test.mjs tests/runtime-launch-safety.test.mjs tests/runtime-launch-arguments.test.mjs tests/runtime-private-debugger.test.mjs tests/private-debugger-fixture-client.test.mjs tests/runtime-artifact.test.mjs tests/runtime-native-shutdown.test.mjs tests/runtime-configuration-readiness.test.mjs tests/runtime-environment.test.mjs",
           "required": true,
           "status": "passed"
         },
@@ -1068,13 +1077,13 @@
         },
         {
           "kind": "runtime-evidence",
-          "command": "npm run test:product-runtime",
+          "command": "MP-094 current owned149 full Native matrix (122/122) with selected-input/artifact receipts and actual formal candidate9 lifecycle/mode controls",
           "required": true,
           "status": "passed"
         },
         {
           "kind": "runtime-evidence",
-          "command": "current same-kernel native qualification and fresh formal Desktop controls for the revised native package (see MP-093)",
+          "command": "MP-094 current owned149 full Native matrix (122/122) with selected-input/artifact receipts and actual formal candidate9 lifecycle/mode controls",
           "required": true,
           "status": "passed"
         },
@@ -1590,7 +1599,8 @@
       ],
       "sourceImplementationLevel": "chromium-source",
       "patchFiles": [
-        "0038-maskpilot-native-media-metadata.patch"
+        "0038-maskpilot-native-media-metadata.patch",
+        "0049-maskpilot-owned-windows-speech-shutdown.patch"
       ],
       "reopenCondition": "Reopen for native catalog/permissions/track types, voice backend, protocol or renderer configuration changes.",
       "target": {
@@ -1766,6 +1776,201 @@
         {
           "kind": "runtime-evidence",
           "command": "current same-kernel native qualification plus retained unchanged native Desktop control evidence (see MP-078/F3/E6/M1)",
+          "required": true,
+          "status": "passed"
+        }
+      ],
+      "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-149-native-windows-network-sandbox",
+      "capability": "Owned Windows network service sandbox is mandatory across feature trials, policy and failed-launch recovery",
+      "inputOwner": "Runtime Settings",
+      "bridgeGroup": "Config Bridge",
+      "runtimeAdapterImpact": "Require windows-network-sandbox/v1 before owned Windows execution. Native owned Profile feature registration enables NetworkServiceSandbox before field-trial/flag overrides; native network sandbox selection requires platform support and cannot downgrade after failed sandbox launch or a disabling policy.",
+      "diagnosticsEvidence": [
+        "Actual native renderer and network process broker policies, Lockdown jobs, network AppContainer SID and process identity",
+        "Ordinary and deliberately disabled-feature controls, actual HTTP/TLS/Proxy/RTC paths and confirmed normal Stop",
+        "Source-only ordering and unsupported-platform/fallback guard review; not proof of unavailable OS targets"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0048-maskpilot-owned-windows-network-sandbox.patch"
+      ],
+      "reopenCondition": "Reopen on feature registration ordering, network sandbox selection/fallback, supported Windows APIs, broker policy or owned Profile admission changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "node --test --test-concurrency=2 tests/native-runtime-config.test.mjs tests/chromium-source-assets.test.mjs tests/browser-carriers-patchset-artifact.test.mjs tests/proxy-authentication.test.mjs tests/runtime-launch-safety.test.mjs tests/runtime-launch-arguments.test.mjs tests/runtime-private-debugger.test.mjs tests/private-debugger-fixture-client.test.mjs tests/runtime-artifact.test.mjs tests/runtime-native-shutdown.test.mjs tests/runtime-configuration-readiness.test.mjs tests/runtime-environment.test.mjs",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured same-kernel full queue reverse/forward verification",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "MP-094 current owned149 full Native matrix (122/122) with selected-input/artifact receipts and actual formal candidate9 lifecycle/mode controls",
+          "required": true,
+          "status": "passed"
+        }
+      ],
+      "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-149-private-debugger-capability",
+      "capability": "Owned Windows debugger requires a per-launch private capability",
+      "inputOwner": "Runtime Settings",
+      "bridgeGroup": "Config Bridge",
+      "runtimeAdapterImpact": "Require private-debugger-capability/v1. Authenticate direct loopback HTTP and page WebSocket requests with private child capability; never project the capability publicly.",
+      "diagnosticsEvidence": [
+        "Independent missing, wrong and stale capability requests are denied without target or Cookie evidence",
+        "Authorized Profile inventory and browser controls, normal Stop, restart and formal Desktop operation"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0050-maskpilot-private-debugger-capability.patch"
+      ],
+      "reopenCondition": "Reopen on native debugger HTTP/WebSocket routing, discovery publication, runtime transport, artifact admission or public session projection changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "node --test --test-concurrency=2 tests/native-runtime-config.test.mjs tests/chromium-source-assets.test.mjs tests/browser-carriers-patchset-artifact.test.mjs tests/proxy-authentication.test.mjs tests/runtime-launch-safety.test.mjs tests/runtime-launch-arguments.test.mjs tests/runtime-private-debugger.test.mjs tests/private-debugger-fixture-client.test.mjs tests/runtime-artifact.test.mjs tests/runtime-native-shutdown.test.mjs tests/runtime-configuration-readiness.test.mjs tests/runtime-environment.test.mjs",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured same-kernel full queue reverse/forward verification",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "configured owned native build",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "MP-094 current owned149 full Native matrix (122/122) with selected-input/artifact receipts and actual formal candidate9 lifecycle/mode controls",
+          "required": true,
+          "status": "passed"
+        }
+      ],
+      "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-149-authenticated-native-shutdown",
+      "capability": "Authenticate normal owned browser teardown before private control disconnect",
+      "inputOwner": "Runtime Settings",
+      "bridgeGroup": "Config Bridge",
+      "runtimeAdapterImpact": "Provide private normal-teardown intent. Current product admission requires native-shutdown-ack/v2 and final persistent-storage completion from0052; intent alone cannot establish stopped.",
+      "diagnosticsEvidence": [
+        "Exact current-child private acknowledgement and rejected forged/stale/policy-only intent",
+        "Delayed native external close with explicit permission binding preserves Cookie and first-request Cookie after restart; genuine faults remain failed",
+        "Formal Desktop window-close, Profile Stop and application Quit with normal native exit"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0051-maskpilot-authenticated-native-shutdown.patch"
+      ],
+      "reopenCondition": "Reopen on native debugger shutdown ordering, private capability lifetime, permission connection loss, artifact admission or process-exit classification changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "node --test --test-concurrency=2 tests/native-runtime-config.test.mjs tests/chromium-source-assets.test.mjs tests/browser-carriers-patchset-artifact.test.mjs tests/proxy-authentication.test.mjs tests/runtime-launch-safety.test.mjs tests/runtime-launch-arguments.test.mjs tests/runtime-private-debugger.test.mjs tests/private-debugger-fixture-client.test.mjs tests/runtime-artifact.test.mjs tests/runtime-native-shutdown.test.mjs tests/runtime-configuration-readiness.test.mjs tests/runtime-environment.test.mjs",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured same-kernel full queue reverse/forward verification",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "configured owned offline native build",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "MP-094 current owned149 full Native matrix (122/122) with selected-input/artifact receipts and actual formal candidate9 lifecycle/mode controls",
+          "required": true,
+          "status": "passed"
+        }
+      ],
+      "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-149-native-storage-shutdown",
+      "capability": "Authenticate final native persistent-storage shutdown",
+      "inputOwner": "Runtime Settings",
+      "bridgeGroup": "Config Bridge",
+      "runtimeAdapterImpact": "Require native-shutdown-ack/v2. Authenticate current-child final persistent-storage shutdown before reporting stopped; native deadline, abnormal child exit and missing result fail safely.",
+      "diagnosticsEvidence": [
+        "Exact current-child intent and final result; forged, stale, missing and late-result ordering controls",
+        "Six-second genuine native flush succeeds; native ten-second cleanup timeout reports failure and retains prior committed state",
+        "Formal Desktop window-close, Profile Stop and application Quit with normal native exit"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0052-maskpilot-native-storage-shutdown-result.patch"
+      ],
+      "reopenCondition": "Reopen on native debugger shutdown ordering, private capability lifetime, permission connection loss, artifact admission or process-exit classification changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "node --test --test-concurrency=2 tests/native-runtime-config.test.mjs tests/chromium-source-assets.test.mjs tests/browser-carriers-patchset-artifact.test.mjs tests/proxy-authentication.test.mjs tests/runtime-launch-safety.test.mjs tests/runtime-launch-arguments.test.mjs tests/runtime-private-debugger.test.mjs tests/private-debugger-fixture-client.test.mjs tests/runtime-artifact.test.mjs tests/runtime-native-shutdown.test.mjs tests/runtime-configuration-readiness.test.mjs tests/runtime-environment.test.mjs",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured same-kernel full queue reverse/forward verification",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "configured owned offline native build",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "MP-094 current owned149 full Native matrix (122/122) with selected-input/artifact receipts and actual formal candidate9 lifecycle/mode controls",
           "required": true,
           "status": "passed"
         }

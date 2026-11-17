@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { mkdtemp, mkdir, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import { tsImport } from "tsx/esm/api";
+import { createNetworkShutdownPause } from "./helpers/native-network-shutdown-control.mjs";
+
+test("Windows Network Service delay fixture rejects foreign scope and restores its exact native thread increments", { skip: process.platform !== "win32", timeout: 60000 }, async () => {
+  const { protectWindowsDirectory } = await tsImport("../src/persistence/index.ts", import.meta.url);
+  const root = await mkdtemp(join(tmpdir(), "maskpilot-network-pause-owner-")), data = join(root, "data"), wrong = join(root, "wrong"), heartbeat = join(root, "heartbeat");
+  await mkdir(data); await mkdir(wrong); await protectWindowsDirectory(root, "data", false);
+  const broker = spawn(process.execPath, [fileURLToPath(new URL("./helpers/native-network-shutdown-broker.mjs", import.meta.url)),
+    "--maskpilot-profile-id=pause-owner", "--user-data-dir=" + data, "--heartbeat=" + heartbeat], { windowsHide: true, stdio: ["pipe", "pipe", "pipe"] });
+  broker.stderr.resume();
+  const brokerExit = once(broker, "exit"), controls = [];
+  let other, text = "";
+  const wait = milliseconds => new Promise(done => setTimeout(done, milliseconds));
+  const count = async () => { for (let i = 0; i < 50; i++) { try { return Number(await readFile(heartbeat, "utf8")); } catch (error) { if (error.code !== "ENOENT") throw error; await wait(20); } } throw new Error("Owned heartbeat is unavailable"); };
+  try {
+    const owner = await new Promise((done, reject) => {
+      const timer = setTimeout(() => reject(new Error("Owned broker readiness is unavailable")), 10000);
+      broker.once("error", reject);
+      broker.stdout.on("data", bytes => { text += String(bytes); if (text.includes("\n")) { clearTimeout(timer); done(JSON.parse(text.split("\n")[0])); } });
+    });
+    const invoke = async (networkPid, fixture, holdMs = 1200) => {
+      const control = await createNetworkShutdownPause({ mainPid: owner.mainPid, networkPid, executablePath: process.execPath, profileId: "pause-owner", root: fixture, holdMs });
+      controls.push(control.completed); return control;
+    };
+    const rejected = await invoke(owner.childPid, wrong);
+    await assert.rejects(rejected.activated, /did not activate/u);
+    const rejection = await rejected.completed;
+    assert.equal(rejection.code, 1); assert.equal(rejection.events.at(-1).suspended, 0);
+    const before = await count(); await wait(150); assert.ok(await count() > before);
+    other = spawn(process.execPath, [fileURLToPath(new URL("./helpers/native-network-shutdown-worker.mjs", import.meta.url)),
+      "--type=utility", "--utility-sub-type=network.mojom.NetworkService", "--heartbeat=" + join(root, "other-heartbeat")], { windowsHide: true, stdio: "ignore" });
+    await once(other, "spawn");
+    const foreign = await invoke(other.pid, root); await assert.rejects(foreign.activated, /did not activate/u);
+    assert.equal((await foreign.completed).events.at(-1).suspended, 0);
+    const positive = await invoke(owner.childPid, root), activation = await positive.activated;
+    assert.equal(activation.mainPid, owner.mainPid); assert.equal(activation.childPid, owner.childPid);
+    const paused = await count(); await wait(350); assert.equal(await count(), paused);
+    const completed = await positive.completed, release = completed.events.at(-1);
+    assert.equal(completed.code, 0); assert.equal(completed.invalid, false);
+    assert.equal(release.resumed, release.suspended); assert.equal(release.alreadyExited, 0); assert.equal(release.error, null);
+    await wait(150); assert.ok(await count() > paused);
+    const excessive = await invoke(owner.childPid, root, 12001);
+    await assert.rejects(excessive.activated, /did not activate/u);
+    assert.equal((await excessive.completed).events.at(-1).suspended, 0);
+    const extended = await invoke(owner.childPid, root, 11500), extendedActivation = await extended.activated;
+    assert.equal(extendedActivation.holdMs, 11500);
+    const extendedPaused = await count(), extendedStart = performance.now();
+    await wait(350); assert.equal(await count(), extendedPaused);
+    const extendedResult = await extended.completed, extendedRelease = extendedResult.events.at(-1);
+    assert.ok(performance.now() - extendedStart > 10000);
+    assert.equal(extendedResult.code, 0); assert.equal(extendedResult.invalid, false);
+    assert.equal(extendedRelease.resumed, extendedRelease.suspended); assert.equal(extendedRelease.alreadyExited, 0); assert.equal(extendedRelease.error, null);
+    await wait(150); assert.ok(await count() > extendedPaused);
+  } finally {
+    await Promise.allSettled(controls);
+    if (other && other.exitCode === null && other.signalCode === null) { const exit = once(other, "exit"); other.kill(); await exit; }
+    broker.stdin.end("quit\n"); assert.equal((await brokerExit)[0], 0);
+  }
+});

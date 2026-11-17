@@ -17,7 +17,9 @@ test("Core identity parsing and Bridge resolution preserve explicit data and dia
     for(const timezone of [undefined,null,42,""," UTC ","Not/A_Timezone","+05:00","-08:00"])assert.throws(()=>resolveTimezone(timezone),e=>e.name==="FingerprintValidationError");
     assert.equal(resolveTimezone("Etc/GMT+5"),"Etc/GMT+5");
     for(const platform of ["Win32","MacIntel","Linux x86_64","Configured platform"]) {
-      const fingerprint=createFingerprint({id:"fp",name:"Identity",schema:{hardware:{platform},browser:{clientHintsPlatformVersion:"",clientHintsArchitecture:"",clientHintsBitness:""},locale:{timezone:"Etc/UTC"}}});
+      const clientHintsPlatform=platform==='MacIntel'?'macOS':platform.startsWith('Linux')?'Linux':'Windows';
+      const userAgent=platform==='MacIntel'?'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5_0) Chrome/126.0.0.0':platform.startsWith('Linux')?'Mozilla/5.0 (X11; Linux x86_64) Chrome/126.0.0.0':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0.0.0';
+      const fingerprint=createFingerprint({id:"fp",name:"Identity",schema:{hardware:{platform},browser:{userAgent,clientHintsPlatform,clientHintsPlatformVersion:"",clientHintsArchitecture:"",clientHintsBitness:""},locale:{timezone:"Etc/UTC"}}});
       const plan=createExecutionPlan({profileId:"profile",fingerprint,runtimeSettings:{id:"settings",target:"chromium",headless:true}});
       const native=buildChromiumRuntimeConfiguration(plan).fingerprint;
       assert.equal(native.hardware.platform,platform);assert.equal(native.clientHints.platformVersion,"");assert.equal(native.clientHints.architecture,"");assert.equal(native.clientHints.bitness,"");

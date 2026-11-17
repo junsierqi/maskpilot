@@ -22,6 +22,11 @@ export type RuntimeEventKind = "launch-started" | "launch-failed" | "launch-read
 
 export type RuntimeControlActionKind = ProfileBrowserAction["action"];
 
+/** Composition supplies OS protection without coupling execution to a storage backend. */
+export interface RuntimePrivateInputProtection {
+  protect(value: Buffer, binding: Buffer): Promise<Buffer>;
+}
+
 export interface RuntimeLaunchRequest {
   readonly sessionId: RuntimeSessionId;
   readonly plan: ExecutionPlan;
@@ -165,6 +170,28 @@ export class RuntimeAdapterError extends Error {
   }
 }
 
+export class RuntimeProcessExitError extends RuntimeAdapterError {
+  readonly code = "MP_RUNTIME_ABNORMAL_EXIT";
+
+  constructor(readonly reason: "abnormal-exit" | "forced-termination" = "abnormal-exit") {
+    super(reason === "forced-termination"
+      ? "The native browser did not finish normal shutdown and required termination. Browser state may be incomplete; inspect the Profile before restarting."
+      : "The native browser exited abnormally. Browser state may be incomplete; inspect the Profile before restarting.",
+    ["normal native exit was not confirmed"]);
+    this.name = "RuntimeProcessExitError";
+  }
+}
+
+export class RuntimeNativeShutdownError extends RuntimeAdapterError {
+  readonly code = "MP_RUNTIME_NATIVE_SHUTDOWN_UNCONFIRMED";
+
+  constructor() {
+    super("Native browser storage shutdown could not be confirmed. Browser state may be incomplete; inspect the Profile before restarting.",
+      ["authenticated native persistent-storage shutdown was not confirmed"]);
+    this.name = "RuntimeNativeShutdownError";
+  }
+}
+
 /** Package integrity and compatibility are distinct from an initialized Cookie store. */
 export class RuntimeArtifactVerificationError extends RuntimeAdapterError {
   readonly code = "MP_RUNTIME_ARTIFACT_UNVERIFIED";
@@ -190,6 +217,11 @@ export class RuntimeCookieStoreUnavailableError extends RuntimeAdapterError {
 }
 
 const nativeConfigurationFailures = {
+  "runtime.configuration": {
+    unsupported: { code: "MP_RUNTIME_CONFIGURATION_UNSUPPORTED", message: "The selected browser cannot confirm owned launch configuration. Select a compatible MaskPilot package." },
+    mismatch: { code: "MP_RUNTIME_CONFIGURATION_MISMATCH", message: "Native browser mode does not match this launch. Startup was cancelled before configured navigation." },
+    unavailable: { code: "MP_RUNTIME_CONFIGURATION_UNAVAILABLE", message: "Native launch configuration could not be read or validated. Browser startup was cancelled; preserve the Profile data and retry after restoring the dependency." }
+  },
   "mobile.android": {
     unsupported: { code: "MP_RUNTIME_MOBILE_UNSUPPORTED", message: "The selected Chromium runtime does not support native Android simulation." },
     mismatch: { code: "MP_RUNTIME_MOBILE_MISMATCH", message: "Native Android simulation does not match this launch." },

@@ -52,9 +52,3 @@ test("runtime adapter keeps canonical control bounded and operational evidence r
 
   assert.equal(source.includes("exposeRawCdp"), false, "Runtime Adapter must not define raw CDP browser control");
 });
-
-test("chromium runtime process exit reconciles to stopped", () => {
-  assert.equal(source.includes("const stopped = stopRuntimeSession(session);"), true);
-  assert.equal(source.includes("knownSessions.set(sessionId, stopped);"), true);
-  assert.equal(source.includes("return stopped;"), true);
-});

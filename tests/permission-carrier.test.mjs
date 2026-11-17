@@ -58,16 +58,24 @@ test("runtime completion applies carriers before startup and cleans up carrier a
     import {createFingerprint} from "./src/fingerprint-core/index.ts";
     import {createExecutionPlan} from "./src/browser-bridge/index.ts";
     import {createDefaultCarrierExecutorRegistry} from "./src/browser-carriers/index.ts";
-    import {createRuntimeExecutionBridge,createInMemoryRuntimeSessionRepository,createRuntimeSession,markRuntimeSessionRunning,RuntimeNativeConfigurationError,RuntimeCookieStoreUnavailableError} from "./src/runtime-adapter/index.ts";
+    import {createRuntimeExecutionBridge,createInMemoryRuntimeSessionRepository,createRuntimeSession,markRuntimeSessionRunning,stopRuntimeSession,RuntimeAdapterError,RuntimeNativeConfigurationError,RuntimeCookieStoreUnavailableError} from "./src/runtime-adapter/index.ts";
     const plan=createExecutionPlan({profileId:"profile",fingerprint:createFingerprint({id:"fp",name:"Permissions",schema:{capabilities:{permissions:[{name:"geolocation",state:"denied"}]}}}),runtimeSettings:{id:"settings",target:"chromium",headless:true}});
-    for(const failure of ["none","carrier","startup","native-readiness","no-completion","native-plan","empty-plan","cookie-readiness"]) {
+    for(const failure of ["none","carrier","startup","native-readiness","no-completion","native-plan","empty-plan","cookie-readiness","cleanup-unknown","cleanup-foreign-id","cleanup-foreign-profile","cleanup-foreign-plan","cleanup-active"]) {
       const nativePlan={...plan,requirements:plan.requirements.filter(row=>row.kind!=="cdp")};
       const steps=[],sessions=createInMemoryRuntimeSessionRepository(),request={sessionId:"session",plan:failure==="empty-plan"?{...plan,requirements:[]}:failure==="native-plan"?nativePlan:plan,adapterKind:"chromium",startupUrl:"https://startup.test",requestedAt:new Date()};
-      const adapter={kind:"chromium",launch:async input=>{steps.push("launch");assert.equal(input.deferStartupUntilCarriers,failure==="no-completion"?undefined:true);assert.equal(input.startupUrl,request.startupUrl);return markRuntimeSessionRunning(createRuntimeSession({request:input}));},
+      let launched;
+      const adapter={kind:"chromium",launch:async input=>{steps.push("launch");assert.equal(input.deferStartupUntilCarriers,failure==="no-completion"?undefined:true);assert.equal(input.startupUrl,request.startupUrl);launched=markRuntimeSessionRunning(createRuntimeSession({request:input}));return launched;},
         carrierRuntime:()=>({setPermission:async()=>{steps.push("permission");if(failure==="carrier")throw Error("transport");}}),
-        shutdown:async()=>{steps.push("shutdown");},status:async()=>undefined,attachCdp:async()=>{},
-        ...(failure==="no-completion"?{}:{completeLaunch:async()=>{steps.push("startup");if(failure==="startup")throw Error("navigation");if(failure==="cookie-readiness")throw new RuntimeCookieStoreUnavailableError("unavailable");if(failure==="native-readiness")throw new RuntimeNativeConfigurationError("unsupported");}})};
-      const result=await createRuntimeExecutionBridge({adapter,carrierRegistry:createDefaultCarrierExecutorRegistry(),sessions}).launch(request);
+        shutdown:async id=>{steps.push("shutdown");assert.equal(id,request.sessionId);if(failure==="cleanup-unknown")return undefined;if(failure==="cleanup-active")return launched;const stopped=stopRuntimeSession(launched);if(failure==="cleanup-foreign-id")return {...stopped,id:"foreign"};if(failure==="cleanup-foreign-profile")return {...stopped,profileId:"foreign"};if(failure==="cleanup-foreign-plan")return {...stopped,planId:"foreign"};return stopped;},status:async()=>undefined,attachCdp:async()=>{},
+        ...(failure==="no-completion"?{}:{completeLaunch:async()=>{steps.push("startup");if(failure==="startup"||failure.startsWith("cleanup-"))throw Error("navigation");if(failure==="cookie-readiness")throw new RuntimeCookieStoreUnavailableError("unavailable");if(failure==="native-readiness")throw new RuntimeNativeConfigurationError("unsupported");}})};
+      const execution=createRuntimeExecutionBridge({adapter,carrierRegistry:createDefaultCarrierExecutorRegistry(),sessions}).launch(request);
+      if(failure.startsWith("cleanup-")) {
+        await assert.rejects(execution,failure==="cleanup-unknown"?Error:RuntimeAdapterError);
+        assert.deepEqual(steps,["launch","permission","startup","shutdown"]);
+        const retained=await sessions.read("session");assert.equal(retained.status,"failed");assert.equal(retained.failure.code,"MP_RUNTIME_STARTUP_FAILED");
+        continue;
+      }
+      const result=await execution;
       if(failure==="carrier") {assert.equal(result.session.status,"failed");assert.deepEqual(steps,["launch","permission","shutdown"]);}
       else if(failure==="startup") {assert.equal(result.session.failure.code,"MP_RUNTIME_STARTUP_FAILED");assert.deepEqual(steps,["launch","permission","startup","shutdown"]);assert.equal(result.carrierResults.find(row=>row.requirementId==="capabilities.permissions").status,"applied");}
       else if(failure==="cookie-readiness") {assert.equal(result.session.status,"failed");assert.equal(result.session.failure.code,"MP_RUNTIME_COOKIE_STORE_UNAVAILABLE");assert.deepEqual(steps,["launch","permission","startup","shutdown"]);assert.equal(result.carrierResults.find(row=>row.requirementId==="capabilities.permissions").status,"applied");}

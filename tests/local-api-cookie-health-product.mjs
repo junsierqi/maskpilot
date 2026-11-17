@@ -10,15 +10,31 @@ import { cleanupNativeFixture, assertNativeProfileAbsent, assertProfileStopAckno
 
 // Deliberate native database faults are confined to independent task-owned fixtures.
 const cases = ["malformed", "locked", "unwritable", "crypto", "unsupported-schema", "corrupt-file"].map(fault => ({ fault, upgrade: false }));
+cases.push({ fault: "malformed", upgrade: false, deadlineCleanup: true });
 if (process.env.MASKPILOT_EXPECT_CHROMIUM_MAJOR === "149" && process.env.MASKPILOT_PREVIOUS_CHROMIUM_PATH) {
   cases.push(...["malformed", "locked", "crypto"].map(fault => ({ fault, upgrade: true })));
 }
-for (const { fault, upgrade } of cases) {
-  test(`owned native Cookie ${upgrade ? "122-to-149 " : ""}${fault} fails before startup traffic, retains data and recovers after repair`, { timeout: 180000 }, async () => {
+for (const { fault, upgrade, deadlineCleanup = false } of cases) {
+  test(`owned native Cookie ${upgrade ? "122-to-149 " : ""}${fault}${deadlineCleanup ? " with native cleanup deadline" : ""} fails before startup traffic, retains data and recovers after repair`, { timeout: 180000 }, async () => {
     const prefix = "maskpilot-cookie-health-", root = await mkdtemp(join(tmpdir(), prefix));
-    const id = `cookie-health-${process.pid}-${fault}-${upgrade ? "upgrade" : "same"}`;
+    const id = `cookie-health-${process.pid}-${fault}-${upgrade ? "upgrade" : "same"}${deadlineCleanup ? "-cleanup-deadline" : ""}`;
     const requests = [], server = createServer((request, response) => { requests.push(request.url); response.writeHead(200, { "content-type": "text/html" }); response.end('<!doctype html><link rel="icon" href="data:,"><title>Cookie health</title>'); });
-    let api, locked, restoreAccess, failure, selectedExecutable, failedStart = false, running = false, uncertain = false;
+    let api, locked, restoreAccess, failure, selectedExecutable, failedStart = false, running = false, uncertain = false, deadlineArmed = false;
+    async function controllerReceipt(name) {
+      const deadline = Date.now() + 20000;
+      do {
+        try { return JSON.parse(await readFile(join(root, name), "utf8")); }
+        catch (error) { if (error.code !== "ENOENT") throw error; }
+        if (name !== "native-stop-pause-completion.json") {
+          try {
+            const completion = JSON.parse(await readFile(join(root, "native-stop-pause-completion.json"), "utf8"));
+            assert.notEqual(completion.setupError, true, "Controlled native cleanup setup failed at " + completion.phase + ": " + completion.code);
+          } catch (error) { if (error.code !== "ENOENT") throw error; }
+        }
+        await new Promise(done => setTimeout(done, 25));
+      } while (Date.now() < deadline);
+      assert.fail("Controlled failed-start native cleanup receipt is unavailable.");
+    }
     const call = async (path, method = "GET", body, status = 200) => {
       const result = await api.request(path, { method, body }); assert.equal(result.status, status, JSON.stringify(result.body)); return result.body;
     };
@@ -33,7 +49,19 @@ for (const { fault, upgrade } of cases) {
     }
     try {
       await new Promise(done => server.listen(0, "127.0.0.1", done));
-      api = await startLocalApi(root);
+      const priorOptions = process.env.NODE_OPTIONS, priorPauseRoot = process.env.MASKPILOT_STOP_PAUSE_ROOT;
+      try {
+        if (deadlineCleanup) {
+          process.env.NODE_OPTIONS = [priorOptions,
+            "--import " + new URL("./helpers/native-network-stop-pause-preload.mjs", import.meta.url).href,
+            "--import " + new URL("./helpers/native-exit-observer-preload.mjs", import.meta.url).href].filter(Boolean).join(" ");
+          process.env.MASKPILOT_STOP_PAUSE_ROOT = root;
+        }
+        api = await startLocalApi(root);
+      } finally {
+        if (priorOptions === undefined) delete process.env.NODE_OPTIONS; else process.env.NODE_OPTIONS = priorOptions;
+        if (priorPauseRoot === undefined) delete process.env.MASKPILOT_STOP_PAUSE_ROOT; else process.env.MASKPILOT_STOP_PAUSE_ROOT = priorPauseRoot;
+      }
       await createFixtureProfile(api, id);
       const currentExecutable = (await readRuntimeSettings(api.request, `${id}-rs`)).paths.productExecutablePath;
       assert.ok(currentExecutable); selectedExecutable = currentExecutable;
@@ -69,13 +97,38 @@ for (const { fault, upgrade } of cases) {
       if (upgrade) await call(`/v1/runtime-settings/${id}-rs`, "PATCH", { runtimeSettings: { paths: { productExecutablePath: currentExecutable } } });
       const target = `http://127.0.0.1:${server.address().port}/must-wait-for-storage`;
       await call(`/v1/profiles/${id}`, "PATCH", { profile: { startupUrl: target } });
+      if (deadlineCleanup) {
+        await writeFile(join(root, "native-stop-pause.json"), JSON.stringify({ active: true, profileId: id, executablePath: currentExecutable, holdMs: 11500 }), { flag: "wx" });
+        deadlineArmed = true;
+      }
       uncertain = true;
+      const launchStarted = Date.now();
       const rejected = await api.request(`/v1/profiles/${id}/launch`, { method: "POST", body: {} });
+      const failedLaunchMs = Date.now() - launchStarted;
       assert.equal(rejected.status, 503, JSON.stringify(rejected.body)); failedStart = true;
       assert.equal((await call("/v1/profiles")).profiles.find(profile => profile.id === id).status, "failed");
       // Failed-start cleanup must acknowledge native release before modifying its files.
       const inspections = await assertNativeProfileAbsent({ profileId: id, executablePath: currentExecutable, userDataRoot: join(root, "profiles") });
       console.log(JSON.stringify({ cookieFailedStartNativeInspections: inspections })); running = uncertain = false;
+      if (deadlineCleanup) {
+        const dispatch = await controllerReceipt("native-stop-pause-activation.json"), control = await controllerReceipt("native-stop-pause-completion.json");
+        assert.equal(dispatch.actualMethod, "Browser.close"); assert.equal(dispatch.forwarded, true);
+        assert.equal(control.forwarded, true); assert.equal(control.completion.code, 0); assert.equal(control.completion.invalid, false);
+        const released = control.completion.events.at(-1);
+        assert.ok(released.suspended > 0); assert.equal(released.resumed, 0); assert.equal(released.alreadyExited, released.suspended); assert.equal(released.error, null);
+        const exits = await Promise.all((await readdir(root)).filter(name => name.startsWith("native-exit-observation-") && name.endsWith(".json")).map(name => readFile(join(root, name), "utf8").then(JSON.parse)));
+        const nativeExit = exits.find(value => value.pid === dispatch.activation.mainPid);
+        assert.ok(nativeExit); assert.equal(nativeExit.code, 0); assert.equal(nativeExit.signal, null);
+        const endpoint = nativeExit.stderr.match(/DevTools listening on (ws:\/\/[^\s]+\/devtools\/browser\/[^\s]+)/u)?.[1];
+        assert.ok(endpoint);
+        const capability = new URL(endpoint).pathname;
+        assert.ok(nativeExit.stderr.includes("MASKPILOT_NATIVE_SHUTDOWN:" + capability));
+        assert.ok(nativeExit.stderr.includes("MASKPILOT_NATIVE_SHUTDOWN_RESULT:" + capability + ":incomplete"));
+        assert.ok(failedLaunchMs > 10000);
+        console.log(JSON.stringify({ validationType: "real product-path with exact owned Network Service pause", failedStartCleanupDeadline: true,
+          mainPid: nativeExit.pid, nativeExitCode: nativeExit.code, authenticatedFinalIncomplete: true, failedLaunchMs,
+          activation: dispatch.activation, release: released, noProductTimerOrKillOverride: true }));
+      }
       const stoppedExport = await api.request(`/v1/browser-storage/${id}-bs/export-cookies`, { method: "POST", body: {} });
       assert.equal(stoppedExport.status, 503); assert.equal(stoppedExport.body.error.details.outcome, "not-started");
       if (locked) { locked.exec("ROLLBACK"); locked.close(); locked = undefined; }
@@ -96,10 +149,11 @@ for (const { fault, upgrade } of cases) {
       const exported = await call(`/v1/browser-storage/${id}-bs/export-cookies`, "POST", {});
       assert.equal(exported.result.cookies.find(cookie => cookie.name === "health")?.value, "controlled-private-value");
       await stop();
-      console.log(JSON.stringify({ validationType: "real product-path", entry: "Profile launch -> owned native Cookie readiness -> startup navigation -> normal Stop -> repair/relaunch", fault, upgradeFrom122: upgrade, unavailableLaunch: 503, noTrafficBeforeReadiness: true, nativeDatabasePreserved: true, repairRecoveredCookie: true, formalDesktopProven: false }));
+      console.log(JSON.stringify({ validationType: "real product-path", entry: "Profile launch -> owned native Cookie readiness -> startup navigation -> normal Stop -> repair/relaunch", fault, upgradeFrom122: upgrade, deadlineCleanup, unavailableLaunch: 503, noTrafficBeforeReadiness: true, nativeDatabasePreserved: true, repairRecoveredCookie: true, formalDesktopProven: false }));
     } catch (error) { failure = error; throw error; }
     finally {
       await cleanupNativeFixture({ root, prefix, failure, retainReason: uncertain ? "launch-outcome-unconfirmed" : undefined, operations: [
+        async () => { if (deadlineArmed) await controllerReceipt("native-stop-pause-completion.json"); },
         () => restoreAccess?.(),
         () => { if (locked) { locked.exec("ROLLBACK"); locked.close(); locked = undefined; } },
         async () => { if (uncertain && failedStart) await assertNativeProfileAbsent({ profileId: id, executablePath: selectedExecutable, userDataRoot: join(root, "profiles") }); else if (running || uncertain) await stop(); }, () => api?.stop(),
@@ -140,11 +194,16 @@ test("native Cookie startup failure retains pending initialization and repair ap
     const origin = `http://127.0.0.1:${server.address().port}`;
     await call("/v1/profiles", "POST", { profile: { ...profileSeed(pendingId), startupUrl: `${origin}/pending`, initialCookies: [{ name: "staged", value: "prepared", url: origin, httpOnly: true }] } }, 201);
     await call(`/v1/runtime-settings/${pendingId}-rs`, "PATCH", { runtimeSettings: { mode: "headless", paths: { productExecutablePath: process.execPath } } });
-    // Existing incompatible executable allocates ownership but must be rejected before native Profile access.
+    // Incompatible packages must be rejected before allocating a native Profile directory.
     await call(`/v1/profiles/${pendingId}/launch`, "POST", {}, 503);
     assert.ok(JSON.stringify(await call(`/v1/profiles/${pendingId}/launch-logs`)).includes("MP_RUNTIME_ARTIFACT_UNVERIFIED"));
     assert.equal((await call(`/v1/browser-storage/${pendingId}-bs`)).browserStorage.initialization.status, "pending");
-    const seed = await nativeDirectory(root, seedId), target = await nativeDirectory(root, pendingId);
+    const seed = await nativeDirectory(root, seedId);
+    await assert.rejects(nativeDirectory(root, pendingId), /not allocated/);
+    const { register } = await import("tsx/esm/api"); register();
+    const { resolveRuntimeProfileDirectory } = await import("../src/runtime-adapter/profile-directory.ts");
+    // Fixture-only database fault allocation; this is not a successful Profile launch.
+    const { path: target } = await resolveRuntimeProfileDirectory({ profileId: pendingId, userDataRoot: join(root, "profiles") });
     await mkdir(join(target, "Default", "Network"), { recursive: true });
     await copyFile(join(seed, "Local State"), join(target, "Local State"));
     const databasePath = join(target, "Default", "Network", "Cookies"), original = await readFile(join(seed, "Default", "Network", "Cookies"));

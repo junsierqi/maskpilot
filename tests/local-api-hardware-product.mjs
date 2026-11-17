@@ -165,7 +165,7 @@ test("native hardware parser preserves missing invalid and fractional numeric in
       import assert from "node:assert/strict";import {writeFile} from "node:fs/promises";import {join} from "node:path";
       import {createServer} from "node:http";import {createServer as netServer} from "node:net";
       import {createFingerprint} from "./src/fingerprint-core/index.ts";import {createExecutionPlan} from "./src/browser-bridge/index.ts";
-      import {createChromiumProcessRuntimeAdapter} from "./src/runtime-adapter/index.ts";
+      import {createChromiumProcessRuntimeAdapter} from "./tests/helpers/native-runtime-adapter.mjs";
       import {releaseNativeResources} from "./tests/helpers/native-fixture-cleanup.mjs";
 
       import {connectChromiumPage,navigateChromiumFixture} from "./tests/helpers/chromium-cdp.mjs";

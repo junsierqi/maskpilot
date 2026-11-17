@@ -34,7 +34,15 @@ Localized user documentation must live under `docs/user/<locale>`.
 
 ## Hard Rules
 
+Starting or resuming any Chromium source download requires explicit maintainer confirmation for that download, including clone, fetch, sync, and source-archive retrieval. General authorization to repair, audit, build, or complete the project does not authorize downloading Chromium source or expanding the selected kernel versions. Use existing local source trees within the confirmed task scope until that confirmation is given.
+
 Build and validation wrappers must propagate native-command failures and stop dependent stages. In PowerShell, check native exit codes explicitly; ErrorActionPreference alone does not establish native command success. Restore caller-owned location and script-modified environment when a wrapper returns or throws.
+
+A running tool session is not terminal success. Await its terminal result and inspect the exit status before dependent edits, reads, validation, or stage transitions. When the command publishes or changes files, read back the intended result after terminal success before relying on it. Independent work may continue while the session runs, but must not assume its unfinished output or overwrite files it may still publish.
+
+Repository validation runners must budget file-level concurrency for the native tools, service processes and child workers that each test launches. Host CPU count alone is not a safe subprocess budget. Scheduling changes must preserve complete canonical discovery, existing assertions, per-operation deadlines and failure propagation; retain failed runs and qualify the same complete entry point after the change.
+
+An encrypted persistence policy must select concrete protection before secret-bearing bytes reach a durable or temporary file. Redaction and an encrypted label are not encryption. Ordinary restoration reads must not rewrite records. Introduce compatible protection through explicit, idempotent maintenance with ownership-fenced publication; unavailable protection or corrupt protected data must preserve existing bytes and must not fall back to plaintext, reset the dataset or report startup readiness. Keep protection material and secret inputs out of executable arguments and logs.
 
 Source edits must preserve Unicode end to end. Use an encoding-safe edit tool or explicitly configured UTF-8 for every native pipeline boundary; an output file's UTF-8 encoding cannot recover text already lost in a shell-to-process pipe. Handle byte-order marks explicitly and restore modified caller encoding. Literal replacement scripts must verify the expected match count instead of silently accepting a no-op. Read back changed multilingual text and non-BMP fixtures as actual code points before relying on those edits or their validation.
 
@@ -132,6 +140,8 @@ Commit records are progress records. Every tracked-task commit reference in `roa
 An implementation, validation, governance, ledger-only, or follow-up commit may be valid and useful while the task remains In Progress, Blocked, or Deferred. These commit types must not be described as task Done or completed user-facing delivery unless a separate closeout record satisfies `GOV-DONE-GATE` and `GOV-ROLE-GATED-LIFECYCLE`.
 
 When creating or updating tracked task records, use the structured task template literally and satisfy the detailed closeout evidence rules owned by `04-testing-and-acceptance.md`. Do not rely on free-form prose, hidden context, or lower-level validation claims to satisfy acceptance evidence.
+
+Scope ledger edits to the unique actual task heading beneath `Current Tasks`, ending at the next actual task heading. Verify the expected edit match count and read back inserted evidence inside that task, outside fenced examples. The fenced `Task Template` accepts only `MP-000` placeholder identifiers; never append real-task evidence by matching a generic section label that also appears in the template.
 
 After editing and before handoff, the contributor or agent must use the closeout report fields for tracked work, file-changing work, or commit-ready handoff: Changes, Completed items, Incomplete items, Validation results, Unverified items with reasons, Residual risks, and Key technical details. Explicitly read-only review or inspection may use a concise findings report, but it must state that no files changed and name any validation performed. If the task is not fully complete, the report must be labeled as Progress or Blocked rather than a completed handoff.
 

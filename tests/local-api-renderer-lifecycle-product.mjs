@@ -8,12 +8,13 @@ import { register } from "tsx/esm/api";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 import { connectChromiumPage,navigateChromiumFixture } from "./helpers/chromium-cdp.mjs";
 import { cleanupNativeFixture,assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
+import { bindPrivateDebuggerFixture } from "./helpers/private-debugger-client.mjs";
 register();
 const {connectChromiumEndpoint,ChromiumCommandError,createChromiumReaderContext}=await import("../src/runtime-adapter/chromium-connection.ts");
 
 test("owned renderer crash preserves protocol cause and allows normal Profile recovery",{timeout:120000},async()=>{
   const prefix="maskpilot-renderer-lifecycle-",root=await mkdtemp(join(tmpdir(),prefix));
-  const id=`renderer-lifecycle-${process.pid}`,observations=[];let api,page,reader,failure,owned=false;
+  const id=`renderer-lifecycle-${process.pid}`,observations=[];let api,page,reader,releaseReaderAuth,failure,owned=false;
   const site=createServer((_q,r)=>{r.writeHead(200,{"content-type":"text/html"});r.end("<!doctype html><title>Controlled renderer lifecycle</title>");});
   const save=()=>writeFile(join(root,"observations.json"),JSON.stringify(observations,null,2));
   const command=async(path,method,body,status=200)=>{const r=await api.request(path,{method,body});assert.equal(r.status,status,JSON.stringify(r.body));return r;};
@@ -28,6 +29,7 @@ test("owned renderer crash preserves protocol cause and allows normal Profile re
     owned=true;await command(`/v1/profiles/${id}/launch`,"POST",{},202);page=await connectChromiumPage(port);await navigateChromiumFixture(page,url);
     const version=await page.send("Browser.getVersion");if(process.env.MASKPILOT_EXPECT_CHROMIUM_MAJOR)assert.equal(/(?:Chrome|Chromium)\/(\d+)\./u.exec(version.product)?.[1],process.env.MASKPILOT_EXPECT_CHROMIUM_MAJOR);
     await page.evaluate("document.cookie='renderer-lifecycle=kept;Max-Age=3600;Path=/';localStorage.setItem('renderer-lifecycle','kept')");
+    releaseReaderAuth=await bindPrivateDebuggerFixture(new URL(`http://127.0.0.1:${port}`));
     reader=await connectChromiumEndpoint(new URL(`http://127.0.0.1:${port}`),page.endpoint,"page");let crashEvents=0;reader.on("Inspector.targetCrashed",()=>crashEvents++);
     const pending=reader.send("Runtime.evaluate",{expression:"(globalThis.__maskpilotPending=true,new Promise(()=>{}))",awaitPromise:true,returnByValue:true}).then(value=>({value}),error=>({error}));
     // A different CDP connection cannot acknowledge this connection's queued evaluation.
@@ -51,7 +53,7 @@ test("owned renderer crash preserves protocol cause and allows normal Profile re
       observations.push({stage:"fresh-reader-native-crash",error:error&&{message:error.message,reason:error.reason,contextLoss:error.contextLoss}});await save();
       assert.ok(error instanceof ChromiumCommandError);assert.equal(error.contextLoss,"renderer-crashed");assert.equal(error.reason,"context-unavailable");
     }finally{late.close();}
-    page.close();page=undefined;await stop();
+    page.close();page=undefined;await stop();releaseReaderAuth();releaseReaderAuth=undefined;
     owned=true;await command(`/v1/profiles/${id}/launch`,"POST",{},202);page=await connectChromiumPage(port);await navigateChromiumFixture(page,url);
     const recovered=await page.evaluate("({title:document.title,cookie:document.cookie,storage:localStorage.getItem('renderer-lifecycle')})");observations.push({recovered});await save();assert.equal(recovered.title,"Controlled renderer lifecycle");assert.match(recovered.cookie,/renderer-lifecycle=kept/u);assert.equal(recovered.storage,"kept");
     assert.equal(await page.evaluate("navigator.doNotTrack"),"1");
@@ -60,6 +62,6 @@ test("owned renderer crash preserves protocol cause and allows normal Profile re
     assert.equal((await command(`/v1/profiles/${id}/browser-control`,"POST",{action:"pageState"})).status,200);page.close();page=undefined;await stop();
     console.log(JSON.stringify({validationType:"real product-path",entry:"Local API Profile/native renderer fault/normal Stop/relaunch",kernel:version.product,pendingReadinessAcknowledgedOnSameConnection:true,pendingAndFutureRequestsKeepCrashCause:true,freshReaderKeepsNativeCrashCause:true,browserSurvives:true,pageStateUnavailableThenRecovered:true,persistentState:true,faultSupport:"Page.crash is controlled negative evidence, not a normal user close flow",formalDesktopProven:false}));
   }catch(error){failure=error;throw error;}finally{
-    await cleanupNativeFixture({root,prefix,failure,operations:[()=>save(),()=>reader?.close(),()=>page?.close(),async()=>{if(owned)await stop();},()=>api?.stop(),async()=>{if(site.listening)await new Promise(done=>site.close(done));}]});
+    await cleanupNativeFixture({root,prefix,failure,operations:[()=>save(),()=>reader?.close(),()=>page?.close(),()=>releaseReaderAuth?.(),async()=>{if(owned)await stop();},()=>api?.stop(),async()=>{if(site.listening)await new Promise(done=>site.close(done));}]});
   }
 });

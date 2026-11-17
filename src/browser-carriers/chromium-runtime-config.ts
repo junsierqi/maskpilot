@@ -7,12 +7,14 @@ import { chromiumCanvasSeed, chromiumAudioSeed, chromiumClientRectsSeed } from "
 import { chromiumPermissionCommands } from "./chromium-permissions.js";
 import { chromiumMediaMetadataConfiguration, type ChromiumMediaMetadataConfiguration } from "./chromium-media-metadata.js";
 import { chromiumGraphicsConstraintsConfiguration, type ChromiumGraphicsConstraintsConfiguration } from "./chromium-graphics-constraints.js";
+import { chromiumProxyAuthenticationBinding } from "./chromium-proxy-auth.js";
 
 export const MAX_CHROMIUM_RUNTIME_CONFIGURATION_BYTES = 1024 * 1024;
 
 export interface ChromiumRuntimeConfiguration {
   readonly schemaVersion: 1;
   readonly profileId: string;
+  readonly proxyAuthenticationBinding?: string;
   readonly fingerprint: ChromiumFingerprintConfiguration;
 }
 
@@ -123,8 +125,10 @@ export function buildChromiumRuntimeConfiguration(plan: ExecutionPlan): Chromium
     throw new Error("Hardware configuration exceeds native numeric limits.");
   }
 
+  const proxyAuthenticationBinding = chromiumProxyAuthenticationBinding(plan);
   return {
     schemaVersion: 1,
+    ...(proxyAuthenticationBinding ? { proxyAuthenticationBinding } : {}),
     profileId: plan.profileId,
     fingerprint: {
       ...(mobile ? { mobile } : {}),

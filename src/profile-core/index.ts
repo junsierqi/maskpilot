@@ -125,8 +125,9 @@ export interface ProfileRuntimePort {
   readonly inspectUntracked?: (profile: Profile) => Promise<{ readonly state: "absent" | "unowned" | "unavailable" }>;
   readonly control?: (intent: ProfileBrowserActionIntent) => Promise<ProfileBrowserActionResult>;
   readonly launch: (intent: ProfileLaunchIntent) => Promise<{ readonly status: "running" | "failed"; readonly message?: string; readonly errorCode?: string; readonly context?: ProfileOperationContext }>;
-  readonly stop: (intent: ProfileStopIntent) => Promise<{ readonly status: "stopped" | "failed"; readonly message?: string; readonly errorCode?: string; readonly context?: ProfileOperationContext }>;
+  readonly stop: (intent: ProfileStopIntent) => Promise<{ readonly status: "stopped" | "failed" | "crashed"; readonly message?: string; readonly errorCode?: string; readonly context?: ProfileOperationContext }>;
   readonly status: (profileId: ProfileId) => Promise<ProfileLifecycleStatus | undefined>;
+  readonly failureDetails?: (profileId: ProfileId) => Promise<{ readonly message?: string; readonly errorCode?: string } | undefined>;
 }
 
 export interface ProfileApplicationService {
@@ -393,6 +394,18 @@ export function createProfileApplicationService(options: ProfileApplicationServi
     }));
   }
 
+  async function persistObservedRuntimeStatus(profile: Profile, status: ProfileLifecycleStatus, checkedAt: Date,
+    failureDetails?: { readonly message?: string; readonly errorCode?: string }): Promise<Profile> {
+    const updated = updateProfile(profile, { status, now: checkedAt });
+    if (status === "crashed") await record(updated, "failure", checkedAt,
+      "Profile runtime terminated unexpectedly. Browser state may be incomplete.", "MP_PROFILE_RUNTIME_CRASHED");
+    if (status === "failed") await record(updated, "failure", checkedAt,
+      typeof failureDetails?.message === "string" ? failureDetails.message : "Profile runtime failed. Additional failure details are unavailable; inspect the Profile before restarting.",
+      typeof failureDetails?.errorCode === "string" ? failureDetails.errorCode : "MP_PROFILE_RUNTIME_FAILED");
+    await options.profiles.update(updated);
+    return updated;
+  }
+
   async function requireProfile(id: ProfileId): Promise<Profile> {
     const profile = await options.profiles.read(id);
 
@@ -420,8 +433,7 @@ export function createProfileApplicationService(options: ProfileApplicationServi
         return withBindings(async () => {
           const latest = await options.profiles.read(id);
           if (!latest || JSON.stringify(latest) !== JSON.stringify(current)) return latest;
-          const updated = updateProfile(latest, { status: tracked, now: checkedAt });
-          await options.profiles.update(updated); return updated;
+          return persistObservedRuntimeStatus(latest, tracked, checkedAt);
         });
       }
       let state: "absent" | "unowned" | "unavailable" = "unavailable";
@@ -584,8 +596,9 @@ export function createProfileApplicationService(options: ProfileApplicationServi
           result = { status: "failed", message: "Profile runtime stop was unavailable or failed.", errorCode: "MP_PROFILE_RUNTIME_STOP_FAILED" };
         }
 
-        if (result?.status === "failed") {
-          const failed = markProfileFailed(stopping, requestedAt);
+        if (result?.status === "failed" || result?.status === "crashed") {
+          const failed = result.status === "crashed" ? markProfileCrashed(stopping, requestedAt) : markProfileFailed(stopping, requestedAt);
+          if (result.status === "crashed") runtimeAvailability.set(id, "inactive");
           await options.profiles.update(failed);
           await record(failed, "failure", requestedAt, result.message, result.errorCode, result.context);
           return failed;
@@ -603,6 +616,11 @@ export function createProfileApplicationService(options: ProfileApplicationServi
       const profile = await options.profiles.read(id);
       if (!profile || pendingRuntimeOperations.has(id)) return profile;
       const status = await options.runtime?.status(id);
+      let failureDetails: { readonly message?: string; readonly errorCode?: string } | undefined;
+      if (status === "failed" && profile.status !== status) {
+        try { failureDetails = await options.runtime?.failureDetails?.(id); }
+        catch { /* Keep observed failure and safe unavailable feedback when detail collection fails. */ }
+      }
       const latest = await options.profiles.read(id);
       if (!latest || pendingRuntimeOperations.has(id) || runtimeOperationVersions.get(id) !== operationVersion || JSON.stringify(latest) !== JSON.stringify(profile)) return latest;
       if (!status) {
@@ -614,9 +632,7 @@ export function createProfileApplicationService(options: ProfileApplicationServi
       return withBindings(async () => {
         const current = await options.profiles.read(id);
         if (!current || pendingRuntimeOperations.has(id) || runtimeOperationVersions.get(id) !== operationVersion || !status || current.status === status || JSON.stringify(current) !== JSON.stringify(profile)) return current;
-        const updated = updateProfile(current, { status, now: checkedAt });
-        await options.profiles.update(updated);
-        return updated;
+          return persistObservedRuntimeStatus(current, status, checkedAt, failureDetails);
       });
     }
   };

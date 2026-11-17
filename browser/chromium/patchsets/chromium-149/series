@@ -41,3 +41,12 @@
 0041-maskpilot-native-android-mobile.patch
 0042-maskpilot-native-language-negotiation.patch
 0043-maskpilot-native-allocation-alignment.patch
+0044-maskpilot-native-windows-storage-paths.patch
+0045-maskpilot-protected-proxy-launch.patch
+0046-maskpilot-runtime-configuration-ownership.patch
+0047-maskpilot-owned-windows-profile-directory.patch
+0048-maskpilot-owned-windows-network-sandbox.patch
+0049-maskpilot-owned-windows-speech-shutdown.patch
+0050-maskpilot-private-debugger-capability.patch
+0051-maskpilot-authenticated-native-shutdown.patch
+0052-maskpilot-native-storage-shutdown-result.patch

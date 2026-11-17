@@ -4,11 +4,13 @@ import test from "node:test";
 test("protected proxy carrier binds secrets to its declared plan and preserves native argument ownership", () => {
   execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
     import assert from "node:assert/strict";
-    import {mkdtemp,readdir,rm} from "node:fs/promises";
+    import {mkdtemp,readdir,readFile,rm} from "node:fs/promises";
     import {tmpdir} from "node:os";
     import {basename,dirname,join,resolve} from "node:path";
-    import {serializeChromiumProxyAuthentication,ChromiumProxyAuthenticationError} from "./src/browser-carriers/chromium-proxy-auth.ts";
+    import {serializeChromiumProxyAuthentication,ChromiumProxyAuthenticationError,chromiumProxyAuthenticationBinding,chromiumProxyAuthenticationEntropy} from "./src/browser-carriers/chromium-proxy-auth.ts";
     import {writeChromiumProxyAuthentication} from "./src/runtime-adapter/chromium-proxy-auth.ts";
+    import {protectWindowsData} from "./src/persistence/index.ts";
+    import {transformWindowsProtectedData} from "./src/persistence/windows-host.ts";
     import {buildChromiumLaunchArgs,proxyLaunchArgs} from "./src/runtime-adapter/index.ts";
     import {createProxyConfig,toProxyBridgeInput} from "./src/proxy-core/index.ts";
     const endpoint="http://proxy.example:1088", secret="protected-password";
@@ -49,8 +51,26 @@ test("protected proxy carrier binds secrets to its declared plan and preserves n
       assert.deepEqual(await readdir(root),[]);
       assert.equal(await writeChromiumProxyAuthentication(direct,undefined,root),undefined);
       assert.deepEqual(await readdir(root),[]);
-      const path=await writeChromiumProxyAuthentication(plan,credentials,root);assert.ok(path.startsWith(root));
-      assert.equal((await readdir(root)).length,1);
+      await assert.rejects(writeChromiumProxyAuthentication(plan,credentials,root),ChromiumProxyAuthenticationError);
+      assert.deepEqual(await readdir(root),[]);
+      await assert.rejects(writeChromiumProxyAuthentication(plan,credentials,root,{protect:async()=>{throw Error(secret);}}),error=>error instanceof ChromiumProxyAuthenticationError&&!String(error).includes(secret));
+      assert.deepEqual(await readdir(root),[]);
+      if(process.platform==='win32') {
+        const binding=chromiumProxyAuthenticationBinding(plan), entropy=chromiumProxyAuthenticationEntropy(binding);
+        const path=await writeChromiumProxyAuthentication(plan,credentials,root,{protect:protectWindowsData});assert.ok(path.startsWith(root));
+        assert.equal((await readdir(root)).length,1);
+        const bytes=await readFile(path,'utf8'), envelope=JSON.parse(bytes);
+        assert.equal(bytes.includes(secret),false);assert.equal(bytes.includes('proxy.example'),false);
+        assert.equal(envelope.schemaVersion,2);assert.equal(envelope.scheme,'windows-dpapi-current-user');
+        const plaintext=await transformWindowsProtectedData('unprotect',Buffer.from(envelope.ciphertext,'base64'),entropy);
+        assert.equal(JSON.parse(plaintext.toString('utf8')).password,secret);plaintext.fill(0);
+        for(const changed of [{...plan,id:'other'},{...plan,profileId:'other'},{...plan,requirements:[{...plan.requirements[0],expectedValue:{...expected,proxyId:'other'}}]},{...plan,requirements:[{...plan.requirements[0],expectedValue:{...expected,endpoint:'http://other:1088'}}]}]) {
+          const otherBinding=chromiumProxyAuthenticationBinding(changed);assert.notEqual(otherBinding,binding);
+          await assert.rejects(transformWindowsProtectedData('unprotect',Buffer.from(envelope.ciphertext,'base64'),chromiumProxyAuthenticationEntropy(otherBinding)));
+        }
+        const normalized={...plan,requirements:[{...plan.requirements[0],expectedValue:{...expected,endpoint:'http://proxy.example:1088/path?ignored'}}]};
+        assert.equal(chromiumProxyAuthenticationBinding(normalized),binding);
+      }
     } finally {await rm(root,{recursive:true,force:true,maxRetries:10,retryDelay:100});}
   `], { encoding: "utf8", windowsHide: true, timeout: 20000 });
 });
@@ -89,4 +109,19 @@ test("explicit direct Proxy intent bypasses inherited routing while unspecified 
     }
     assert.throws(()=>createProxyConfig({id:"invalid",type:"http",host:"",port:8080}));
   `], {encoding:"utf8",windowsHide:true,timeout:20000});
+});
+
+test("proxy authentication requires a compiled contract and affirmative native readiness", () => {
+  execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    import assert from 'node:assert/strict';
+    import {assertChromiumProxyAuthenticationReady} from './src/runtime-adapter/chromium-proxy-auth.ts';
+    import {ChromiumProxyAuthenticationError} from './src/browser-carriers/chromium-proxy-auth.ts';
+    const receipt={contracts:['proxy-credentials-dpapi/v1'],proxyAuthenticationState:'configured'};
+    await assertChromiumProxyAuthenticationReady({send:async()=>receipt});
+    for(const change of [{contracts:[]},{contracts:'proxy-credentials-dpapi/v1'},{proxyAuthenticationState:'invalid'},
+        {proxyAuthenticationState:'uninitialized'},{proxyAuthenticationState:'not-requested'},{proxyAuthenticationState:true}]) {
+      await assert.rejects(assertChromiumProxyAuthenticationReady({send:async()=>({...receipt,...change})}),ChromiumProxyAuthenticationError);
+    }
+    await assert.rejects(assertChromiumProxyAuthenticationReady({send:async()=>{throw Error('unavailable');}}),ChromiumProxyAuthenticationError);
+  `], {encoding:'utf8',windowsHide:true,timeout:20000});
 });

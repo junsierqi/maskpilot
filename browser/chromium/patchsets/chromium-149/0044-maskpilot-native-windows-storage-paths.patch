@@ -1,0 +1,391 @@
+diff --git a/base/files/file_util_unittest.cc b/base/files/file_util_unittest.cc
+index a57bbd3641281..5d186a97012cf 100644
+--- a/base/files/file_util_unittest.cc
++++ b/base/files/file_util_unittest.cc
+@@ -1740,6 +1740,42 @@ TEST_F(FileUtilTest, DeleteNonExistentWithNonExistentParent) {
+   ASSERT_FALSE(PathExists(non_existent));
+ }
+ 
++#if BUILDFLAG(IS_WIN)
++TEST_F(FileUtilTest, MaskPilotExtendedPathDeletion) {
++  const FilePath root(FPL("\\\\?\\") + temp_dir_.GetPath().value());
++  const auto owned = root.AppendASCII("maskpilot-delete");
++  ScopedTempDir cleanup;
++  ASSERT_TRUE(cleanup.Set(owned));
++  auto directory = owned;
++  for (int index = 0; index < 3; ++index) {
++    directory = directory.Append(std::wstring(80, L'x'));
++  }
++  ASSERT_TRUE(CreateDirectory(directory));
++  const auto file = directory.Append(FPL("retained-\u4e2d.txt"));
++  ASSERT_GT(file.value().size(), 300u);
++  CreateTextFile(file, bogus_content);
++  ASSERT_TRUE(PathExists(file));
++  std::string before;
++  ASSERT_TRUE(ReadFileToString(file, &before));
++  ASSERT_FALSE(before.empty());
++  EXPECT_FALSE(DeleteFile(FilePath(file.value().substr(4))));
++  std::string retained;
++  ASSERT_TRUE(ReadFileToString(file, &retained));
++  EXPECT_EQ(retained, before);
++  File holder(file, File::FLAG_OPEN | File::FLAG_READ);
++  ASSERT_TRUE(holder.IsValid());
++  EXPECT_FALSE(DeleteFile(file));
++  EXPECT_TRUE(PathExists(file));
++  holder.Close();
++  EXPECT_TRUE(DeleteFile(file));
++  EXPECT_FALSE(PathExists(file));
++  EXPECT_FALSE(DeletePathRecursively(FilePath(directory.value().substr(4))));
++  EXPECT_TRUE(PathExists(directory));
++  EXPECT_TRUE(DeletePathRecursively(directory));
++  EXPECT_FALSE(PathExists(directory));
++}
++#endif
++
+ TEST_F(FileUtilTest, DeleteFile) {
+   // Create a file
+   FilePath file_name = temp_dir_.GetPath().Append(FPL("Test DeleteFile 1.txt"));
+diff --git a/base/files/file_util_win.cc b/base/files/file_util_win.cc
+index f7bbb9989a2c8..c9b12ca9aee87 100644
+--- a/base/files/file_util_win.cc
++++ b/base/files/file_util_win.cc
+@@ -367,7 +367,14 @@ DWORD DoDeleteFile(const FilePath& path, bool recursive) {
+     return ERROR_SUCCESS;
+   }
+ 
+-  if (path.value().length() >= MAX_PATH) {
++  const auto& native_path = path.value();
++  const bool extended_drive =
++      native_path.size() > 6 && native_path.compare(0, 4, L"\\\\?\\") == 0 &&
++      ((native_path[4] >= L'A' && native_path[4] <= L'Z') ||
++       (native_path[4] >= L'a' && native_path[4] <= L'z')) &&
++      native_path[5] == L':' && native_path[6] == L'\\';
++  const bool extended_unc = native_path.compare(0, 8, L"\\\\?\\UNC\\") == 0;
++  if (native_path.length() >= MAX_PATH && !extended_drive && !extended_unc) {
+     return ERROR_BAD_PATHNAME;
+   }
+ 
+diff --git a/sql/database.cc b/sql/database.cc
+index 0d6b4c3a69d01..56bcf2bb500e9 100644
+--- a/sql/database.cc
++++ b/sql/database.cc
+@@ -2158,8 +2158,18 @@ bool Database::OpenInternal(const std::string& db_file_path) {
+ #if BUILDFLAG(IS_WIN)
+     const bool in_memory = db_file_path == kSqliteOpenInMemoryPath;
+     if (!in_memory) {
+-      // Do not allow query injection.
+-      if (db_file_path.contains('?')) {
++      // An extended drive/UNC prefix is a Windows namespace, not a URI query.
++      const bool extended_drive =
++          db_file_path.size() > 6 &&
++          db_file_path.compare(0, 4, "\\\\?\\") == 0 &&
++          ((db_file_path[4] >= 'A' && db_file_path[4] <= 'Z') ||
++           (db_file_path[4] >= 'a' && db_file_path[4] <= 'z')) &&
++          db_file_path[5] == ':' && db_file_path[6] == '\\';
++      const bool extended_unc =
++          db_file_path.compare(0, 8, "\\\\?\\UNC\\") == 0;
++      // Keep query injection forbidden in the actual filename.
++      if (db_file_path.find('?', extended_drive || extended_unc ? 4 : 0) !=
++          std::string::npos) {
+         RecordOpenDatabaseFailureReason(
+             histogram_tag_, OpenDatabaseFailedReason::kIncorrectPath);
+         return false;
+diff --git a/sql/database_unittest.cc b/sql/database_unittest.cc
+index 69f83109f4af9..cc80786fc4ec5 100644
+--- a/sql/database_unittest.cc
++++ b/sql/database_unittest.cc
+@@ -2251,6 +2251,43 @@ TEST_P(SQLDatabaseTestExclusiveFileLockMode, BasicStatement) {
+   EXPECT_EQ(IsExclusivelockEnabled(), !open_db.IsValid());
+ }
+ 
++TEST_P(SQLDatabaseTestExclusiveFileLockMode, MaskPilotExtendedPathRoundTrip) {
++  const base::FilePath extended_root(
++      FILE_PATH_LITERAL("\\\\?\\") + temp_dir_.GetPath().value());
++  const auto owned = extended_root.AppendASCII("maskpilot-long-path");
++  base::ScopedClosureRunner cleanup(base::BindOnce(
++      [](base::FilePath path) {
++        EXPECT_TRUE(base::DeletePathRecursively(path));
++      },
++      owned));
++  auto directory = owned;
++  for (int index = 0; index < 3; ++index) {
++    directory = directory.Append(std::wstring(80, L'x'));
++  }
++  ASSERT_TRUE(base::CreateDirectory(directory));
++  const auto path = directory.Append(
++      FILE_PATH_LITERAL("state-\u4e2d-\U0001f680-%23 #.sqlite"));
++  ASSERT_GT(path.value().size(), 300u);
++  Database extended(GetDBOptions(), test::kTestTag);
++  ASSERT_TRUE(extended.Open(path));
++  ASSERT_TRUE(extended.Execute("CREATE TABLE retained(value INTEGER)"));
++  ASSERT_TRUE(extended.Execute("INSERT INTO retained VALUES(27)"));
++  base::File independent(path, base::File::FLAG_OPEN | base::File::FLAG_READ);
++  EXPECT_EQ(independent.IsValid(), !IsExclusivelockEnabled());
++  independent.Close();
++  extended.Close();
++  if (IsExclusivelockEnabled()) {
++    EXPECT_FALSE(extended.Open(base::FilePath(
++        path.value() + FILE_PATH_LITERAL("?exclusive=false"))));
++    EXPECT_FALSE(extended.Open(base::FilePath(
++        path.value() + FILE_PATH_LITERAL("?mode=memory"))));
++  }
++  ASSERT_TRUE(extended.Open(path));
++  Statement retained(extended.GetUniqueStatement("SELECT value FROM retained"));
++  ASSERT_TRUE(retained.Step());
++  EXPECT_EQ(retained.ColumnInt(0), 27);
++}
++
+ INSTANTIATE_TEST_SUITE_P(
+     All,
+     SQLDatabaseTestExclusiveFileLockMode,
+diff --git a/third_party/leveldatabase/env_chromium.cc b/third_party/leveldatabase/env_chromium.cc
+index f161e5fbb05da..54292836ca0ca 100644
+--- a/third_party/leveldatabase/env_chromium.cc
++++ b/third_party/leveldatabase/env_chromium.cc
+@@ -59,6 +59,15 @@ using leveldb::Status;
+ namespace leveldb_env {
+ namespace {
+ 
++// LevelDB appends slash-separated names; extended Windows paths require native separators.
++base::FilePath FilePathFromLevelDBUTF8(const std::string& filename) {
++#if BUILDFLAG(IS_WIN)
++  return base::FilePath::FromUTF8Unsafe(filename).NormalizePathSeparators();
++#else
++  return base::FilePath::FromUTF8Unsafe(filename);
++#endif
++}
++
+ template <typename ValueType>
+ using FileErrorOr = base::FileErrorOr<ValueType>;
+ 
+@@ -322,20 +331,20 @@ ChromiumWritableFile::ChromiumWritableFile(const std::string& fname,
+       filesystem_(filesystem),
+ #endif
+       file_type_(kOther) {
+-  FilePath path = FilePath::FromUTF8Unsafe(fname);
++  FilePath path = FilePathFromLevelDBUTF8(fname);
+   if (path.BaseName().AsUTF8Unsafe().find("MANIFEST") == 0) {
+     file_type_ = kManifest;
+   } else if (base::EqualsCaseInsensitiveASCII(path.Extension().c_str(),
+                                               table_extension)) {
+     file_type_ = kTable;
+   }
+-  parent_dir_ = FilePath::FromUTF8Unsafe(fname).DirName().AsUTF8Unsafe();
++  parent_dir_ = FilePathFromLevelDBUTF8(fname).DirName().AsUTF8Unsafe();
+ }
+ 
+ Status ChromiumWritableFile::SyncParent() {
+   TRACE_EVENT0("leveldb", "SyncParent");
+ #if defined(OS_POSIX) || defined(OS_FUCHSIA)
+-  FilePath path = FilePath::FromUTF8Unsafe(parent_dir_);
++  FilePath path = FilePathFromLevelDBUTF8(parent_dir_);
+   FileErrorOr<base::File> result = filesystem_->OpenFile(
+       path, base::File::FLAG_OPEN | base::File::FLAG_READ);
+   if (!result.has_value()) {
+@@ -732,7 +741,7 @@ ChromiumEnv::~ChromiumEnv() {
+ }
+ 
+ bool ChromiumEnv::FileExists(const std::string& fname) {
+-  return filesystem_->PathExists(FilePath::FromUTF8Unsafe(fname));
++  return filesystem_->PathExists(FilePathFromLevelDBUTF8(fname));
+ }
+ 
+ const char* ChromiumEnv::FileErrorString(base::File::Error error) {
+@@ -806,7 +815,7 @@ void ChromiumEnv::SetReadOnlyFileLimitForTesting(int max_open_files) {
+ 
+ Status ChromiumEnv::GetChildren(const std::string& dir,
+                                 std::vector<std::string>* result) {
+-  FilePath dir_path = FilePath::FromUTF8Unsafe(dir);
++  FilePath dir_path = FilePathFromLevelDBUTF8(dir);
+   RemoveBackupFiles(dir_path);
+ 
+   ASSIGN_OR_RETURN(
+@@ -826,7 +835,7 @@ Status ChromiumEnv::GetChildren(const std::string& dir,
+ 
+ Status ChromiumEnv::RemoveFile(const std::string& fname) {
+   Status result;
+-  FilePath fname_filepath = FilePath::FromUTF8Unsafe(fname);
++  FilePath fname_filepath = FilePathFromLevelDBUTF8(fname);
+   if (!filesystem_->DeleteFile(fname_filepath)) {
+     result = MakeIOError(fname, "Could not delete file.", kRemoveFile);
+   }
+@@ -838,7 +847,7 @@ Status ChromiumEnv::CreateDir(const std::string& name) {
+   base::File::Error error = base::File::FILE_OK;
+   Retrier retrier;
+   do {
+-    error = filesystem_->CreateDirectory(base::FilePath::FromUTF8Unsafe(name));
++    error = filesystem_->CreateDirectory(FilePathFromLevelDBUTF8(name));
+     if (error == base::File::FILE_OK)
+       return result;
+   } while (retrier.ShouldKeepTrying());
+@@ -847,7 +856,7 @@ Status ChromiumEnv::CreateDir(const std::string& name) {
+ 
+ Status ChromiumEnv::RemoveDir(const std::string& name) {
+   Status result;
+-  if (!filesystem_->DeleteFile(FilePath::FromUTF8Unsafe(name))) {
++  if (!filesystem_->DeleteFile(FilePathFromLevelDBUTF8(name))) {
+     result = MakeIOError(name, "Could not delete directory.", kRemoveDir);
+   }
+   return result;
+@@ -856,7 +865,7 @@ Status ChromiumEnv::RemoveDir(const std::string& name) {
+ Status ChromiumEnv::GetFileSize(const std::string& fname, uint64_t* size) {
+   Status s;
+   std::optional<base::File::Info> info =
+-      filesystem_->GetFileInfo(base::FilePath::FromUTF8Unsafe(fname));
++      filesystem_->GetFileInfo(FilePathFromLevelDBUTF8(fname));
+   if (!info) {
+     *size = 0;
+     s = MakeIOError(fname, "Could not determine file size.", kGetFileSize);
+@@ -868,10 +877,10 @@ Status ChromiumEnv::GetFileSize(const std::string& fname, uint64_t* size) {
+ 
+ Status ChromiumEnv::RenameFile(const std::string& src, const std::string& dst) {
+   Status result;
+-  FilePath src_file_path = FilePath::FromUTF8Unsafe(src);
++  FilePath src_file_path = FilePathFromLevelDBUTF8(src);
+   if (!filesystem_->PathExists(src_file_path))
+     return result;
+-  FilePath destination = FilePath::FromUTF8Unsafe(dst);
++  FilePath destination = FilePathFromLevelDBUTF8(dst);
+ 
+   Retrier retrier;
+   base::File::Error error = base::File::FILE_OK;
+@@ -893,7 +902,7 @@ Status ChromiumEnv::RenameFile(const std::string& src, const std::string& dst) {
+ Status ChromiumEnv::LockFile(const std::string& fname, FileLock** lock) {
+   *lock = nullptr;
+   Status result;
+-  const base::FilePath path = base::FilePath::FromUTF8Unsafe(fname);
++  const base::FilePath path = FilePathFromLevelDBUTF8(fname);
+   Retrier retrier;
+   FileErrorOr<std::unique_ptr<storage::FilesystemProxy::FileLock>> lock_result;
+   size_t tries = 0;
+@@ -942,7 +951,7 @@ Status ChromiumEnv::GetTestDirectory(std::string* path) {
+ Status ChromiumEnv::NewLogger(const std::string& fname,
+                               leveldb::Logger** result) {
+   *result = nullptr;
+-  FilePath path = FilePath::FromUTF8Unsafe(fname);
++  FilePath path = FilePathFromLevelDBUTF8(fname);
+   ASSIGN_OR_RETURN(base::File open_result,
+                    filesystem_->OpenFile(path, base::File::FLAG_CREATE_ALWAYS |
+                                                    base::File::FLAG_WRITE),
+@@ -954,7 +963,7 @@ Status ChromiumEnv::NewLogger(const std::string& fname,
+ Status ChromiumEnv::NewSequentialFile(const std::string& fname,
+                                       leveldb::SequentialFile** result) {
+   *result = nullptr;
+-  FilePath path = FilePath::FromUTF8Unsafe(fname);
++  FilePath path = FilePathFromLevelDBUTF8(fname);
+   ASSIGN_OR_RETURN(base::File open_result,
+                    filesystem_->OpenFile(
+                        path, base::File::FLAG_OPEN | base::File::FLAG_READ),
+@@ -967,7 +976,7 @@ Status ChromiumEnv::NewSequentialFile(const std::string& fname,
+ Status ChromiumEnv::NewRandomAccessFile(const std::string& fname,
+                                         leveldb::RandomAccessFile** result) {
+   *result = nullptr;
+-  base::FilePath file_path = FilePath::FromUTF8Unsafe(fname);
++  base::FilePath file_path = FilePathFromLevelDBUTF8(fname);
+   ASSIGN_OR_RETURN(base::File file,
+                    filesystem_->OpenFile(file_path, base::File::FLAG_READ |
+                                                         base::File::FLAG_OPEN),
+@@ -988,7 +997,7 @@ Status ChromiumEnv::NewRandomAccessFile(const std::string& fname,
+ 
+ Status ChromiumEnv::NewWritableFile(const std::string& fname,
+                                     leveldb::WritableFile** result) {
+-  FilePath path = FilePath::FromUTF8Unsafe(fname);
++  FilePath path = FilePathFromLevelDBUTF8(fname);
+   FileErrorOr<base::File> open_result = filesystem_->OpenFile(
+       path, base::File::FLAG_CREATE_ALWAYS | base::File::FLAG_WRITE);
+   if (!open_result.has_value()) {
+@@ -1004,7 +1013,7 @@ Status ChromiumEnv::NewWritableFile(const std::string& fname,
+ Status ChromiumEnv::NewAppendableFile(const std::string& fname,
+                                       leveldb::WritableFile** result) {
+   *result = nullptr;
+-  FilePath path = FilePath::FromUTF8Unsafe(fname);
++  FilePath path = FilePathFromLevelDBUTF8(fname);
+   ASSIGN_OR_RETURN(base::File open_result,
+                    filesystem_->OpenFile(path, base::File::FLAG_OPEN_ALWAYS |
+                                                    base::File::FLAG_APPEND),
+diff --git a/third_party/leveldatabase/env_chromium_unittest.cc b/third_party/leveldatabase/env_chromium_unittest.cc
+index fbc74b4f9aa7e..48493aab0b7e0 100644
+--- a/third_party/leveldatabase/env_chromium_unittest.cc
++++ b/third_party/leveldatabase/env_chromium_unittest.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include <set>
++#include <string>
+ #include <vector>
+ 
+ #include "base/files/file.h"
+@@ -11,6 +12,7 @@
+ #include "base/files/file_util.h"
+ #include "base/files/scoped_temp_dir.h"
+ #include "base/functional/bind.h"
++#include "base/functional/callback_helpers.h"
+ #include "base/lazy_instance.h"
+ #include "base/memory/ptr_util.h"
+ #include "base/strings/cstring_view.h"
+@@ -212,6 +214,51 @@ TEST(ChromiumEnv, TestWriteBufferSize) {
+   EXPECT_EQ(size_t(4 * MB), leveldb_env::WriteBufferSize(100 * MB * MB));
+ }
+ 
++#if BUILDFLAG(IS_WIN)
++TEST(ChromiumLevelDB, MaskPilotExtendedPathRoundTrip) {
++  base::ScopedTempDir temporary;
++  ASSERT_TRUE(temporary.CreateUniqueTempDir());
++  const base::FilePath root(FPL("\\\\?\\") + temporary.GetPath().value());
++  const auto owned = root.AppendASCII("maskpilot-leveldb");
++  base::ScopedClosureRunner cleanup(base::BindOnce(
++      [](base::FilePath path) {
++        EXPECT_TRUE(base::DeletePathRecursively(path));
++      },
++      owned));
++  auto directory = owned;
++  for (int index = 0; index < 3; ++index) {
++    directory = directory.Append(std::wstring(80, L'x'));
++  }
++  ASSERT_TRUE(base::CreateDirectory(directory));
++  const auto path = directory.Append(FPL("database-\u4e2d-\U0001f680-%23 #"));
++  ASSERT_GT(path.value().size(), 300u);
++  leveldb_env::Options options;
++  options.create_if_missing = true;
++  std::unique_ptr<leveldb::DB> db;
++  auto status = OpenDB(options, path.AsUTF8Unsafe(), &db);
++  ASSERT_TRUE(status.ok()) << status.ToString();
++  leveldb::FileLock* competing_lock = nullptr;
++  EXPECT_FALSE(Env::Default()
++                   ->LockFile(path.AsUTF8Unsafe() + "/LOCK", &competing_lock)
++                   .ok());
++  EXPECT_EQ(competing_lock, nullptr);
++  WriteOptions write;
++  write.sync = true;
++  ASSERT_TRUE(db->Put(write, "retained", "protected-owner").ok());
++  db.reset();
++  options.create_if_missing = false;
++  status = OpenDB(options, path.AsUTF8Unsafe(), &db);
++  ASSERT_TRUE(status.ok()) << status.ToString();
++  std::string value;
++  ASSERT_TRUE(db->Get(ReadOptions(), "retained", &value).ok());
++  EXPECT_EQ(value, "protected-owner");
++  db.reset();
++  status = leveldb_chrome::DeleteDB(path, options);
++  EXPECT_TRUE(status.ok()) << status.ToString();
++  EXPECT_FALSE(base::PathExists(path));
++}
++#endif
++
+ TEST(ChromiumEnv, LockFile) {
+   base::FilePath tmp_file_path;
+   base::CreateTemporaryFile(&tmp_file_path);
+diff --git a/content/browser/devtools/protocol/browser_handler.cc b/content/browser/devtools/protocol/browser_handler.cc
+index ee01c98..2b1c137 100644
+--- a/content/browser/devtools/protocol/browser_handler.cc
++++ b/content/browser/devtools/protocol/browser_handler.cc
+@@ -699,6 +699,9 @@ Response BrowserHandler::GetMaskPilotCapabilities(
+   (*contracts)->emplace_back("media-metadata/v1");
+   (*contracts)->emplace_back("gpu-constraints/v2");
+   (*contracts)->emplace_back("android-mobile/v3");
++#if BUILDFLAG(IS_WIN)
++  (*contracts)->emplace_back("windows-storage-path/v1");
++#endif
+   *media_metadata_valid = config.config_file_valid && config.media_metadata_valid;
+   *device_label_kinds = static_cast<int>(config.device_label_overrides.size());
+   *voice_name_aliases = static_cast<int>(config.voice_name_overrides.size());

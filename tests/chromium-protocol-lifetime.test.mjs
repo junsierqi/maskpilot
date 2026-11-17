@@ -14,6 +14,24 @@ function cleanupGate() {
   return { promise, resolve, reject };
 }
 
+test("fixture transport observer receives the actual socket and observes native transport closure", async () => {
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 }); await once(server, "listening");
+  let observed, helper;
+  server.on("connection", socket => socket.on("message", bytes => {
+    const request = JSON.parse(String(bytes));
+    socket.send(JSON.stringify({ id: request.id, result: { observedByServer: true } }));
+  }));
+  try {
+    helper = await connectChromiumWebSocket(`ws://127.0.0.1:${server.address().port}/devtools/page/observer`, { observeTransport: socket => { observed = socket; } });
+    assert.ok(observed); assert.equal(observed.readyState, 1);
+    assert.deepEqual(await helper.send("Runtime.enable"), { observedByServer: true });
+    const closed = new Promise(done => observed.addEventListener("close", done, { once: true }));
+    for (const socket of server.clients) socket.close();
+    await closed;
+    await assert.rejects(helper.send("Runtime.enable"), /closed/u);
+  } finally { helper?.close(); for (const socket of server.clients) socket.terminate(); await new Promise(done => server.close(done)); }
+});
+
 test("concurrent configuration cleanup waits for one actual release and permits a later fresh release", async () => {
   const gate = cleanupGate(), calls = [];
   const cleanup = createChromiumConfigurationCleanup(async id => { calls.push(id); await gate.promise; });

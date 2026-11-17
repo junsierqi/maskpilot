@@ -1,0 +1,58 @@
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index 477cfd3..2433579 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -548,7 +548,8 @@ RuntimeConfig LoadRuntimeConfig() {
+ 
+   RuntimeConfig config;
+   config.profile_id =
+-      command_line->GetSwitchValueASCII(switches::kMaskPilotProfileId);
++      command_line->GetSwitchValuePath(switches::kMaskPilotProfileId)
++          .AsUTF8Unsafe();
+   config.config_path =
+       command_line->GetSwitchValuePath(switches::kMaskPilotRuntimeConfig);
+   LoadRendererConfigSwitch(command_line, &config);
+@@ -576,6 +577,14 @@ RuntimeConfig LoadRuntimeConfig() {
+     return config;
+   }
+ 
++  const auto* profile_id = root->FindString("profileId");
++  const auto* fingerprint = root->FindDict("fingerprint");
++  if (root->FindInt("schemaVersion") != 1 || !profile_id ||
++      profile_id->empty() || *profile_id != config.profile_id || !fingerprint) {
++    LOG(WARNING) << "MaskPilot runtime config schema or ownership is invalid.";
++    return config;
++  }
++
+   config.config_file_valid = true;
+   if (const auto* binding = root->FindString("proxyAuthenticationBinding");
+       binding && binding->size() == 64 &&
+@@ -586,16 +595,6 @@ RuntimeConfig LoadRuntimeConfig() {
+     ProxyAuthenticationBindingStorage() = *binding;
+   }
+ 
+-  if (const std::string* profile_id = root->FindString("profileId");
+-      profile_id && !profile_id->empty()) {
+-    config.profile_id = *profile_id;
+-  }
+-
+-  const base::Value::Dict* fingerprint = root->FindDict("fingerprint");
+-  if (!fingerprint) {
+-    return config;
+-  }
+-
+   if (const std::string* user_agent = fingerprint->FindString("userAgent");
+       user_agent && !user_agent->empty()) {
+     config.user_agent = *user_agent;
+diff --git a/content/browser/devtools/protocol/browser_handler.cc b/content/browser/devtools/protocol/browser_handler.cc
+index 11485b0..1bffb5d 100644
+--- a/content/browser/devtools/protocol/browser_handler.cc
++++ b/content/browser/devtools/protocol/browser_handler.cc
+@@ -556,6 +556,7 @@ Response BrowserHandler::GetMaskPilotCapabilities(
+   (*contracts)->emplace_back("media-metadata/v1");
+   (*contracts)->emplace_back("gpu-constraints/v2");
+   (*contracts)->emplace_back("android-mobile/v3");
++  (*contracts)->emplace_back("runtime-config-ownership/v1");
+ #if BUILDFLAG(IS_WIN)
+   (*contracts)->emplace_back("windows-storage-path/v1");
+   (*contracts)->emplace_back("proxy-credentials-dpapi/v1");

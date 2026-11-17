@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createSidecarShutdown } from "../../apps/desktop/src/sidecar-lifecycle.js";
+import { registerPrivateDebuggerFixture } from "./private-debugger-client.mjs";
 
 export async function startLocalApi(appData, { ipc = false, drainTimeoutMs } = {}) {
+  registerPrivateDebuggerFixture(appData);
   const child = spawn(process.execPath, ["--import", "tsx", "scripts/local-api/start-local-api.ts"], {
     env: { ...process.env, MASKPILOT_APP_DATA: appData, MASKPILOT_LOCAL_API_PORT: "0", ...(drainTimeoutMs === undefined ? {} : { MASKPILOT_LOCAL_API_DRAIN_TIMEOUT_MS: String(drainTimeoutMs) }) },
     stdio: ipc ? ["ignore", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"],

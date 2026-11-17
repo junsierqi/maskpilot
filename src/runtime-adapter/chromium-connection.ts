@@ -1,4 +1,26 @@
 import type { RuntimeSession } from "./model.js";
+import { request as requestHttp } from "node:http";
+import { Agent, WebSocket as DirectWebSocket } from "undici";
+
+const ownedDebuggerCapabilities = new Map<string, { readonly value: string }>();
+
+/** Keep the child's private capability out of RuntimeSession and public projections. */
+export function bindChromiumDebuggerCapability(origin: URL, browserEndpoint: string): () => void {
+  if (origin.protocol !== "http:" || origin.hostname !== "127.0.0.1" || !origin.port || origin.username || origin.password) {
+    throw new Error("The private browser capability requires an owned loopback origin.");
+  }
+  if (!matchesChromiumDebuggerEndpoint(browserEndpoint, origin, "browser")) throw new Error("The private browser endpoint does not match its listener.");
+  const value = new URL(browserEndpoint).pathname;
+  if (!/^\/devtools\/browser\/[A-Za-z0-9_-]{1,128}$/u.test(value)) throw new Error("The private browser capability is invalid.");
+  const binding = { value };
+  ownedDebuggerCapabilities.set(origin.origin, binding);
+  return () => { if (ownedDebuggerCapabilities.get(origin.origin) === binding) ownedDebuggerCapabilities.delete(origin.origin); };
+}
+
+function debuggerHeaders(origin: URL): Record<string, string> {
+  const binding = ownedDebuggerCapabilities.get(origin.origin);
+  return binding ? { "x-maskpilot-debug-capability": binding.value } : {};
+}
 
 export class ChromiumCommandError extends Error {
   constructor(readonly reason: "rejected" | "execution-terminated" | "context-unavailable", readonly protocolCode?: number, readonly contextLoss?: "renderer-crashed" | "target-detached") {
@@ -56,24 +78,35 @@ export async function readChromiumInventory(origin: URL, path: "/json/version" |
   if (origin.protocol !== "http:" || origin.hostname !== "127.0.0.1" || !origin.port || origin.username || origin.password) {
     throw new Error("The runtime inventory requires an owned loopback origin.");
   }
-  const response = await fetch(`${origin.origin}${path}`, { signal: AbortSignal.timeout(timeoutMs), redirect: "error" });
-  if (!response.ok || !response.body) throw new Error("The product browser page inventory is unavailable.");
-  const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
+  // Direct HTTP avoids forwarding the private capability through a global proxy.
+  const bytes = await new Promise<Buffer>((complete, reject) => {
+    let settled = false;
+    const request = requestHttp(`${origin.origin}${path}`, { agent: false, headers: debuggerHeaders(origin) });
+    const finish = (error?: Error, body?: Buffer) => {
+      if (settled) return;
+      settled = true; clearTimeout(timer);
+      if (error) { request.destroy(); reject(error); }
+      else complete(body!);
+    };
+    const unavailable = () => finish(new Error("The product browser page inventory is unavailable."));
+    const timer = setTimeout(unavailable, timeoutMs);
+    request.once("error", unavailable);
+    request.once("response", response => {
+      response.once("error", unavailable);
+      response.once("aborted", unavailable);
+      if (response.statusCode !== 200) { response.resume(); unavailable(); return; }
+      const chunks: Buffer[] = []; let size = 0;
+      response.on("data", (chunk: Buffer) => {
+        size += chunk.length;
+        if (size > 65536) { finish(new Error("The product browser page inventory exceeds the observation limit.")); response.destroy(); }
+        else if (!settled) chunks.push(chunk);
+      });
+      response.once("end", () => response.complete ? finish(undefined, Buffer.concat(chunks)) : unavailable());
+    });
+    request.end();
+  });
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
-      size += chunk.value.byteLength;
-      if (size > 65536) throw new Error("The product browser page inventory exceeds the observation limit.");
-      chunks.push(chunk.value);
-    }
-  } finally {
-    await reader.cancel();
-  }
-  try {
-    return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    return JSON.parse(bytes.toString("utf8"));
   } catch {
     throw new Error("The product browser page inventory is invalid.");
   }
@@ -95,7 +128,7 @@ export function matchesChromiumDebuggerEndpoint(value: unknown, origin: URL, tar
     const endpoint = new URL(value);
     const prefix = target === "browser" ? "/devtools/browser/" : "/devtools/page/";
     return endpoint.protocol === "ws:" && endpoint.hostname === origin.hostname && endpoint.port === origin.port &&
-      !endpoint.username && !endpoint.password && !endpoint.hash && endpoint.pathname.startsWith(prefix) && endpoint.pathname.length > prefix.length;
+      !endpoint.username && !endpoint.password && !endpoint.hash && !endpoint.search && endpoint.pathname.startsWith(prefix) && endpoint.pathname.length > prefix.length;
   } catch { return false; }
 }
 
@@ -139,7 +172,9 @@ export async function connectChromiumEndpoint(
     throw new Error("The debugging endpoint does not match the owned loopback listener.");
   }
   const endpoint = new URL(endpointValue);
-  const socket = new WebSocket(endpoint);
+  const dispatcher = new Agent({ connect: { timeout: 5000 } });
+  const socket = new DirectWebSocket(endpoint, { dispatcher, headers: debuggerHeaders(origin) });
+  socket.addEventListener("close", () => { void dispatcher.destroy().catch(() => {}); }, { once: true });
   let terminalFailure: ChromiumCommandError | undefined;
   let nextId = 0;
   const pending = new Map<number, { complete: (value: unknown) => void; reject: (error: Error) => void; timeout: ReturnType<typeof setTimeout> }>();

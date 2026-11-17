@@ -55,7 +55,8 @@ test("positive network case: approved HTTP proxy loads a public HTTPS diagnostic
   skip: process.env.MASKPILOT_NETWORK_PROXY_URL ? false : "Approved proxy is not configured in MASKPILOT_NETWORK_PROXY_URL; public-network acceptance is unavailable."
 }, async () => {
   await withNetworkProfile(process.env.MASKPILOT_NETWORK_PROXY_URL, async (page, api) => {
-    const check = await api.request("/v1/proxies/proxy-1/check", { method: "POST", body: { kind: "exit-ip", timeoutMs: 10000 } });
+    // Keep the requested check deadline inside the caller's existing 10s budget.
+    const check = await api.request("/v1/proxies/proxy-1/check", { method: "POST", body: { kind: "exit-ip", timeoutMs: 5000 } });
     assert.equal(check.status, 200); assert.equal(check.body.result.status, "passed", JSON.stringify(check.body));
     assert.ok(isIP(check.body.result.exitIp));
     const navigation = await page.send("Page.navigate", { url: "https://api.ipify.org?format=json" });
@@ -68,14 +69,15 @@ test("positive network case: approved HTTP proxy loads a public HTTPS diagnostic
       if (observed.readyState === "complete" && observed.httpStatus) break;
       await new Promise((complete) => setTimeout(complete, 250));
     } while (Date.now() < deadline);
-    await writeFile("runtime/product-network-positive.json", JSON.stringify({ navigation, observed }, null, 2));
+    const evidencePrefix = `runtime/product-network-positive-${process.pid}`;
+    await writeFile(`${evidencePrefix}.json`, JSON.stringify({ navigation, observed }, null, 2));
     const screenshot = await page.send("Page.captureScreenshot", { format: "png" });
-    await writeFile("runtime/product-network-positive.png", Buffer.from(screenshot.data, "base64"));
+    await writeFile(`${evidencePrefix}.png`, Buffer.from(screenshot.data, "base64"));
     assert.equal(navigation.errorText, undefined);
     assert.equal(observed.httpStatus, 200);
     assert.equal(observed.readyState, "complete");
     assert.ok(isIP(JSON.parse(observed.body).ip));
     const proxyCheckerExitMatchesBrowser = JSON.parse(observed.body).ip === check.body.result.exitIp;
-    console.log(JSON.stringify({ validationType: "real product-path", networkCase: "positive", destination: observed.url, httpStatus: 200, browserError: false, validPublicExitIp: true, proxyCheckerExitMatchesBrowser }));
+    console.log(JSON.stringify({ validationType: "real product-path", networkCase: "positive", destination: observed.url, httpStatus: 200, browserError: false, validPublicExitIp: true, proxyCheckerExitMatchesBrowser, evidencePrefix }));
   });
 });

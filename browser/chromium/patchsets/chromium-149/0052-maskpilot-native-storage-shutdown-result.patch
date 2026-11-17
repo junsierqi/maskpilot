@@ -1,0 +1,149 @@
+diff --git a/components/maskpilot/browser_lifecycle.h b/components/maskpilot/browser_lifecycle.h
+index 4c87f22..3baa4b8 100644
+--- a/components/maskpilot/browser_lifecycle.h
++++ b/components/maskpilot/browser_lifecycle.h
+@@ -5,9 +5,10 @@
+ 
+ namespace maskpilot {
+ 
+-// Called only on the browser UI sequence; the capability never enters config.
++// Private browser control state is synchronized across native teardown sequences.
+ void SetPrivateBrowserControlCapability(std::string_view capability);
+ void WriteNativeShutdownAcknowledgement();
++void WriteNativeShutdownResult(bool storage_shutdown_complete);
+ 
+ }  // namespace maskpilot
+ 
+diff --git a/components/maskpilot/browser_lifecycle.cc b/components/maskpilot/browser_lifecycle.cc
+index aec7dbe..e5f7a14 100644
+--- a/components/maskpilot/browser_lifecycle.cc
++++ b/components/maskpilot/browser_lifecycle.cc
+@@ -4,20 +4,31 @@
+ #include <string>
+ 
+ #include "base/no_destructor.h"
++#include "base/synchronization/lock.h"
++#include "base/thread_annotations.h"
+ 
+ namespace maskpilot {
+ namespace {
+ 
+-std::string& PrivateCapability() {
+-  static base::NoDestructor<std::string> capability;
+-  return *capability;
++struct LifecycleState {
++  base::Lock lock;
++  std::string capability GUARDED_BY(lock);
++  bool intent_sent GUARDED_BY(lock) = false;
++};
++
++LifecycleState& State() {
++  static base::NoDestructor<LifecycleState> state;
++  return *state;
+ }
+ 
+ }  // namespace
+ 
+ void SetPrivateBrowserControlCapability(std::string_view capability) {
+   constexpr std::string_view prefix = "/devtools/browser/";
+-  PrivateCapability().clear();
++  auto& state = State();
++  base::AutoLock guard(state.lock);
++  state.capability.clear();
++  state.intent_sent = false;
+   if (capability.size() <= prefix.size() ||
+       capability.size() > prefix.size() + 128 ||
+       capability.substr(0, prefix.size()) != prefix) {
+@@ -30,18 +41,34 @@ void SetPrivateBrowserControlCapability(std::string_view capability) {
+       return;
+     }
+   }
+-  PrivateCapability() = std::string(capability);
++  state.capability = std::string(capability);
+ }
+ 
+ void WriteNativeShutdownAcknowledgement() {
+-  if (PrivateCapability().empty()) {
++  auto& state = State();
++  base::AutoLock guard(state.lock);
++  if (state.capability.empty() || state.intent_sent) {
+     return;
+   }
+   // The private child pipe already carries the same browser-control capability.
+   std::fprintf(stderr, "\nMASKPILOT_NATIVE_SHUTDOWN:%s\n",
+-               PrivateCapability().c_str());
++               state.capability.c_str());
++  std::fflush(stderr);
++  state.intent_sent = true;
++}
++
++void WriteNativeShutdownResult(bool storage_shutdown_complete) {
++  auto& state = State();
++  base::AutoLock guard(state.lock);
++  if (state.capability.empty() || !state.intent_sent) {
++    return;
++  }
++  std::fprintf(stderr, "\nMASKPILOT_NATIVE_SHUTDOWN_RESULT:%s:%s\n",
++               state.capability.c_str(),
++               storage_shutdown_complete ? "complete" : "incomplete");
+   std::fflush(stderr);
+-  PrivateCapability().clear();
++  state.capability.clear();
++  state.intent_sent = false;
+ }
+ 
+ }  // namespace maskpilot
+diff --git a/content/browser/browser_process_io_thread.cc b/content/browser/browser_process_io_thread.cc
+index 94a7c8a..96a50d8 100644
+--- a/content/browser/browser_process_io_thread.cc
++++ b/content/browser/browser_process_io_thread.cc
+@@ -13,6 +13,7 @@
+ #include "base/threading/thread_restrictions.h"
+ #include "base/trace_event/memory_dump_manager.h"
+ #include "build/build_config.h"
++#include "components/maskpilot/browser_lifecycle.h"
+ #include "content/browser/browser_child_process_host_impl.h"
+ #include "content/browser/browser_thread_impl.h"
+ #include "content/browser/child_process_host_impl.h"
+@@ -106,6 +107,7 @@ void BrowserProcessIOThread::IOThreadRun(base::RunLoop* run_loop) {
+ }
+ 
+ void BrowserProcessIOThread::ProcessHostCleanUp() {
++  bool storage_shutdown_complete = true;
+   for (BrowserChildProcessHostIterator it(PROCESS_TYPE_UTILITY); !it.Done();
+        ++it) {
+     if (it.GetDelegate()->GetServiceName() ==
+@@ -130,8 +132,10 @@ void BrowserProcessIOThread::ProcessHostCleanUp() {
+         continue;
+       base::ScopedAllowBaseSyncPrimitives scoped_allow_base_sync_primitives;
+       const base::TimeTicks start_time = base::TimeTicks::Now();
+-      process.WaitForExitWithTimeout(
+-          base::Seconds(kMaxSecondsToWaitForNetworkProcess), nullptr);
++      int network_exit_code = 0;
++      const bool network_exited = process.WaitForExitWithTimeout(
++          base::Seconds(kMaxSecondsToWaitForNetworkProcess), &network_exit_code);
++      storage_shutdown_complete &= network_exited && network_exit_code == 0;
+       // Record time spent for the method call.
+       base::TimeDelta network_wait_time = base::TimeTicks::Now() - start_time;
+       DVLOG(1) << "Waited " << network_wait_time.InMilliseconds()
+@@ -143,6 +147,7 @@ void BrowserProcessIOThread::ProcessHostCleanUp() {
+   // and delete the BrowserChildProcessHost instances to release whatever
+   // IO thread only resources they are referencing.
+   BrowserChildProcessHostImpl::TerminateAll();
++  maskpilot::WriteNativeShutdownResult(storage_shutdown_complete);
+ }
+ 
+ }  // namespace content
+diff --git a/content/browser/devtools/protocol/browser_handler.cc b/content/browser/devtools/protocol/browser_handler.cc
+index 9ad8c7b..fdffa41 100644
+--- a/content/browser/devtools/protocol/browser_handler.cc
++++ b/content/browser/devtools/protocol/browser_handler.cc
+@@ -707,7 +707,7 @@ Response BrowserHandler::GetMaskPilotCapabilities(
+   (*contracts)->emplace_back("windows-profile-directory/v1");
+   (*contracts)->emplace_back("windows-network-sandbox/v1");
+   (*contracts)->emplace_back("private-debugger-capability/v1");
+-  (*contracts)->emplace_back("native-shutdown-ack/v1");
++  (*contracts)->emplace_back("native-shutdown-ack/v2");
+   (*contracts)->emplace_back("proxy-credentials-dpapi/v1");
+ #endif
+   *media_metadata_valid = config.config_file_valid && config.media_metadata_valid;

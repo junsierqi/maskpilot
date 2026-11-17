@@ -11,7 +11,7 @@ import { cleanupNativeFixture, assertNativeProfileAbsent, assertNativeFixtureRoo
 register();
 const {createFingerprint}=await import("../src/fingerprint-core/index.ts");
 const {createExecutionPlan}=await import("../src/browser-bridge/index.ts");
-const {createChromiumProcessRuntimeAdapter}=await import("../src/runtime-adapter/index.ts");
+const {createNativeParserRuntime}=await import("./helpers/native-parser-runtime.mjs");
 
 test("owned native mobile parser rejects invalid groups atomically and transports actual model to documents, workers and negotiated headers",{timeout:600000},async()=>{
   const prefix="maskpilot-mobile-parser-",root=await mkdtemp(join(tmpdir(),prefix));
@@ -35,7 +35,7 @@ test("owned native mobile parser rejects invalid groups atomically and transport
   }
   try{
     await new Promise(done=>server.listen(0,"127.0.0.1",done));api=await startLocalApi(root,{ipc:true});executable=api.connection.productExecutablePath;
-    adapter=createChromiumProcessRuntimeAdapter({defaultExecutablePath:executable,defaultUserDataRoot:join(root,"profiles")});
+    adapter=createNativeParserRuntime({defaultExecutablePath:executable,defaultUserDataRoot:join(root,"profiles")});
     let baseline;
     for(const [index,entry] of cases.entries()){
       const profileId=`mobile-parser-${basename(root)}-${index}`,id=`${profileId}-session`,config=join(root,`native-${index}.json`);
@@ -58,7 +58,7 @@ test("owned native mobile parser rejects invalid groups atomically and transport
       assert.equal(headers.length,1);assert.equal(headers[0].model,JSON.stringify(expected));if(entry.configured)assert.notEqual(value.documentModel,baseline);
       page.close();pages.delete(page);await release(id);
     }
-    console.log(JSON.stringify({validationType:"real product-path",entry:"lower Runtime Adapter -> owned native parser/model -> actual document/worker/negotiated headers -> acknowledged shutdown",cases:cases.length,nativeViewportOrFormalDesktopProven:false}));
+    console.log(JSON.stringify({validationType:"fixture-only actual owned native parser",entry:"verified owned native/raw bounded parser configuration -> actual document/worker/negotiated headers -> confirmed zero-exit shutdown",productProfileAdmissionProven:false,cases:cases.length,nativeViewportOrFormalDesktopProven:false}));
   }catch(error){failure=error;throw error;}
   finally{await cleanupNativeFixture({root,prefix,failure,operations:[
     async()=>{await mkdir("runtime/mp-078-fingerprint/android-native-parser",{recursive:true});await writeFile(`runtime/mp-078-fingerprint/android-native-parser/parser-${process.pid}.json`,JSON.stringify(observations,null,2));},

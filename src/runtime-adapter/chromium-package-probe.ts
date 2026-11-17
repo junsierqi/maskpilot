@@ -7,12 +7,17 @@ import { connectChromiumEndpoint, readChromiumInventory, createChromiumReaderCon
 import { assertChromiumCookieStoreReady } from "./chromium-cookie-store.js";
 import { getAvailablePort, waitForChromiumReady, waitForChromiumExit, terminateChromiumProcess } from "./chromium-process.js";
 import { buildChromiumLaunchArgs } from "./launch-arguments.js";
-import { COOKIE_STORE_RUNTIME_CONTRACT, MEDIA_METADATA_RUNTIME_CONTRACT } from "../browser-carriers/index.js";
+import { COOKIE_STORE_RUNTIME_CONTRACT, MEDIA_METADATA_RUNTIME_CONTRACT, WINDOWS_STORAGE_RUNTIME_CONTRACT, WINDOWS_PROFILE_DIRECTORY_RUNTIME_CONTRACT, WINDOWS_NETWORK_SANDBOX_RUNTIME_CONTRACT, PRIVATE_DEBUGGER_RUNTIME_CONTRACT, NATIVE_SHUTDOWN_RUNTIME_CONTRACT } from "../browser-carriers/index.js";
 import { readChromiumMediaMetadataState } from "./chromium-media-metadata.js";
 import { readChromiumGraphicsConstraintsState } from "./chromium-graphics-constraints.js";
 import { GPU_CONSTRAINTS_RUNTIME_CONTRACT } from "../browser-carriers/index.js";
 import { ANDROID_MOBILE_RUNTIME_CONTRACT } from "../browser-carriers/index.js";
 import { readChromiumMobileState, readChromiumNativeMobileModel } from "./chromium-mobile.js";
+import { PROXY_AUTHENTICATION_RUNTIME_CONTRACT } from "../browser-carriers/chromium-proxy-auth.js";
+import { CHROMIUM_CAPABILITIES_METHOD } from "../browser-carriers/index.js";
+import { assertChromiumRuntimeConfigurationReady } from "./chromium-runtime-config.js";
+import { chromiumProcessEnvironment } from "./chromium-environment.js";
+import { waitForChromiumNativeShutdownResult } from "./chromium-native-lifecycle.js";
 
 /** Build-time native capability probe. It never opens an existing Profile directory. */
 export async function probeChromiumPackage(executablePath: string): Promise<{ readonly engineProduct: string; readonly contracts: readonly string[] }> {
@@ -27,15 +32,25 @@ export async function probeChromiumPackage(executablePath: string): Promise<{ re
     await writeFile(configPath, JSON.stringify({ schemaVersion: 1, profileId, fingerprint: {} }), { flag: "wx", mode: 0o600 });
     const port = await getAvailablePort();
     child = spawn(resolve(executablePath), [...buildChromiumLaunchArgs({ profileId, userDataDir: join(directory, "profile"),
-      cdpPort: port, runtimeConfigPath: configPath, startupUrl: "about:blank", extraArgs: ["--headless=new"] })],
-      { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
+      cdpPort: port, runtimeConfigPath: configPath, startupUrl: "about:blank" }), "--headless=new"],
+      { windowsHide: true, stdio: ["ignore", "ignore", "pipe"], env: chromiumProcessEnvironment() });
     const spawnFailure = new Promise<never>((_, reject) => child!.once("error", reject));
-    await Promise.race([waitForChromiumReady(child, port), spawnFailure]);
+    await Promise.race([waitForChromiumReady(child, port, { requireNativeShutdownResult: process.platform === "win32" }), spawnFailure]);
     const origin = new URL(`http://127.0.0.1:${port}`);
     const version = await readChromiumInventory(origin, "/json/version") as { webSocketDebuggerUrl?: unknown };
     connection = await connectChromiumEndpoint(origin, version.webSocketDebuggerUrl, "browser");
+    await assertChromiumRuntimeConfigurationReady(connection, false);
     if (await assertChromiumCookieStoreReady(connection) !== "ready") throw new Error("Package probe requires a ready persistent Cookie store.");
     const capabilities = await readChromiumMediaMetadataState(connection);
+    if (process.platform === "win32" && ![WINDOWS_STORAGE_RUNTIME_CONTRACT, WINDOWS_PROFILE_DIRECTORY_RUNTIME_CONTRACT, WINDOWS_NETWORK_SANDBOX_RUNTIME_CONTRACT, PRIVATE_DEBUGGER_RUNTIME_CONTRACT, NATIVE_SHUTDOWN_RUNTIME_CONTRACT].every(contract => capabilities.contracts.includes(contract))) {
+      throw new Error("Package probe requires native Windows storage path support.");
+    }
+    if (process.platform === "win32") {
+      const proxy = await connection.send<{ proxyAuthenticationState?: unknown }>(CHROMIUM_CAPABILITIES_METHOD);
+      if (!capabilities.contracts.includes(PROXY_AUTHENTICATION_RUNTIME_CONTRACT) || proxy.proxyAuthenticationState !== "not-requested") {
+        throw new Error("Package probe requires protected native proxy input support and a valid unconfigured state.");
+      }
+    }
     if (!capabilities.contracts.includes(MEDIA_METADATA_RUNTIME_CONTRACT) || !capabilities.mediaMetadataValid ||
         capabilities.deviceLabelKinds !== 0 || capabilities.voiceNameAliases !== 0) throw new Error("Package probe requires native media metadata support and a valid empty configuration.");
     const gpu = await readChromiumGraphicsConstraintsState(connection);
@@ -60,6 +75,9 @@ export async function probeChromiumPackage(executablePath: string): Promise<{ re
     try { await connection.send("Browser.close"); }
     catch { /* The browser can close the connection before acknowledging Browser.close. */ }
     if (!await waitForChromiumExit(child) || child.exitCode !== 0) throw new Error("Package probe did not exit normally.");
+    if (process.platform === "win32" && await waitForChromiumNativeShutdownResult(child) !== "complete") {
+      throw new Error("Package probe did not confirm native persistent-storage shutdown.");
+    }
     completed = true;
     return { engineProduct: actual.product, contracts: [COOKIE_STORE_RUNTIME_CONTRACT, ...capabilities.contracts] };
   } finally {

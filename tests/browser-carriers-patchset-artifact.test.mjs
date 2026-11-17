@@ -25,7 +25,11 @@ test("chromium patchset records include required ownership and evidence fields",
     const owners = {
       "chromium-122-native-proxy-authentication": "Proxy Core",
       "chromium-122-cookie-store-readiness": "Browser Storage",
-      "chromium-122-managed-startup-before-session-restore": "Runtime Settings"
+      "chromium-122-managed-startup-before-session-restore": "Runtime Settings",
+      "chromium-122-native-windows-network-sandbox": "Runtime Settings",
+      "chromium-122-private-debugger-capability": "Runtime Settings",
+      "chromium-122-authenticated-native-shutdown": "Runtime Settings",
+      "chromium-122-native-storage-shutdown": "Runtime Settings"
     };
     assert.equal(record.inputOwner, Object.hasOwn(owners, record.id) ? owners[record.id] : "Fingerprint Core");
     assert.equal(typeof record.capability, "string");

@@ -1,0 +1,374 @@
+diff --git a/components/maskpilot/proxy_authentication.cc b/components/maskpilot/proxy_authentication.cc
+index ee69dcf..2e7b849 100644
+--- a/components/maskpilot/proxy_authentication.cc
++++ b/components/maskpilot/proxy_authentication.cc
+@@ -1,8 +1,13 @@
+ #include "components/maskpilot/proxy_authentication.h"
+ 
++#include <algorithm>
++#include <array>
++#include <cstdint>
+ #include <optional>
++#include <string_view>
+ #include <utility>
+ 
++#include "base/base64.h"
+ #include "base/command_line.h"
+ #include "base/files/file_util.h"
+ #include "base/functional/bind.h"
+@@ -11,10 +16,17 @@
+ #include "base/no_destructor.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/task/single_thread_task_runner.h"
++#include "build/build_config.h"
++#include "components/maskpilot/proxy_authentication_state.h"
+ #include "components/maskpilot/switches.h"
+ #include "url/gurl.h"
+ #include "url/scheme_host_port.h"
+ 
++#if BUILDFLAG(IS_WIN)
++#include <windows.h>
++#include <wincrypt.h>
++#endif
++
+ namespace maskpilot {
+ namespace {
+ 
+@@ -23,6 +35,77 @@ struct ProxyAuthentication {
+   net::AuthCredentials credentials;
+ };
+ 
++std::string MetadataBinding(const std::string& plan,
++                            const std::string& profile,
++                            const std::string& proxy,
++                            const std::string& endpoint) {
++#if BUILDFLAG(IS_WIN)
++  std::string input = "maskpilot.proxy-authentication/v2";
++  input.push_back('\0');
++  for (const auto& field : std::array<std::string, 4>{plan, profile, proxy, endpoint}) {
++    if (field.size() > 64 * 1024) {
++      return {};
++    }
++    const uint32_t length = static_cast<uint32_t>(field.size());
++    for (int shift : {24, 16, 8, 0}) {
++      input.push_back(static_cast<char>((length >> shift) & 0xff));
++    }
++    input.append(field);
++  }
++  std::array<BYTE, 32> digest;
++  DWORD size = static_cast<DWORD>(digest.size());
++  if (!CryptHashCertificate2(L"SHA256", 0, nullptr,
++                            reinterpret_cast<const BYTE*>(input.data()),
++                            static_cast<DWORD>(input.size()), digest.data(), &size)
++      || size != digest.size()) {
++    return {};
++  }
++  constexpr std::string_view hex = "0123456789abcdef";
++  std::string result;
++  result.reserve(64);
++  for (const BYTE byte : digest) {
++    result.push_back(hex.at(byte >> 4));
++    result.push_back(hex.at(byte & 15));
++  }
++  return result;
++#else
++  return {};
++#endif
++}
++
++bool DecryptConfiguration(const std::string& ciphertext,
++                          const std::string& binding,
++                          std::string* plaintext) {
++#if BUILDFLAG(IS_WIN)
++  std::string encrypted;
++  if (!base::Base64Decode(ciphertext, &encrypted) || encrypted.empty() ||
++      encrypted.size() > 96 * 1024 || binding.size() != 64) {
++    return false;
++  }
++  std::string purpose = "maskpilot.proxy-authentication/v2:" + binding;
++  DATA_BLOB input{static_cast<DWORD>(encrypted.size()),
++                  reinterpret_cast<BYTE*>(encrypted.data())};
++  DATA_BLOB entropy{static_cast<DWORD>(purpose.size()),
++                    reinterpret_cast<BYTE*>(purpose.data())};
++  DATA_BLOB output{0, nullptr};
++  const bool decrypted = CryptUnprotectData(&input, nullptr, &entropy, nullptr,
++                                            nullptr, CRYPTPROTECT_UI_FORBIDDEN,
++                                            &output);
++  const bool valid = decrypted && output.pbData && output.cbData > 0 &&
++                     output.cbData <= 64 * 1024;
++  if (valid) {
++    plaintext->assign(reinterpret_cast<const char*>(output.pbData), output.cbData);
++  }
++  if (output.pbData) {
++    SecureZeroMemory(output.pbData, output.cbData);
++    LocalFree(output.pbData);
++  }
++  return valid;
++#else
++  return false;
++#endif
++}
++
+ std::optional<ProxyAuthentication> LoadProxyAuthentication() {
+   const auto* command_line = base::CommandLine::ForCurrentProcess();
+   if (command_line->HasSwitch("type")) {
+@@ -31,14 +114,33 @@ std::optional<ProxyAuthentication> LoadProxyAuthentication() {
+   const base::FilePath path =
+       command_line->GetSwitchValuePath(switches::kMaskPilotProxyAuthConfig);
+   if (path.empty()) {
++    RecordProxyAuthenticationState(ProxyAuthenticationState::kNotRequested);
++    return std::nullopt;
++  }
++  RecordProxyAuthenticationState(ProxyAuthenticationState::kInvalid);
++  const std::string& binding = GetProxyAuthenticationBinding();
++  if (binding.empty()) {
+     return std::nullopt;
+   }
+   std::string json;
+-  if (!base::ReadFileToStringWithMaxSize(path, &json, 64 * 1024)) {
++  if (!base::ReadFileToStringWithMaxSize(path, &json, 128 * 1024)) {
++    return std::nullopt;
++  }
++  auto envelope = base::JSONReader::ReadDict(json);
++  if (!envelope || envelope->size() != 3 ||
++      envelope->FindInt("schemaVersion") != 2) {
+     return std::nullopt;
+   }
+-  auto root = base::JSONReader::ReadDict(json);
+-  if (!root || root->FindInt("schemaVersion") != 1) {
++  const auto* scheme = envelope->FindString("scheme");
++  const auto* ciphertext = envelope->FindString("ciphertext");
++  std::string plaintext;
++  if (!scheme || *scheme != "windows-dpapi-current-user" || !ciphertext ||
++      !DecryptConfiguration(*ciphertext, binding, &plaintext)) {
++    return std::nullopt;
++  }
++  auto root = base::JSONReader::ReadDict(plaintext);
++  std::fill(plaintext.begin(), plaintext.end(), '\0');
++  if (!root || root->size() != 7 || root->FindInt("schemaVersion") != 1) {
+     return std::nullopt;
+   }
+   const std::string* profile = root->FindString("profileId");
+@@ -58,17 +160,21 @@ std::optional<ProxyAuthentication> LoadProxyAuthentication() {
+   }
+   const GURL endpoint_url(*endpoint);
+   if (!endpoint_url.is_valid() || !endpoint_url.SchemeIsHTTPOrHTTPS() ||
+-      endpoint_url.has_username() || endpoint_url.has_password()) {
++      endpoint_url.has_username() || endpoint_url.has_password() ||
++      url::SchemeHostPort(endpoint_url).Serialize() != *endpoint ||
++      MetadataBinding(*plan, *profile, *proxy, *endpoint) != binding) {
+     return std::nullopt;
+   }
+   ProxyAuthentication authentication{
+       url::SchemeHostPort(endpoint_url),
+       net::AuthCredentials(base::UTF8ToUTF16(*username),
+                            base::UTF8ToUTF16(*password))};
+-  // The browser keeps its launch snapshot in memory, independently of its
+-  // manager. Consume only a validated launch file; the adapter also cleans
+-  // every terminal path.
+-  base::DeleteFile(path);
++  // The browser owns an immutable in-memory launch snapshot. Only a validated,
++  // consumed protected file can acknowledge readiness to its manager.
++  if (!base::DeleteFile(path)) {
++    return std::nullopt;
++  }
++  RecordProxyAuthenticationState(ProxyAuthenticationState::kConfigured);
+   return authentication;
+ }
+ 
+diff --git a/components/maskpilot/runtime_config.cc b/components/maskpilot/runtime_config.cc
+index 7b616ac..477cfd3 100644
+--- a/components/maskpilot/runtime_config.cc
++++ b/components/maskpilot/runtime_config.cc
+@@ -1,6 +1,7 @@
+ #include "components/maskpilot/runtime_config.h"
+ 
+ #include <algorithm>
++#include <atomic>
+ #include <cmath>
+ #include <limits>
+ 
+@@ -17,6 +18,7 @@
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/values.h"
+ #include "components/maskpilot/switches.h"
++#include "components/maskpilot/proxy_authentication_state.h"
+ 
+ namespace maskpilot {
+ 
+@@ -59,6 +61,17 @@ RuntimeConfig::~RuntimeConfig() = default;
+ 
+ namespace {
+ 
++std::string& ProxyAuthenticationBindingStorage() {
++  static base::NoDestructor<std::string> binding;
++  return *binding;
++}
++
++std::atomic<ProxyAuthenticationState>& ProxyAuthenticationStateStorage() {
++  static std::atomic<ProxyAuthenticationState> state{
++      ProxyAuthenticationState::kUninitialized};
++  return state;
++}
++
+ constexpr size_t kMaxRuntimeConfigBytes = 1024 * 1024;
+ constexpr size_t kLocalPortBitmapBytes = 65536 / 8;
+ 
+@@ -564,6 +577,14 @@ RuntimeConfig LoadRuntimeConfig() {
+   }
+ 
+   config.config_file_valid = true;
++  if (const auto* binding = root->FindString("proxyAuthenticationBinding");
++      binding && binding->size() == 64 &&
++      std::all_of(binding->begin(), binding->end(), [](char value) {
++        return (value >= '0' && value <= '9') ||
++               (value >= 'a' && value <= 'f');
++      })) {
++    ProxyAuthenticationBindingStorage() = *binding;
++  }
+ 
+   if (const std::string* profile_id = root->FindString("profileId");
+       profile_id && !profile_id->empty()) {
+@@ -617,6 +638,29 @@ bool UsesManagedCookieStore() {
+   return config.managed_cookie_store || IsEnabled();
+ }
+ 
++const std::string& GetProxyAuthenticationBinding() {
++  GetRuntimeConfig();
++  return ProxyAuthenticationBindingStorage();
++}
++
++void RecordProxyAuthenticationState(ProxyAuthenticationState state) {
++  ProxyAuthenticationStateStorage().store(state, std::memory_order_release);
++}
++
++const char* GetProxyAuthenticationState() {
++  switch (ProxyAuthenticationStateStorage().load(std::memory_order_acquire)) {
++    case ProxyAuthenticationState::kNotRequested:
++      return "not-requested";
++    case ProxyAuthenticationState::kInvalid:
++      return "invalid";
++    case ProxyAuthenticationState::kConfigured:
++      return "configured";
++    case ProxyAuthenticationState::kUninitialized:
++      return "uninitialized";
++  }
++  return "invalid";
++}
++
+ bool IsEnabled() {
+   const RuntimeConfig& config = GetRuntimeConfig();
+   return !config.profile_id.empty() && !config.config_path.empty();
+diff --git a/components/maskpilot/BUILD.gn b/components/maskpilot/BUILD.gn
+index 531cf28..af7d9eb 100644
+--- a/components/maskpilot/BUILD.gn
++++ b/components/maskpilot/BUILD.gn
+@@ -4,6 +4,7 @@ source_set("maskpilot") {
+     "gpu_constraints.h",
+     "runtime_config.cc",
+     "runtime_config.h",
++    "proxy_authentication_state.h",
+     "switches.cc",
+     "switches.h",
+   ]
+@@ -23,4 +24,7 @@ source_set("proxy_authentication") {
+     "//net",
+     "//url",
+   ]
++  if (is_win) {
++    libs = [ "crypt32.lib" ]
++  }
+ }
+diff --git a/content/browser/devtools/protocol/browser_handler.cc b/content/browser/devtools/protocol/browser_handler.cc
+index 29587a4..11485b0 100644
+--- a/content/browser/devtools/protocol/browser_handler.cc
++++ b/content/browser/devtools/protocol/browser_handler.cc
+@@ -5,6 +5,7 @@
+ #include "content/browser/devtools/protocol/browser_handler.h"
+ 
+ #include "components/maskpilot/runtime_config.h"
++#include "components/maskpilot/proxy_authentication_state.h"
+ 
+ #include <string.h>
+ #include <algorithm>
+@@ -545,7 +546,8 @@ Response BrowserHandler::GetMaskPilotCapabilities(
+     int* device_label_kinds,
+     int* voice_name_aliases,
+     bool* gpu_constraints_valid,
+-    int* gpu_constraint_rules) {
++    int* gpu_constraint_rules,
++    std::string* proxy_authentication_state) {
+   if (!maskpilot::IsEnabled()) {
+     return Response::ServerError("Owned runtime configuration is required.");
+   }
+@@ -556,6 +558,7 @@ Response BrowserHandler::GetMaskPilotCapabilities(
+   (*contracts)->emplace_back("android-mobile/v3");
+ #if BUILDFLAG(IS_WIN)
+   (*contracts)->emplace_back("windows-storage-path/v1");
++  (*contracts)->emplace_back("proxy-credentials-dpapi/v1");
+ #endif
+   *media_metadata_valid = config.config_file_valid && config.media_metadata_valid;
+   *device_label_kinds = static_cast<int>(config.device_label_overrides.size());
+@@ -563,6 +566,7 @@ Response BrowserHandler::GetMaskPilotCapabilities(
+   *gpu_constraints_valid =
+       config.config_file_valid && config.gpu_constraints.valid;
+   *gpu_constraint_rules = static_cast<int>(config.gpu_constraints.RuleCount());
++  *proxy_authentication_state = maskpilot::GetProxyAuthenticationState();
+   return Response::Success();
+ }
+ 
+diff --git a/content/browser/devtools/protocol/browser_handler.h b/content/browser/devtools/protocol/browser_handler.h
+index b83dab7..35c81d0 100644
+--- a/content/browser/devtools/protocol/browser_handler.h
++++ b/content/browser/devtools/protocol/browser_handler.h
+@@ -65,7 +65,8 @@ class BrowserHandler : public DevToolsDomainHandler,
+       int* device_label_kinds,
+       int* voice_name_aliases,
+       bool* gpu_constraints_valid,
+-      int* gpu_constraint_rules) override;
++      int* gpu_constraint_rules,
++      std::string* proxy_authentication_state) override;
+ 
+   Response GetBrowserCommandLine(
+       std::unique_ptr<protocol::Array<std::string>>* arguments) override;
+diff --git a/third_party/blink/public/devtools_protocol/browser_protocol.pdl b/third_party/blink/public/devtools_protocol/browser_protocol.pdl
+index c323b95..7bc3873 100644
+--- a/third_party/blink/public/devtools_protocol/browser_protocol.pdl
++++ b/third_party/blink/public/devtools_protocol/browser_protocol.pdl
+@@ -1398,6 +1398,8 @@ domain Browser
+       integer voiceNameAliases
+       boolean gpuConstraintsValid
+       integer gpuConstraintRules
++      # Browser-only private proxy input consumption, without credential data.
++      string proxyAuthenticationState
+ 
+   # Returns the command line switches for the browser process if, and only if
+   # --enable-automation is on the commandline.
+diff --git a/components/maskpilot/proxy_authentication_state.h b/components/maskpilot/proxy_authentication_state.h
+new file mode 100644
+index 0000000..a7c440f
+--- /dev/null
++++ b/components/maskpilot/proxy_authentication_state.h
+@@ -0,0 +1,22 @@
++#ifndef COMPONENTS_MASKPILOT_PROXY_AUTHENTICATION_STATE_H_
++#define COMPONENTS_MASKPILOT_PROXY_AUTHENTICATION_STATE_H_
++
++#include <string>
++
++namespace maskpilot {
++
++enum class ProxyAuthenticationState {
++  kUninitialized,
++  kNotRequested,
++  kInvalid,
++  kConfigured,
++};
++
++// Browser-only execution metadata and observation, independent of fingerprint data.
++const std::string& GetProxyAuthenticationBinding();
++void RecordProxyAuthenticationState(ProxyAuthenticationState state);
++const char* GetProxyAuthenticationState();
++
++}  // namespace maskpilot
++
++#endif  // COMPONENTS_MASKPILOT_PROXY_AUTHENTICATION_STATE_H_
