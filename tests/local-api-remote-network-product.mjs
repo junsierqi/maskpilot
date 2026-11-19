@@ -18,6 +18,8 @@ for (const path of Object.values(paths)) assert.ok(path, "Both owned kernel path
 const nonce = () => randomBytes(12).toString("hex");
 const origin = family => `http://${remoteAuthority(config, config.ports.http, family)}`;
 const credentials = { username: config.proxyUsername, password: config.proxyPassword };
+const controlledDns = process.env.MASKPILOT_TEST_REMOTE_DNS_CONTROL === "1";
+assert.ok(process.env.MASKPILOT_TEST_REMOTE_DNS_CONTROL === undefined || controlledDns);
 
 // These are actual API/owned-browser paths, while remote admin requests are fixture controls.
 for (const major of [122, 149]) test(`owned${major} remote routing, isolation, authentication and RTC enforcement`, { timeout: 360000 }, async () => {
@@ -25,6 +27,7 @@ for (const major of [122, 149]) test(`owned${major} remote routing, isolation, a
   const artifact = `runtime/product-remote-network-${major}-${Date.now()}.json`;
   const report = { validationType: "real product-path", entry: "Local API/Profile Core/Bridge/owned Native", major,
     endpoints: remoteObserverPublicDescription(config), publicEgressProven: false, observations: [], status: "running" };
+  report.dnsNegativeSetup = controlledDns ? "supplemental fixture-only native exclusion; default system/public DNS remains unverified" : "default system resolver; no fixture override";
   const profiles = [], running = new Set(); let api, failure;
   const call = async (path, method = "GET", body, expected = 200) => {
     const response = await api.request(path, { method, body }); assert.equal(response.status, expected, `API status at ${path}`); return response.body;
@@ -40,11 +43,21 @@ for (const major of [122, 149]) test(`owned${major} remote routing, isolation, a
     await call(`/v1/proxies/${profile.id}-proxy`, "PATCH", { proxy: { type: "http", host, port: config.ports.proxy, credentials: auth } });
   }
   async function launch(profile) {
-    profile.port = await prepareCapacityPort(port => call(`/v1/runtime-settings/${profile.id}-rs`, "PATCH", { runtimeSettings: { launchArgs: { extraArgs: [`--remote-debugging-port=${port}`] } } }));
+    const dnsArg = `--host-resolver-rules=MAP *.${config.zone} ~NOTFOUND`;
+    const useDnsControl = controlledDns && profile.id === "remote-direct";
+    profile.port = await prepareCapacityPort(port => call(`/v1/runtime-settings/${profile.id}-rs`, "PATCH", { runtimeSettings: { launchArgs: {
+      extraArgs: [`--remote-debugging-port=${port}`, ...(useDnsControl ? ["--enable-automation", dnsArg] : [])],
+      ...(useDnsControl ? { allowlist: ["--remote-debugging-port=*", "--enable-automation", "--host-resolver-rules=*"] } : {})
+    } } }));
     running.add(profile.id);
     assert.equal((await call(`/v1/profiles/${profile.id}/launch`, "POST", {}, 202)).profile.status, "running");
     profile.page = await connectChromiumPage(profile.port);
     assert.match((await profile.page.send("Browser.getVersion")).product, new RegExp(`^Chrome/${major}\\.`));
+    if (useDnsControl) {
+      const actual = await profile.page.send("Browser.getBrowserCommandLine");
+      assert.ok(actual.arguments.includes(dnsArg));
+      report.observations.push({ kind: "native-dns-exclusion-control", actualConsumerAcknowledged: true, validationType: "fixture-only setup in real Native", defaultSystemDnsProven: false });
+    }
   }
   async function stop(profile) {
     profile.page?.close(); profile.page = undefined;

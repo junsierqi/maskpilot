@@ -195,6 +195,7 @@ def activate():
     for name, executable in executables.items():
         working = str(dns_state) if name == 'dns' else str(ROOT / 'state')
         writable = f'{dns_state} {dns_logs}' if name == 'dns' else f'{ROOT}/logs {ROOT}/state'
+        limits = 'MemoryMax=256M\nTasksMax=128\nCPUQuota=100%\n' if name == 'observer' else ''
         unit = f'''[Unit]
 Description=MaskPilot MP-096 controlled network {name}
 After=network-online.target
@@ -212,6 +213,7 @@ PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
 ReadWritePaths={writable}
+{limits}
 [Install]
 WantedBy=multi-user.target
 '''

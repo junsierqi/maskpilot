@@ -173,7 +173,7 @@ class Lab:
                 self.event('proxy-dns', host=host, address=address)
                 return address
             return host
-        if tunnel and host == 'api.ipify.org' and port == 443:
+        if tunnel and host in ['api.ipify.org', 'api6.ipify.org', 'ipv4.icanhazip.com'] and port == 443:
             return host
         raise ValueError('Proxy target outside controlled allowlist')
 
@@ -220,6 +220,7 @@ def handler(lab, role, secure=False):
             upstream = None
             sent = received = 0
             target_host = None
+            connection_id = uuid.uuid4().hex
             try:
                 target = urlsplit('//' + self.path)
                 if target.username or target.password or target.path or target.query or target.fragment:
@@ -231,7 +232,8 @@ def handler(lab, role, secure=False):
                 self.wfile.write(b'HTTP/1.1 200 Connection Established\r\n\r\n')
                 self.wfile.flush()
                 self.close_connection = True
-                lab.event('proxy-connect', source=self.client_address[0], host=target_host, port=port, accepted=True)
+                lab.event('proxy-connect', source=self.client_address[0], host=target_host, port=port, accepted=True,
+                          connectionId=connection_id, upstreamLocal=upstream.getsockname()[0], upstreamPeer=upstream.getpeername()[0])
                 until = time.monotonic() + 20
                 while time.monotonic() < until:
                     readable, _, _ = select.select([self.connection, upstream], [], [], .5)
@@ -246,13 +248,15 @@ def handler(lab, role, secure=False):
                         else:
                             received += len(data)
                         until = time.monotonic() + 20
-            except (ValueError, OSError):
+            except (ValueError, OSError) as error:
                 if upstream is None:
+                    lab.event('proxy-connect-failed', source=self.client_address[0], host=target_host,
+                              connectionId=connection_id, errorType=type(error).__name__, errorNumber=getattr(error, 'errno', None))
                     self.json(502, {'error': 'Controlled proxy CONNECT unavailable'})
             finally:
                 if upstream is not None:
                     upstream.close()
-                    lab.event('proxy-tunnel-closed', host=target_host, sentBytes=sent, receivedBytes=received)
+                    lab.event('proxy-tunnel-closed', host=target_host, connectionId=connection_id, sentBytes=sent, receivedBytes=received)
 
         def proxy_get(self):
             if not self.authorized_proxy():
@@ -336,6 +340,7 @@ def handler(lab, role, secure=False):
             except cookies.CookieError:
                 owner = ''
             record = {'source': self.client_address[0], 'family': ipaddress.ip_address(self.client_address[0]).version,
+                      'sourceGlobal': ipaddress.ip_address(self.client_address[0]).is_global,
                       'host': self.headers.get('host', '')[:300], 'nonce': nonce, 'owner': owner[:160],
                       'userAgent': self.headers.get('user-agent', '')[:512]}
             lab.event('origin', **record)

@@ -14,6 +14,7 @@
     "test:product-capacity": "node scripts/chromium/run-native-tests.mjs --test tests/local-api-profile-capacity-product.mjs",
     "test:product-pressure": "node scripts/chromium/run-native-tests.mjs --test tests/local-api-profile-pressure-product.mjs",
     "test:product-remote-network": "node scripts/chromium/run-native-tests.mjs --test --test-concurrency=1 tests/local-api-remote-network-product.mjs tests/local-api-remote-ipv6-proxy-product.mjs tests/local-api-remote-invalid-proxy-product.mjs",
+    "test:product-remote-public": "node scripts/chromium/run-native-tests.mjs --test --test-concurrency=1 tests/local-api-remote-public-route-product.mjs",
     "test:product-gpu-compatibility": "node --test tests/local-api-gpu-constraints-compatibility-product.mjs",
     "test:product-gpu-constraints": "node --test --test-concurrency=1 tests/local-api-gpu-constraints-product.mjs tests/local-api-gpu-constraints-parser-product.mjs",
     "test:product-media-metadata-compatibility": "node --test tests/local-api-media-metadata-compatibility-product.mjs",

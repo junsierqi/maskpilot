@@ -38,6 +38,11 @@ test("dependent stages require terminal tool success and published-file readback
   assert.match(development, /Await its terminal result and inspect the exit status before dependent edits, reads, validation, or stage transitions/u);
   assert.match(development, /read back the intended result after terminal success/u);
   assert.match(development, /must not assume its unfinished output or overwrite files it may still publish/u);
+  assert.match(development, /Planner publication is a dependent-stage gate/u);
+  assert.match(development, /await terminal success and independently read back that ledger entry before issuing any implementation edit/u);
+  assert.match(development, /must not share a batch with an unfinished Planner write/u);
+  assert.match(development, /does not retroactively qualify an earlier edit/u);
+  assert.match(development, /reapply and revalidate the change after the gate is current/u);
 });
 
 test("Unicode source editing and evidence rules stay in their owning documents", () => {
@@ -50,6 +55,14 @@ test("Unicode source editing and evidence rules stay in their owning documents",
   assert.match(acceptance, /Unicode acceptance must establish the actual input code points/u);
   assert.match(acceptance, /encoding-loss trials cannot count as Unicode coverage/u);
   assert.match(acceptance, /Source-editing mechanics and replacement\/readback requirements belong to `03-development-rules\.md`/u);
+});
+
+test("standalone acceptance exports preserve earlier artifacts and honest recovery provenance", () => {
+  const acceptance = readFileSync("docs/engineering/04-testing-and-acceptance.md", "utf8");
+  assert.match(acceptance, /explicit attempt-specific destination and publish with exclusive creation/u);
+  assert.match(acceptance, /Existing targets, including symlinks, must be refused rather than replaced/u);
+  assert.match(acceptance, /Export failure must not skip resource cleanup/u);
+  assert.match(acceptance, /quarantine the replacement and retain an explicit unavailable-original record/u);
 });
 
 function parseTasks(markdown) {

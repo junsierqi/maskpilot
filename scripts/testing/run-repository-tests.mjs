@@ -16,11 +16,14 @@ async function discover(directory) {
 }
 
 try {
+  const selectedConcurrency = process.env.MASKPILOT_REPOSITORY_TEST_CONCURRENCY ?? "4";
+  if (!/^[1-4]$/u.test(selectedConcurrency)) throw new Error("Repository file concurrency must be an integer between 1 and 4.");
   const files = (await discover(join(root, "tests"))).sort();
   if (!files.length) throw new Error("No canonical repository test files were found under tests/.");
   // Files launch native tools and sidecars themselves; CPU-width fanout overcommits those children.
   const environment = { ...process.env }; delete environment.NODE_TEST_CONTEXT;
-  const child = spawn(process.execPath, ["--test", "--test-concurrency=4", ...files], { cwd: root, stdio: "inherit", windowsHide: true, env: environment });
+  console.log(JSON.stringify({ repositoryFileConcurrency: Number(selectedConcurrency), canonicalFiles: files.length }));
+  const child = spawn(process.execPath, ["--test", `--test-concurrency=${selectedConcurrency}`, ...files], { cwd: root, stdio: "inherit", windowsHide: true, env: environment });
   child.once("error", error => { process.stderr.write(`Repository test runner could not start: ${error.message}\n`); process.exitCode = 1; });
   child.once("exit", code => { process.exitCode = Number.isInteger(code) ? code : 1; });
 } catch (error) {

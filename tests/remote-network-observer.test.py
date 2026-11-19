@@ -66,6 +66,11 @@ class ObserverControls(unittest.TestCase):
                       'adminKey': 'private-admin-test-key', 'proxyUsername': 'owner', 'proxyPassword': 'private-proxy-test-key',
                       'turnPassword': 'private-turn-test-key', 'ports': {'http': 18096, 'https': 18496, 'turn': 34796, 'turnTls': 53496}}
             lab = observer.Lab(config)
+            self.assertEqual(lab.target('api6.ipify.org', 443, tunnel=True), 'api6.ipify.org')
+            self.assertEqual(lab.target('ipv4.icanhazip.com', 443, tunnel=True), 'ipv4.icanhazip.com')
+            for host, port, tunnel in [('api6.ipify.org', 80, True), ('api6.ipify.org', 443, False), ('api6.ipify.org.evil', 443, True)]:
+                with self.assertRaises(ValueError):
+                    lab.target(host, port, tunnel=tunnel)
             for host, port in [('example.com', 80), ('169.254.169.254', 80), ('127.0.0.1', 22), ('mp096.test.evil', 18096)]:
                 with self.assertRaises(ValueError):
                     lab.target(host, port, tunnel=True)
