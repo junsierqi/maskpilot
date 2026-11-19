@@ -9,7 +9,16 @@ export function pngCrc32(bytes) {
 
 /** Independent lossless pixels for tiny controlled browser captures, not a product decoder. */
 export function decodeControlledPng(input) {
-  const bytes=Buffer.from(input);assert.ok(bytes.length>=45&&bytes.length<=65536);
+  return decodePng(input, 16, 256, 65536);
+}
+
+/** Separate bounds for owned full-viewport fixtures; tiny carrier samples keep their limits. */
+export function decodeControlledScreenshot(input) {
+  return decodePng(input, 4096, 16 * 1024 * 1024, 3 * 1024 * 1024);
+}
+
+function decodePng(input, maximumDimension, maximumPixels, maximumBytes) {
+  const bytes=Buffer.from(input);assert.ok(bytes.length>=45&&bytes.length<=maximumBytes);
   assert.deepEqual(bytes.subarray(0,8),Buffer.from([137,80,78,71,13,10,26,10]));
   let offset=8,header,ended=false;const compressed=[];
   while(offset<bytes.length){
@@ -22,7 +31,7 @@ export function decodeControlledPng(input) {
     offset=end;
   }
   assert.ok(header&&ended&&compressed.length);const width=header.readUInt32BE(0),height=header.readUInt32BE(4),bitDepth=header[8],colorType=header[9];
-  assert.ok(width>0&&width<=16&&height>0&&height<=16);assert.ok([8,16].includes(bitDepth));assert.ok([2,6].includes(colorType));
+  assert.ok(width>0&&width<=maximumDimension&&height>0&&height<=maximumDimension&&width*height<=maximumPixels);assert.ok([8,16].includes(bitDepth));assert.ok([2,6].includes(colorType));
   assert.deepEqual([...header.subarray(10)],[0,0,0],"Controlled PNG must use standard compression/filtering without interlace");
   const channels=colorType===6?4:3,bpp=channels*(bitDepth/8),stride=width*bpp,expected=(stride+1)*height;
   const inflated=inflateSync(Buffer.concat(compressed),{maxOutputLength:expected});assert.equal(inflated.length,expected);

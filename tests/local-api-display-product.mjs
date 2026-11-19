@@ -7,7 +7,9 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
-import { connectChromiumWebSocket } from "./helpers/chromium-cdp.mjs";
+import { connectChromiumPage, connectChromiumWebSocket } from "./helpers/chromium-cdp.mjs";
+import { prepareCapacityPort } from "./helpers/profile-capacity-observation.mjs";
+import { assertNativeViewportCapture } from "./helpers/native-viewport-capture.mjs";
 import { cleanupNativeFixture, assertProfileStopAcknowledged, assertNativeProfileAbsent, assertNativeFixtureRootAbsent } from "./helpers/native-fixture-cleanup.mjs";
 import { displayContextSnapshot, displaySnapshotIssues } from "../scripts/chromium/display-observation.mjs";
 
@@ -123,13 +125,16 @@ test("Profile native screen and CSS device metrics isolate headless and headful 
       let body = "";
       for await (const part of request) { body += part; if (body.length > 8192) { response.writeHead(413); response.end(); return; } }
       const key = `${profile}:${url.searchParams.get("context")}`;
-      observations.set(key, [...(observations.get(key) ?? []), JSON.parse(body)]);
+      observations.set(key, [...(observations.get(key) ?? []), { ...JSON.parse(body), receivedAt: new Date().toISOString() }]);
       response.end("ok"); return;
     }
     const port = server.address().port;
     const query = `?profile=${encodeURIComponent(profile)}`;
     response.writeHead(200, { "content-type": "text/html" });
-    response.end(`<!doctype html><title>Native screen observation</title><button id="popup" onclick="window.open('/popup${query}', 'display-probe', 'width=600,height=400')">Open native window</button>
+    response.end(`<!doctype html><title>Native screen observation</title>
+      <div style="position:fixed;left:2px;top:2px;width:6px;height:6px;background:rgb(255,0,0);z-index:2147483647"></div>
+      <div style="position:fixed;left:2px;bottom:2px;width:6px;height:6px;background:rgb(0,0,255);z-index:2147483647"></div>
+      <button id="popup" onclick="window.open('/popup${query}', 'display-probe', 'width=600,height=400')">Open native window</button>
       <script>
         const observe = ${displayContextSnapshot.toString()};
         const report = (context, value = observe()) => fetch('/observe${query}&context=' + context, { method: 'POST', body: JSON.stringify(value) });
@@ -151,7 +156,7 @@ test("Profile native screen and CSS device metrics isolate headless and headful 
       ${url.pathname === "/" ? `<iframe src="/same${query}"></iframe><iframe src="http://localhost:${port}/cross${query}"></iframe>` : ""}`);
   });
   let api, failure;
-  const running = new Set(), uncertain = new Set();
+  const running = new Set(), uncertain = new Set(), observers = new Map();
   async function attemptLaunch(id) {
     uncertain.add(id);
     const result = await api.request(`/v1/profiles/${id}/launch`, { method: "POST", body: {} });
@@ -164,6 +169,7 @@ test("Profile native screen and CSS device metrics isolate headless and headful 
     assert.equal(result.body.profile?.id, id); assert.equal(result.body.profile?.status, "running"); uncertain.delete(id);
   }
   async function stop(id) {
+    observers.get(id)?.close(); observers.delete(id);
     await stopOwnedProfile(api, root, id);
     running.delete(id); uncertain.delete(id);
   }
@@ -187,20 +193,36 @@ test("Profile native screen and CSS device metrics isolate headless and headful 
     for (const profile of profiles) await createOwnedProfile(api, profile);
     for (const profile of profiles) {
       assert.equal((await api.request(`/v1/fingerprints/${profile.fingerprint}`, { method: "PATCH", body: { fingerprint: { schema: { display: profile.display } } } })).status, 200);
-      assert.equal((await api.request(`/v1/runtime-settings/${profile.settings}`, { method: "PATCH", body: { runtimeSettings: { mode: profile.mode } } })).status, 200);
+      profile.port = await prepareCapacityPort(async port => {
+        assert.equal((await api.request(`/v1/runtime-settings/${profile.settings}`, { method: "PATCH", body: { runtimeSettings: {
+          mode: profile.mode, launchArgs: { extraArgs: [`--remote-debugging-port=${port}`] }
+        } } })).status, 200);
+      });
       await launch(profile.id);
+      const observer = await connectChromiumPage(profile.port); observers.set(profile.id, observer);
       assert.equal((await api.request(`/v1/profiles/${profile.id}/browser-control`, { method: "POST", body: { action: "navigate", url: `http://127.0.0.1:${server.address().port}/?profile=${profile.id}` } })).status, 200);
       for (const context of ["page", "same", "cross"]) {
         assert.deepEqual(displaySnapshotIssues(await observed(profile.id, `${context}-early`), profile.display, false), [], `${profile.mode}/${context}/early screen`);
         assert.deepEqual(displaySnapshotIssues(await observed(profile.id, context), profile.display), [], `${profile.mode}/${context}`);
       }
       const pageMetrics = await observed(profile.id, "page");
+      const captureStartedAt = new Date().toISOString();
+      const beforeCapture = await observer.send("Page.getLayoutMetrics");
       const screenshot = await api.request(`/v1/profiles/${profile.id}/browser-control`, { method: "POST", body: { action: "screenshot", fullPage: false } });
       assert.equal(screenshot.status, 200);
       const pixels = Buffer.from(screenshot.body.screenshot.data, "base64");
-      assert.equal(pixels.subarray(1, 4).toString(), "PNG");
-      assert.equal(pixels.readUInt32BE(16), Math.round(pageMetrics.viewport.width * profile.display.deviceScaleFactor));
-      assert.equal(pixels.readUInt32BE(20), Math.round(pageMetrics.viewport.height * profile.display.deviceScaleFactor));
+      const capturePath = `runtime/product-display-capture-${process.pid}-${profile.id}`;
+      await writeFile(capturePath + ".png", pixels, { flag: "wx" });
+      const afterCapture = await observer.send("Page.getLayoutMetrics");
+      await writeFile(capturePath + ".json", JSON.stringify({ validationType: "real product-path API capture with supporting native layout reads",
+        profile: profile.id, mode: profile.mode, captureStartedAt, captureCompletedAt: new Date().toISOString(),
+        loadTimePage: pageMetrics, beforeCapture, afterCapture, deviceScaleFactor: profile.display.deviceScaleFactor,
+        limits: "No retry or tolerance; changing native bounds cannot establish this capture" }, null, 2), { flag: "wx" });
+      const decoded = assertNativeViewportCapture(pixels, beforeCapture, afterCapture, profile.display.deviceScaleFactor);
+      const scale = profile.display.deviceScaleFactor, maximum = 2 ** decoded.bitDepth - 1;
+      const pixel = (x, y) => decoded.pixels.slice((y * decoded.width + x) * 4, (y * decoded.width + x) * 4 + 4);
+      assert.deepEqual(pixel(Math.round(4 * scale), Math.round(4 * scale)), [maximum, 0, 0, maximum], "Owned top marker must be rendered in the actual API image");
+      assert.deepEqual(pixel(Math.round(4 * scale), decoded.height - Math.round(4 * scale)), [0, 0, maximum, maximum], "Owned bottom marker must exclude blank padding or stale geometry");
       const report = await api.request(`/v1/profiles/${profile.id}/diagnostics`, { method: "POST", body: {} });
       const screen = report.body.report.rows.find(row => row.kind === "observed" && row.requirementId === "display.screen");
       assert.equal(screen.status, "passed", JSON.stringify(screen)); assert.deepEqual(screen.actual, profile.display);
@@ -242,10 +264,12 @@ test("Profile native screen and CSS device metrics isolate headless and headful 
     assert.equal(oversized.status, 503); assert.equal(oversized.body.profile.status, "failed");
     await confirmFailedLaunchAbsent(second.id);
     assert.deepEqual(await readdir(join(root, "runtime-configs")), beforeOversized);
-    console.log(JSON.stringify({ validationType: "real product-path", modes: profiles.map(profile => profile.mode), contexts: ["page", "same-origin iframe", "cross-origin iframe", "popup"], nativeResize: true, profileIsolation: true, persistedRelaunch: true, screenCssCoherent: true }));
+    console.log(JSON.stringify({ validationType: "real product-path", modes: profiles.map(profile => profile.mode), contexts: ["page", "same-origin iframe", "cross-origin iframe", "popup"], nativeResize: true, profileIsolation: true, persistedRelaunch: true, screenCssCoherent: true,
+      stableNativeCaptureBounds: true, independentPngPixelsAndEdgeMarkers: true, captureRetryOrToleranceUsed: false }));
   } catch (error) { failure = error; throw error; }
   finally {
     await cleanupNativeFixture({ root, prefix: "maskpilot-display-product-", failure, retainReason: uncertain.size ? "launch-outcome-unconfirmed" : undefined, operations: [
+      ...[...observers.values()].map(observer => () => observer.close()),
       () => writeFile("runtime/mp-078-i16-display-observations.json", JSON.stringify(Object.fromEntries(observations), null, 2)),
       ...[...new Set([...running, ...uncertain])].map(id => () => stop(id)), () => api?.stop(),
       () => closeServer(server)
