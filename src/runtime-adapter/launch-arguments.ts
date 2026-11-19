@@ -93,6 +93,9 @@ export function proxyLaunchArgs(plan: ExecutionPlan | undefined): readonly strin
     return ["--no-proxy-server"];
   }
   const endpoint = proxyEndpointFromRequirement(value);
+  if (requirement && !endpoint) {
+    throw new RuntimeAdapterError("The declared Profile proxy endpoint is invalid.", ["proxy routing requires a usable Browser Bridge endpoint"]);
+  }
   return endpoint ? [`--proxy-server=${endpoint}`] : [];
 }
 

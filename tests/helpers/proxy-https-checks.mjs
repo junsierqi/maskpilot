@@ -118,9 +118,10 @@ test("strict trusted TLS CONNECT authentication route and API persistence", { ti
     assert.equal((await env.check()).body.result.status, "passed");
     assert.equal(env.tunnels.at(-1).auth, undefined); await env.drained();
     const countAfterSuccess = env.tunnels.length;
+    const beforeMalformed = (await env.api.request("/v1/proxies")).body;
     for (const host of ["user:password@127.0.0.1", "127.0.0.1/path", "127.0.0.1?query", "127.0.0.1#fragment"]) {
-      assert.equal((await env.api.request("/v1/proxies/proxy-1", { method: "PATCH", body: { proxy: { host } } })).status, 200);
-      assert.equal((await env.check()).body.result.status, "failed");
+      assert.equal((await env.api.request("/v1/proxies/proxy-1", { method: "PATCH", body: { proxy: { host } } })).status, 400);
+      assert.deepEqual((await env.api.request("/v1/proxies")).body, beforeMalformed);
       assert.equal(env.tunnels.length, countAfterSuccess, "Malformed socket host cannot become a different URL authority");
     }
     console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API", endpointEvidence: "fixture-only trusted/untrusted TLS origins and HTTP CONNECT", persistedAcrossRestart: true, strictTls: true, authenticationIsolated: true }));

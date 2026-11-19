@@ -302,15 +302,37 @@ export function bindProxyToProfile(input: {
 }
 
 export function toProxyBridgeInput(proxy: ProxyConfig): ProxyBridgeInput {
+  assertValidProxy(proxy);
   if (proxy.type === "direct") return { id: proxy.id, mode: "none", endpoint: "", hasPassword: false };
   return {
     id: proxy.id,
     mode: proxy.type === "https" ? "http" : proxy.type,
-    endpoint: `${proxy.type}://${proxy.host}:${proxy.port}`,
+    endpoint: `${proxy.type}://${proxyEndpointHost(proxy.host)}:${proxy.port}`,
     username: proxy.credentials?.username,
     hasPassword: Boolean(proxy.credentials?.password),
     requiresAuthentication: Boolean(proxy.credentials?.username || proxy.credentials?.password)
   };
+}
+
+function proxyEndpointHost(host: string): string {
+  if (!host.includes(":") || host.startsWith("[")) return host;
+  try {
+    const candidate = new URL(`http://[${host}]/`);
+    if (candidate.hostname.startsWith("[") && candidate.pathname === "/" && !candidate.port &&
+        !candidate.username && !candidate.password && !candidate.search && !candidate.hash) return `[${host}]`;
+  } catch {
+    // Invalid input retains the existing downstream validation path.
+  }
+  return host;
+}
+
+function isProxyHost(host: string): boolean {
+  if (!host || /[\s/@\\?#]/u.test(host)) return false;
+  try {
+    const endpoint = new URL(`http://${proxyEndpointHost(host)}:1088/`);
+    return Boolean(endpoint.hostname) && endpoint.port === "1088" && endpoint.pathname === "/" &&
+      !endpoint.username && !endpoint.password && !endpoint.search && !endpoint.hash;
+  } catch { return false; }
 }
 
 export function createInMemoryProxyRepository(): ProxyRepository {
@@ -564,7 +586,7 @@ export function assertValidProxy(proxy: ProxyConfig): void {
     proxy.id.trim() ? undefined : "id is required",
     allowedType(proxy.type),
     proxy.type === "direct" ? (proxy.host === "" && proxy.port === 0 && !proxy.credentials ? undefined : "direct configuration requires an empty endpoint and no credentials") :
-      proxy.host.trim() ? undefined : "host is required",
+      isProxyHost(proxy.host) ? undefined : "host must be a DNS name or IPv4/IPv6 address without a port or URL components",
     proxy.type === "direct" || (Number.isInteger(proxy.port) && proxy.port > 0 && proxy.port <= 65535) ? undefined : "port must be between 1 and 65535"
   ].filter((issue): issue is string => issue !== undefined);
 
