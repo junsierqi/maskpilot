@@ -4,6 +4,7 @@ import { createServer } from "node:net";
 import { createServer as createHttpServer } from "node:http";
 import { releaseNativeResources } from "../../tests/helpers/native-fixture-cleanup.mjs";
 import { connectChromiumPage } from "../../tests/helpers/chromium-cdp.mjs";
+import { registerPrivateDebuggerFixture, unauthenticatedDebuggerFetch } from "../../tests/helpers/private-debugger-client.mjs";
 import { join } from "node:path";
 import { closeWindowsWithUserAction } from "./native-desktop-controls.mjs";
 
@@ -16,9 +17,8 @@ export async function acceptDiagnosticSummary(context) {
   setStep("native missing summary and Diagnose report projection");
   assert.deepEqual((await profile()).diagnostics, { status: "unverified" });
   assert.equal(await evaluateBoolean(debugPort, `document.querySelector(${JSON.stringify(summarySelector)})?.dataset.reportId === '' && document.querySelector(${JSON.stringify(summarySelector + " strong")})?.textContent === 'Unverified'`), true);
-  await clickControl(debugPort, '[data-inline-row="profile-1"][data-inline-action="profile.diagnose"]');
-  await waitFor(() => evaluateBoolean(debugPort, "Boolean(document.querySelector('.view.active[data-view=\"diagnostics\"]')) && !document.querySelector('.view.active .status-line-inline')"), "native Diagnose saved report page", 60000);
-  await clickControl(debugPort, '[data-view-target="profiles"]'); await refresh();
+  await diagnose();
+  await returnToProfiles();
   const planned = await assertSummary(); assert.notEqual(planned.status, "passed", "non-running observations cannot establish accepted browser behavior");
 
   setStep("real native error-page launch exposes failed latest report while runtime remains running");
@@ -78,6 +78,16 @@ export async function acceptDiagnosticSummary(context) {
     assert.equal((await request("/v1/runtime-settings/runtime-settings-1","PATCH",{runtimeSettings:{startupUrl:`http://127.0.0.1:${site.address().port}/`,launchArgs:{allowlist:["--remote-debugging-port=*"],extraArgs:[`--remote-debugging-port=${nativePort}`]}}})).status,200);
     await clickControl(debugPort,start);await state("running",stop);
     const before=await latestReport();rendererFaultEvidence.beforeReport={reportId:before.reportId,status:before.status,timezone:sample(before,"locale.timezone")};await recordRendererPhase();assert.equal(sample(before,"locale.timezone")?.status,"passed",JSON.stringify(rendererFaultEvidence.beforeReport));
+    const nativeInventory = `http://127.0.0.1:${nativePort}/json/list`;
+    const denied = await unauthenticatedDebuggerFetch(nativeInventory, { signal: AbortSignal.timeout(1000), redirect: "error" });
+    rendererFaultEvidence.debuggerAdmission = { unauthenticatedStatus: denied.status };
+    await denied.body?.cancel(); await recordRendererPhase();
+    assert.equal(denied.status, 403);
+    registerPrivateDebuggerFixture(appData);
+    const admitted = await fetch(nativeInventory, { signal: AbortSignal.timeout(1000), redirect: "error" });
+    rendererFaultEvidence.debuggerAdmission.authenticatedStatus = admitted.status;
+    await admitted.body?.cancel(); await recordRendererPhase();
+    assert.equal(admitted.status, 200);
     native=await connectChromiumPage(nativePort);
     rendererFaultEvidence.beforeFault={phase:"controlled-page-ready",endpoint:native.endpoint,product:(await native.send("Browser.getVersion")).product,page:await native.evaluate("({url:location.href,title:document.title})")};
     await recordRendererPhase();
@@ -92,13 +102,13 @@ export async function acceptDiagnosticSummary(context) {
     assert.equal(await evaluateBoolean(debugPort,"document.querySelector('[data-observed-requirement=\"locale.timezone\"]')?.textContent.includes('Unverified')"),true);
     await captureTimezoneRow("native-renderer-crash-unverified.png","unverified");
     rendererFaultEvidence.reportIds={before:before.reportId,unavailable:unavailable.reportId};rendererFaultEvidence.unavailableRow=row;await recordRendererPhase();
-    await clickControl(debugPort,'[data-view-target="profiles"]');await refresh();await state("running",stop);await assertSummary();
+    await returnToProfiles();await state("running",stop);await assertSummary();
     await clickControl(debugPort,stop);await state("stopped",start);assert.deepEqual(rootPids(),[]);
     await clickControl(debugPort,start);await state("running",stop);await diagnose();const recovered=await latestReport();
     rendererFaultEvidence.reportIds.recovered=recovered.reportId;rendererFaultEvidence.phase="native-recovery-observed";rendererFaultEvidence.recoveredReportStatus=recovered.status;rendererFaultEvidence.recoveredRow=sample(recovered,"locale.timezone");await recordRendererPhase();
     assert.equal(rendererFaultEvidence.recoveredRow?.status,"passed",JSON.stringify(rendererFaultEvidence.recoveredRow));
     await captureTimezoneRow("native-renderer-recovery-passed.png","ready");
-    await clickControl(debugPort,'[data-view-target="profiles"]');await refresh();await clickControl(debugPort,stop);await state("stopped",start);assert.deepEqual(rootPids(),[]);
+    await returnToProfiles();await clickControl(debugPort,stop);await state("stopped",start);assert.deepEqual(rootPids(),[]);
     assert.ok(closeWindowsWithUserAction(getDesktop().pid)>0);await normalExit();
   }catch(error){faultFailure=error;throw error;}finally{
     await releaseNativeResources({failure:faultFailure,operations:[()=>native?.close(),async()=>{
@@ -120,7 +130,18 @@ export async function acceptDiagnosticSummary(context) {
   }
   function sample(report,id){return report.rows.find(row=>row.kind==="observed"&&row.requirementId===id);}
   async function latestReport(){const response=await request("/v1/profiles/profile-1/diagnostics");assert.equal(response.status,200);return [...response.body.reports].sort((a,b)=>Date.parse(b.createdAt)-Date.parse(a.createdAt)||(a.reportId<b.reportId?1:a.reportId>b.reportId?-1:0))[0];}
-  async function diagnose(){await clickControl(debugPort,'[data-inline-row="profile-1"][data-inline-action="profile.diagnose"]');await waitFor(()=>evaluateBoolean(debugPort,"Boolean(document.querySelector('.view.active[data-view=\"diagnostics\"]')) && !document.querySelector('.view.active .status-line-inline')"),"native crash/recovery Diagnose report",60000);}
+  async function diagnose() {
+    await clickControl(debugPort, '[data-inline-row="profile-1"][data-inline-action="profile.diagnose"]');
+    await waitFor(() => evaluateBoolean(debugPort, "Boolean(document.querySelector('.view.active[data-view=\"diagnostics\"]')) && !document.querySelector('.view.active .status-line-inline') && Boolean(document.querySelector('#evidence-dialog[open]'))"), "native Diagnose report dialog", 60000);
+    const latest = await latestReport();
+    assert.equal(await controls.evaluate(debugPort, "document.querySelector('#evidence-dialog[open]')?.dataset.evidenceDialogId"), latest.reportId);
+  }
+  async function returnToProfiles() {
+    await clickControl(debugPort, '#evidence-dialog[open] [data-evidence-close]');
+    await waitFor(() => evaluateBoolean(debugPort, "!document.querySelector('#evidence-dialog[open]')"), "native report dialog dismissed", 10000);
+    await clickControl(debugPort, '[data-view-target="profiles"]');
+    await refresh();
+  }
 
   async function unavailableCommand(action, expected, control, nextControl) {
     const preserved = await readFile(file), corrupt = "{controlled-command-summary-unavailable";
