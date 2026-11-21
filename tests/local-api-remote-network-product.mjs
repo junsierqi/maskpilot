@@ -80,6 +80,8 @@ for (const major of [122, 149]) test(`owned${major} remote routing, isolation, a
     const result = await profile.page.send("Runtime.evaluate", { expression: context === "page" ? expression : `(${childObservation.toString()})(${JSON.stringify(context)},${JSON.stringify(expression)})`, awaitPromise: true, returnByValue: true, userGesture: true });
     assert.equal(result.exceptionDetails, undefined, "Native peer observation raised an exception");
     const value = result.result.value;
+    const events = await remoteEvents(config, before);
+    report.observations.push({ kind: "rtc", profile: profile.id, context, expected, ...value, events });
     assert.equal(value.nativeConstructor, true); assert.equal(value.invalidPolicy, "TypeError"); assert.equal(value.invalidSetPolicy, "TypeError");
     assert.deepEqual(value.effectivePolicy, ["all", "all"]);
     if (expected === "relay") {
@@ -87,8 +89,7 @@ for (const major of [122, 149]) test(`owned${major} remote routing, isolation, a
       assert.ok(value.candidates.every(list => list.length && list.every(type => type === "relay")));
     } else if (expected === "none") { assert.equal(value.roundTrip, false); assert.deepEqual(value.candidates, [[], []]); }
     else { assert.equal(value.roundTrip, true); assert.ok(value.candidates.every(list => list.includes("host"))); }
-    const events = await remoteEvents(config, before);
-    report.observations.push({ kind: "rtc", profile: profile.id, context, expected, ...value, events }); return events;
+    return events;
   }
   async function blocked(profile, context) {
     const before = await remoteSnapshot(config);

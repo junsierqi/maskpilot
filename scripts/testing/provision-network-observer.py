@@ -196,6 +196,8 @@ def activate():
         working = str(dns_state) if name == 'dns' else str(ROOT / 'state')
         writable = f'{dns_state} {dns_logs}' if name == 'dns' else f'{ROOT}/logs {ROOT}/state'
         limits = 'MemoryMax=256M\nTasksMax=128\nCPUQuota=100%\n' if name == 'observer' else ''
+        # coturn otherwise continues with defaults when its selected file is unreadable.
+        preflight = f'ExecStartPre=/usr/bin/test -r {ROOT}/turnserver.conf\n' if name == 'turn' else ''
         unit = f'''[Unit]
 Description=MaskPilot MP-096 controlled network {name}
 After=network-online.target
@@ -205,7 +207,7 @@ StartLimitBurst=3
 User={USER}
 Group={USER}
 WorkingDirectory={working}
-ExecStart={executable}
+{preflight}ExecStart={executable}
 Restart=on-failure
 RestartSec=2
 NoNewPrivileges=true
