@@ -58,3 +58,4 @@ export {
 
 export { probeChromiumPackage } from "./chromium-package-probe.js";
 export { verifyChromiumRuntimeArtifact } from "./chromium-runtime-artifact.js";
+export { captureNativeProfile, restoreNativeProfile, discardNativeProfileTransfer, validateNativeProfileCompatibility, parseNativeProfileSnapshot, NativeProfileTransferError, NATIVE_PROFILE_TRANSFER_MAX_BYTES, type NativeProfileSnapshot, type NativeProfileTransferRequest } from "./profile-transfer.js";

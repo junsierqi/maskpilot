@@ -15,6 +15,8 @@ export type DesktopViewId =
   | "audit";
 
 export type DesktopActionId =
+  | "profile.export"
+  | "profile.import"
   | "profile.create"
   | "profile.edit"
   | "profile.start"
@@ -174,7 +176,7 @@ export function renderDesktopShell(input: DesktopShellRenderInput = {}): Desktop
 
 function buildDesktopViews(): readonly DesktopViewModel[] {
   return [
-    view("profiles", "ui.views.profiles", "profiles", ["profile.create"]),
+    view("profiles", "ui.views.profiles", "profiles", ["profile.create", "profile.import"]),
     view("fingerprints", "ui.views.fingerprints", "fingerprints", ["fingerprint.edit"], "ui.empty.fingerprints"),
     view("proxies", "ui.views.proxies", "proxies", ["proxy.create", "proxy.batchCheck"]),
     view("browserStorage", "ui.views.browserStorage", "browserStorage", ["browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"]),
@@ -187,6 +189,8 @@ function buildDesktopViews(): readonly DesktopViewModel[] {
 
 function buildDesktopActions(capabilities: AutomationApiCapabilities): readonly DesktopActionProjection[] {
   return [
+    action(capabilities, "profile.export", "ui.actions.profile.export", "download", "profile.export", "profiles", true, "available"),
+    action(capabilities, "profile.import", "ui.actions.profile.import", "upload", "profile.import", "profiles", false, "available"),
     action(capabilities, "profile.create", "ui.actions.profile.create", "plus", "profile.create", "profiles", false),
     action(capabilities, "profile.edit", "ui.actions.profile.edit", "edit", "profile.update", "profiles", true),
     action(capabilities, "profile.start", "ui.actions.profile.start", "play", "profile.launch", "profiles", true),

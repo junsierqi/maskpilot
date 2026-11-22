@@ -244,6 +244,8 @@ export interface UpdateFingerprintInput {
 }
 
 export interface FingerprintRepository {
+  /** Atomically remove only the exact acknowledged record; absent support must preserve it. */
+  readonly deleteIfUnchanged?: (id: FingerprintId, recordHash: string) => Promise<boolean>;
   readonly create: (fingerprint: Fingerprint) => Promise<void>;
   readonly read: (id: FingerprintId) => Promise<Fingerprint | undefined>;
   /** Apply the owner's synchronous merge/validation against the latest record atomically. */

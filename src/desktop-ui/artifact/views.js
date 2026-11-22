@@ -353,6 +353,7 @@
             ${renderProfileAction(runtimeAction, row, runtimeAction === "profile.stop" ? "danger" : "primary")}
             ${renderProfileAction("profile.diagnose", row, "secondary")}
             ${renderProfileAction("profile.edit", row, "secondary")}
+            ${renderProfileAction("profile.export", row, "secondary")}
             ${renderProfileAction("profile.delete", row, "danger")}
           </div>
         </div>
@@ -1453,6 +1454,7 @@
     function isProfileActionBlocked(action, row) {
       if (!action.id.startsWith("profile.")) return false;
       if (getViewState("profiles").status !== "ready") return true;
+      if (action.id === "profile.export" && row?.configurationActions?.bindResources !== true) return true;
       return action.id === "profile.edit" ? isProfileActionPending(row.id) : isProfileActionPending();
     }
 

@@ -1,4 +1,7 @@
 import { parseLiveCookies } from "./cookie-validation.js";
+import { randomUUID } from "node:crypto";
+import { parseBrowserStorageBackup } from "./backup-transfer.js";
+export { parseBrowserStorageBackup, type BrowserStorageBackup } from "./backup-transfer.js";
 import { convertCookieTransfer } from "./cookie-transfer.js";
 export { parseLiveCookies } from "./cookie-validation.js";
 export { parseCookieTransfer, convertCookieTransfer, parseCookiePayload, type CookieTransferFormat } from "./cookie-transfer.js";
@@ -202,6 +205,46 @@ export function createBrowserStorageService(input: {
     if (stored.isolationKey !== reference.isolationKey) throw new BrowserStorageError("Browser Storage isolation key does not match.", ["reference must match stored ownership"]);
   }
   const service: BrowserStorageService = {
+    async captureBackup(reference, captureNative) {
+      await assertOwnedReference(reference);
+      const snapshots = (await input.repository.listCookieSnapshots(reference.profileId)).filter(row => row.browserStorageId === reference.id);
+      for (const snapshot of snapshots) assertCookieSnapshotOwner(snapshot, reference);
+      const initial = await input.repository.initialization.read(reference.id);
+      if (initial && (initial.profileId !== reference.profileId || initial.browserStorageId !== reference.id)) throw new BrowserStorageUnavailableError();
+      const native = await captureNative();
+      await assertOwnedReference(reference);
+      const latestSnapshots = (await input.repository.listCookieSnapshots(reference.profileId)).filter(row => row.browserStorageId === reference.id);
+      const latestInitial = await input.repository.initialization.read(reference.id);
+      const ordered = (rows: readonly CookieSnapshot[]) => [...rows].sort((a, b) => a.id.localeCompare(b.id));
+      if (JSON.stringify(ordered(snapshots)) !== JSON.stringify(ordered(latestSnapshots)) || JSON.stringify(initial) !== JSON.stringify(latestInitial)) {
+        throw new BrowserStorageUnavailableError("Storage archives changed during complete export; preserve the source and retry after changes settle.");
+      }
+      return parseBrowserStorageBackup({ schemaVersion: 1, sourceProfileId: reference.profileId, sourceStorageId: reference.id, native,
+        snapshots: snapshots.map(row => ({ name: row.name, cookies: row.cookies, createdAt: row.createdAt.toISOString(), updatedAt: row.updatedAt.toISOString() })),
+        ...(initial ? { initialization: { status: initial.status, cookieCount: initial.cookieCount, cookies: initial.cookies, createdAt: initial.createdAt.toISOString(), updatedAt: initial.updatedAt.toISOString() } } : {}) });
+    },
+    async restoreBackup(reference, inputBackup, restoreNative) {
+      const backup = parseBrowserStorageBackup(inputBackup);
+      await assertOwnedReference(reference);
+      await restoreNative(backup.native);
+      for (const row of backup.snapshots) {
+        await service.saveSnapshot({ ...createCookieSnapshot({ id: randomUUID(), browserStorageId: reference.id, profileId: reference.profileId,
+          name: row.name, cookies: row.cookies, now: new Date(row.createdAt) }), updatedAt: new Date(row.updatedAt) });
+      }
+      if (backup.initialization) {
+        const initial = backup.initialization;
+        await input.repository.initialization.save({ browserStorageId: reference.id, profileId: reference.profileId, generation: randomUUID(),
+          status: initial.status, cookies: initial.cookies, cookieCount: initial.cookieCount, createdAt: new Date(initial.createdAt), updatedAt: new Date(initial.updatedAt) });
+      }
+    },
+    async discardTransferData(reference) {
+      const stored = await readStoredReference(reference.id);
+      if (!stored) return;
+      await assertOwnedReference(reference);
+      const owned = (await input.repository.listReferences()).filter(row => row.profileId === reference.profileId);
+      if (owned.some(row => row.id !== reference.id)) throw new BrowserStorageUnavailableError("Transfer rollback found additional owner data; preserve it for recovery.");
+      await input.repository.deleteByProfile(reference.profileId);
+    },
     async convertTransfer(request) {
       await assertOwnedReference(request.reference);
       return convertCookieTransfer(request.input);

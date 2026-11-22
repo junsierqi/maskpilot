@@ -147,7 +147,7 @@ test("desktop profiles view is a multi-profile workspace", () => {
   const profileEdit = model.actions.find((action) => action.id === "profile.edit");
   const batchActions = model.actions.filter((action) => action.batch).map((action) => action.id);
 
-  assert.deepEqual(Array.from(profileView.actions), ["profile.create", "profile.batchStart", "profile.batchStop", "profile.batchDiagnose"]);
+  assert.deepEqual(Array.from(profileView.actions), ["profile.create", "profile.import", "profile.batchStart", "profile.batchStop", "profile.batchDiagnose"]);
   for (const actionId of ["profile.edit", "profile.start", "profile.stop", "profile.diagnose"]) {
     assert.equal(profileView.actions.includes(actionId), false, `${actionId} must stay row-bound instead of rendering as an ambiguous toolbar action`);
   }

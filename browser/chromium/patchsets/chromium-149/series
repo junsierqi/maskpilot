@@ -50,3 +50,4 @@
 0050-maskpilot-private-debugger-capability.patch
 0051-maskpilot-authenticated-native-shutdown.patch
 0052-maskpilot-native-storage-shutdown-result.patch
+0053-maskpilot-managed-session-cookie-restoration.patch

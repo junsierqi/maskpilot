@@ -2,6 +2,7 @@ import { createOperationalEvidence } from "./operational-evidence.js";
 import { adaptPersistenceAvailability } from "./persistence-availability.js";
 import { type MaskPilotApplication } from "./model.js";
 import { createProfileManagement, createProfileReferenceResolver } from "./profile-management.js";
+import { createProfileTransferService } from "./profile-transfer.js";
 import { persistenceRecord } from "./records.js";
 import { createPersistentBrowserStorageRepository, createPersistentDiagnosticReportRepository, createPersistentFingerprintRepository, createPersistentProfileRepository, createPersistentProxyRepository, createPersistentRuntimeSettingsRepository } from "./repositories.js";
 import { normalizeFingerprintCreate, normalizeFingerprintUpdate, normalizeRuntimeSettingsUpdate, updateRuntimeSettingsRecord, withFingerprintErrorBoundary } from "./resource-inputs.js";
@@ -308,7 +309,16 @@ export function createMaskPilotApplication(input: {
     paths: input.runtimePaths, now });
   const seedProfileResources = profileManagement.seed;
 
+  const profileTransfer = createProfileTransferService({ profiles, fingerprints: fingerprintsRepository, storage: browserStorage,
+    proxies: proxyRepository, proxyService: proxies, settings: runtimeSettingsRepository, adapter: runtimeAdapter, coordinator,
+    journal: persistenceRepositories.idempotencyRecords, configuration: configurationForProfile,
+    audit: (event, intent) => operationalEvidence.recordTransfer(event, intent), now });
+
   return {
+    ready: profileTransfer.ready,
+    exportProfile: profileTransfer.exportProfile,
+    previewProfileImport: profileTransfer.previewProfileImport,
+    importProfile: profileTransfer.importProfile,
     shutdown: () => shutdownOwnedProfiles(profiles, runtime),
     profiles,
     updateProfile: profileManagement.update,

@@ -130,6 +130,10 @@ export interface RuntimeCdpAttachment {
 }
 
 export interface RuntimeAdapter {
+  readonly captureProfileStorage?: (request: import("./profile-transfer.js").NativeProfileTransferRequest) => Promise<import("./profile-transfer.js").NativeProfileSnapshot>;
+  readonly validateProfileStorage?: (snapshot: unknown, executablePath: string) => Promise<void>;
+  readonly discardProfileStorageTransfer?: (request: import("./profile-transfer.js").NativeProfileTransferRequest) => Promise<void>;
+  readonly restoreProfileStorage?: (request: import("./profile-transfer.js").NativeProfileTransferRequest, snapshot: unknown) => Promise<{ readonly directory: string; readonly fileCount: number }>;
   readonly inspectProfile?: (input: { readonly profileId: string; readonly executablePath?: string; readonly userDataRoot: string }) => Promise<RuntimeProfileInspection>;
   readonly kind: RuntimeAdapterKind;
   readonly launch: (request: RuntimeLaunchRequest) => Promise<RuntimeSession>;

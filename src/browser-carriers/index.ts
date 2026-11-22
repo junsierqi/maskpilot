@@ -8,6 +8,7 @@ export { chromiumPermissionCommands } from "./chromium-permissions.js";
 export { chromiumCanvasSeed, chromiumAudioSeed, chromiumClientRectsSeed } from "./chromium-noise-seeds.js";
 
 export const browserCarriersModule = "Browser Carriers";
+export { MANAGED_SESSION_COOKIES_RUNTIME_CONTRACT } from "./runtime-artifact.js";
 
 export type CarrierExecutionStatus = "prepared" | "applied" | "skipped" | "failed" | "unsupported" | "diagnostic-only";
 export type RuntimeScriptContext =

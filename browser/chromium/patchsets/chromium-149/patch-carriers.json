@@ -1486,7 +1486,7 @@
       "capability": "Scoped native Cookie store initialization evidence and preserved unavailable data",
       "inputOwner": "Browser Storage",
       "bridgeGroup": "Runtime Bridge",
-      "runtimeAdapterImpact": "Runtime Adapter launches the selected owned kernel and records independent native observations; prepared configuration alone is not application evidence.",
+      "runtimeAdapterImpact": "Runtime Adapter launches the selected owned kernel and records independent native observations; prepared configuration alone is not application evidence. Complete Profile transfer additionally requires managed-session-cookies/v1 so native normal restart retains session and partitioned session cookies without early tab restoration.",
       "diagnosticsEvidence": [
         "native scoped persistent ready/unavailable/memory-only state",
         "locked, malformed and crypto failure preserve data before traffic",
@@ -1494,7 +1494,8 @@
       ],
       "sourceImplementationLevel": "chromium-source",
       "patchFiles": [
-        "0034-maskpilot-cookie-store-readiness-and-preservation.patch"
+        "0034-maskpilot-cookie-store-readiness-and-preservation.patch",
+        "0053-maskpilot-managed-session-cookie-restoration.patch"
       ],
       "reopenCondition": "Reopen for native protocol, precision, origin scope, configuration, context, permissions or kernel changes.",
       "target": {
@@ -1505,7 +1506,7 @@
       "verification": [
         {
           "kind": "local-unit",
-          "command": "npm test",
+          "command": "node --test tests/profile-transfer-routes.test.mjs tests/profile-transfer-owner.test.mjs tests/native-profile-transfer.test.mjs tests/desktop-profile-transfer-ui.test.mjs",
           "required": true,
           "status": "passed"
         },
@@ -1523,13 +1524,13 @@
         },
         {
           "kind": "runtime-evidence",
-          "command": "npm run test:product-runtime",
+          "command": "explicit owned same-kernel tests/local-api-profile-transfer-product.mjs and tests/local-api-profile-transfer-recovery-product.mjs (MP-097/T4/S1,V1 and R1/V1)",
           "required": true,
           "status": "passed"
         },
         {
           "kind": "runtime-evidence",
-          "command": "current same-kernel native qualification plus retained unchanged native Desktop control evidence (see MP-078/F3/E6/M1)",
+          "command": "same-kernel managed startup/navigation plus Cookie context qualification retained under MP-097/T4/S1/V1",
           "required": true,
           "status": "passed"
         }

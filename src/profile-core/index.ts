@@ -15,6 +15,25 @@ export type BrowserStorageId = string;
 export type ProxyId = string;
 export type RuntimeSettingsId = string;
 
+export interface ProfileTransferSummary {
+  readonly profileName: string;
+  readonly fingerprintId: string;
+  readonly engineProduct: string;
+  readonly files: number;
+  readonly directories: number;
+  readonly rawBytes: number;
+  readonly maximumRawBytes: number;
+  readonly snapshots: number;
+  readonly initializationStatus?: "pending" | "applied";
+  readonly operationalExclusions: readonly string[];
+  readonly operationalRuntimeExclusions: readonly string[];
+}
+export interface ProfileTransferExport {
+  readonly filename: string;
+  readonly data: string;
+  readonly summary: ProfileTransferSummary;
+}
+
 export type ProfileLifecycleStatus =
   | "created"
   | "ready"
@@ -131,6 +150,8 @@ export interface ProfileRuntimePort {
 }
 
 export interface ProfileApplicationService {
+  readonly withInactiveProfile: <T>(id: ProfileId, operation: (profile: Profile) => Promise<T>) => Promise<T>;
+  readonly withAbsentProfile: <T>(id: ProfileId, operation: () => Promise<T>) => Promise<T>;
   readonly runtimeAvailability: (profile: Pick<Profile, "id" | "status">) => ProfileRuntimeAvailability;
   readonly runtimeActions: (profile: Pick<Profile, "id" | "status">) => readonly ProfileRuntimeAction[];
   readonly controlBrowser: (id: ProfileId, input: unknown, requestedAt?: Date) => Promise<ProfileBrowserActionResult>;
@@ -455,6 +476,25 @@ export function createProfileApplicationService(options: ProfileApplicationServi
   }
 
   return {
+    async withAbsentProfile(id, operation) {
+      return exclusiveRuntimeOperation(id, async () => {
+        if (await options.profiles.read(id)) throw new ProfileValidationError("Profile already exists; preserve it before transfer recovery.", ["Profile must be absent"]);
+        return operation();
+      });
+    },
+    async withInactiveProfile(id, operation) {
+      return exclusiveRuntimeOperation(id, async () => {
+        const profile = await requireProfile(id);
+        if (!profileConfigurationActions(profile).bindResources) {
+          throw new ProfileValidationError("Stop the Profile before transferring its complete browser state.", ["Profile must be inactive"], "runtime-active");
+        }
+        await requireInactiveRuntime(id);
+        if (options.runtime?.inspectUntracked && (await options.runtime.inspectUntracked(profile)).state !== "absent") {
+          throw new ProfileRuntimeUnavailableError("Native Profile absence could not be confirmed; preserve its data before transfer.");
+        }
+        return operation(profile);
+      });
+    },
     runtimeAvailability(profile) {
       return activeState(profile) ? runtimeAvailability.get(profile.id) ?? "unknown" : "inactive";
     },

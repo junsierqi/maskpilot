@@ -7,6 +7,9 @@ export function buildLocalManagementApiContract(): LocalManagementApiContract {
   const resources = buildLocalManagementResources();
 
   const endpoints = [
+    managementEndpoint("POST", "/profiles/{profileId}/export", "profiles", "profile.export", ["management:read", "profile:read", "management:write", "profile:write", "fingerprint:read"], ["Profile Core", "Fingerprint Core", "Browser Storage", "Browser Bridge", "Runtime Adapter", "Diagnostics Center"], "profile", "profile.export"),
+    managementEndpoint("POST", "/profiles/import-preview", "profiles", "profile.importPreview", ["management:read", "profile:read"], ["Profile Core", "Fingerprint Core", "Browser Storage", "Runtime Adapter"], "profile", "profile.import_preview"),
+    managementEndpoint("POST", "/profiles/import", "profiles", "profile.import", ["management:write", "profile:write", "fingerprint:write"], ["Profile Core", "Fingerprint Core", "Browser Storage", "Proxy Core", "Runtime Settings", "Browser Bridge", "Runtime Adapter", "Diagnostics Center"], "profile", "profile.import"),
     managementEndpoint("GET", "/profiles", "profiles", "profile.list", ["management:read", "profile:read"], ["Profile Core"], "profile", "profile.list"),
     managementEndpoint("POST", "/profiles", "profiles", "profile.create", ["management:write", "profile:write"], ["Profile Core"], "profile", "profile.create"),
     managementEndpoint("PATCH", "/profiles/{profileId}", "profiles", "profile.update", ["management:write", "profile:write"], ["Profile Core"], "profile", "profile.update"),

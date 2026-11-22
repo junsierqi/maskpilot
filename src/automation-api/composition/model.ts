@@ -8,6 +8,10 @@ import { type DiagnosticsRunner, type DiagnosticApiProjection, type DiagnosticSu
 import { type RuntimeExecutionBridge } from "../../runtime-adapter/index.js";
 
 export interface MaskPilotApplication {
+  readonly ready?: () => Promise<void>;
+  readonly exportProfile: (profileId: string, input: unknown) => Promise<import("../../profile-core/index.js").ProfileTransferExport>;
+  readonly previewProfileImport: (input: unknown) => Promise<import("../../profile-core/index.js").ProfileTransferSummary>;
+  readonly importProfile: (input: unknown) => Promise<{ readonly profile: Profile; readonly summary: import("../../profile-core/index.js").ProfileTransferSummary }>;
   readonly shutdown: () => Promise<{ readonly terminalProfileIds: readonly string[] }>;
   readonly controlBrowserForProfile: (profileId: string, input: unknown, requestId?: string) => Promise<ProfileBrowserActionResult>;
   readonly browserControlAuditEvents: (profileId?: string) => Promise<readonly Record<string, unknown>[]>;

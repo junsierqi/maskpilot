@@ -69,6 +69,7 @@ const app = createMaskPilotApplication({
 });
 
 const profileProjections = createProfileProjectionReader(app);
+await app.ready?.();
 
 // Seed a fresh workspace only; deleting the sample Profile must survive restart.
 if ((await app.listProfiles()).length === 0
@@ -88,6 +89,9 @@ if ((await app.listProfiles()).length === 0
 
 const service = createLocalAutomationService({
   profilePort: {
+    exportProfile: (profileId, input) => app.exportProfile(profileId, input),
+    previewProfileImport: input => app.previewProfileImport(input),
+    importProfile: input => app.importProfile(input),
     deleteProfile: profileId => app.profiles.delete(profileId),
     listProfiles: profileProjections.list,
     createProfile: async (input) => {
@@ -259,6 +263,13 @@ async function handleRequest(request: IncomingMessage, response: ServerResponse)
     }
 
     const url = new URL(request.url, "http://127.0.0.1");
+    const refused = service.preflight?.({ method: (request.method ?? "GET") as LocalAutomationRequest["method"], path: url.pathname,
+      headers: request.headers as Readonly<Record<string, string | undefined>> });
+    if (refused) {
+      writeJson(response, refused.status, refused.body, { ...refused.headers, connection: "close" });
+      request.resume();
+      return;
+    }
     const body = await readBody(request);
     const localRequest: LocalAutomationRequest = {
       method: (request.method ?? "GET") as LocalAutomationRequest["method"],
@@ -380,8 +391,14 @@ function bodyRecord(body: unknown): Record<string, unknown> {
 
 async function readBody(request: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
+  const path = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+  const maximum = path === `${AUTOMATION_API_NAMESPACE}/profiles/import` || path === `${AUTOMATION_API_NAMESPACE}/profiles/import-preview` ? 384 * 1024 * 1024 : 32 * 1024 * 1024;
+  let bytes = 0;
+  if (Number(request.headers["content-length"]) > maximum) throw new Error("Request body exceeds its supported size.");
   for await (const chunk of request) {
-    chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    bytes += data.length; if (bytes > maximum) throw new Error("Request body exceeds its supported size.");
+    chunks.push(data);
   }
 
   if (chunks.length === 0) return undefined;

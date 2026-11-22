@@ -1,11 +1,79 @@
-import { createHash } from "node:crypto";
-import { lstat, mkdir, open, readFile, readdir, realpath } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { lstat, mkdir, open, readFile, readdir, realpath, rename, rm } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const namespace = ".maskpilot-native-v1";
 const layoutMarker = ".layout.json";
 const ownerMarker = ".maskpilot-owner.json";
 const directoryLocks = new Map<string, Promise<void>>();
+
+/** Publish only a fresh owner; never replace an existing browser directory. */
+export async function publishRuntimeProfileDirectory<T>(input: {
+  readonly profileId: string;
+  readonly userDataRoot: string;
+  readonly prepare: (stage: string) => Promise<T>;
+  readonly transferToken?: string;
+}): Promise<{ readonly path: string; readonly result: T }> {
+  await mkdir(resolve(input.userDataRoot), { recursive: true });
+  const root = await realpath(resolve(input.userDataRoot));
+  return withDirectoryLock(root, async () => {
+    const container = join(root, namespace);
+    await initializeContainer(root, container);
+    const target = join(container, profileDirectoryKey(input.profileId));
+    await requireAbsentTransferTarget(target);
+    const stage = join(container, `.import-${randomUUID()}`);
+    await mkdir(stage);
+    const original = await lstat(stage, { bigint: true });
+    let published = false;
+    try {
+      await claimMarker(join(stage, ownerMarker), { schemaVersion: 1, profileId: input.profileId, ...(input.transferToken ? { transferToken: input.transferToken } : {}) });
+      const result = await input.prepare(stage);
+      await requireOwner(stage, input.profileId);
+      await requireAbsentTransferTarget(target);
+      await rename(stage, target);
+      published = true;
+      return { path: target, result };
+    } finally {
+      if (!published) {
+        const current = await lstat(stage, { bigint: true });
+        const child = relative(container, stage);
+        if (current.isDirectory() && !current.isSymbolicLink() && current.dev === original.dev && current.ino === original.ino
+            && child.startsWith(".import-") && !child.includes(sep) && await realpath(stage) === stage) {
+          await rm(stage, { recursive: true, force: true });
+        } else throw new RuntimeProfileDirectoryError("ownership");
+      }
+    }
+  });
+}
+
+/** Recovery removes only directories bearing the exact private import transaction tag. */
+export async function discardRuntimeProfileTransfer(input: { readonly profileId: string; readonly userDataRoot: string; readonly transferToken: string; readonly confirmInactive: () => Promise<void> }): Promise<void> {
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(input.transferToken)) throw new RuntimeProfileDirectoryError("ownership");
+  const root = await existingRealpath(resolve(input.userDataRoot)); if (!root) return;
+  await withDirectoryLock(root, async () => {
+    const container = join(root, namespace); if (!await plainDirectory(root, container)) return;
+    const layout = await readMarker(join(container, layoutMarker));
+    if (layout?.schemaVersion !== 1 || layout.kind !== "profile-directories") throw new RuntimeProfileDirectoryError("ownership");
+    const targetName = profileDirectoryKey(input.profileId);
+    for (const name of await readdir(container)) {
+      if (name !== targetName && !/^\.import-[a-f0-9-]{36}$/u.test(name)) continue;
+      const path = join(container, name); if (!await plainDirectory(root, path)) throw new RuntimeProfileDirectoryError("ownership");
+      const marker = await readMarker(join(path, ownerMarker));
+      if (marker?.transferToken !== input.transferToken) continue;
+      if (marker.profileId !== input.profileId || marker.schemaVersion !== 1) throw new RuntimeProfileDirectoryError("ownership");
+      if (name === targetName) await input.confirmInactive();
+      const child = relative(container, path);
+      if (child !== name || await realpath(path) !== path) throw new RuntimeProfileDirectoryError("ownership");
+      await rm(path, { recursive: true, force: true });
+    }
+  });
+}
+
+async function requireAbsentTransferTarget(target: string): Promise<void> {
+  try { await lstat(target); }
+  catch (error) { if (missing(error)) return; throw error; }
+  throw new RuntimeProfileDirectoryError("ownership");
+}
 
 export interface RuntimeProfileDirectoryBinding {
   readonly profileId: string;

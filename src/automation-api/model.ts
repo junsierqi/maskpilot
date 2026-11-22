@@ -286,6 +286,9 @@ export interface LocalAutomationResponse {
 }
 
 export interface AutomationProfilePort {
+  readonly exportProfile?: (profileId: string, input: unknown) => Promise<unknown>;
+  readonly previewProfileImport?: (input: unknown) => Promise<unknown>;
+  readonly importProfile?: (input: unknown) => Promise<unknown>;
   readonly deleteProfile?: (profileId: string) => Promise<void>;
   readonly listProfiles: () => Promise<readonly Profile[]>;
   readonly createProfile: (input: {
@@ -381,6 +384,7 @@ export interface LocalAutomationServiceOptions {
 }
 
 export interface LocalAutomationService {
+  readonly preflight?: (request: LocalAutomationRequest) => LocalAutomationResponse | undefined;
   readonly handle: (request: LocalAutomationRequest) => Promise<LocalAutomationResponse>;
 }
 

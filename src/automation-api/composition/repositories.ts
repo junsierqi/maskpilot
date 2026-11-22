@@ -9,6 +9,7 @@ import { type DiagnosticReportRepository } from "../../diagnostics-center/index.
 import { serializeDiagnosticReport, deserializeDiagnosticReport } from "../../diagnostics-center/report-storage.js";
 import { deserializeCookieInitialization, serializeCookieInitialization } from "./records.js";
 import { mergeCookieInitialization, acknowledgeCookieInitialization } from "../../browser-storage/index.js";
+import { fingerprintRecordHash } from "../../fingerprint-core/index.js";
 
 export function createPersistentProfileRepository(repository: PersistenceRepository<Record<string, unknown>>): ProfileRepository & { readonly list: () => Promise<readonly Profile[]> } {
   return {
@@ -34,6 +35,15 @@ export function createPersistentProfileRepository(repository: PersistenceReposit
 
 export function createPersistentFingerprintRepository(repository: PersistenceRepository<Record<string, unknown>>): FingerprintRepository & { readonly list: () => Promise<readonly Fingerprint[]> } {
   return {
+    async deleteIfUnchanged(id, recordHash) {
+      if (!/^[a-f0-9]{64}$/u.test(recordHash)) throw new Error("Fingerprint removal receipt is invalid.");
+      let removed = false;
+      await repository.mutate(id, current => {
+        if (!current || fingerprintRecordHash(deserializeFingerprint(current.data, current.id)) !== recordHash) return current;
+        removed = true; return undefined;
+      });
+      return removed;
+    },
     async create(fingerprint) {
       await repository.put(persistenceRecord("fingerprints", fingerprint.id, serializeFingerprint(fingerprint), fingerprint.createdAt, fingerprint.updatedAt), { ifAbsent: true });
     },

@@ -15,6 +15,7 @@ import { ANDROID_MOBILE_RUNTIME_CONTRACT } from "../browser-carriers/index.js";
 import { readChromiumMobileState, readChromiumNativeMobileModel } from "./chromium-mobile.js";
 import { PROXY_AUTHENTICATION_RUNTIME_CONTRACT } from "../browser-carriers/chromium-proxy-auth.js";
 import { CHROMIUM_CAPABILITIES_METHOD } from "../browser-carriers/index.js";
+import { MANAGED_SESSION_COOKIES_RUNTIME_CONTRACT } from "../browser-carriers/index.js";
 import { assertChromiumRuntimeConfigurationReady } from "./chromium-runtime-config.js";
 import { chromiumProcessEnvironment } from "./chromium-environment.js";
 import { waitForChromiumNativeShutdownResult } from "./chromium-native-lifecycle.js";
@@ -42,6 +43,9 @@ export async function probeChromiumPackage(executablePath: string): Promise<{ re
     await assertChromiumRuntimeConfigurationReady(connection, false);
     if (await assertChromiumCookieStoreReady(connection) !== "ready") throw new Error("Package probe requires a ready persistent Cookie store.");
     const capabilities = await readChromiumMediaMetadataState(connection);
+    if (!capabilities.contracts.includes(MANAGED_SESSION_COOKIES_RUNTIME_CONTRACT)) {
+      throw new Error("Package probe requires managed session Cookie restoration support.");
+    }
     if (process.platform === "win32" && ![WINDOWS_STORAGE_RUNTIME_CONTRACT, WINDOWS_PROFILE_DIRECTORY_RUNTIME_CONTRACT, WINDOWS_NETWORK_SANDBOX_RUNTIME_CONTRACT, PRIVATE_DEBUGGER_RUNTIME_CONTRACT, NATIVE_SHUTDOWN_RUNTIME_CONTRACT].every(contract => capabilities.contracts.includes(contract))) {
       throw new Error("Package probe requires native Windows storage path support.");
     }

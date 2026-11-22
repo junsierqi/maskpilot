@@ -1,4 +1,5 @@
 import { restoreFingerprint } from "./lifecycle.js";
+import { createHash } from "node:crypto";
 import type { Fingerprint } from "./model.js";
 import { assertValidFingerprint, validateFingerprint } from "./validation.js";
 
@@ -7,6 +8,16 @@ export class FingerprintRecordError extends Error {
     super("Stored Fingerprint data is invalid or unsupported.");
     this.name = "FingerprintRecordError";
   }
+}
+
+/** Record ownership receipt includes timestamps; schema identity is unchanged. */
+export function fingerprintRecordHash(fingerprint: Fingerprint): string {
+  function ordered(value: unknown): unknown {
+    if (Array.isArray(value)) return value.map(ordered);
+    if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, item]) => [key, ordered(item)]));
+    return value;
+  }
+  return createHash("sha256").update(JSON.stringify(ordered(serializeFingerprint(fingerprint)))).digest("hex");
 }
 
 export function serializeFingerprint(fingerprint: Fingerprint): Record<string, unknown> {

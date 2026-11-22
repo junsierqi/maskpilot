@@ -5,6 +5,7 @@ import type { CarrierRequirement, ExecutionPlan } from "../browser-bridge/index.
 import type { CarrierExecutionResult } from "../browser-carriers/index.js";
 
 export const diagnosticsCenterModule = "Diagnostics Center";
+export { parseProfileTransferAudit, serializeProfileTransferAudit, profileTransferAuditProjection, type ProfileTransferAudit } from "./profile-transfer-audit.js";
 
 export type DiagnosticEvidenceStatus = "pending" | "passed" | "failed" | "partial" | "unverified";
 export type DiagnosticProbeCategory =

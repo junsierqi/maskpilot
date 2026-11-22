@@ -5,7 +5,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { withWindowsFileStoreLock } from "./windows-host.js";
 import { protectDiskRecord, restoreDiskRecord, needsRecordProtection, PersistenceProtectionError, type PlainDiskRecord } from "./record-protection.js";
 export { PersistenceProtectionError } from "./record-protection.js";
-export { WindowsPersistenceHostError, protectWindowsData, protectWindowsDirectory } from "./windows-host.js";
+export { TransferEnvelopeError, PORTABLE_TRANSFER_MAX_BYTES, sealTransferBytes, openTransferBytes } from "./transfer-envelope.js";
+export { WindowsPersistenceHostError, protectWindowsData, protectWindowsDirectory, transformWindowsProtectedData } from "./windows-host.js";
 export { windowsPersistenceHostFiles } from "./windows-assembly.js";
 
 export * from "./model.js";

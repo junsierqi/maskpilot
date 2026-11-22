@@ -19,6 +19,7 @@ import { PROXY_AUTHENTICATION_RUNTIME_CONTRACT } from "../browser-carriers/chrom
 import type { RuntimePrivateInputProtection } from "./model.js";
 import { createServer } from "node:net";
 import { inspectChromiumProfile } from "./profile-inspection.js";
+import { captureNativeProfile, restoreNativeProfile, discardNativeProfileTransfer, validateNativeProfileCompatibility } from "./profile-transfer.js";
 import { chromiumFixedLocationConfiguration, chromiumMobileConfiguration, chromiumDisplayConfiguration } from "../browser-carriers/chromium-runtime-config.js";
 import { readChromiumFixedLocationGate } from "./chromium-geolocation.js";
 import { readChromiumTimezoneStatus } from "./chromium-timezone.js";
@@ -152,6 +153,10 @@ export function createChromiumProcessRuntimeAdapter(input: {
 
   return {
     kind: "chromium",
+    captureProfileStorage: request => captureNativeProfile(request),
+    validateProfileStorage: (snapshot, executablePath) => validateNativeProfileCompatibility(snapshot, executablePath),
+    discardProfileStorageTransfer: request => discardNativeProfileTransfer(request),
+    restoreProfileStorage: (request, snapshot) => restoreNativeProfile(request, snapshot),
     carrierRuntime(session) {
       return {
         async setPermission(command) {

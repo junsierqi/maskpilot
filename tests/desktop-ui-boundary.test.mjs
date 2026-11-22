@@ -2,8 +2,19 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
+import { tsImport } from "tsx/esm/api";
 
 const source = readFileSync(join(process.cwd(), "src", "desktop-ui", "index.ts"), "utf8");
+
+test("complete environment actions expose available maintained management projections", async () => {
+  const { buildDesktopUiModel } = await tsImport("../src/desktop-ui/index.ts", import.meta.url);
+  const model = buildDesktopUiModel();
+  for (const id of ["profile.export", "profile.import"]) {
+    const action = model.actions.find(x => x.id === id);
+    assert.equal(action.status, "available"); assert.equal(action.resource, "profiles"); assert.ok(action.routeThrough.includes("Profile Core"));
+    assert.equal(action.endpointPath, id === "profile.export" ? "/v1/profiles/{profileId}/export" : "/v1/profiles/import");
+  }
+});
 
 test("desktop ui imports automation projections only", () => {
   const forbiddenImports = [

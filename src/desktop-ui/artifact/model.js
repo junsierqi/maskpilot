@@ -32,7 +32,7 @@ window.MaskPilotDesktopModel = {
     { id: "settings", labelKey: "ui.views.settings", resource: "runtimeSettings", icon: "settings" }
   ],
   views: [
-    { id: "profiles", titleKey: "ui.views.profiles", resource: "profiles", actions: ["profile.create", "profile.batchStart", "profile.batchStop", "profile.batchDiagnose"], emptyKey: "ui.empty.profiles" },
+    { id: "profiles", titleKey: "ui.views.profiles", resource: "profiles", actions: ["profile.create", "profile.import", "profile.batchStart", "profile.batchStop", "profile.batchDiagnose"], emptyKey: "ui.empty.profiles" },
     { id: "fingerprints", titleKey: "ui.views.fingerprints", resource: "fingerprints", actions: [], emptyKey: "ui.empty.fingerprints" },
     { id: "proxies", titleKey: "ui.views.proxies", resource: "proxies", actions: ["proxy.create", "proxy.batchCheck"], emptyKey: "ui.empty.proxies" },
     { id: "browserStorage", titleKey: "ui.views.browserStorage", resource: "browserStorage", actions: ["browserStorage.importCookies", "browserStorage.exportCookies", "browserStorage.clear"], emptyKey: "ui.empty.browserStorage" },
@@ -42,6 +42,8 @@ window.MaskPilotDesktopModel = {
     { id: "settings", titleKey: "ui.views.settings", resource: "runtimeSettings", actions: [], emptyKey: "ui.empty.settings" }
   ],
   actions: [
+    { id: "profile.import", labelKey: "ui.actions.profile.import", icon: "upload", endpoint: "/v1/profiles/import", method: "POST", status: "active", requiresSelection: false },
+    { id: "profile.export", labelKey: "ui.actions.profile.export", icon: "download", endpoint: "/v1/profiles/{profileId}/export", method: "POST", status: "active", requiresSelection: true },
     { id: "profile.create", labelKey: "ui.actions.profile.create", icon: "plus", endpoint: "/v1/profiles", method: "POST", status: "active", requiresSelection: false, editor: "profile" },
     { id: "profile.edit", labelKey: "ui.actions.profile.edit", icon: "edit", endpoint: "/v1/profiles/{profileId}", method: "PATCH", status: "active", requiresSelection: true, editor: "profile" },
     { id: "profile.delete", labelKey: "ui.actions.profile.delete", icon: "trash", endpoint: "/v1/profiles/{profileId}", method: "DELETE", status: "active", requiresSelection: true },

@@ -1,0 +1,33 @@
+diff --git a/chrome/browser/profiles/profile_impl.cc b/chrome/browser/profiles/profile_impl.cc
+--- a/chrome/browser/profiles/profile_impl.cc
++++ b/chrome/browser/profiles/profile_impl.cc
+@@ -3,6 +3,7 @@
+ // found in the LICENSE file.
+ 
+ #include "chrome/browser/profiles/profile_impl.h"
++#include "components/maskpilot/runtime_config.h"
+ 
+ #include <stddef.h>
+ 
+@@ -1197,6 +1198,10 @@
+ }
+ 
+ bool ProfileImpl::ShouldRestoreOldSessionCookies() {
++  // Managed tab startup stays deferred while owned session cookies survive.
++  if (maskpilot::UsesManagedCookieStore()) {
++    return true;
++  }
+ #if BUILDFLAG(IS_ANDROID)
+   SessionStartupPref startup_pref(SessionStartupPref::GetDefaultStartupType());
+   return startup_pref.ShouldRestoreLastSession();
+diff --git a/content/browser/devtools/protocol/browser_handler.cc b/content/browser/devtools/protocol/browser_handler.cc
+--- a/content/browser/devtools/protocol/browser_handler.cc
++++ b/content/browser/devtools/protocol/browser_handler.cc
+@@ -699,6 +699,7 @@
+   const auto& config = maskpilot::GetRuntimeConfig();
+   *contracts = std::make_unique<protocol::Array<std::string>>();
+   (*contracts)->emplace_back("media-metadata/v1");
++  (*contracts)->emplace_back("managed-session-cookies/v1");
+   (*contracts)->emplace_back("gpu-constraints/v2");
+   (*contracts)->emplace_back("android-mobile/v3");
+   (*contracts)->emplace_back("runtime-config-ownership/v1");

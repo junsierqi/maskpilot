@@ -109,6 +109,34 @@ export interface BrowserControlExecutionPlan extends ExecutionPlan {
   };
 }
 
+export interface ProfileStorageTransferPlan extends ExecutionPlan {
+  readonly storageTransfer: {
+    readonly direction: "export" | "import";
+    readonly browserStorageId: string;
+    readonly fingerprintId: string;
+    readonly transactionId?: string;
+  };
+}
+
+/** Storage transfer retains the same owner configuration without applying launch carriers. */
+export function createProfileStorageTransferPlan(configuration: BrowserBridgeInput, direction: "export" | "import", transactionId?: string): ProfileStorageTransferPlan {
+  if (!configuration.browserStorage?.id || !["export", "import"].includes(direction)) {
+    throw new BrowserBridgeValidationError("Profile storage transfer requires an owned binding.", []);
+  }
+  if (transactionId !== undefined && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(transactionId)) throw new BrowserBridgeValidationError("Storage transfer transaction is invalid.", []);
+  return { ...createExecutionPlan(configuration), storageTransfer: {
+    direction, browserStorageId: configuration.browserStorage.id, fingerprintId: configuration.fingerprint.id, ...(transactionId ? { transactionId } : {})
+  } };
+}
+
+export function createProfileStorageCleanupPlan(input: { readonly profileId: string; readonly browserStorageId: string; readonly fingerprintId: string; readonly transactionId: string }): ProfileStorageTransferPlan {
+  if (!input.profileId || !input.browserStorageId || !input.fingerprintId || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(input.transactionId)) {
+    throw new BrowserBridgeValidationError("Storage cleanup ownership is invalid.", []);
+  }
+  return { id: `${input.profileId}:storage-cleanup:${input.transactionId}`, profileId: input.profileId, target: "chromium", createdAt: new Date(), requirements: [],
+    storageTransfer: { direction: "import", browserStorageId: input.browserStorageId, fingerprintId: input.fingerprintId, transactionId: input.transactionId } };
+}
+
 export function createBrowserControlExecutionPlan(input: {
   readonly configuration: BrowserBridgeInput;
   readonly intent: ProfileBrowserActionIntent;

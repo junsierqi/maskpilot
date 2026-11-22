@@ -14,6 +14,19 @@ export type LocalRoute = {
 };
 
 export function routeLocalAutomationRequest(request: LocalAutomationRequest): LocalRoute | undefined {
+  const profileExport = matchPath(request.path, `${AUTOMATION_API_NAMESPACE}/profiles/{profileId}/export`);
+  if (request.method === "POST" && profileExport) return {
+    operationId: "profile.export", requiredScopes: ["management:read", "profile:read", "management:write", "profile:write", "fingerprint:read"],
+    handle: async (options, input, headers) => ok(200, headers, { result: await requirePort(options.profilePort.exportProfile, "Profile Core")(profileExport.profileId, input.body) })
+  };
+  if (request.method === "POST" && request.path === `${AUTOMATION_API_NAMESPACE}/profiles/import-preview`) return {
+    operationId: "profile.importPreview", requiredScopes: ["management:read", "profile:read"],
+    handle: async (options, input, headers) => ok(200, headers, { result: await requirePort(options.profilePort.previewProfileImport, "Profile Core")(input.body) })
+  };
+  if (request.method === "POST" && request.path === `${AUTOMATION_API_NAMESPACE}/profiles/import`) return {
+    operationId: "profile.import", requiredScopes: ["management:write", "profile:write", "fingerprint:write"],
+    handle: async (options, input, headers) => ok(201, headers, { result: await requirePort(options.profilePort.importProfile, "Profile Core")(input.body) })
+  };
   if (request.method === "GET" && request.path === `${AUTOMATION_API_NAMESPACE}/fingerprint-templates`) {
     return {
       operationId: "fingerprintTemplate.list",

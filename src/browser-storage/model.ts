@@ -136,6 +136,9 @@ export interface BrowserStorageActionResult {
 }
 
 export interface BrowserStorageService {
+  readonly captureBackup: (reference: BrowserStorageReference, captureNative: () => Promise<unknown>) => Promise<import("./backup-transfer.js").BrowserStorageBackup>;
+  readonly restoreBackup: (reference: BrowserStorageReference, backup: unknown, restoreNative: (native: unknown) => Promise<unknown>) => Promise<void>;
+  readonly discardTransferData: (reference: BrowserStorageReference) => Promise<void>;
   readonly convertTransfer: (request: { readonly reference: BrowserStorageReference; readonly input: unknown }) => Promise<import("./cookie-transfer.js").CookieTransferResult>;
   readonly initialization: ReturnType<typeof createCookieInitializationService>;
   readonly saveReference: (reference: BrowserStorageReference) => Promise<void>;

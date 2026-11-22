@@ -120,7 +120,7 @@ export function managementEndpoint(
       category,
       action,
       required: true,
-      redactFields: operationId === "profile.create" || operationId === "profile.update" ? ["profile.initialCookies", "profile.quickProxy.url", "initialCookies", "quickProxy.url"] : []
+      redactFields: ["profile.export", "profile.import", "profile.importPreview"].includes(operationId) ? ["password", "data", "result.data"] : operationId === "profile.create" || operationId === "profile.update" ? ["profile.initialCookies", "profile.quickProxy.url", "initialCookies", "quickProxy.url"] : []
     }
   };
 }

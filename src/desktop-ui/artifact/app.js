@@ -46,11 +46,13 @@
   const viewReadSequences = new Map();
   const pendingViewReads = new Map();
   const viewRefresh = window.MaskPilotViewRefreshState.createViewRefreshState();
+  let profileTransferUi;
   let deferredViewRenderTimer;
   let resourceNavigationSequence = 0;
   let shutdownFocus;
 
   function receiveDesktopShutdown(status) {
+    profileTransferUi?.setUnavailable(status === "pending");
     const root = document.getElementById("app");
     if (status === "pending") shutdownFocus = document.activeElement;
     state.desktopShutdown = { status };
@@ -1042,6 +1044,19 @@
   }
 
   async function runAction(actionId, options = {}) {
+    if (actionId === "profile.import" || actionId === "profile.export") {
+      if (profileActions.isPending() || getViewState("profiles").status !== "ready") return;
+      const row = getViewState("profiles").rows.find(item => item.id === state.selectedId);
+      if (actionId === "profile.export" && row?.configurationActions?.bindResources !== true) return;
+      profileTransferUi ??= window.MaskPilotProfileTransferUi.createProfileTransferUi({ requestJson, t, isRequestUncertain,
+        async onImported(id) {
+          for (const viewId of ["fingerprints", "proxies", "browserStorage", "settings"]) state.viewStates[viewId] = { ...getViewState(viewId), status: "idle" };
+          await loadActiveView({ viewId: "profiles", force: true, silent: true });
+          state.selectedId = id; render();
+        }
+      });
+      await profileTransferUi.open(actionId === "profile.export" ? "export" : "import", row); return;
+    }
     if (actionId === "settings.update") { await saveRuntimeSettings(); return; }
     if (actionId.startsWith("browserStorage.") && options.storageId) {
       await runStorageRuntimeAction(actionId, options.storageId);
