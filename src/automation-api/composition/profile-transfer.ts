@@ -2,12 +2,12 @@ import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { join } from "node:path";
 import { createProfile, type Profile, type ProfileApplicationService, type ProfileTransferExport, type ProfileTransferSummary } from "../../profile-core/index.js";
-import { createFingerprint, assertValidFingerprint, fingerprintRecordHash, type Fingerprint, type FingerprintRepository } from "../../fingerprint-core/index.js";
-import { createBrowserStorageReference, parseBrowserStorageBackup, type BrowserStorageBackup, type BrowserStorageService } from "../../browser-storage/index.js";
+import { createFingerprint, assertValidFingerprint, fingerprintRecordHash, projectPortableFingerprintSchema, type Fingerprint, type FingerprintRepository } from "../../fingerprint-core/index.js";
+import { createBrowserStorageReference, parseBrowserStorageBackup, parsePortableBrowserStorage, preparePortableBrowserStorage, parseCookieCompatibilityIssues, type CookieCompatibilityIssue, type PortableBrowserStorage, type BrowserStorageBackup, type BrowserStorageService } from "../../browser-storage/index.js";
 import { createProxyConfig, toProxyBridgeInput, type ProxyConfig, type ProxyRepository, type ProxyManagementService } from "../../proxy-core/index.js";
 import { createRuntimeSettings, assertValidRuntimeSettings, toRuntimeSettingsBridgeInput, type RuntimeSettings, type RuntimeSettingsRepository } from "../../runtime-settings/index.js";
-import { createProfileStorageTransferPlan, createProfileStorageCleanupPlan, type BrowserBridgeInput } from "../../browser-bridge/index.js";
-import { NativeProfileTransferError, parseNativeProfileSnapshot, NATIVE_PROFILE_TRANSFER_MAX_BYTES, type NativeProfileSnapshot, type NativeProfileTransferRequest, type RuntimeAdapter } from "../../runtime-adapter/index.js";
+import { createProfileStorageTransferPlan, createProfileStorageCleanupPlan, createProfileStorageInspectionPlan, createPortableProfileStorageImportPlan, type BrowserBridgeInput } from "../../browser-bridge/index.js";
+import { NativeProfileTransferError, RuntimeCookieEncodingUnsupportedError, parseNativeProfileSnapshot, NATIVE_PROFILE_TRANSFER_MAX_BYTES, type NativeProfileSnapshot, type NativeProfileTransferRequest, type RuntimeAdapter } from "../../runtime-adapter/index.js";
 import { sealTransferBytes, openTransferBytes, PORTABLE_TRANSFER_MAX_BYTES, TransferEnvelopeError, PersistenceCoordinationError, protectWindowsDirectory, transformWindowsProtectedData, type PersistenceCoordinator, type PersistenceRepository } from "../../persistence/index.js";
 import type { ProfileTransferAudit } from "../../diagnostics-center/index.js";
 import { AutomationInputValidationError, AutomationRouteUnavailableError } from "../model.js";
@@ -15,7 +15,7 @@ import { persistenceRecord } from "./records.js";
 
 type PortableRuntime = Omit<RuntimeSettings, "id" | "schemaVersion" | "profileId" | "paths" | "createdAt" | "updatedAt">;
 interface Payload {
-  readonly format: "maskpilot.profile/v1";
+  readonly format: "maskpilot.profile/v1" | "maskpilot.profile/v2";
   readonly profile: { readonly id: string; readonly name: string; readonly annotations?: Profile["annotations"] };
   readonly fingerprint: Omit<Fingerprint, "createdAt" | "updatedAt">;
   readonly proxy: Omit<ProxyConfig, "id" | "schemaVersion" | "createdAt" | "updatedAt">;
@@ -23,7 +23,7 @@ interface Payload {
   readonly browserStorage: BrowserStorageBackup;
   readonly operationalRuntimeExclusions: readonly string[];
 }
-interface Decoded { readonly payload: Payload; readonly fingerprint: Fingerprint; readonly proxy: ProxyConfig; readonly runtime: RuntimeSettings; readonly native: NativeProfileSnapshot; }
+interface Decoded { readonly payload: Payload; readonly fingerprint: Fingerprint; readonly proxy: ProxyConfig; readonly runtime: RuntimeSettings; readonly native: NativeProfileSnapshot; readonly ignoredFields: readonly string[]; }
 interface Journal {
   readonly kind: "profileTransferImport";
   readonly token: string;
@@ -38,6 +38,11 @@ interface Journal {
   readonly settingsId: string;
   readonly userDataRoot: string;
   readonly executablePath: string;
+  readonly transferMode?: "native" | "portable";
+  readonly targetEngineProduct?: string;
+  readonly skippedCookies?: readonly CookieCompatibilityIssue[];
+  readonly ignoredFields?: readonly string[];
+  readonly notRestored?: readonly string[];
 }
 interface Ports {
   readonly profiles: ProfileApplicationService;
@@ -81,13 +86,15 @@ function portableRuntime(settings: RuntimeSettings): { runtime: PortableRuntime;
 function decodePayload(input: unknown): Decoded {
   try {
     const raw = record(input, ["format", "profile", "fingerprint", "proxy", "runtime", "browserStorage", "operationalRuntimeExclusions"]);
-    if (raw.format !== "maskpilot.profile/v1" || !Array.isArray(raw.operationalRuntimeExclusions)
-        || raw.operationalRuntimeExclusions.some(x => !["--remote-debugging-port", "--remote-debugging-pipe", "--remote-debugging-address"].includes(String(x)))) invalid();
+    if (typeof raw.format !== "string" || !["maskpilot.profile/v1", "maskpilot.profile/v2"].includes(raw.format) || !Array.isArray(raw.operationalRuntimeExclusions)
+        || raw.operationalRuntimeExclusions.some(x => typeof x !== "string" || !["--remote-debugging-port", "--remote-debugging-pipe", "--remote-debugging-address"].includes(x))) invalid();
     const fp = record(raw.fingerprint, ["id", "name", "status", "templateId", "schemaVersion", "schema"]);
     if (fp.schemaVersion !== 1) invalid("fingerprint");
-    const fingerprint = createFingerprint({ id: text(fp.id), name: text(fp.name), status: fp.status as Fingerprint["status"], templateId: fp.templateId as string | undefined, schema: fp.schema as Fingerprint["schema"] });
-    if (!isDeepStrictEqual(canonical(fingerprint.schema), canonical(fp.schema))) invalid("fingerprint");
+    const projected = raw.format === "maskpilot.profile/v2" ? projectPortableFingerprintSchema(fp.schema) : { schema: fp.schema, ignoredFields: [] };
+    const fingerprint = createFingerprint({ id: text(fp.id), name: text(fp.name), status: fp.status as Fingerprint["status"], templateId: fp.templateId as string | undefined, schema: projected.schema as Fingerprint["schema"] });
+    if (!isDeepStrictEqual(canonical(fingerprint.schema), canonical(projected.schema))) invalid("fingerprint");
     const browserStorage = parseBrowserStorageBackup(raw.browserStorage), native = parseNativeProfileSnapshot(browserStorage.native);
+    if ((raw.format === "maskpilot.profile/v2") !== (browserStorage.portable !== undefined)) invalid("browserStorage");
     const p = record(raw.profile, ["id", "name", "annotations"]);
     const validated = createProfile({ id: text(p.id), name: text(p.name), annotations: p.annotations, references: {
       fingerprintId: fingerprint.id, browserStorageId: browserStorage.sourceStorageId, proxyId: "transfer-proxy", runtimeSettingsId: "transfer-settings" } });
@@ -98,11 +105,25 @@ function decodePayload(input: unknown): Decoded {
     const runtime = createRuntimeSettings({ ...runtimeInput, id: "transfer-settings", paths: { userDataRoot: ".", downloadRoot: "." } } as Parameters<typeof createRuntimeSettings>[0]);
     if (runtime.extensionPolicy.allowedExtensionPaths.length) invalid("runtime");
     const payload = raw as unknown as Payload;
-    return { payload: { ...payload, browserStorage, profile: { id: validated.id, name: validated.name, ...(validated.annotations ? { annotations: validated.annotations } : {}) } }, fingerprint, proxy, runtime, native };
+    return { payload: { ...payload, browserStorage, profile: { id: validated.id, name: validated.name, ...(validated.annotations ? { annotations: validated.annotations } : {}) } }, fingerprint, proxy, runtime, native, ignoredFields: ignoredFieldPaths(projected.ignoredFields) };
   } catch (error) { if (error instanceof AutomationInputValidationError) throw error; return invalid(); }
 }
-function summary(decoded: Decoded): ProfileTransferSummary {
+const originalPortableAreas = ["indexedDB", "cache", "serviceWorkers", "sessionData", "otherBrowserData"] as const;
+const portableAreas = [...originalPortableAreas, "cookieTimestamps"] as const;
+function restoredAreaReport(input: unknown, mode: "native" | "portable"): readonly string[] {
+  if (input === undefined) return mode === "native" ? [] : [...originalPortableAreas];
+  const encoded = JSON.stringify(input);
+  if (!Array.isArray(input) || (mode === "native" ? encoded !== "[]" : ![JSON.stringify(originalPortableAreas), JSON.stringify(portableAreas)].includes(encoded))) invalid();
+  return [...input] as string[];
+}
+function summary(decoded: Decoded, mode?: "native" | "portable", targetEngineProduct?: string, compatibilityToken?: string, skippedCookies: readonly CookieCompatibilityIssue[] = [], ignoredFields: readonly string[] = decoded.ignoredFields, notRestored?: readonly string[]): ProfileTransferSummary {
+  const portable = decoded.payload.browserStorage.portable;
   return { profileName: decoded.payload.profile.name, fingerprintId: decoded.fingerprint.id, engineProduct: decoded.native.engineProduct,
+    portableAvailable: !!portable, ...(portable ? { portableCookies: portable.cookies.length, appliedCookies: portable.cookies.length - skippedCookies.filter(issue => issue.area === "cookies").length, localStorageAreas: portable.localStorage.length } : {}),
+    skippedCookies,
+    ...(mode ? { transferMode: mode, targetEngineProduct, requiresCompatibilityAcknowledgement: mode === "portable" || ignoredFields.length > 0 || skippedCookies.length > 0,
+      notRestored: notRestored ?? (mode === "portable" ? [...portableAreas] : []) } : {}),
+    fingerprintIgnoredFields: ignoredFields, ...(compatibilityToken ? { compatibilityToken } : {}),
     files: decoded.native.files.length, directories: decoded.native.directories.length, rawBytes: decoded.native.rawBytes, maximumRawBytes: NATIVE_PROFILE_TRANSFER_MAX_BYTES,
     snapshots: decoded.payload.browserStorage.snapshots.length, initializationStatus: decoded.payload.browserStorage.initialization?.status,
     operationalExclusions: decoded.native.operationalExclusions, operationalRuntimeExclusions: decoded.payload.operationalRuntimeExclusions };
@@ -117,12 +138,21 @@ async function openInput(input: unknown, fields: readonly string[]): Promise<{ b
   finally { plaintext?.fill(0); }
 }
 function journalValue(value: Record<string, unknown>): Journal {
-  const keys = ["kind", "token", "importId", "packageHash", "profileId", "fingerprintId", "fingerprintCreated", "fingerprintHash", "storageId", "proxyId", "settingsId", "userDataRoot", "executablePath"];
+  const keys = ["kind", "token", "importId", "packageHash", "profileId", "fingerprintId", "fingerprintCreated", "fingerprintHash", "storageId", "proxyId", "settingsId", "userDataRoot", "executablePath", "transferMode", "targetEngineProduct", "skippedCookies", "ignoredFields", "notRestored"];
   record(value, keys);
   if (value.kind !== "profileTransferImport" || !uuid.test(String(value.token)) || !uuid.test(String(value.importId)) || !/^[a-f0-9]{64}$/u.test(String(value.packageHash)) || typeof value.fingerprintCreated !== "boolean") invalid();
   if (value.fingerprintCreated ? !/^[a-f0-9]{64}$/u.test(String(value.fingerprintHash)) : value.fingerprintHash !== undefined) invalid();
-  for (const k of keys.filter(k => !["kind", "fingerprintCreated", "fingerprintHash"].includes(k))) text(value[k], k.endsWith("Path") || k === "userDataRoot" ? 32768 : 4096);
+  if (value.transferMode !== undefined && (typeof value.transferMode !== "string" || !["native", "portable"].includes(value.transferMode))) invalid();
+  if (value.targetEngineProduct !== undefined && !/^Chrome\/(?:122|149)\.[0-9]+\.[0-9]+\.[0-9]+$/u.test(text(value.targetEngineProduct))) invalid();
+  if (value.skippedCookies !== undefined) parseCookieCompatibilityIssues(value.skippedCookies);
+  if (value.ignoredFields !== undefined) ignoredFieldPaths(value.ignoredFields);
+  if (value.notRestored !== undefined) restoredAreaReport(value.notRestored, value.transferMode === "portable" ? "portable" : "native");
+  for (const k of keys.filter(k => !["kind", "fingerprintCreated", "fingerprintHash", "transferMode", "targetEngineProduct", "skippedCookies", "ignoredFields", "notRestored"].includes(k))) text(value[k], k.endsWith("Path") || k === "userDataRoot" ? 32768 : 4096);
   return value as unknown as Journal;
+}
+function ignoredFieldPaths(input: unknown): readonly string[] {
+  if (!Array.isArray(input) || input.length > 16384 || input.some(path => typeof path !== "string" || path.length > 32768 || !/^schema(?:\.|\[)/u.test(path))) invalid();
+  return [...input];
 }
 
 export function createProfileTransferService(ports: Ports) {
@@ -147,22 +177,48 @@ export function createProfileTransferService(ports: Ports) {
     if (!isDeepStrictEqual(canonical(portable(existing)), canonical(portable(incoming)))) throw new AutomationInputValidationError("Stable Fingerprint ID already has different data. Preserve the existing resource before importing.", { reason: "profile-transfer-fingerprint-conflict", field: "fingerprintId" });
     return true;
   }
-  async function targetSettings(id: unknown, decoded: Decoded, profileId: string, settingsId: string): Promise<RuntimeSettings> {
+  async function targetSettings(id: unknown, decoded: Decoded, profileId: string, settingsId: string) {
     const blueprint = await ports.settings.read(text(id)); if (!blueprint) invalid("targetRuntimeSettingsId");
     assertValidRuntimeSettings(blueprint);
-    const settings = createRuntimeSettings({ ...decoded.payload.runtime, id: settingsId, profileId, paths: blueprint.paths, now: ports.now() });
+    let settings = createRuntimeSettings({ ...decoded.payload.runtime, id: settingsId, profileId, paths: blueprint.paths, now: ports.now() });
     const executable = settings.paths.productExecutablePath ?? settings.paths.executablePath;
-    if (!executable || !ports.adapter.validateProfileStorage) throw new AutomationRouteUnavailableError("A compatible owned product runtime is required for Profile import.");
-    await ports.adapter.validateProfileStorage(decoded.native, executable);
-    return settings;
+    if (!executable) throw new AutomationRouteUnavailableError("A compatible owned product runtime is required for Profile import.");
+    const runtime = await ports.adapter.describeProfileStorageRuntime?.(executable);
+    const engineProduct = runtime?.engineProduct ?? decoded.native.engineProduct;
+    const mode: "native" | "portable" = engineProduct === decoded.native.engineProduct ? "native" : "portable";
+    const skippedCookies: CookieCompatibilityIssue[] = [];
+    if (mode === "portable") {
+      if (!decoded.payload.browserStorage.portable) throw new AutomationInputValidationError("This package lacks cross-version logical data. Export again with portable data enabled.", { reason: "profile-transfer-portable-missing" });
+      if (!runtime?.portableStorage || !ports.adapter.inspectPortableProfileStorage || !ports.adapter.restorePortableProfileStorage) throw new AutomationInputValidationError("Select an updated owned runtime for cross-version transfer.", { reason: "profile-transfer-portable-runtime" });
+      const facts = await ports.adapter.inspectPortableProfileStorage(decoded.payload.browserStorage.portable, executable);
+      skippedCookies.push(...facts.unsupportedCookies.map(issue => ({ ...issue, area: "cookies" as const })));
+    } else {
+      if (!ports.adapter.validateProfileStorage) throw new AutomationRouteUnavailableError("Complete Native Profile import is unavailable.");
+      await ports.adapter.validateProfileStorage(decoded.native, executable);
+    }
+    const initialization = decoded.payload.browserStorage.initialization;
+    if (initialization?.status === "pending" && ports.adapter.inspectPortableProfileStorage) {
+      const facts = await ports.adapter.inspectPortableProfileStorage({ format: "maskpilot.browser-storage/v1", cookies: initialization.cookies, localStorage: [] }, executable);
+      skippedCookies.push(...facts.unsupportedCookies.map(issue => ({ ...issue, area: "initialization" as const })));
+    }
+    const prepared = preparePortableBrowserStorage(decoded.payload.browserStorage, skippedCookies);
+    if (runtime) settings = createRuntimeSettings({ ...settings, browserMajorVersion: Number(engineProduct.split("/")[1]?.split(".")[0]), now: ports.now() });
+    return { settings, mode, engineProduct, prepared, blueprintHash: createHash("sha256").update(JSON.stringify(canonical(blueprint))).digest("hex") };
+  }
+  function previewToken(packageHash: string, target: Awaited<ReturnType<typeof targetSettings>>, decoded: Decoded): string {
+    return createHash("sha256").update(JSON.stringify([packageHash, target.blueprintHash,
+      summary(decoded, target.mode, target.engineProduct, undefined, target.prepared.skippedCookies)])).digest("hex");
   }
   async function saveReceipt(journal: Journal) {
     const id = receiptKey(journal.importId), existing = await ports.journal.get(id);
     if (existing) {
       if (existing.data.kind !== "profileTransferResult" || existing.data.packageHash !== journal.packageHash || existing.data.profileId !== journal.profileId) invalid("importId");
+      if (journal.transferMode && (existing.data.transferMode !== journal.transferMode || existing.data.targetEngineProduct !== journal.targetEngineProduct || JSON.stringify(existing.data.skippedCookies ?? []) !== JSON.stringify(journal.skippedCookies ?? []) || JSON.stringify(existing.data.ignoredFields ?? []) !== JSON.stringify(journal.ignoredFields ?? [])
+          || JSON.stringify(restoredAreaReport(existing.data.notRestored, journal.transferMode)) !== JSON.stringify(restoredAreaReport(journal.notRestored, journal.transferMode)))) throw new AutomationRouteUnavailableError("Stored import receipt is inconsistent; preserve the imported Profile.", { reason: "profile-transfer-receipt-unavailable" });
       return;
     }
-    await ports.journal.put(persistenceRecord("idempotencyRecords", id, { kind: "profileTransferResult", packageHash: journal.packageHash, profileId: journal.profileId }), { ifAbsent: true });
+    await ports.journal.put(persistenceRecord("idempotencyRecords", id, { kind: "profileTransferResult", packageHash: journal.packageHash, profileId: journal.profileId,
+      ...(journal.transferMode ? { transferMode: journal.transferMode, targetEngineProduct: journal.targetEngineProduct, skippedCookies: journal.skippedCookies ?? [], ignoredFields: journal.ignoredFields ?? [], notRestored: restoredAreaReport(journal.notRestored, journal.transferMode) } : {}) }), { ifAbsent: true });
   }
   async function rollback(journal: Journal) {
     await ports.profiles.withAbsentProfile(journal.profileId, async () => {
@@ -212,7 +268,8 @@ export function createProfileTransferService(ports: Ports) {
   return {
     ready: recover,
     async exportProfile(profileId: string, input: unknown): Promise<ProfileTransferExport> {
-      const body = record(input, ["password"]), password = text(body.password, 1024);
+      const body = record(input, ["password", "includePortable"]), password = text(body.password, 1024);
+      if (body.includePortable !== undefined && typeof body.includePortable !== "boolean") invalid("includePortable");
       // Use the infrastructure validator before reading any native secret material.
       try { await sealTransferBytes(Buffer.alloc(0), password); } catch { return invalid("password"); }
       return ports.profiles.withInactiveProfile(profileId, async profile => {
@@ -221,13 +278,26 @@ export function createProfileTransferService(ports: Ports) {
           const before = await ports.configuration(profileId, ports.now()), storage = await ports.storage.readReference(profile.references.browserStorageId);
           if (!storage || !ports.adapter.captureProfileStorage) throw new AutomationRouteUnavailableError("Complete native Profile export is unavailable.");
           const runtime = portableRuntime(before.runtimeSettings);
-          const browserStorage = await ports.storage.captureBackup(storage, () => ports.adapter.captureProfileStorage!({
-            plan: createProfileStorageTransferPlan(before.configuration, "export"), userDataRoot: before.runtimeSettings.paths.userDataRoot,
+          const plan = createProfileStorageTransferPlan(before.configuration, "export");
+          const request: NativeProfileTransferRequest = {
+            plan, ...(body.includePortable === true ? { inspectionPlan: createProfileStorageInspectionPlan(plan, randomUUID()) } : {}), userDataRoot: before.runtimeSettings.paths.userDataRoot,
             executablePath: before.runtimeSettings.paths.productExecutablePath ?? before.runtimeSettings.paths.executablePath ?? "", protection
-          }));
+          };
+          if (body.includePortable === true && (!ports.adapter.capturePortableProfileStorage || !ports.adapter.describeProfileStorageRuntime || !(await ports.adapter.describeProfileStorageRuntime(request.executablePath)).portableStorage)) {
+            throw new AutomationInputValidationError("Export with cross-version data requires an updated source runtime.", { reason: "profile-transfer-portable-runtime" });
+          }
+          let portable: PortableBrowserStorage | undefined;
+          const backup = await ports.storage.captureBackup(storage, async () => {
+            const native = await ports.adapter.captureProfileStorage!(request);
+            if (body.includePortable === true) {
+              portable = parsePortableBrowserStorage(await ports.adapter.capturePortableProfileStorage!(request, native));
+            }
+            return native;
+          });
+          const browserStorage = parseBrowserStorageBackup({ ...backup, ...(portable ? { portable } : {}) });
           const { createdAt: _created, updatedAt: _updated, ...fingerprint } = before.fingerprint;
           const { id: _proxyId, schemaVersion: _proxyVersion, createdAt: _proxyCreated, updatedAt: _proxyUpdated, ...proxy } = before.proxy;
-          const payload: Payload = { format: "maskpilot.profile/v1", profile: { id: profile.id, name: profile.name, ...(profile.annotations ? { annotations: profile.annotations } : {}) },
+          const payload: Payload = { format: portable ? "maskpilot.profile/v2" : "maskpilot.profile/v1", profile: { id: profile.id, name: profile.name, ...(profile.annotations ? { annotations: profile.annotations } : {}) },
             fingerprint, proxy, runtime: runtime.runtime, browserStorage, operationalRuntimeExclusions: runtime.excluded };
           const after = await ports.configuration(profileId, ports.now());
           if (!isDeepStrictEqual(before.fingerprint, after.fingerprint) || !isDeepStrictEqual(before.proxy, after.proxy) || !isDeepStrictEqual(before.runtimeSettings, after.runtimeSettings)) {
@@ -240,6 +310,7 @@ export function createProfileTransferService(ports: Ports) {
         } catch (error) {
           await audit("export", "failed", profileId);
           if (error instanceof AutomationRouteUnavailableError || error instanceof AutomationInputValidationError) throw error;
+          if (error instanceof RuntimeCookieEncodingUnsupportedError) throw new AutomationRouteUnavailableError(error.message, { reason: "native-cookie-encoding-unsupported" });
           if (error instanceof NativeProfileTransferError) throw new AutomationRouteUnavailableError(error.message, { reason: error.reason });
           if (error instanceof TransferEnvelopeError) return invalid();
           throw new AutomationRouteUnavailableError("Complete Profile export could not be confirmed; source data was preserved.");
@@ -247,13 +318,17 @@ export function createProfileTransferService(ports: Ports) {
       });
     },
     async previewProfileImport(input: unknown): Promise<ProfileTransferSummary> {
-      const { body, decoded } = await openInput(input, ["data", "password", "targetRuntimeSettingsId"]);
+      const { body, decoded, packageHash } = await openInput(input, ["data", "password", "targetRuntimeSettingsId"]);
       await fingerprintConflict(decoded.fingerprint);
-      if (body.targetRuntimeSettingsId !== undefined) await targetSettings(body.targetRuntimeSettingsId, decoded, "preview-profile", "preview-settings");
+      if (body.targetRuntimeSettingsId !== undefined) {
+        const target = await targetSettings(body.targetRuntimeSettingsId, decoded, "preview-profile", "preview-settings");
+        return summary(decoded, target.mode, target.engineProduct, previewToken(packageHash, target, decoded), target.prepared.skippedCookies);
+      }
       return summary(decoded);
     },
     async importProfile(input: unknown): Promise<{ profile: Profile; summary: ProfileTransferSummary }> {
-      const { body, decoded, packageHash } = await openInput(input, ["data", "password", "targetRuntimeSettingsId", "importId", "name"]);
+      const { body, decoded, packageHash } = await openInput(input, ["data", "password", "targetRuntimeSettingsId", "importId", "name", "acceptCompatibilityWarnings", "compatibilityToken"]);
+      if (body.acceptCompatibilityWarnings !== undefined && typeof body.acceptCompatibilityWarnings !== "boolean") invalid("acceptCompatibilityWarnings");
       if (!ports.adapter.restoreProfileStorage || !ports.adapter.discardProfileStorageTransfer) throw new AutomationRouteUnavailableError("Complete native Profile import/recovery is unavailable.");
       const importId = text(body.importId); if (!uuid.test(importId)) invalid("importId");
       return runTransfer(async () => {
@@ -261,19 +336,35 @@ export function createProfileTransferService(ports: Ports) {
         const receipt = await ports.journal.get(receiptKey(importId));
         if (receipt) {
           if (receipt.data.kind !== "profileTransferResult" || receipt.data.packageHash !== packageHash) invalid("importId");
+          if ((receipt.data.transferMode !== undefined && (typeof receipt.data.transferMode !== "string" || !["native", "portable"].includes(receipt.data.transferMode)))
+              || (receipt.data.targetEngineProduct !== undefined && (typeof receipt.data.targetEngineProduct !== "string" || !/^Chrome\/(?:122|149)\.[0-9]+\.[0-9]+\.[0-9]+$/u.test(receipt.data.targetEngineProduct)))) {
+            throw new AutomationRouteUnavailableError("Stored import receipt is unavailable; preserve the imported Profile.", { reason: "profile-transfer-receipt-unavailable" });
+          }
           const profile = await ports.profiles.read(text(receipt.data.profileId));
           if (!profile) throw new AutomationInputValidationError("The already imported Profile was removed. Start a new import instead of recreating it implicitly.", { field: "importId", reason: "profile-transfer-removed" });
-          return { profile, summary: summary(decoded) };
+          const mode = receipt.data.transferMode === "portable" ? "portable" : "native";
+          let skipped: readonly CookieCompatibilityIssue[], ignored: readonly string[], notRestored: readonly string[];
+          try {
+            skipped = preparePortableBrowserStorage(decoded.payload.browserStorage, receipt.data.skippedCookies ?? []).skippedCookies;
+            ignored = receipt.data.ignoredFields === undefined ? decoded.ignoredFields : ignoredFieldPaths(receipt.data.ignoredFields);
+            notRestored = restoredAreaReport(receipt.data.notRestored, mode);
+          } catch { throw new AutomationRouteUnavailableError("Stored import compatibility report is unavailable; preserve the imported Profile.", { reason: "profile-transfer-receipt-unavailable" }); }
+          return { profile, summary: summary(decoded, mode, typeof receipt.data.targetEngineProduct === "string" ? receipt.data.targetEngineProduct : decoded.native.engineProduct, undefined, skipped, ignored, notRestored) };
         }
         const reused = await fingerprintConflict(decoded.fingerprint), profileId = `imported-${randomUUID()}`, token = randomUUID();
         const storageId = `storage-${randomUUID()}`, proxyId = `proxy-${randomUUID()}`, settingsId = `settings-${randomUUID()}`;
-        const settings = await targetSettings(body.targetRuntimeSettingsId, decoded, profileId, settingsId), now = ports.now();
+        const target = await targetSettings(body.targetRuntimeSettingsId, decoded, profileId, settingsId), settings = target.settings, now = ports.now();
+        const info = summary(decoded, target.mode, target.engineProduct, undefined, target.prepared.skippedCookies);
+        if (info.requiresCompatibilityAcknowledgement && (body.acceptCompatibilityWarnings !== true || body.compatibilityToken !== previewToken(packageHash, target, decoded))) {
+          throw new AutomationInputValidationError("Review and acknowledge the current compatibility report before importing.", { reason: "profile-transfer-compatibility-review" });
+        }
+        if (body.compatibilityToken !== undefined && body.compatibilityToken !== previewToken(packageHash, target, decoded)) throw new AutomationInputValidationError("Selected target settings changed; refresh the import preview.", { reason: "profile-transfer-compatibility-review" });
         const name = body.name === undefined ? decoded.payload.profile.name : text(body.name);
         const proposed = createProfile({ id: profileId, name, status: "ready", annotations: decoded.payload.profile.annotations, references: { fingerprintId: decoded.fingerprint.id, browserStorageId: storageId, proxyId, runtimeSettingsId: settingsId }, now });
         const storage = createBrowserStorageReference({ id: storageId, profileId, now });
         const proxy = createProxyConfig({ ...decoded.payload.proxy, id: proxyId, now });
         let journal: Journal = { kind: "profileTransferImport", token, importId, packageHash, profileId, fingerprintId: decoded.fingerprint.id, fingerprintCreated: false,
-          storageId, proxyId, settingsId, userDataRoot: settings.paths.userDataRoot, executablePath: settings.paths.productExecutablePath ?? settings.paths.executablePath ?? "" };
+          storageId, proxyId, settingsId, userDataRoot: settings.paths.userDataRoot, executablePath: settings.paths.productExecutablePath ?? settings.paths.executablePath ?? "", transferMode: target.mode, targetEngineProduct: target.engineProduct, skippedCookies: target.prepared.skippedCookies, ignoredFields: decoded.ignoredFields, notRestored: info.notRestored };
         await audit("import", "started", profileId);
         await ports.journal.put(persistenceRecord("idempotencyRecords", transferKey(token), { ...journal }), { ifAbsent: true });
         try {
@@ -288,12 +379,11 @@ export function createProfileTransferService(ports: Ports) {
             await ports.storage.saveReference(storage);
             const configuration: BrowserBridgeInput = { profileId, fingerprint: decoded.fingerprint, browserStorage: { id: storageId }, proxy: toProxyBridgeInput(proxy), runtimeSettings: toRuntimeSettingsBridgeInput(settings), requestedAt: now };
             if (!ports.adapter.restoreProfileStorage) throw new AutomationRouteUnavailableError("Complete native Profile import is unavailable.");
-            await ports.storage.restoreBackup(storage, decoded.payload.browserStorage, native => ports.adapter.restoreProfileStorage!({
-              plan: createProfileStorageTransferPlan(configuration, "import", token), executablePath: journal.executablePath, userDataRoot: journal.userDataRoot,
+            await ports.storage.restoreBackup(storage, target.prepared.backup, native => (target.mode === "portable" ? ports.adapter.restorePortableProfileStorage! : ports.adapter.restoreProfileStorage!)({
+              plan: target.mode === "portable" ? createPortableProfileStorageImportPlan(configuration, token) : createProfileStorageTransferPlan(configuration, "import", token), executablePath: journal.executablePath, userDataRoot: journal.userDataRoot,
               downloadDirectory: join(settings.paths.downloadRoot, `profile-${createHash("sha256").update(profileId).digest("hex")}`), protection
-            }, native));
+            }, target.mode === "portable" ? target.prepared.portable! : native));
           } });
-          const info = summary(decoded);
           await audit("import", "completed", profileId, info);
           await saveReceipt(journal);
           await ports.journal.delete(transferKey(token));

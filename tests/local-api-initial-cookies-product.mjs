@@ -48,12 +48,28 @@ test("initial Cookies persist before launch apply only to their owner and do not
   try {
     await new Promise(resolve => echo.listen(0, "127.0.0.1", resolve));
     api = await startLocalApi(root);
+    const ownerCounts = async () => {
+      const counts = {};
+      for (const [path, key] of [["/v1/profiles", "profiles"], ["/v1/fingerprints", "fingerprints"], ["/v1/proxies", "proxies"], ["/v1/runtime-settings", "runtimeSettings"], ["/v1/browser-storage", "browserStorage"]]) {
+        const response = await api.request(path); assert.equal(response.status, 200); assert.ok(Array.isArray(response.body[key])); counts[key] = response.body[key].length;
+      }
+      return counts;
+    };
+    const beforeOwners = await ownerCounts();
     const before = await api.request("/v1/profiles");
     const beforeProxies = await api.request("/v1/proxies");
     assert.equal((await api.request("/v1/profiles", { method: "POST", token: null, body: { profile: { ...seed("denied"), initialCookies: [] } } })).status, 401);
     assert.equal((await api.request("/v1/profiles", { method: "POST", body: { profile: { ...seed("invalid"), initialCookies: [{ name: "bad name", value: secret, domain: "127.0.0.1" }], quickProxy: { name: "Must not persist", url: "http://127.0.0.1:1" } } } })).status, 400);
     assert.deepEqual((await api.request("/v1/profiles")).body, before.body);
     assert.deepEqual((await api.request("/v1/proxies")).body, beforeProxies.body);
+    for (const unsupported of [{ partitionKeyOpaque: true }, { futureSecurityPolicy: true }]) {
+      const response = await api.request("/v1/profiles", { method: "POST", body: { profile: { ...seed("unsupported-policy"), initialCookies: [
+        { name: "must-not-stage", value: secret, url: "https://review.invalid/", secure: true },
+        { name: "unsupported", value: secret, url: "https://review.invalid/", secure: true, ...unsupported }
+      ] } } });
+      assert.equal(response.status, 400); assert.deepEqual(await ownerCounts(), beforeOwners);
+      observations.push({ phase: "unknown-initial-cookie-policy", status: response.status, ownersUnchanged: true });
+    }
     for (const id of [primary, independent]) {
       const initialCookies = id === primary ? [{ name: "initial", value: secret, url: `http://127.0.0.1:${echo.address().port}`, httpOnly: true, expires: Math.floor(Date.now() / 1000) + 86400 }] : undefined;
       const created = await api.request("/v1/profiles", { method: "POST", body: { profile: { ...seed(id), ...(initialCookies ? { initialCookies } : {}) } } });
@@ -61,6 +77,12 @@ test("initial Cookies persist before launch apply only to their owner and do not
       assert.ok(!JSON.stringify(created.body).includes(secret));
     }
     assert.deepEqual((await descriptor(primary)).body.browserStorage.initialization, { status: "pending", cookieCount: 1 });
+    const pendingBeforeInvalidUpdate = (await descriptor(primary)).body;
+    const updateResponse = await api.request(`/v1/profiles/${primary}`, { method: "PATCH", body: { profile: { name: "Must not save", initialCookies: [{ name: "unsupported", value: secret, url: "https://review.invalid/", secure: true, partitionKeyOpaque: true }] } } });
+    assert.equal(updateResponse.status, 400);
+    assert.deepEqual((await descriptor(primary)).body, pendingBeforeInvalidUpdate);
+    assert.equal((await api.request("/v1/profiles")).body.profiles.find(row => row.id === primary).name, primary);
+    observations.push({ phase: "unknown-initial-cookie-update", status: updateResponse.status, pendingStateAndNameUnchanged: true });
     assert.ok(!JSON.stringify((await descriptor(primary)).body).includes(secret));
     assert.ok(!JSON.stringify((await api.request("/v1/browser-storage")).body).includes(secret));
     await api.stop(); api = await startLocalApi(root);

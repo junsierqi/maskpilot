@@ -131,6 +131,11 @@ export interface RuntimeCdpAttachment {
 
 export interface RuntimeAdapter {
   readonly captureProfileStorage?: (request: import("./profile-transfer.js").NativeProfileTransferRequest) => Promise<import("./profile-transfer.js").NativeProfileSnapshot>;
+  readonly capturePortableProfileStorage?: (request: import("./profile-transfer.js").NativeProfileTransferRequest, snapshot: unknown) => Promise<import("./portable-profile-storage.js").RuntimePortableStorage>;
+  readonly describeProfileStorageRuntime?: (executablePath: string) => Promise<{ readonly engineProduct: string; readonly portableStorage: boolean }>;
+  readonly validatePortableProfileStorage?: (data: unknown, executablePath: string) => Promise<{ readonly engineProduct: string }>;
+  readonly inspectPortableProfileStorage?: (data: unknown, executablePath: string) => Promise<{ readonly engineProduct: string; readonly unsupportedCookies: readonly { readonly index: number; readonly reason: "partition-dimension" | "same-party" }[] }>;
+  readonly restorePortableProfileStorage?: (request: import("./profile-transfer.js").NativeProfileTransferRequest, data: unknown) => Promise<{ readonly directory: string; readonly fileCount: number }>;
   readonly validateProfileStorage?: (snapshot: unknown, executablePath: string) => Promise<void>;
   readonly discardProfileStorageTransfer?: (request: import("./profile-transfer.js").NativeProfileTransferRequest) => Promise<void>;
   readonly restoreProfileStorage?: (request: import("./profile-transfer.js").NativeProfileTransferRequest, snapshot: unknown) => Promise<{ readonly directory: string; readonly fileCount: number }>;
@@ -204,6 +209,17 @@ export class RuntimeArtifactVerificationError extends RuntimeAdapterError {
     super("The selected browser package could not be verified. Select a complete, compatible MaskPilot package.",
       ["native package verification failed"], options);
     this.name = "RuntimeArtifactVerificationError";
+  }
+}
+
+export class RuntimeCookieEncodingUnsupportedError extends RuntimeAdapterError {
+  readonly code = "MP_RUNTIME_COOKIE_ENCODING_UNSUPPORTED";
+  constructor(readonly reason: "encoding" | "runtime" = "encoding", options?: ErrorOptions) {
+    super(reason === "runtime"
+      ? "The selected runtime cannot confirm lossless Cookie export. Select an updated owned runtime or use a complete native backup."
+      : "Cookie bytes cannot be represented losslessly in logical data. Preserve the source and use a complete native backup.",
+      ["native Cookie encoding is unsupported"], options);
+    this.name = "RuntimeCookieEncodingUnsupportedError";
   }
 }
 

@@ -1,0 +1,253 @@
+diff --git a/content/browser/devtools/protocol/storage_handler.cc b/content/browser/devtools/protocol/storage_handler.cc
+--- a/content/browser/devtools/protocol/storage_handler.cc
++++ b/content/browser/devtools/protocol/storage_handler.cc
+@@ -3,6 +3,14 @@
+ // found in the LICENSE file.
+ 
+ #include "content/browser/devtools/protocol/storage_handler.h"
++
++#include "base/base64.h"
++#include "base/strings/string_util.h"
++#include "components/services/storage/public/mojom/local_storage_control.mojom.h"
++#include "content/public/browser/dom_storage_context.h"
++#include "content/public/browser/storage_usage_info.h"
++#include "mojo/public/cpp/bindings/remote.h"
++#include "third_party/blink/public/mojom/dom_storage/storage_area.mojom.h"
+ 
+ #include <stdint.h>
+ 
+@@ -524,6 +532,136 @@
+           std::move(callback)));
+ }
+ 
++void StorageHandler::GetMaskPilotLocalStorageKeys(
++    Maybe<std::string> browser_context_id,
++    std::unique_ptr<GetMaskPilotLocalStorageKeysCallback> callback) {
++  if (!client_is_trusted_ || !maskpilot::IsEnabled() ||
++      !maskpilot::GetRuntimeConfig().config_file_valid) {
++    callback->sendFailure(Response::ServerError("Owned storage is unavailable."));
++    return;
++  }
++  StoragePartition* partition = nullptr;
++  Response response = FindStoragePartition(browser_context_id, &partition);
++  if (!response.IsSuccess()) { callback->sendFailure(std::move(response)); return; }
++  partition->GetDOMStorageContext()->GetLocalStorageUsage(base::BindOnce(
++      [](std::unique_ptr<GetMaskPilotLocalStorageKeysCallback> callback,
++         const std::vector<StorageUsageInfo>& usage) {
++        if (usage.size() > 16384) {
++          callback->sendFailure(Response::ServerError("Storage limit exceeded."));
++          return;
++        }
++        auto keys = std::make_unique<protocol::Array<std::string>>();
++        for (const auto& entry : usage) {
++          if (entry.storage_key.origin().opaque() || entry.storage_key.nonce()) {
++            callback->sendFailure(Response::ServerError("Opaque storage key."));
++            return;
++          }
++          keys->emplace_back(entry.storage_key.Serialize());
++        }
++        callback->sendSuccess(std::move(keys));
++      }, std::move(callback)));
++}
++
++void StorageHandler::GetMaskPilotLocalStorage(
++    const std::string& storage_key, Maybe<std::string> browser_context_id,
++    std::unique_ptr<GetMaskPilotLocalStorageCallback> callback) {
++  const auto parsed = blink::StorageKey::Deserialize(storage_key);
++  if (!client_is_trusted_ || !maskpilot::IsEnabled() ||
++      !maskpilot::GetRuntimeConfig().config_file_valid || storage_key.size() > 8192 ||
++      !parsed || parsed->origin().opaque() || parsed->nonce()) {
++    callback->sendFailure(Response::InvalidParams("Invalid owned storage key."));
++    return;
++  }
++  StoragePartition* partition = nullptr;
++  Response response = FindStoragePartition(browser_context_id, &partition);
++  if (!response.IsSuccess()) { callback->sendFailure(std::move(response)); return; }
++  auto area = std::make_shared<mojo::Remote<blink::mojom::StorageArea>>();
++  partition->GetLocalStorageControl()->BindStorageArea(
++      *parsed, area->BindNewPipeAndPassReceiver());
++  auto pending = std::make_shared<std::unique_ptr<GetMaskPilotLocalStorageCallback>>(
++      std::move(callback));
++  area->set_disconnect_handler(base::BindOnce([](decltype(pending) pending) {
++    if (*pending) {
++      (*pending)->sendFailure(Response::ServerError("Storage read unavailable."));
++      pending->reset();
++    }
++  }, pending));
++  (*area)->GetAll(mojo::NullRemote(), base::BindOnce(
++      [](decltype(pending) pending, decltype(area) area,
++         std::vector<blink::mojom::KeyValuePtr> data) {
++        if (!*pending) return;
++        auto reply = std::move(*pending);
++        if (data.size() > 200000) {
++          reply->sendFailure(Response::ServerError("Storage limit exceeded."));
++          return;
++        }
++        auto items = std::make_unique<protocol::Array<Storage::MaskPilotLocalStorageItem>>();
++        size_t bytes = 0;
++        for (const auto& entry : data) {
++          bytes += entry->key.size() + entry->value.size();
++          if (bytes > 32 * 1024 * 1024) {
++            reply->sendFailure(Response::ServerError("Storage limit exceeded."));
++            return;
++          }
++          items->emplace_back(Storage::MaskPilotLocalStorageItem::Create()
++              .SetKey(base::Base64Encode(entry->key))
++              .SetValue(base::Base64Encode(entry->value)).Build());
++        }
++        reply->sendSuccess(std::move(items));
++      }, pending, area));
++}
++
++void StorageHandler::SetMaskPilotLocalStorageItem(
++    const std::string& storage_key, const std::string& key,
++    const std::string& value, Maybe<std::string> browser_context_id,
++    std::unique_ptr<SetMaskPilotLocalStorageItemCallback> callback) {
++  const auto parsed = blink::StorageKey::Deserialize(storage_key);
++  std::string decoded_key, decoded_value;
++  if (!client_is_trusted_ || !maskpilot::IsEnabled() ||
++      !maskpilot::GetRuntimeConfig().config_file_valid || storage_key.size() > 8192 ||
++      !parsed || parsed->origin().opaque() || parsed->nonce() ||
++      key.size() + value.size() > 16 * 1024 * 1024 ||
++      !base::Base64Decode(key, &decoded_key) ||
++      !base::Base64Decode(value, &decoded_value)) {
++    callback->sendFailure(Response::InvalidParams("Invalid owned storage item."));
++    return;
++  }
++  auto valid = [](const std::string& bytes) {
++    return !bytes.empty() && (bytes[0] == 1 ||
++        (bytes[0] == 0 && (bytes.size() - 1) % 2 == 0));
++  };
++  if (!valid(decoded_key) || !valid(decoded_value)) {
++    callback->sendFailure(Response::InvalidParams("Invalid storage encoding."));
++    return;
++  }
++  StoragePartition* partition = nullptr;
++  Response response = FindStoragePartition(browser_context_id, &partition);
++  if (!response.IsSuccess()) { callback->sendFailure(std::move(response)); return; }
++  auto area = std::make_shared<mojo::Remote<blink::mojom::StorageArea>>();
++  partition->GetLocalStorageControl()->BindStorageArea(
++      *parsed, area->BindNewPipeAndPassReceiver());
++  auto pending = std::make_shared<std::unique_ptr<SetMaskPilotLocalStorageItemCallback>>(
++      std::move(callback));
++  area->set_disconnect_handler(base::BindOnce([](decltype(pending) pending) {
++    if (*pending) {
++      (*pending)->sendFailure(Response::ServerError("Storage write unavailable."));
++      pending->reset();
++    }
++  }, pending));
++  (*area)->Put(std::vector<uint8_t>(decoded_key.begin(), decoded_key.end()),
++      std::vector<uint8_t>(decoded_value.begin(), decoded_value.end()),
++      absl::nullopt, std::string(), base::BindOnce(
++      [](decltype(pending) pending, decltype(area) area, bool success) {
++        if (!*pending) return;
++        auto reply = std::move(*pending);
++        if (!success) {
++          reply->sendFailure(Response::ServerError("Storage write rejected."));
++          return;
++        }
++        reply->sendSuccess();
++      }, pending, area));
++}
++
+ void StorageHandler::GetCookies(Maybe<std::string> browser_context_id,
+                                 std::unique_ptr<GetCookiesCallback> callback) {
+   if (!client_is_trusted_) {
+@@ -541,6 +679,18 @@
+       base::BindOnce(
+           [](std::unique_ptr<GetCookiesCallback> callback,
+              const std::vector<net::CanonicalCookie>& cookies) {
++            if (maskpilot::IsEnabled()) {
++              for (const auto& cookie : cookies) {
++                if (!base::IsStringUTF8(cookie.Name()) ||
++                    !base::IsStringUTF8(cookie.Value()) ||
++                    !base::IsStringUTF8(cookie.Domain()) ||
++                    !base::IsStringUTF8(cookie.Path())) {
++                  callback->sendFailure(Response::ServerError(
++                      "Cookie encoding cannot be represented losslessly."));
++                  return;
++                }
++              }
++            }
+             callback->sendSuccess(NetworkHandler::BuildCookieArray(cookies));
+           },
+           std::move(callback)));
+diff --git a/content/browser/devtools/protocol/storage_handler.h b/content/browser/devtools/protocol/storage_handler.h
+--- a/content/browser/devtools/protocol/storage_handler.h
++++ b/content/browser/devtools/protocol/storage_handler.h
+@@ -80,6 +80,15 @@
+       std::unique_ptr<OverrideQuotaForOriginCallback> callback) override;
+ 
+   // Cookies management
++  void GetMaskPilotLocalStorageKeys(Maybe<std::string> browser_context_id,
++      std::unique_ptr<GetMaskPilotLocalStorageKeysCallback> callback) override;
++  void GetMaskPilotLocalStorage(const std::string& storage_key,
++      Maybe<std::string> browser_context_id,
++      std::unique_ptr<GetMaskPilotLocalStorageCallback> callback) override;
++  void SetMaskPilotLocalStorageItem(const std::string& storage_key,
++      const std::string& key, const std::string& value,
++      Maybe<std::string> browser_context_id,
++      std::unique_ptr<SetMaskPilotLocalStorageItemCallback> callback) override;
+   void GetCookieStoreState(
+       Maybe<std::string> browser_context_id,
+       std::unique_ptr<Storage::Backend::GetCookieStoreStateCallback> callback)
+diff --git a/content/browser/devtools/protocol/browser_handler.cc b/content/browser/devtools/protocol/browser_handler.cc
+--- a/content/browser/devtools/protocol/browser_handler.cc
++++ b/content/browser/devtools/protocol/browser_handler.cc
+@@ -555,6 +555,8 @@
+   *contracts = std::make_unique<protocol::Array<std::string>>();
+   (*contracts)->emplace_back("media-metadata/v1");
+   (*contracts)->emplace_back("managed-session-cookies/v1");
++  (*contracts)->emplace_back("portable-local-storage/v1");
++  (*contracts)->emplace_back("cookie-encoding-validation/v1");
+   (*contracts)->emplace_back("gpu-constraints/v2");
+   (*contracts)->emplace_back("android-mobile/v3");
+   (*contracts)->emplace_back("runtime-config-ownership/v1");
+diff --git a/third_party/blink/public/devtools_protocol/browser_protocol.pdl b/third_party/blink/public/devtools_protocol/browser_protocol.pdl
+--- a/third_party/blink/public/devtools_protocol/browser_protocol.pdl
++++ b/third_party/blink/public/devtools_protocol/browser_protocol.pdl
+@@ -9723,6 +9723,32 @@
+ 
+   # Reports initialization/load state of the selected owned Cookie store.
+   # This is not a per-write durability acknowledgement.
++  # Owned portable LocalStorage access. No renderer navigation is required.
++  experimental type MaskPilotLocalStorageItem extends object
++    properties
++      string key
++      string value
++
++  experimental command getMaskPilotLocalStorageKeys
++    parameters
++      optional Browser.BrowserContextID browserContextId
++    returns
++      array of SerializedStorageKey keys
++
++  experimental command getMaskPilotLocalStorage
++    parameters
++      SerializedStorageKey storageKey
++      optional Browser.BrowserContextID browserContextId
++    returns
++      array of MaskPilotLocalStorageItem items
++
++  experimental command setMaskPilotLocalStorageItem
++    parameters
++      SerializedStorageKey storageKey
++      string key
++      string value
++      optional Browser.BrowserContextID browserContextId
++
+   experimental command getCookieStoreState
+     parameters
+       optional Browser.BrowserContextID browserContextId
+diff --git a/content/browser/devtools/protocol_config.json b/content/browser/devtools/protocol_config.json
+--- a/content/browser/devtools/protocol_config.json
++++ b/content/browser/devtools/protocol_config.json
+@@ -124,7 +124,7 @@
+             {
+                 "domain": "Storage",
+                 "exclude": ["runBounceTrackingMitigations"],
+-                "async": ["getUsageAndQuota", "clearDataForOrigin", "clearDataForStorageKey", "getCookieStoreState", "getCookies", "setCookies", "clearCookies", "overrideQuotaForOrigin", "getTrustTokens", "clearTrustTokens", "getInterestGroupDetails", "getSharedStorageMetadata", "getSharedStorageEntries", "setSharedStorageEntry", "deleteSharedStorageEntry", "clearSharedStorageEntries", "resetSharedStorageBudget", "getStorageBucketList", "setAttributionReportingLocalTestingMode"]
++                "async": ["getUsageAndQuota", "clearDataForOrigin", "clearDataForStorageKey", "getCookieStoreState", "getMaskPilotLocalStorageKeys", "getMaskPilotLocalStorage", "setMaskPilotLocalStorageItem", "getCookies", "setCookies", "clearCookies", "overrideQuotaForOrigin", "getTrustTokens", "clearTrustTokens", "getInterestGroupDetails", "getSharedStorageMetadata", "getSharedStorageEntries", "setSharedStorageEntry", "deleteSharedStorageEntry", "clearSharedStorageEntries", "resetSharedStorageBudget", "getStorageBucketList", "setAttributionReportingLocalTestingMode"]
+             },
+             {
+                 "domain": "SystemInfo",

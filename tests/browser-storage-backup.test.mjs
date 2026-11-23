@@ -33,7 +33,9 @@ test("invalid complete metadata and owner mismatches fail before native writes",
   const reference = owner.createBrowserStorageReference({ id: "storage", profileId: "owner" }); await storage.saveReference(reference);
   const valid = await storage.captureBackup(reference, async () => ({ fixture: true }));
   let writes = 0;
-  for (const change of [x => { x.schemaVersion = 2; }, x => { x.native = null; }, x => { x.snapshots = Array(4097).fill({}); }, x => { x.initialization = { status: "unknown" }; }, x => { x.sourceProfileId = ""; }, x => { x.extra = true; }]) {
+  for (const change of [x => { x.schemaVersion = 2; }, x => { x.native = null; }, x => { x.snapshots = Array(4097).fill({}); }, x => { x.initialization = { status: "unknown" }; },
+    x => { x.initialization = { status: ["applied"], cookieCount: 0, cookies: [], createdAt: new Date(0).toISOString(), updatedAt: new Date(0).toISOString() }; },
+    x => { x.sourceProfileId = ""; }, x => { x.extra = true; }]) {
     const bad = structuredClone(valid); change(bad);
     await assert.rejects(storage.restoreBackup(reference, bad, async () => { writes++; }));
   }
@@ -49,4 +51,44 @@ test("archive mutation during native capture refuses a mixed-time complete backu
     return { fixture: true };
   }), /changed during complete export/);
   assert.equal((await storage.listSnapshots(reference.profileId)).length, 1);
+});
+
+
+test("complete metadata retains existing ordered duplicate batch entries while refusing unknown Cookie attributes", () => {
+  const first = { name: "session", value: "first", url: "https://example.test/" }, second = { ...first, value: "second" }, at = new Date(0).toISOString();
+  const backup = { schemaVersion: 1, sourceProfileId: "owner", sourceStorageId: "storage", native: {}, snapshots: [{ name: "Ordered batch", cookies: [first, second], createdAt: at, updatedAt: at }], initialization: { status: "pending", cookieCount: 2, cookies: [first, second], createdAt: at, updatedAt: at } };
+  const result = owner.parseBrowserStorageBackup(backup);
+  assert.deepEqual(result.snapshots[0].cookies.map(cookie => cookie.value), ["first", "second"]);
+  assert.deepEqual(result.initialization.cookies.map(cookie => cookie.value), ["first", "second"]);
+  for (const area of ["snapshots", "initialization"]) {
+    const bad = structuredClone(backup), cookies = area === "snapshots" ? bad.snapshots[0].cookies : bad.initialization.cookies;
+    cookies[0].futureSecurityPolicy = true; assert.throws(() => owner.parseBrowserStorageBackup(bad));
+    cookies[0] = first; cookies.push(...Array(499).fill(second)); if (area === "initialization") bad.initialization.cookieCount = cookies.length;
+    assert.throws(() => owner.parseBrowserStorageBackup(bad));
+  }
+});
+
+
+test("complete metadata preserves Native Cookie names and existing manual archives without broadening pending input", async () => {
+  const source = owner.createBrowserStorageService({ repository: owner.createInMemoryBrowserStorageRepository() });
+  const target = owner.createBrowserStorageService({ repository: owner.createInMemoryBrowserStorageRepository() });
+  const a = owner.createBrowserStorageReference({ id: "native-names-source", profileId: "native-source" }), b = owner.createBrowserStorageReference({ id: "native-names-target", profileId: "native-target" });
+  await source.saveReference(a); await target.saveReference(b);
+  const names = ["", "x".repeat(300), "名", "\u00a0bound\u00a0"];
+  const cookies = names.map(name => ({ name, value: "fixture", url: "https://native-names.example/", secure: true, httpOnly: true }));
+  const ordered = [...cookies, cookies[0]];
+  const snapshot = owner.createCookieSnapshot({ id: "native-snapshot", browserStorageId: a.id, profileId: a.profileId, name: "Native names", cookies: ordered });
+  assert.deepEqual(snapshot.cookies.map(cookie => cookie.name), [...names, names[0]]);
+  await source.saveSnapshot(snapshot);
+  await source.saveSnapshot(owner.createCookieSnapshot({ id: "manual-snapshot", browserStorageId: a.id, profileId: a.profileId, name: "Existing manual limits", cookies: [{ name: "manual", value: "x".repeat(4096), url: "https://manual.example/" }] }));
+  await assert.rejects(source.initialization.schedule(a, [cookies[0]], "invalid-pending-native"));
+  const backup = await source.captureBackup(a, async () => ({ format: "explicit-native-fixture" }));
+  assert.equal(backup.snapshots[1].cookies[0].value.length, 4096);
+  assert.deepEqual(backup.snapshots[0].cookies.map(cookie => cookie.name), [...names, names[0]]);
+  await target.restoreBackup(b, backup, async () => {});
+  const imported = await target.listSnapshots(b.profileId, { includeSecrets: true, browserStorageId: b.id });
+  assert.deepEqual(imported[0].cookies.map(cookie => cookie.name), [...names, names[0]]);
+  assert.equal(imported[1].cookies[0].value.length, 4096);
+  const unknown = structuredClone(backup); unknown.snapshots[0].cookies[0].futurePolicy = true;
+  assert.throws(() => owner.parseBrowserStorageBackup(unknown));
 });

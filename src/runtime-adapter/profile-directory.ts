@@ -7,6 +7,12 @@ const layoutMarker = ".layout.json";
 const ownerMarker = ".maskpilot-owner.json";
 const directoryLocks = new Map<string, Promise<void>>();
 
+/** A still-live helper cannot authorize deleting its transient or staged storage. */
+export class RuntimeProfileStorageReleaseUnconfirmedError extends Error {
+  readonly code = "MP_RUNTIME_STORAGE_RELEASE_UNCONFIRMED";
+  constructor() { super("Temporary Profile helper release is unconfirmed. Preserve its owned storage before retrying."); this.name = "RuntimeProfileStorageReleaseUnconfirmedError"; }
+}
+
 /** Publish only a fresh owner; never replace an existing browser directory. */
 export async function publishRuntimeProfileDirectory<T>(input: {
   readonly profileId: string;
@@ -24,7 +30,7 @@ export async function publishRuntimeProfileDirectory<T>(input: {
     const stage = join(container, `.import-${randomUUID()}`);
     await mkdir(stage);
     const original = await lstat(stage, { bigint: true });
-    let published = false;
+    let published = false, retainStage = false;
     try {
       await claimMarker(join(stage, ownerMarker), { schemaVersion: 1, profileId: input.profileId, ...(input.transferToken ? { transferToken: input.transferToken } : {}) });
       const result = await input.prepare(stage);
@@ -33,8 +39,11 @@ export async function publishRuntimeProfileDirectory<T>(input: {
       await rename(stage, target);
       published = true;
       return { path: target, result };
+    } catch (error) {
+      retainStage = error instanceof RuntimeProfileStorageReleaseUnconfirmedError;
+      throw error;
     } finally {
-      if (!published) {
+      if (!published && !retainStage) {
         const current = await lstat(stage, { bigint: true });
         const child = relative(container, stage);
         if (current.isDirectory() && !current.isSymbolicLink() && current.dev === original.dev && current.ino === original.ino
@@ -47,7 +56,7 @@ export async function publishRuntimeProfileDirectory<T>(input: {
 }
 
 /** Recovery removes only directories bearing the exact private import transaction tag. */
-export async function discardRuntimeProfileTransfer(input: { readonly profileId: string; readonly userDataRoot: string; readonly transferToken: string; readonly confirmInactive: () => Promise<void> }): Promise<void> {
+export async function discardRuntimeProfileTransfer(input: { readonly profileId: string; readonly userDataRoot: string; readonly transferToken: string; readonly confirmInactive: (directory: string) => Promise<void> }): Promise<void> {
   if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(input.transferToken)) throw new RuntimeProfileDirectoryError("ownership");
   const root = await existingRealpath(resolve(input.userDataRoot)); if (!root) return;
   await withDirectoryLock(root, async () => {
@@ -61,9 +70,14 @@ export async function discardRuntimeProfileTransfer(input: { readonly profileId:
       const marker = await readMarker(join(path, ownerMarker));
       if (marker?.transferToken !== input.transferToken) continue;
       if (marker.profileId !== input.profileId || marker.schemaVersion !== 1) throw new RuntimeProfileDirectoryError("ownership");
-      if (name === targetName) await input.confirmInactive();
+      const original = await lstat(path, { bigint: true });
+      await input.confirmInactive(path);
+      const current = await lstat(path, { bigint: true });
+      const currentOwner = await readMarker(join(path, ownerMarker));
       const child = relative(container, path);
-      if (child !== name || await realpath(path) !== path) throw new RuntimeProfileDirectoryError("ownership");
+      if (!current.isDirectory() || current.isSymbolicLink() || current.dev !== original.dev || current.ino !== original.ino
+          || currentOwner?.schemaVersion !== 1 || currentOwner.profileId !== input.profileId || currentOwner.transferToken !== input.transferToken
+          || child !== name || await realpath(path) !== path) throw new RuntimeProfileDirectoryError("ownership");
       await rm(path, { recursive: true, force: true });
     }
   });

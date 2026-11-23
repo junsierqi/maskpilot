@@ -34,6 +34,31 @@ function fixture() {
   return { editor, receive };
 }
 
+test("Cookie projection row editing Save and captured operations retain partition and source metadata", () => {
+  const { editor, receive } = fixture();
+  const original = { name: "partitioned", value: "fixture", url: "https://example.test/", path: "/", secure: true, httpOnly: true, sameSite: "None",
+    partitionKey: { topLevelSite: "https://top.test", hasCrossSiteAncestor: false }, priority: "High", sameParty: false, sourceScheme: "Secure", sourcePort: 443 };
+  const functions = ["cookieExtendedFields", "cookieFromApi", "cookieToApi", "syncCookieRowsFromDom"].map(controllerFunction).join("\n");
+  const values = { name: original.name, value: "edited", domain: original.url, path: "/", expires: "session", flags: "Secure; HttpOnly; SameSite=None" };
+  const row = { getAttribute: () => "0", querySelector: selector => ({ value: values[selector.match(/name="([^"]+)"/)[1]] }) };
+  const context = { cookieEditor: editor, document: { querySelectorAll: () => [row] } };
+  vm.runInNewContext(functions, context);
+  const projected = context.cookieFromApi(original);
+  receive("profile-a", "storage-a", [{ id: "extended", name: "extended", cookies: [projected] }]);
+  original.partitionKey.topLevelSite = "https://outside.test";
+  projected.partitionKey.topLevelSite = "https://also-outside.test";
+  assert.equal(editor.view().rows[0].partitionKey.topLevelSite, "https://top.test");
+  const outside = editor.view().rows; outside[0].partitionKey.hasCrossSiteAncestor = true;
+  context.syncCookieRowsFromDom();
+  const saved = plain(context.cookieToApi(editor.view().rows[0]));
+  assert.equal(saved.value, "edited");
+  for (const key of ["partitionKey", "priority", "sameParty", "sourceScheme", "sourcePort"]) assert.deepEqual(saved[key], key === "partitionKey" ? { topLevelSite: "https://top.test", hasCrossSiteAncestor: false } : original[key]);
+  const operation = editor.beginSave();
+  assert.equal(operation.snapshot.cookies[0].partitionKey.topLevelSite, "https://top.test");
+  assert.ok(Object.isFrozen(operation.snapshot.cookies[0].partitionKey));
+  assert.equal(JSON.parse(JSON.stringify(saved)).partitionKey.topLevelSite, "https://top.test");
+});
+
 test("editor hydrates a late projection without exposing mutable state or synthetic saved data", () => {
   const { editor, receive } = fixture();
   assert.equal(editor.view().dirty, true, "an untouched local placeholder is not persisted success");

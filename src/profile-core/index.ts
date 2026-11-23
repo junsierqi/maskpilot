@@ -16,6 +16,17 @@ export type ProxyId = string;
 export type RuntimeSettingsId = string;
 
 export interface ProfileTransferSummary {
+  readonly portableAvailable?: boolean;
+  readonly portableCookies?: number;
+  readonly appliedCookies?: number;
+  readonly skippedCookies?: readonly { readonly area: string; readonly index: number; readonly reason: string }[];
+  readonly localStorageAreas?: number;
+  readonly transferMode?: "native" | "portable";
+  readonly targetEngineProduct?: string;
+  readonly fingerprintIgnoredFields?: readonly string[];
+  readonly notRestored?: readonly string[];
+  readonly requiresCompatibilityAcknowledgement?: boolean;
+  readonly compatibilityToken?: string;
   readonly profileName: string;
   readonly fingerprintId: string;
   readonly engineProduct: string;

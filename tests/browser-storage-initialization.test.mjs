@@ -20,6 +20,9 @@ test("Cookie initialization keeps retryable intent and acknowledges only its cap
   await assert.rejects(service.initialization.schedule({...a,profileId:'other'},cookies,'bad'));
   await assert.rejects(service.initialization.schedule(a,[...cookies,{name:'bad name',value:'x',domain:'example.test'}],'bad'));
   await assert.rejects(service.initialization.schedule(a,Array(501).fill(cookies[0]),'too-many'));
+  await assert.rejects(service.initialization.schedule(a,[...cookies,{...cookies[0],partitionKeyOpaque:true}],'unsupported-policy'),/unsupported attributes/);
+  await assert.rejects(service.importCookies({reference:a,cookies:[...cookies,{...cookies[0],futureSecurityPolicy:true}]}),/unsupported attributes/);
+  assert.equal(imports,0,'unsupported mixed batches must never reach the runtime');
   assert.equal(await service.initialization.describe(a),undefined);
   await service.initialization.schedule(a,cookies,'first');
   await assert.rejects(service.initialization.apply(a),/unavailable/);
@@ -69,8 +72,13 @@ test("independent persistent Cookie initialization repositories retain ownership
     await r1.initialization.acknowledge(a,'second',new Date());
     const reloaded=await r2.initialization.read('a');assert.equal(reloaded.status,'applied');assert.deepEqual(reloaded.cookies,[]);
     const raw=await p.browserStorage.get('initialCookies:a');
-    await p.browserStorage.put({...raw,data:{...raw.data,status:'broken'}});
-    await assert.rejects(r2.initialization.read('a'),/invalid/);
+    for(const status of ['broken',['pending'],['applied'],null,1]) {
+      await p.browserStorage.put({...raw,data:{...raw.data,status}});
+      const corrupt=await p.browserStorage.get('initialCookies:a');
+      await assert.rejects(r2.initialization.read('a'),/invalid/);
+      assert.deepEqual(await p.browserStorage.get('initialCookies:a'),corrupt,'failed reads must preserve the exact corrupt record');
+    }
+    await p.browserStorage.put(raw);assert.equal((await r2.initialization.read('a')).status,'applied');
     await r1.deleteByProfile('owner');assert.equal(await r2.initialization.read('a'),undefined);assert.ok(await r2.readReference('b'));
   } finally {await rm(root,{recursive:true,force:true});}
 `));
@@ -81,7 +89,7 @@ test("composed Profile input validates Cookie and quick Proxy inputs before allo
   import {proxyFromConnectionUrl,toPublicProxyConfig} from './src/proxy-core/index.ts';
   const app=createMaskPilotApplication();
   const seed={profileId:'owner',profileName:'Owner',fingerprintId:'fp',browserStorageId:'bs',proxyId:'proxy',runtimeSettingsId:'rs'};
-  for(const initialCookies of [null,{},[{name:'bad name',value:'private',domain:'example.test'}]]){
+  for(const initialCookies of [null,{},[{name:'bad name',value:'private',domain:'example.test'}],[{name:'valid',value:'private',url:'https://example.test/',secure:true,partitionKeyOpaque:true}]]){
     await assert.rejects(app.seedProfileResources({...seed,initialCookies,quickProxy:{name:'Proxy',url:'http://127.0.0.1:8080'}}));
   }
   for(const quickProxy of [null,{name:'Proxy'},{name:'Proxy',url:'garbage'},{name:'Proxy',url:'ftp://example.test'},{name:'Proxy',url:'http://example.test/path'}]) await assert.rejects(app.seedProfileResources({...seed,initialCookies:[],quickProxy}));
@@ -92,6 +100,9 @@ test("composed Profile input validates Cookie and quick Proxy inputs before allo
   assert.deepEqual(await app.browserStorage.initialization.describe(saved.browserStorage),{status:'pending',cookieCount:0});
   await assert.rejects(app.updateProfile('owner',{name:'Must not save',initialCookies:[{name:'bad name',value:'x',domain:'example.test'}]}));
   assert.equal((await app.profiles.read('owner')).name,'Owner');
+  const originalProfile=await app.profiles.read('owner'),originalInitialization=await app.browserStorage.initialization.describe(saved.browserStorage);
+  await assert.rejects(app.updateProfile('owner',{name:'Must not save',initialCookies:[{name:'valid',value:'private',url:'https://example.test/',secure:true,futureSecurityPolicy:true}]}),/unsupported attributes/);
+  assert.deepEqual(await app.profiles.read('owner'),originalProfile);assert.deepEqual(await app.browserStorage.initialization.describe(saved.browserStorage),originalInitialization);
   const proxiesBeforeInvalidUpdate=await app.proxies.list();
   await assert.rejects(app.updateProfile('owner',{name:'',quickProxy:{name:'Must not persist',url:'http://127.0.0.1:1'}}));
   await assert.rejects(app.updateProfile('missing',{quickProxy:{name:'Must not persist',url:'http://127.0.0.1:1'}}));

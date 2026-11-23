@@ -15,9 +15,9 @@ test("Windows Chromium build CLI propagates native failures and preserves stage 
   await Promise.all([source, depot, build].map(path => mkdir(path)));
   const paths = { sourceDir: source, buildDir: build, depotToolsDir: depot, gnArgs: "is_debug=false" };
   await writeFile(config, JSON.stringify(paths));
-  await writeFile(join(depot, "autoninja.cmd"), '@echo off\r\necho build %* >> "%MASKPILOT_TOOL_TRACE%"\r\nexit /b %MASKPILOT_BUILD_EXIT%\r\n');
-  await writeFile(join(depot, "gn.cmd"), '@echo off\r\necho gn %* >> "%MASKPILOT_TOOL_TRACE%"\r\nexit /b %MASKPILOT_GN_EXIT%\r\n');
-  const toolEnvironment = (gnExit, buildExit) => ({ ...process.env, MASKPILOT_TOOL_TRACE: trace,
+  await writeFile(join(depot, "autoninja.bat"), '@echo off\r\necho consumer-pathext=%PATHEXT% >> "%MASKPILOT_TOOL_TRACE%"\r\necho build %* >> "%MASKPILOT_TOOL_TRACE%"\r\necho routine build stderr 1>&2\r\nexit /b %MASKPILOT_BUILD_EXIT%\r\n');
+  await writeFile(join(depot, "gn.bat"), '@echo off\r\necho gn %* >> "%MASKPILOT_TOOL_TRACE%"\r\nexit /b %MASKPILOT_GN_EXIT%\r\n');
+  const toolEnvironment = (gnExit, buildExit) => ({ ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== "pathext")), PATHEXT: ".CPL", MASKPILOT_TOOL_TRACE: trace,
     MASKPILOT_GN_EXIT: String(gnExit), MASKPILOT_BUILD_EXIT: String(buildExit) });
   const run = async (gnExit, buildExit, ...args) => {
     await writeFile(trace, "");
@@ -31,7 +31,9 @@ test("Windows Chromium build CLI propagates native failures and preserves stage 
     let result = await run(0, 23);
     assert.notEqual(result.status, 0, "A failed native build must not return success");
     assert.match(result.stdout + result.stderr, /build|autoninja/i);
-    assert.match(result.trace, /build -C .*build output.* chrome/);
+    assert.match(result.stdout + result.stderr, /exit code 23/);
+    assert.match(result.trace, /^consumer-pathext=\.CPL[ \t]*\r?$/m, "The actual batch consumer must acknowledge the restricted executable-extension environment");
+    assert.match(result.trace, /build -C .*build output.* chrome/, result.stdout + result.stderr);
     assert.doesNotMatch(result.trace, /gn /);
     await rm(build, { recursive: true });
     result = await run(17, 0);
@@ -41,6 +43,7 @@ test("Windows Chromium build CLI propagates native failures and preserves stage 
     assert.doesNotMatch(result.trace, /^build /m);
     result = await run(0, 0);
     assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.match(result.stderr, /routine build stderr/, "Nonfailure stderr is forwarded without cancelling the build");
     assert.match(result.trace, /gn gen [\s\S]*build -C /);
     assert.doesNotMatch(result.trace, /--offline/);
     result = await run(0, 0, "-Offline");
@@ -48,13 +51,28 @@ test("Windows Chromium build CLI propagates native failures and preserves stage 
     assert.match(result.trace, /^build --offline -C /m);
     const quote = value => "'" + value.replaceAll("'", "''") + "'";
     const probe = join(root, "caller-state.ps1");
-    await writeFile(probe, `$beforePath = $env:PATH
+    await writeFile(probe, `function autoninja { throw 'Unexpected bare launcher resolution' }
+$global:mpBuildHeldLogs = [Collections.Generic.List[object]]::new()
+function Start-Process {
+  param([string]$FilePath,[string]$ArgumentList,[string]$WindowStyle,[switch]$Wait,[switch]$PassThru,[string]$RedirectStandardOutput,[string]$RedirectStandardError)
+  $result = Microsoft.PowerShell.Management\\Start-Process @PSBoundParameters
+  foreach ($path in @($RedirectStandardOutput,$RedirectStandardError)) {
+    $stream = [IO.File]::Open($path,'Open','Write','ReadWrite')
+    $global:mpBuildHeldLogs.Add([pscustomobject]@{Path=$path;Stream=$stream})
+    try { [IO.File]::ReadAllText($path) | Out-Null; throw 'Control failed to reproduce sharing conflict' }
+    catch [IO.IOException] { }
+  }
+  return $result
+}
+$beforePath = $env:PATH
 $beforeLocation = (Get-Location).Path
+$beforeExecutableExtensions = $env:PATHEXT
 $env:DEPOT_TOOLS_WIN_TOOLCHAIN = 'caller-value'
 $failed = $false
 try { & ${quote(resolve("scripts/chromium/build-chromium.ps1"))} -ConfigPath ${quote(relative(process.cwd(), config))} -Offline }
 catch { $failed = $true }
-if ($env:PATH -cne $beforePath -or (Get-Location).Path -cne $beforeLocation -or $env:DEPOT_TOOLS_WIN_TOOLCHAIN -cne 'caller-value') { throw 'Caller state was changed' }
+finally { foreach ($entry in $global:mpBuildHeldLogs) { $entry.Stream.Dispose(); [IO.File]::Delete($entry.Path) } }
+if ($env:PATH -cne $beforePath -or (Get-Location).Path -cne $beforeLocation -or $env:DEPOT_TOOLS_WIN_TOOLCHAIN -cne 'caller-value' -or $env:PATHEXT -cne $beforeExecutableExtensions) { throw 'Caller state was changed' }
 if ($failed -ne ($env:MASKPILOT_BUILD_EXIT -ne '0')) { throw 'Unexpected build outcome' }
 `);
     for (const code of [0, 23]) {
@@ -63,6 +81,10 @@ if ($failed -ne ($env:MASKPILOT_BUILD_EXIT -ne '0')) { throw 'Unexpected build o
       });
       assert.equal(state.status, 0, state.stdout + state.stderr);
     }
+    await rm(join(depot, "autoninja.bat"));
+    result = await run(0, 0);
+    assert.notEqual(result.status, 0, "Missing Windows launcher is rejected before invoking GN or an ambiguous command");
+    assert.equal(result.trace, "");
     await writeFile(config, JSON.stringify({ ...paths, sourceDir: join(root, "missing source") }));
     result = await run(0, 0);
     assert.notEqual(result.status, 0);

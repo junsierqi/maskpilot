@@ -8,7 +8,7 @@ import { createPersistentBrowserStorageRepository, createPersistentDiagnosticRep
 import { normalizeFingerprintCreate, normalizeFingerprintUpdate, normalizeRuntimeSettingsUpdate, updateRuntimeSettingsRecord, withFingerprintErrorBoundary } from "./resource-inputs.js";
 import { listFingerprints, requireFingerprint, requireProfile, requireRuntimeSettings, toFingerprintProjection } from "./resources.js";
 import { createUnconfiguredRuntimeAdapter } from "./unconfigured-runtime.js";
-import { type RuntimeAdapter, createInMemoryRuntimeSessionRepository, createRuntimeExecutionBridge, RuntimeLaunchBindingError, RuntimeProfileDirectoryError, RuntimeCookieStoreUnavailableError, RuntimeArtifactVerificationError, RuntimeProcessExitError, RuntimeNativeShutdownError, RuntimeNativeConfigurationError, type RuntimeControlResult, runtimeNavigationOutcome } from "../../runtime-adapter/index.js";
+import { type RuntimeAdapter, createInMemoryRuntimeSessionRepository, createRuntimeExecutionBridge, RuntimeLaunchBindingError, RuntimeProfileDirectoryError, RuntimeCookieStoreUnavailableError, RuntimeCookieEncodingUnsupportedError, PortableCookieCompatibilityError, RuntimeArtifactVerificationError, RuntimeProcessExitError, RuntimeNativeShutdownError, RuntimeNativeConfigurationError, type RuntimeControlResult, runtimeNavigationOutcome } from "../../runtime-adapter/index.js";
 import { type RuntimePathPolicy, RUNTIME_SETTINGS_REDACTION_PATHS, inspectRuntimeSettings, toRuntimeSettingsBridgeInput } from "../../runtime-settings/index.js";
 import { type ProxyCheckerPort, createProxyManagementService, toProxyBridgeInput } from "../../proxy-core/index.js";
 import { createPersistenceRepositories, buildSensitiveFieldRules, createPersistenceCoordinator, PersistenceCoordinationError } from "../../persistence/index.js";
@@ -123,6 +123,10 @@ export function createMaskPilotApplication(input: {
     } catch (error) {
       if (error instanceof RuntimeCookieStoreUnavailableError) throw new AutomationRouteUnavailableError(error.message,
         { reason: "native-cookie-store-unavailable", outcome: "not-started" });
+      if (operation === "export" && error instanceof RuntimeCookieEncodingUnsupportedError) throw new AutomationRouteUnavailableError(error.message,
+        { reason: error.reason === "runtime" ? "native-cookie-encoding-runtime-unsupported" : "native-cookie-encoding-unsupported", outcome: "not-started" });
+      if (operation === "import" && error instanceof PortableCookieCompatibilityError) throw new AutomationRouteUnavailableError(error.message,
+        { reason: "native-cookie-policy-unsupported", outcome: "not-started" });
       throw new AutomationRouteUnavailableError("Live Cookie operation could not complete in the running Profile.");
     }
   }
@@ -362,6 +366,7 @@ export function createMaskPilotApplication(input: {
       }
       await record(result.status, execution);
       if (result.status === "failed") {
+        if (result.code === "MP_BROWSER_ACTION_TIMEOUT") throw new AutomationRouteUnavailableError(result.message ?? "Browser control timed out; the action may have taken effect.", { reason: "browser-control-timeout", outcome: "unconfirmed" });
         if (["MP_BROWSER_RUNTIME_UNAVAILABLE", "MP_BROWSER_DOWNLOADS_UNAVAILABLE"].includes(result.code ?? "")) throw new AutomationRouteUnavailableError(result.message ?? "Browser control is unavailable.");
         throw new Error(result.message ?? "Browser control failed.");
       }

@@ -45,3 +45,4 @@
 0051-maskpilot-authenticated-native-shutdown.patch
 0052-maskpilot-native-storage-shutdown-result.patch
 0053-maskpilot-managed-session-cookie-restoration.patch
+0054-maskpilot-portable-local-storage.patch

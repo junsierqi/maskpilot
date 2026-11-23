@@ -20,6 +20,19 @@ test("Windows Network Service delay fixture rejects foreign scope and restores i
   let other, text = "";
   const wait = milliseconds => new Promise(done => setTimeout(done, milliseconds));
   const count = async () => { for (let i = 0; i < 50; i++) { try { return Number(await readFile(heartbeat, "utf8")); } catch (error) { if (error.code !== "ENOENT") throw error; await wait(20); } } throw new Error("Owned heartbeat is unavailable"); };
+  const advanced = async (before, phase) => {
+    const start = performance.now(), deadline = start + 1000;
+    await wait(150);
+    let observed = await count();
+    const initial = { observed, elapsedMs: performance.now() - start };
+    while (observed <= before && performance.now() < deadline) {
+      await wait(Math.min(25, Math.max(0, deadline - performance.now())));
+      observed = await count();
+    }
+    const evidence = { phase, before, initial, observed, elapsedMs: performance.now() - start, fixtureObservationBudgetMs: 1000 };
+    console.log(JSON.stringify({ validationType: "fixture-only native thread/heartbeat control", heartbeatObservation: evidence }));
+    assert.ok(observed > before && evidence.elapsedMs <= 1000, "Owned heartbeat did not advance within its fixture observation deadline: " + JSON.stringify(evidence));
+  };
   try {
     const owner = await new Promise((done, reject) => {
       const timer = setTimeout(() => reject(new Error("Owned broker readiness is unavailable")), 10000);
@@ -34,7 +47,7 @@ test("Windows Network Service delay fixture rejects foreign scope and restores i
     await assert.rejects(rejected.activated, /did not activate/u);
     const rejection = await rejected.completed;
     assert.equal(rejection.code, 1); assert.equal(rejection.events.at(-1).suspended, 0);
-    const before = await count(); await wait(150); assert.ok(await count() > before);
+    const before = await count(); await advanced(before, "unpaused");
     other = spawn(process.execPath, [fileURLToPath(new URL("./helpers/native-network-shutdown-worker.mjs", import.meta.url)),
       "--type=utility", "--utility-sub-type=network.mojom.NetworkService", "--heartbeat=" + join(root, "other-heartbeat")], { windowsHide: true, stdio: "ignore" });
     await once(other, "spawn");
@@ -46,19 +59,20 @@ test("Windows Network Service delay fixture rejects foreign scope and restores i
     const completed = await positive.completed, release = completed.events.at(-1);
     assert.equal(completed.code, 0); assert.equal(completed.invalid, false);
     assert.equal(release.resumed, release.suspended); assert.equal(release.alreadyExited, 0); assert.equal(release.error, null);
-    await wait(150); assert.ok(await count() > paused);
+    await advanced(paused, "short-pause-released");
     const excessive = await invoke(owner.childPid, root, 12001);
     await assert.rejects(excessive.activated, /did not activate/u);
     assert.equal((await excessive.completed).events.at(-1).suspended, 0);
     const extended = await invoke(owner.childPid, root, 11500), extendedActivation = await extended.activated;
     assert.equal(extendedActivation.holdMs, 11500);
     const extendedPaused = await count(), extendedStart = performance.now();
+    await assert.rejects(advanced(extendedPaused, "held-pause-negative"), /Owned heartbeat did not advance/u);
     await wait(350); assert.equal(await count(), extendedPaused);
     const extendedResult = await extended.completed, extendedRelease = extendedResult.events.at(-1);
     assert.ok(performance.now() - extendedStart > 10000);
     assert.equal(extendedResult.code, 0); assert.equal(extendedResult.invalid, false);
     assert.equal(extendedRelease.resumed, extendedRelease.suspended); assert.equal(extendedRelease.alreadyExited, 0); assert.equal(extendedRelease.error, null);
-    await wait(150); assert.ok(await count() > extendedPaused);
+    await advanced(extendedPaused, "extended-pause-released");
   } finally {
     await Promise.allSettled(controls);
     if (other && other.exitCode === null && other.signalCode === null) { const exit = once(other, "exit"); other.kill(); await exit; }

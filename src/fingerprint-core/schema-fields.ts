@@ -44,6 +44,18 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/** Import preserves known intent and reports fields that this Core cannot execute. */
+export function projectPortableFingerprintSchema(value: unknown): { readonly schema: unknown; readonly ignoredFields: readonly string[] } {
+  if (!record(value)) throw new Error("Portable fingerprint schema must be an object.");
+  const schema: Record<string, unknown> = {}, ignoredFields: string[] = [];
+  for (const [group, fields] of Object.entries(value)) {
+    if (!Object.hasOwn(knownFields, group)) { ignoredFields.push(path("schema", group)); continue; }
+    schema[group] = fields;
+  }
+  ignoredFields.push(...fingerprintSchemaMetadataFields(schema as unknown as FingerprintSchema));
+  return { schema, ignoredFields };
+}
+
 function path(parent: string, key: string): string {
   return /^[A-Za-z_$][\w$]*$/u.test(key) ? `${parent}.${key}` : `${parent}[${JSON.stringify(key)}]`;
 }

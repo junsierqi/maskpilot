@@ -7,7 +7,7 @@
     let activeKey;
     let operationSequence = 0;
 
-    const copyRows = rows => rows.map(row => ({ ...row }));
+    const copyRows = rows => rows.map(row => ({ ...row, ...(row.partitionKey && typeof row.partitionKey === "object" ? { partitionKey: { ...row.partitionKey } } : {}) }));
     const copySnapshot = snapshot => ({ id: snapshot.id, name: snapshot.name, cookies: copyRows(snapshot.cookies) });
     const keyFor = (profileId, storageId) => JSON.stringify([profileId, storageId]);
 
@@ -54,7 +54,7 @@
       const session = active();
       const snapshot = copySnapshot(session.snapshots.get(session.activeSnapshotId));
       if (rows !== undefined) snapshot.cookies = copyRows(rows);
-      snapshot.cookies.forEach(Object.freeze);
+      snapshot.cookies.forEach(row => { if (row.partitionKey && typeof row.partitionKey === "object") Object.freeze(row.partitionKey); Object.freeze(row); });
       Object.freeze(snapshot.cookies);
       Object.freeze(snapshot);
       const cleanContent = !session.buffers.has(snapshot.id) && JSON.stringify(snapshot.cookies) === JSON.stringify(session.persisted.get(snapshot.id)?.cookies);

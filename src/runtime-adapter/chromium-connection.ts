@@ -1,4 +1,4 @@
-import type { RuntimeSession } from "./model.js";
+import { RuntimeCookieEncodingUnsupportedError, type RuntimeSession } from "./model.js";
 import { request as requestHttp } from "node:http";
 import { Agent, WebSocket as DirectWebSocket } from "undici";
 
@@ -177,7 +177,7 @@ export async function connectChromiumEndpoint(
   socket.addEventListener("close", () => { void dispatcher.destroy().catch(() => {}); }, { once: true });
   let terminalFailure: ChromiumCommandError | undefined;
   let nextId = 0;
-  const pending = new Map<number, { complete: (value: unknown) => void; reject: (error: Error) => void; timeout: ReturnType<typeof setTimeout> }>();
+  const pending = new Map<number, { method: string; complete: (value: unknown) => void; reject: (error: Error) => void; timeout: ReturnType<typeof setTimeout> }>();
   const closeListeners = new Set<() => void>();
   const eventListeners = new Map<string, Set<(params: Record<string, unknown>) => void>>();
   const rejectPending = (message: string | Error) => {
@@ -214,6 +214,11 @@ export async function connectChromiumEndpoint(
       clearTimeout(request.timeout);
       pending.delete(message.id);
       if (message.error) {
+        if (request.method === "Storage.getCookies" && message.error.code === -32000
+            && message.error.message === "Cookie encoding cannot be represented losslessly.") {
+          request.reject(new RuntimeCookieEncodingUnsupportedError());
+          return;
+        }
         const reason = message.error.message === "Execution was terminated" ? "execution-terminated"
           : ["Cannot find context with specified id", "Execution context was destroyed.", "Cannot find default execution context"].includes(message.error.message) ? "context-unavailable" : "rejected";
         request.reject(new ChromiumCommandError(reason, typeof message.error.code === "number" ? message.error.code : undefined));
@@ -245,7 +250,7 @@ export async function connectChromiumEndpoint(
       }
       const id = ++nextId;
       const timeout = setTimeout(() => { pending.delete(id); reject(new Error("Product browser runtime command timed out.")); }, 4000);
-      pending.set(id, { complete: complete as (value: unknown) => void, reject, timeout });
+      pending.set(id, { method, complete: complete as (value: unknown) => void, reject, timeout });
       try { socket.send(JSON.stringify({ id, method, params })); }
       catch { rejectPending("Product browser runtime connection is unavailable."); }
     });

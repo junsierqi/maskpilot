@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { parseRuntimeArtifactManifest, RUNTIME_ARTIFACT_MANIFEST, MANAGED_SESSION_COOKIES_RUNTIME_CONTRACT } from "../browser-carriers/index.js";
 import type { ProfileStorageTransferPlan } from "../browser-bridge/index.js";
 import { inspectRuntimeProfileDirectory, publishRuntimeProfileDirectory, discardRuntimeProfileTransfer } from "./profile-directory.js";
-import { inspectChromiumProfile } from "./profile-inspection.js";
+import { inspectChromiumProfile, inspectChromiumProfileAtDirectory } from "./profile-inspection.js";
 import { verifyChromiumRuntimeArtifact } from "./chromium-runtime-artifact.js";
 import type { RuntimeProfileInspection } from "./model.js";
 
@@ -39,6 +39,7 @@ export interface NativeProfileSnapshot {
 }
 export interface NativeProfileTransferRequest {
   readonly plan: ProfileStorageTransferPlan;
+  readonly inspectionPlan?: ProfileStorageTransferPlan;
   readonly executablePath: string;
   readonly userDataRoot: string;
   readonly downloadDirectory?: string;
@@ -51,6 +52,7 @@ export interface NativeProfileTransferRequest {
 interface Dependencies {
   readonly platform?: NodeJS.Platform;
   readonly inspect?: (input: { profileId: string; executablePath: string; userDataRoot: string }) => Promise<RuntimeProfileInspection>;
+  readonly inspectDirectory?: (input: { profileId: string; executablePath: string; directory: string }) => Promise<RuntimeProfileInspection>;
   readonly engine?: (executablePath: string) => Promise<string>;
 }
 
@@ -235,8 +237,8 @@ export async function restoreNativeProfile(request: NativeProfileTransferRequest
 export async function discardNativeProfileTransfer(request: NativeProfileTransferRequest, dependencies: Dependencies = {}): Promise<void> {
   assertRequest(request, "import", dependencies);
   const transferToken = request.plan.storageTransfer.transactionId; if (!transferToken) invalid();
-  await discardRuntimeProfileTransfer({ profileId: request.plan.profileId, userDataRoot: request.userDataRoot, transferToken, async confirmInactive() {
-    const result = await (dependencies.inspect ?? inspectChromiumProfile)({ profileId: request.plan.profileId, userDataRoot: request.userDataRoot, executablePath: request.executablePath });
+  await discardRuntimeProfileTransfer({ profileId: request.plan.profileId, userDataRoot: request.userDataRoot, transferToken, async confirmInactive(directory) {
+    const result = await (dependencies.inspectDirectory ?? inspectChromiumProfileAtDirectory)({ profileId: request.plan.profileId, executablePath: request.executablePath, directory });
     if (result.state !== "absent") throw new NativeProfileTransferError("runtime-active");
   } });
 }

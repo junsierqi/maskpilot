@@ -24,7 +24,8 @@ async function fixture() {
   await Promise.all([build, elsewhere].map(path => mkdir(path)));
   const value = { sourceDir: join(root, "source"), buildDir: relative(repo, build), distDir: relative(repo, dist), targetOs: "win" };
   const save = update => writeFile(config, JSON.stringify({ ...value, ...update })); await save({});
-  const run = (probe = false) => spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-ConfigPath", config, ...(probe ? [] : ["-SkipRuntimeProbe"])], { cwd: elsewhere, encoding: "utf8", windowsHide: true, timeout: 30000 });
+  const run = (probe = false, environment = {}) => spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script, "-ConfigPath", config, ...(probe ? [] : ["-SkipRuntimeProbe"])], { cwd: elsewhere, encoding: "utf8", windowsHide: true, timeout: 30000,
+    env: { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !Object.keys(environment).some(override => override.toLowerCase() === key.toLowerCase()))), ...environment } });
   return { root, build, dist, config, value, save, run, close: () => rm(root, { recursive: true, force: true }) };
 }
 const succeeded = result => assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -38,7 +39,8 @@ test("Windows packages preserve native assets, exclude build traces and install 
     await mkdir(join(f.build, "resources")); await writeFile(join(f.build, "resources/manifest.json"), "runtime nested metadata");
     const target = join(f.dist, "win64-dev"); await mkdir(target, { recursive: true }); await writeFile(join(target, "stale.txt"), "old package");
     const sourceAcl = powerShell("(Get-Acl -LiteralPath $env:MP_PACKAGE_ACL_PATH).Sddl", { MP_PACKAGE_ACL_PATH: join(f.build, "chrome.exe") }); succeeded(sourceAcl);
-    succeeded(f.run());
+    const restricted = f.run(false, { PATHEXT: ".CPL" }); succeeded(restricted);
+    assert.match(restricted.stdout + restricted.stderr, /Fixture-only package/);
     assert.equal(await readFile(join(target, "chrome.exe"), "utf8"), "chrome.exe");
     for (const name of ["chrome.dll", "resources.pak", "snapshot_blob.bin", "icudtl.dat", "149.manifest", "vk_swiftshader_icd.json", "resources/manifest.json", "locales/en-US.pak"]) assert.equal(existsSync(join(target, name)), true, name);
     for (const name of ["stale.txt", "siso_trace.json", "siso_metrics.json", "package.json", "v8_build_config.json", "chrome", "native.so"]) assert.equal(existsSync(join(target, name)), false, name);
@@ -52,6 +54,32 @@ test("Windows packages preserve native assets, exclude build traces and install 
     await f.save({ targetOs: "linux" }); succeeded(f.run()); assert.equal(await readFile(join(f.dist, "linux-dev/chrome"), "utf8"), "chrome"); assert.equal(existsSync(join(f.dist, "linux-dev/siso_trace.json")), false);
     await mkdir(join(f.build, "Chromium.app/Contents/MacOS"), { recursive: true }); await writeFile(join(f.build, "Chromium.app/Contents/MacOS/Chromium"), "bundle");
     await f.save({ targetOs: "mac" }); succeeded(f.run()); assert.equal(await readFile(join(f.dist, "macos-dev/Chromium.app/Contents/MacOS/Chromium"), "utf8"), "bundle");
+  } finally { await f.close(); }
+});
+
+test("completed package tools remain readable while a redirected log writer is still open", options, async () => {
+  const f = await fixture();
+  try {
+    await writeFile(join(f.build, "chrome.exe"), "shared-log-package");
+    const result = powerShell(String.raw`
+$global:mpHeldLogs = [Collections.Generic.List[object]]::new()
+function Start-Process {
+  param([string]$FilePath,[string]$ArgumentList,[string]$WindowStyle,[switch]$Wait,[switch]$PassThru,[string]$RedirectStandardOutput,[string]$RedirectStandardError)
+  $result = Microsoft.PowerShell.Management\Start-Process @PSBoundParameters
+  foreach ($path in @($RedirectStandardOutput,$RedirectStandardError)) {
+    $stream = [IO.File]::Open($path,'Open','Write','ReadWrite')
+    $global:mpHeldLogs.Add([pscustomobject]@{Path=$path;Stream=$stream})
+    try { [IO.File]::ReadAllText($path) | Out-Null; throw 'Control failed to reproduce sharing conflict' }
+    catch [IO.IOException] { }
+  }
+  return $result
+}
+try { & $env:MP_PACKAGE_TEST_SCRIPT -ConfigPath $env:MP_PACKAGE_TEST_CONFIG -SkipRuntimeProbe }
+finally { foreach ($entry in $global:mpHeldLogs) { $entry.Stream.Dispose(); [IO.File]::Delete($entry.Path) } }
+`, { MP_PACKAGE_TEST_SCRIPT: script, MP_PACKAGE_TEST_CONFIG: f.config });
+    succeeded(result);
+    assert.match(result.stdout + result.stderr, /Fixture-only package/);
+    assert.equal(await readFile(join(f.dist, "win64-dev/chrome.exe"), "utf8"), "shared-log-package");
   } finally { await f.close(); }
 });
 
@@ -114,12 +142,35 @@ test("default native capability probe rejects invalid binaries without publishin
     const missingGn = f.run(true);
     rejected(missingGn, /Owned Chromium GN executable not found/);
     assert.equal(await readFile(join(target, "preserved.txt"), "utf8"), "accepted");
-    // Only dependency copying is fixture-controlled. The native probe remains the
-    // actual production invocation and must reject the invalid staged executable.
-    const result = powerShell("$realNode=(Get-Command node).Source; function node { if($args[0] -like '*copy-runtime-dependencies.mjs'){Microsoft.PowerShell.Management\\Copy-Item -LiteralPath (Join-Path $args[2] 'chrome.exe') -Destination (Join-Path $args[3] 'chrome.exe'); $global:LASTEXITCODE=0} else { & $realNode @args } }; & $env:MP_PACKAGE_TEST_SCRIPT -ConfigPath $env:MP_PACKAGE_TEST_CONFIG", { MP_PACKAGE_TEST_SCRIPT: script, MP_PACKAGE_TEST_CONFIG: f.config });
+    // Only GN's dependency response is synthetic. Actual Node copying and the
+    // production native probe must run even with restricted executable extensions.
+    const gnRoot = join(f.root, "source/buildtools/win"); await mkdir(gnRoot, { recursive: true });
+    const gnCode = 'public class Gn { public static void Main() { var trace = System.Environment.GetEnvironmentVariable("MP_PACKAGE_TOOLCHAIN_TRACE"); if (trace != null) System.IO.File.WriteAllText(trace, System.Environment.GetEnvironmentVariable("DEPOT_TOOLS_WIN_TOOLCHAIN") ?? "absent"); System.Console.Write("{\\\"//chrome:chrome\\\":{\\\"runtime_deps\\\":[\\\"chrome.exe\\\"]}}"); } }';
+    succeeded(powerShell("Add-Type -TypeDefinition $env:MP_PACKAGE_GN_SOURCE -OutputAssembly $env:MP_PACKAGE_GN_EXE -OutputType ConsoleApplication", { MP_PACKAGE_GN_SOURCE: gnCode, MP_PACKAGE_GN_EXE: join(gnRoot, "gn.exe") }));
+    const toolchainTrace = join(f.root, "consumer-toolchain.txt");
+    const result = f.run(true, { PATHEXT: ".CPL", DEPOT_TOOLS_WIN_TOOLCHAIN: "caller-toolchain", MP_PACKAGE_TOOLCHAIN_TRACE: toolchainTrace });
+    assert.equal(await readFile(toolchainTrace, "utf8"), "0", "The actual GN consumer uses the installed Windows build toolchain");
     rejected(result, /Native runtime contract probe failed/);
     assert.match(result.stdout + result.stderr, /Native package probe failed; temporary evidence retained/);
     assert.doesNotMatch(result.stdout + result.stderr, /ERR_UNSUPPORTED_ESM_URL_SCHEME|tsx must be loaded/);
+    assert.equal(await readFile(join(target, "preserved.txt"), "utf8"), "accepted");
+    assert.deepEqual(await readdir(f.dist), ["win64-dev"]);
+    const absentOutput = powerShell(String.raw`
+function Start-Process {
+  param([string]$FilePath,[string]$ArgumentList,[string]$WindowStyle,[switch]$Wait,[switch]$PassThru,[string]$RedirectStandardOutput,[string]$RedirectStandardError)
+  if ($ArgumentList -like '*verify-package-runtime.ts*') {
+    [IO.File]::WriteAllText($RedirectStandardOutput, 'CONTROLLED_PROBE_ZERO_WITHOUT_OUTPUT')
+    [IO.File]::WriteAllText($RedirectStandardError, '')
+    return [pscustomobject]@{ExitCode=0}
+  }
+  Microsoft.PowerShell.Management\Start-Process @PSBoundParameters
+}
+$env:DEPOT_TOOLS_WIN_TOOLCHAIN = 'caller-toolchain'
+try { & $env:MP_PACKAGE_TEST_SCRIPT -ConfigPath $env:MP_PACKAGE_TEST_CONFIG }
+finally { if ($env:DEPOT_TOOLS_WIN_TOOLCHAIN -cne 'caller-toolchain') { throw 'Caller toolchain environment changed' } }
+`, { MP_PACKAGE_TEST_SCRIPT: script, MP_PACKAGE_TEST_CONFIG: f.config });
+    rejected(absentOutput, /did not produce its required artifact manifest/);
+    assert.match(absentOutput.stdout, /CONTROLLED_PROBE_ZERO_WITHOUT_OUTPUT/);
     assert.equal(await readFile(join(target, "preserved.txt"), "utf8"), "accepted");
     assert.deepEqual(await readdir(f.dist), ["win64-dev"]);
     succeeded(f.run());

@@ -108,3 +108,23 @@ test("Automation API scopes and in-flight replay isolate callers resources and e
   `], { encoding: "utf8", windowsHide: true });
   assert.match(result, /control-api-replay-fixtures-ok/);
 });
+
+
+test("mock composition classifies a native action timeout as unconfirmed availability while retaining input failures", () => {
+  execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import {createMaskPilotApplication} from "./src/automation-api/composition.ts";
+    import {createLocalAutomationService,createInMemoryAutomationProfilePort} from "./src/automation-api/index.ts";
+    const app=createMaskPilotApplication({runtimeAdapter:{kind:"chromium",launch:async()=>{},shutdown:async()=>{},status:async()=>undefined,attachCdp:async()=>({})}});
+    await app.seedProfileResources({profileId:"profile-1",profileName:"Fixture",fingerprintId:"fp",browserStorageId:"bs",proxyId:"proxy",runtimeSettingsId:"settings"});
+    let code="MP_BROWSER_ACTION_TIMEOUT";
+    app.profiles.reconcileStatus=async()=>{};
+    app.profiles.controlBrowser=async()=>({action:"navigate",profileId:"profile-1",status:"failed",code,message:code==="MP_BROWSER_ACTION_TIMEOUT"?"Browser navigation timed out.":"Controlled failure.",sessionId:"session",launchPlanId:"launch",actionPlanId:"action",carrierResult:{kind:"cdp",status:"failed"}});
+    const service=createLocalAutomationService({profilePort:createInMemoryAutomationProfilePort(),tokenScopes:{fixture:["browser-control:run"]},runtimePort:{status:async()=>"running",control:(id,input,context)=>app.controlBrowserForProfile(id,input,context?.requestId)}});
+    const request={method:"POST",path:"/v1/profiles/profile-1/browser-control",headers:{"x-maskpilot-token":"fixture"},body:{action:"navigate",url:"https://example.test/"}};
+    const timeout=await service.handle(request);assert.equal(timeout.status,503);assert.equal(timeout.body.error.details.reason,"browser-control-timeout");assert.equal(timeout.body.error.details.outcome,"unconfirmed");
+    code="MP_BROWSER_RUNTIME_UNAVAILABLE";assert.equal((await service.handle(request)).status,503);
+    code="MP_BROWSER_SELECTOR_INVALID";assert.equal((await service.handle(request)).status,400);
+    const audits=await app.browserControlAuditEvents("profile-1");assert.equal(audits.length,3);assert.ok(audits.every(event=>event.status==="failed"&&event.execution.carrierStatus==="failed"));
+  `], {stdio:"pipe",windowsHide:true});
+});

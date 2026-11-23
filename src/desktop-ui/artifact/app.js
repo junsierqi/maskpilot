@@ -186,6 +186,14 @@
     };
   }
 
+  function cookieExtendedFields(cookie) {
+    const fields = {};
+    for (const key of ["partitionKey", "priority", "sameParty", "sourceScheme", "sourcePort"]) {
+      if (cookie?.[key] !== undefined) fields[key] = key === "partitionKey" && cookie[key] && typeof cookie[key] === "object" ? { ...cookie[key] } : cookie[key];
+    }
+    return fields;
+  }
+
   function cookieFromApi(cookie) {
     const flags = [
       cookie?.httpOnly ? "HttpOnly" : "",
@@ -193,6 +201,7 @@
       cookie?.sameSite ? `SameSite=${cookie.sameSite}` : ""
     ].filter(Boolean).join("; ");
     return {
+      ...cookieExtendedFields(cookie),
       name: String(cookie?.name || ""),
       value: String(cookie?.value || ""),
       domain: String(cookie?.domain || cookie?.url || ""),
@@ -345,6 +354,7 @@
     const flags = String(cookie.flags || "").toLowerCase();
     const domainOrUrl = String(cookie.url || cookie.domain || "");
     return {
+      ...cookieExtendedFields(cookie),
       name: cookie.name,
       value: cookie.value,
       domain: domainOrUrl.startsWith("http") ? undefined : domainOrUrl,
@@ -798,6 +808,7 @@
     rows.forEach((row) => {
       const index = Number(row.getAttribute("data-cookie-row"));
       nextRows[index] = {
+        ...nextRows[index],
         name: row.querySelector('[name="name"]')?.value || "",
         value: row.querySelector('[name="value"]')?.value || "",
         domain: row.querySelector('[name="domain"]')?.value || "",

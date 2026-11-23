@@ -1977,6 +1977,61 @@
         }
       ],
       "unverifiedFacts": []
+    },
+    {
+      "id": "chromium-149-portable-local-storage",
+      "capability": "Trusted-client all-origin LocalStorage access and lossless logical Cookie encoding validation",
+      "inputOwner": "Browser Storage",
+      "bridgeGroup": "Runtime Bridge",
+      "runtimeAdapterImpact": "Profile Core transfer uses Bridge-owned offline transient storage inspection and fresh target writing; native logical records do not copy database versions.",
+      "diagnosticsEvidence": [
+        "All-origin collection and UTF16 logical value equality",
+        "No origin navigation or direct network traffic",
+        "Invalid key or encoding and unavailable consumer preserve source and reject publication",
+        "Native Cookie UTF8 validation before JSON serialization; unsupported byte collections refuse without modifying complete Native backup"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0054-maskpilot-portable-local-storage.patch"
+      ],
+      "reopenCondition": "Reopen for native LocalStorage schema,protocol,permissions,storage-key semantics,ownership or selected kernel changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured same-kernel complete queue verification",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "autoninja --offline -C <configured-buildDir> chrome",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "actual cross-version complete portable Profile qualification",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Owned portable LocalStorage runtime access",
+          "reason": "Bounded source,offline build and owned Native/API evidence passed under MP-097; complete qualification remains open for expanded formal Desktop,distinct-host A4 and retained historical reliability failures without established causes."
+        }
+      ]
     }
   ]
 }

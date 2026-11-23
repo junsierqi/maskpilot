@@ -9,7 +9,7 @@ export interface CookieTransferResult {
   readonly text: string;
 }
 const MAX_TEXT_BYTES = 4 * 1024 * 1024;
-const COOKIE_KEYS = new Set(["name", "value", "domain", "path", "url", "secure", "httpOnly", "sameSite", "expires"]);
+const COOKIE_KEYS = new Set(["name", "value", "domain", "path", "url", "secure", "httpOnly", "sameSite", "expires", "partitionKey", "priority", "sameParty", "sourceScheme", "sourcePort"]);
 
 function invalid(message: string, field = "transfer.text"): never {
   throw new BrowserStorageError(message, [field], field);
@@ -151,6 +151,7 @@ export function convertCookieTransfer(value: unknown, now = new Date()): CookieT
   if (selected === "json") text = JSON.stringify(cookies, null, 2);
   else text = cookies.map((cookie, index) => {
     const fail = (detail: string): never => invalid(`Cookie row ${index + 1} cannot be represented in ${selected}: ${detail}.`);
+    if ([cookie.partitionKey, cookie.priority, cookie.sameParty, cookie.sourceScheme, cookie.sourcePort].some(value => value !== undefined)) fail("extended Cookie attributes require JSON");
     if (cookie.value.includes("\t")) fail("TAB value octets would be lost");
     const domainCookie = cookie.domain?.startsWith(".") === true;
     const host = cookie.domain?.replace(/^\./u, "") ?? new URL(cookie.url!).hostname;

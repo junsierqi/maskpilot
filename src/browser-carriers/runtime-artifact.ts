@@ -1,6 +1,8 @@
 export const RUNTIME_ARTIFACT_MANIFEST = "maskpilot-runtime.json";
 export const COOKIE_STORE_RUNTIME_CONTRACT = "cookie-store-state/v1";
 export const MANAGED_SESSION_COOKIES_RUNTIME_CONTRACT = "managed-session-cookies/v1";
+export const PORTABLE_LOCAL_STORAGE_RUNTIME_CONTRACT = "portable-local-storage/v1";
+export const COOKIE_ENCODING_RUNTIME_CONTRACT = "cookie-encoding-validation/v1";
 export const MEDIA_METADATA_RUNTIME_CONTRACT = "media-metadata/v1";
 export const GPU_CONSTRAINTS_RUNTIME_CONTRACT = "gpu-constraints/v2";
 export const ANDROID_MOBILE_RUNTIME_CONTRACT = "android-mobile/v3";

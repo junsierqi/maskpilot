@@ -9,6 +9,8 @@ export { chromiumCanvasSeed, chromiumAudioSeed, chromiumClientRectsSeed } from "
 
 export const browserCarriersModule = "Browser Carriers";
 export { MANAGED_SESSION_COOKIES_RUNTIME_CONTRACT } from "./runtime-artifact.js";
+export { PORTABLE_LOCAL_STORAGE_RUNTIME_CONTRACT } from "./runtime-artifact.js";
+export { COOKIE_ENCODING_RUNTIME_CONTRACT } from "./runtime-artifact.js";
 
 export type CarrierExecutionStatus = "prepared" | "applied" | "skipped" | "failed" | "unsupported" | "diagnostic-only";
 export type RuntimeScriptContext =

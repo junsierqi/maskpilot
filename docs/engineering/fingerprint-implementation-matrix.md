@@ -235,6 +235,8 @@ New capability records must include:
 
 ## Configuration Presentation Boundary
 
+Portable import is owned by Fingerprint Core. It projects known schema groups without rewriting their declared browser identity to the physical target engine. Unsupported top-level groups are omitted with explicit field-path notices; existing opaque members inside known groups remain non-executable metadata and are reported through the same classification. Known malformed values and coherence conflicts still fail owner validation. A compatibility notice is not evidence that the omitted or metadata field executed, and importing into another kernel does not itself prove fingerprint equivalence.
+
 Desktop Fingerprint editing projects the saved Core schema into supported controls and submits only explicit changes. Untouched create fields are omitted for Core defaults; updates retain unrelated schema through the owner merge; copies carry the actual saved schema and template association plus explicit changes. JSON, numeric and boolean representation errors remain local draft errors, while owning validation projects a safe field path through API composition. Local parsing does not define fingerprint defaults or coherence rules. Profile wizard controls bind the selected resource and display its saved configuration read-only.
 
 Optional select fields distinguish an unset saved value from an explicit empty string. The disabled unset presentation state is never submitted as fingerprint data; choosing an actual empty architecture or bitness remains an explicit Core change. Captured initial drafts retain absent select state even when native FormData omits the disabled option.

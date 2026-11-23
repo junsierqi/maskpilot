@@ -20,6 +20,7 @@ import type { RuntimePrivateInputProtection } from "./model.js";
 import { createServer } from "node:net";
 import { inspectChromiumProfile } from "./profile-inspection.js";
 import { captureNativeProfile, restoreNativeProfile, discardNativeProfileTransfer, validateNativeProfileCompatibility } from "./profile-transfer.js";
+import { capturePortableProfileStorage, restorePortableProfileStorage, validatePortableStorageCompatibility, describeProfileStorageRuntime, inspectPortableStorageCompatibility } from "./portable-profile-storage.js";
 import { chromiumFixedLocationConfiguration, chromiumMobileConfiguration, chromiumDisplayConfiguration } from "../browser-carriers/chromium-runtime-config.js";
 import { readChromiumFixedLocationGate } from "./chromium-geolocation.js";
 import { readChromiumTimezoneStatus } from "./chromium-timezone.js";
@@ -154,6 +155,11 @@ export function createChromiumProcessRuntimeAdapter(input: {
   return {
     kind: "chromium",
     captureProfileStorage: request => captureNativeProfile(request),
+    capturePortableProfileStorage,
+    describeProfileStorageRuntime,
+    restorePortableProfileStorage,
+    validatePortableProfileStorage: validatePortableStorageCompatibility,
+    inspectPortableProfileStorage: inspectPortableStorageCompatibility,
     validateProfileStorage: (snapshot, executablePath) => validateNativeProfileCompatibility(snapshot, executablePath),
     discardProfileStorageTransfer: request => discardNativeProfileTransfer(request),
     restoreProfileStorage: (request, snapshot) => restoreNativeProfile(request, snapshot),

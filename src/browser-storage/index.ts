@@ -1,4 +1,5 @@
 import { parseLiveCookies } from "./cookie-validation.js";
+export { parsePortableBrowserStorage, preparePortableBrowserStorage, parseCookieCompatibilityIssues, PORTABLE_BROWSER_STORAGE_MAX_BYTES, type PortableBrowserStorage, type CookieCompatibilityIssue } from "./portable-storage.js";
 import { randomUUID } from "node:crypto";
 import { parseBrowserStorageBackup } from "./backup-transfer.js";
 export { parseBrowserStorageBackup, type BrowserStorageBackup } from "./backup-transfer.js";
@@ -359,7 +360,7 @@ export function assertBrowserStorageIsolation(reference: BrowserStorageReference
 
 export function parseCookieInitialization(input: Record<string, unknown>): CookieInitialization {
   if (![input.browserStorageId, input.profileId, input.generation].every(value => typeof value === "string" && value.length > 0)
-    || !["pending", "applied"].includes(String(input.status))
+    || typeof input.status !== "string" || !["pending", "applied"].includes(input.status)
     || !Number.isInteger(input.cookieCount) || Number(input.cookieCount) < 0 || Number(input.cookieCount) > 500
     || ![input.createdAt, input.updatedAt].every(value => value instanceof Date && Number.isFinite(value.getTime()))) {
     throw new BrowserStorageError("Stored Cookie initialization is invalid.", ["initialization metadata must be valid"]);
@@ -381,7 +382,6 @@ export function parseCookieClearAreas(input: unknown): readonly BrowserStorageAr
 function normalizeCookie(cookie: BrowserCookie): BrowserCookie {
   return {
     ...cookie,
-    name: cookie.name.trim(),
     domain: cookie.domain?.trim(),
     path: cookie.path,
     url: cookie.url?.trim()

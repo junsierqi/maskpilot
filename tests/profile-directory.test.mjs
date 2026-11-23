@@ -79,3 +79,78 @@ test("existing ownership preserves unique data and rejects aliases links corrupt
     } finally { await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100}); }
   `], { stdio: "pipe" });
 });
+
+
+test("unconfirmed helper release retains staged ownership and recovery checks each exact directory", () => {
+  execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import {mkdtemp,rm,writeFile,readFile,readdir,access} from "node:fs/promises";
+    import {tmpdir} from "node:os";
+    import {join,basename} from "node:path";
+    import {publishRuntimeProfileDirectory as publish,discardRuntimeProfileTransfer as discard,RuntimeProfileStorageReleaseUnconfirmedError as Unconfirmed} from "./src/runtime-adapter/profile-directory.ts";
+    const root=await mkdtemp(join(tmpdir(),"maskpilot-stage-retention-"));
+    const token="b22f0000-0000-4000-8000-000000000001", foreign="b22f0000-0000-4000-8000-000000000002";
+    let stage, other;
+    try {
+      await assert.rejects(publish({profileId:"ordinary",userDataRoot:root,prepare:async directory=>{await writeFile(join(directory,"state"),"ordinary");throw Error("ordinary");}}),/ordinary/);
+      const container=join(root,".maskpilot-native-v1");
+      assert.deepEqual(await readdir(container),[".layout.json"]);
+      await assert.rejects(publish({profileId:"retained",userDataRoot:root,transferToken:token,prepare:async directory=>{stage=directory;await writeFile(join(directory,"state"),"retain");throw new Unconfirmed();}}),e=>e.code==="MP_RUNTIME_STORAGE_RELEASE_UNCONFIRMED");
+      await assert.rejects(publish({profileId:"foreign",userDataRoot:root,transferToken:foreign,prepare:async directory=>{other=directory;throw new Unconfirmed();}}),e=>e instanceof Unconfirmed);
+      assert.equal(await readFile(join(stage,"state"),"utf8"),"retain");
+      assert.equal(JSON.parse(await readFile(join(stage,".maskpilot-owner.json"),"utf8")).transferToken,token);
+      let checked=[];
+      await assert.rejects(discard({profileId:"retained",userDataRoot:root,transferToken:token,confirmInactive:async directory=>{checked.push(directory);throw Error("live");}}),/live/);
+      assert.deepEqual(checked,[stage]);await access(other);await access(stage);
+      await discard({profileId:"retained",userDataRoot:root,transferToken:token,confirmInactive:async directory=>{assert.equal(directory,stage);}});
+      await assert.rejects(access(stage));await access(other);
+      const published=await publish({profileId:"canonical",userDataRoot:root,transferToken:token,prepare:async directory=>writeFile(join(directory,"state"),"done")});
+      await discard({profileId:"canonical",userDataRoot:root,transferToken:token,confirmInactive:async directory=>assert.equal(directory,published.path)});
+      await assert.rejects(access(published.path));await access(other);
+    } finally {assert.ok(basename(root).startsWith("maskpilot-stage-retention-"));await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});}
+  `], {stdio:"pipe"});
+});
+
+
+test("stage-specific inspection shares strict native identity checks without confusing independent Profiles", () => {
+  execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import {mkdtemp,mkdir,rm} from "node:fs/promises";
+    import {tmpdir} from "node:os";import {join} from "node:path";
+    import {inspectChromiumProfileAtDirectory as inspect} from "./src/runtime-adapter/profile-inspection.ts";
+    const root=await mkdtemp(join(tmpdir(),"maskpilot-stage-inspection-"));
+    const directory=join(root,"stage"),other=join(root,"other");await mkdir(directory);await mkdir(other);
+    const input={profileId:"target",executablePath:process.execPath,directory};
+    const row=(id,path,type)=>({pid:123,executablePath:process.execPath,arguments:[process.execPath,"--maskpilot-profile-id="+id,"--user-data-dir="+path,...(type?["--type="+type]:[])]});
+    const check=async(rows)=>inspect(input,{platform:"win32",readProcesses:async()=>rows});
+    try {
+      assert.equal((await check([])).state,"absent");
+      assert.equal((await check([row("independent",other)])).state,"absent");
+      assert.equal((await check([row("target",directory),row("independent",other)])).state,"active");
+      assert.equal((await check([row("target",other)])).reason,"ambiguous-binding");
+      assert.equal((await check([row("foreign",directory)])).reason,"ambiguous-binding");
+      assert.equal((await check([row("target",directory,"renderer")])).state,"absent");
+      assert.equal((await check([{pid:123,executablePath:null,arguments:[]}])).reason,"process-unavailable");
+      assert.equal((await inspect(input,{platform:"win32",readProcesses:async()=>{throw Error("unavailable");}})).reason,"process-unavailable");
+      assert.equal((await inspect(input,{platform:"linux",readProcesses:async()=>{throw Error("not-called");}})).reason,"unsupported-platform");
+    } finally {await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});}
+  `], {stdio:"pipe"});
+});
+
+
+test("transfer recovery refuses an owner changed during asynchronous absence inspection", () => {
+  execFileSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", `
+    import assert from "node:assert/strict";import {mkdtemp,rm,writeFile,readFile} from "node:fs/promises";
+    import {tmpdir} from "node:os";import {join} from "node:path";
+    import {publishRuntimeProfileDirectory as publish,discardRuntimeProfileTransfer as discard,RuntimeProfileStorageReleaseUnconfirmedError as Unconfirmed} from "./src/runtime-adapter/profile-directory.ts";
+    const root=await mkdtemp(join(tmpdir(),"maskpilot-recovery-owner-race-"));
+    const token="b22f0000-0000-4000-8000-000000000001",foreign="b22f0000-0000-4000-8000-000000000002";let stage;
+    try {
+      await assert.rejects(publish({profileId:"owner",userDataRoot:root,transferToken:token,prepare:async directory=>{stage=directory;await writeFile(join(stage,"state"),"protected");throw new Unconfirmed();}}));
+      const changed=JSON.stringify({schemaVersion:1,profileId:"owner",transferToken:foreign});
+      await assert.rejects(discard({profileId:"owner",userDataRoot:root,transferToken:token,confirmInactive:async directory=>{assert.equal(directory,stage);await writeFile(join(stage,".maskpilot-owner.json"),changed);}}),error=>error.code==="MP_RUNTIME_PROFILE_DIRECTORY");
+      assert.equal(await readFile(join(stage,".maskpilot-owner.json"),"utf8"),changed);
+      assert.equal(await readFile(join(stage,"state"),"utf8"),"protected");
+    } finally {await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});}
+  `],{stdio:"pipe"});
+});

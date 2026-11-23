@@ -115,6 +115,8 @@ export interface ProfileStorageTransferPlan extends ExecutionPlan {
     readonly browserStorageId: string;
     readonly fingerprintId: string;
     readonly transactionId?: string;
+    readonly parentProfileId?: string;
+    readonly offlineInspection?: true;
   };
 }
 
@@ -135,6 +137,21 @@ export function createProfileStorageCleanupPlan(input: { readonly profileId: str
   }
   return { id: `${input.profileId}:storage-cleanup:${input.transactionId}`, profileId: input.profileId, target: "chromium", createdAt: new Date(), requirements: [],
     storageTransfer: { direction: "import", browserStorageId: input.browserStorageId, fingerprintId: input.fingerprintId, transactionId: input.transactionId } };
+}
+
+/** Logical target writes execute the Bridge-owned offline import policy. */
+export function createPortableProfileStorageImportPlan(configuration: BrowserBridgeInput, transactionId: string): ProfileStorageTransferPlan {
+  const plan = createProfileStorageTransferPlan(configuration, "import", transactionId);
+  return { ...plan, storageTransfer: { ...plan.storageTransfer, offlineInspection: true, parentProfileId: plan.profileId } };
+}
+
+/** A transient storage job remains subordinate to its parent Core transfer command. */
+export function createProfileStorageInspectionPlan(parent: ProfileStorageTransferPlan, transactionId: string): ProfileStorageTransferPlan {
+  if (!parent.profileId || !parent.storageTransfer?.browserStorageId || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(transactionId)) {
+    throw new BrowserBridgeValidationError("Storage inspection ownership is invalid.", []);
+  }
+  return { ...parent, id: `${parent.id}:inspection:${transactionId}`, profileId: `transfer-${transactionId}`, requirements: [],
+    storageTransfer: { ...parent.storageTransfer, direction: "import", parentProfileId: parent.profileId, offlineInspection: true, transactionId } };
 }
 
 export function createBrowserControlExecutionPlan(input: {

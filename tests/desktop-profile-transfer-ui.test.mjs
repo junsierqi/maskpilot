@@ -11,15 +11,15 @@ async function rendererChecks() {
   const check = (condition, name) => { if (!condition) throw Error(name); };
   const results = [];
   for (const locale of ["en", "zh-CN"]) {
-    const calls = [], imports = []; let release, hold = false, failImport = true, downloads = 0, importedId, exportFailure, previewFailure;
+    const calls = [], imports = [], exportBodies = []; let release, hold = false, failImport = true, portablePreview = false, downloads = 0, importedId, exportFailure, previewFailure;
     const click = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = () => { downloads++; };
     const controller = window.MaskPilotProfileTransferUi.createProfileTransferUi({ t: key => window.MaskPilotDesktopLocales[locale][key] ?? key,
       isRequestUncertain: error => !error.status, onImported: async id => { importedId = id; },
       requestJson: async (path, options) => {
         calls.push(path); const body = options.body ? JSON.parse(options.body) : undefined;
         if (path === "/v1/runtime-settings") return { items: [{ id: "local", name: "Local <safe>", validation: { status: "valid" } }] };
-        if (path.endsWith("/export")) { if (exportFailure) throw Object.assign(Error("raw private details"), { status: 503, details: { reason: exportFailure } }); if (hold) await new Promise(done => { release = done; }); return { result: { filename: "fixture.mpprofile", data: btoa("encrypted-fixture") } }; }
-        if (path.endsWith("import-preview")) { if (previewFailure) throw Object.assign(Error("raw private details"), { status: 400, details: { reason: previewFailure } }); return { result: { profileName: "Fixture <safe>", engineProduct: "Chrome/149.0.7827.115", files: 3, rawBytes: 1024 } }; }
+        if (path.endsWith("/export")) { exportBodies.push(body); check(typeof body.includePortable === "boolean", "UI explicitly selects complete native or complete native plus logical backup"); if (exportFailure) throw Object.assign(Error("raw private details"), { status: 503, details: { reason: exportFailure } }); if (hold) await new Promise(done => { release = done; }); return { result: { filename: "fixture.mpprofile", data: btoa("encrypted-fixture") } }; }
+        if (path.endsWith("import-preview")) { if (previewFailure) throw Object.assign(Error("raw private details"), { status: 400, details: { reason: previewFailure } }); return { result: { profileName: "Fixture <safe>", engineProduct: "Chrome/149.0.7827.115", files: 3, rawBytes: 1024, ...(portablePreview ? { transferMode: "portable", targetEngineProduct: "Chrome/122.0.6261.112", portableCookies: 3, appliedCookies: 2, localStorageAreas: 2, skippedCookies: [{ area: "cookies", index: 1, reason: "partition-dimension" }], notRestored: ["indexedDB", "cookieTimestamps"], fingerprintIgnoredFields: ["schema.futureGroup"], requiresCompatibilityAcknowledgement: true, compatibilityToken: "a".repeat(64) } : {}) } }; }
         imports.push(body);
         if (failImport) { failImport = false; throw Object.assign(Error("Fixture unavailable"), { status: 503 }); }
         return { result: { profile: { id: "fresh-imported" } } };
@@ -29,11 +29,12 @@ async function rendererChecks() {
     const input = (name, value) => { field(name).value = value; field(name).dispatchEvent(new Event("input", { bubbles: true })); };
     const submit = () => document.querySelector("[data-transfer-form]").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     await controller.open("export", { id: "fixture", name: "Private fixture" });
+    check(field("includePortable").checked, "cross-version data defaults on without selecting individual Cookies or sites");
     check(field("ack").getBoundingClientRect().width === 16 && field("ack").getBoundingClientRect().height === 16, "consent uses a standard bounded checkbox");
     input("password", "fixture password value"); input("confirmPassword", "wrong value"); field("ack").checked = true; submit();
     await new Promise(done => setTimeout(done, 0)); check(!calls.length, "mismatched passwords must not dispatch");
     input("confirmPassword", "fixture password value");
-    for (const [reason, key] of [["source-changed", "sourceChanged"], ["size-limit", "sizeLimit"], ["unsupported-encryption", "unsupportedEncryption"]]) {
+    for (const [reason, key] of [["source-changed", "sourceChanged"], ["size-limit", "sizeLimit"], ["unsupported-encryption", "unsupportedEncryption"], ["native-cookie-encoding-unsupported", "unsupportedCookieEncoding"]]) {
       exportFailure = reason; submit(); await wait(() => !controller.isPending());
       check(button("message").textContent === window.MaskPilotDesktopLocales[locale]["ui.transfer." + key], "known owner failures use safe localized feedback");
     }
@@ -42,6 +43,11 @@ async function rendererChecks() {
     controller.close(); check(controller.isOpen(), "pending close must refuse");
     const cancel = new Event("cancel", { cancelable: true }); document.querySelector("dialog").dispatchEvent(cancel); check(cancel.defaultPrevented && controller.isOpen(), "pending Escape must refuse");
     release(); await wait(() => !controller.isPending()); check(downloads === 1 && field("password").value === "" && field("confirmPassword").value === "", "export download clears password");
+    check(exportBodies.every(body => body.includePortable === true), "default and failed exports retain logical inclusion");
+    hold = false; input("password", "fixture password value"); input("confirmPassword", "fixture password value");
+    field("includePortable").checked = false; field("includePortable").dispatchEvent(new Event("input", { bubbles: true })); submit();
+    await wait(() => !controller.isPending());
+    check(downloads === 2 && exportBodies.at(-1).includePortable === false && field("password").value === "", "native-only full backup is explicit and clears password after success");
     const old = document.querySelector("dialog"); controller.close(); check(!old.isConnected && !controller.isOpen(), "close removes transient dialog");
     await controller.open("import");
     check(field("target").options[1].textContent === "Local <safe> (local)" && !field("target").querySelector("safe"), "target labels use escaped actual projection names without invented browser versions");
@@ -50,11 +56,15 @@ async function rendererChecks() {
     check(button("submit").disabled, "import requires successful preview");
     previewFailure = "profile-transfer-fingerprint-conflict"; button("preview").click(); await wait(() => !controller.isPending());
     check(button("submit").disabled && button("message").textContent === window.MaskPilotDesktopLocales[locale]["ui.transfer.fingerprintConflict"], "conflicting identity remains unavailable with actionable feedback");
-    previewFailure = undefined; button("preview").click(); await wait(() => !controller.isPending());
+    previewFailure = undefined; portablePreview = true; button("preview").click(); await wait(() => !controller.isPending());
     check(!button("submit").disabled, "valid preview enables import");
     check(button("summary").textContent.includes("Fixture <safe>") && !button("summary").querySelector("safe"), "preview text is never HTML");
+    check(button("summary").textContent.includes(window.MaskPilotDesktopLocales[locale]["ui.transfer.area.cookieTimestamps"]), "known timestamp limitation is localized before acknowledgement");
     field("ack").checked = true; field("ack").dispatchEvent(new Event("input", { bubbles: true })); check(!button("submit").disabled, "privacy acknowledgement retains successful preview");
-    submit(); await wait(() => !controller.isPending()); check(imports.length === 1 && field("password").closest("fieldset").disabled && !button("submit").disabled, "uncertain import retains frozen retry body");
+    submit(); await new Promise(done => setTimeout(done, 0)); check(imports.length === 0, "omissions require a separate compatibility acknowledgement");
+    check(button("summary").textContent.includes("2/3") && button("summary").textContent.includes("schema.futureGroup"), "report exposes applied total and ignored fingerprint field");
+    field("compatibilityAck").checked = true; field("compatibilityAck").dispatchEvent(new Event("input", { bubbles: true })); check(!button("submit").disabled, "compatibility acknowledgement retains preview");
+    submit(); await wait(() => !controller.isPending()); check(imports[0].compatibilityToken === "a".repeat(64) && imports[0].acceptCompatibilityWarnings === true, "import binds acknowledged compatibility report"); check(imports.length === 1 && field("password").closest("fieldset").disabled && !button("submit").disabled, "uncertain import retains frozen retry body");
     submit(); await wait(() => !controller.isPending());
     check(imports.length === 2 && JSON.stringify(imports[0]) === JSON.stringify(imports[1]) && importedId === "fresh-imported", "retry uses exactly the same stable import attempt");
     check(field("password").value === "" && button("submit").disabled, "confirmed import clears secret and prevents accidental repeat");
@@ -65,7 +75,9 @@ async function rendererChecks() {
     await wait(() => !controller.isPending()); input("password", "fixture password value"); input("target", "local");
     button("preview").click(); await wait(() => !controller.isPending());
     check(!button("submit").disabled, `new deliberate import requires preview: file=${field("file").files.length}, passwordValid=${field("password").checkValidity()}, targetValid=${field("target").checkValidity()}, message=${button("message").textContent}`);
-    field("ack").checked = true;
+    field("ack").checked = true; field("compatibilityAck").checked = true;
+    input("name", "Changed draft"); check(button("submit").disabled && !field("compatibilityAck").checked, "draft edit clears report and acknowledgement");
+    button("preview").click(); await wait(() => !controller.isPending()); field("compatibilityAck").checked = true;
     controller.setUnavailable(true); const countBeforeShutdown = calls.length; submit(); await new Promise(done => setTimeout(done, 0));
     check(calls.length === countBeforeShutdown && document.querySelector("dialog").inert, "host shutdown blocks new dialog operations");
     controller.setUnavailable(false); submit(); await wait(() => !controller.isPending());

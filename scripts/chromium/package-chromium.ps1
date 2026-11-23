@@ -5,6 +5,36 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
+$nodeExecutable = (Get-Command node.exe -CommandType Application -ErrorAction Stop).Source
+
+function Read-CompletedToolLog([string]$Path) {
+  $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+  try {
+    $reader = [IO.StreamReader]::new($stream)
+    try { return $reader.ReadToEnd() }
+    finally { $reader.Dispose() }
+  }
+  finally { $stream.Dispose() }
+}
+
+function Invoke-PackageNode([string[]]$NativeArguments) {
+  $stdoutPath = [IO.Path]::GetTempFileName()
+  $stderrPath = [IO.Path]::GetTempFileName()
+  try {
+    $quoted = foreach ($argument in $NativeArguments) {
+      if ($argument -match '[\s"]' -or $argument.Length -eq 0) {
+        '"' + (($argument -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
+      } else { $argument }
+    }
+    $native = Start-Process -FilePath $nodeExecutable -ArgumentList ($quoted -join ' ') -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+    [Console]::Out.Write((Read-CompletedToolLog $stdoutPath))
+    [Console]::Error.Write((Read-CompletedToolLog $stderrPath))
+    return $native.ExitCode
+  }
+  finally {
+    Remove-Item -LiteralPath $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
+  }
+}
 
 function Resolve-RepositoryPath([string]$Value) {
   if ([string]::IsNullOrWhiteSpace($Value)) { throw "Chromium package paths must be nonempty." }
@@ -30,8 +60,8 @@ function Assert-PackageTarget([string]$Target) {
   }
   $guardArgs = @((Join-Path $PSScriptRoot "assert-package-roots.mjs"), $Target, $config.buildDir)
   if ($config.sourceDir) { $guardArgs += Resolve-RepositoryPath $config.sourceDir }
-  & node @guardArgs
-  if ($LASTEXITCODE -ne 0) { throw "Package target path validation failed; protected roots were not changed." }
+  $guardExit = Invoke-PackageNode $guardArgs
+  if ($guardExit -ne 0) { throw "Package target path validation failed; protected roots were not changed." }
   $ancestor = [IO.DirectoryInfo]::new($Target)
   while ($ancestor) {
     if ($ancestor.Exists -and (($ancestor.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0)) {
@@ -92,17 +122,26 @@ function Publish-PackageDirectory([string]$Staging, [string]$Target) {
 }
 
 function Enable-ChromiumInstallationAccess([string]$Target) {
-  & node --import tsx (Join-Path $repoRoot "scripts/persistence/build-windows-host.mjs")
-  if ($LASTEXITCODE -ne 0) { throw "Windows packaging protection provider build failed." }
-  & node --import tsx (Join-Path $repoRoot "scripts/persistence/secure-windows-directory.ts") installation $Target
-  if ($LASTEXITCODE -ne 0) { throw "Windows installation directory protection failed; previous package is retained." }
+  $hostExit = Invoke-PackageNode @("--import", "tsx", (Join-Path $repoRoot "scripts/persistence/build-windows-host.mjs"))
+  if ($hostExit -ne 0) { throw "Windows packaging protection provider build failed." }
+  $protectionExit = Invoke-PackageNode @("--import", "tsx", (Join-Path $repoRoot "scripts/persistence/secure-windows-directory.ts"), "installation", $Target)
+  if ($protectionExit -ne 0) { throw "Windows installation directory protection failed; previous package is retained." }
 }
 
 function Copy-TargetRuntime([string]$Target, [string[]]$FixturePatterns) {
   if ($SkipRuntimeProbe) { Copy-RuntimeAssets $Target $FixturePatterns; return }
   if (!$config.sourceDir) { throw "An owned Chromium source checkout is required for runtime dependencies." }
-  & node (Join-Path $PSScriptRoot "copy-runtime-dependencies.mjs") (Resolve-RepositoryPath $config.sourceDir) $config.buildDir $Target $config.targetOs
-  if ($LASTEXITCODE -ne 0) { throw "Chrome target runtime dependency packaging failed; previous package is retained." }
+  $previousToolchain = $env:DEPOT_TOOLS_WIN_TOOLCHAIN
+  try {
+    # Match the existing Windows build's installed local toolchain context.
+    if ($config.targetOs -eq "win") { $env:DEPOT_TOOLS_WIN_TOOLCHAIN = "0" }
+    $copyExit = Invoke-PackageNode @((Join-Path $PSScriptRoot "copy-runtime-dependencies.mjs"), (Resolve-RepositoryPath $config.sourceDir), $config.buildDir, $Target, $config.targetOs)
+    if ($copyExit -ne 0) { throw "Chrome target runtime dependency packaging failed; previous package is retained." }
+  }
+  finally {
+    if ($null -eq $previousToolchain) { Remove-Item Env:DEPOT_TOOLS_WIN_TOOLCHAIN -ErrorAction SilentlyContinue }
+    else { $env:DEPOT_TOOLS_WIN_TOOLCHAIN = $previousToolchain }
+  }
 }
 
 function Copy-RuntimeAssets([string]$Target, [string[]]$Patterns) {
@@ -176,8 +215,11 @@ if (!$SkipRuntimeProbe) {
     "linux" { Join-Path $targetDir "chrome" }
     "mac" { Join-Path $targetDir "Chromium.app/Contents/MacOS/Chromium" }
   }
-  & node --import ([Uri](Join-Path $repoRoot "node_modules/tsx/dist/loader.mjs")).AbsoluteUri (Join-Path $repoRoot "scripts/chromium/verify-package-runtime.ts") $targetDir $executable
-  if ($LASTEXITCODE -ne 0) { throw "Native runtime contract probe failed; previous package is retained." }
+  $probeExit = Invoke-PackageNode @("--import", ([Uri](Join-Path $repoRoot "node_modules/tsx/dist/loader.mjs")).AbsoluteUri, (Join-Path $repoRoot "scripts/chromium/verify-package-runtime.ts"), $targetDir, $executable)
+  if ($probeExit -ne 0) { throw "Native runtime contract probe failed; previous package is retained." }
+  if (!(Test-Path -LiteralPath (Join-Path $targetDir "maskpilot-runtime.json") -PathType Leaf)) {
+    throw "Native runtime contract probe did not produce its required artifact manifest; previous package is retained."
+  }
 } else {
   Write-Warning "Fixture-only package: native runtime probe skipped; this package is not accepted for product launch."
 }

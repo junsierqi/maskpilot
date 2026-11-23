@@ -18,10 +18,10 @@ test("chromium 122 patch queue is migrated with an ordered series", () => {
     .filter(Boolean);
   const patchFiles = readdirSync(patchsetRoot).filter((name) => name.endsWith(".patch")).sort();
 
-  assert.equal(series.length, 47);
+  assert.equal(series.length, 48);
   assert.deepEqual(series, patchFiles);
   assert.equal(series[0], "0001-maskpilot-components-runtime-config.patch");
-  assert.deepEqual(series.slice(-11), [
+  assert.deepEqual(series.slice(-12), [
     "0043-maskpilot-native-allocation-alignment.patch",
     "0044-maskpilot-native-windows-storage-paths.patch",
     "0045-maskpilot-protected-proxy-launch.patch",
@@ -32,7 +32,8 @@ test("chromium 122 patch queue is migrated with an ordered series", () => {
     "0050-maskpilot-private-debugger-capability.patch",
     "0051-maskpilot-authenticated-native-shutdown.patch",
     "0052-maskpilot-native-storage-shutdown-result.patch",
-    "0053-maskpilot-managed-session-cookie-restoration.patch"
+    "0053-maskpilot-managed-session-cookie-restoration.patch",
+    "0054-maskpilot-portable-local-storage.patch"
   ]);
 });
 
@@ -43,6 +44,36 @@ test("managed Cookie restoration preserves native session semantics without rest
     assert.match(patch, /if \(maskpilot::UsesManagedCookieStore\(\)\)/);
     assert.match(patch, /managed-session-cookies\/v1/);
     assert.ok(!patch.includes("StartupBrowserCreator::") && !patch.includes("is_persistent ="));
+  }
+});
+
+test("portable LocalStorage carriers declare their asynchronous generated protocol and bounded owned native access", () => {
+  for (const major of [122, 149]) {
+    const patch = readText("browser", "chromium", "patchsets", `chromium-${major}`, "0054-maskpilot-portable-local-storage.patch");
+    assert.deepEqual([...patch.matchAll(/^diff --git a\/(\S+) b\/\1$/gmu)].map(match => match[1]), [
+      "content/browser/devtools/protocol/storage_handler.cc", "content/browser/devtools/protocol/storage_handler.h",
+      "content/browser/devtools/protocol/browser_handler.cc",
+      major === 122 ? "third_party/blink/public/devtools_protocol/browser_protocol.pdl" : "third_party/blink/public/devtools_protocol/domains/Storage.pdl",
+      "content/browser/devtools/protocol_config.json"
+    ], "The full version-specific Native protocol queue must survive incremental fixes");
+    assert.match(patch, /protocol_config\.json/);
+    const asyncLine = patch.split("\n").find(line => line.startsWith("+") && line.includes('"async":'));
+    for (const method of ["getMaskPilotLocalStorageKeys", "getMaskPilotLocalStorage", "setMaskPilotLocalStorageItem"]) assert.ok(asyncLine?.includes(`"${method}"`));
+    assert.match(patch, /portable-local-storage\/v1/);
+    assert.match(patch, /cookie-encoding-validation\/v1/);
+    assert.match(patch, /base::IsStringUTF8\(cookie.Name\(\)\)/);
+    assert.match(patch, /base::IsStringUTF8\(cookie.Value\(\)\)/);
+    assert.match(patch, /base::IsStringUTF8\(cookie.Domain\(\)\)/);
+    assert.match(patch, /base::IsStringUTF8\(cookie.Path\(\)\)/);
+    assert.match(patch, /Cookie encoding cannot be represented losslessly\./);
+    assert.match(patch, /maskpilot::IsEnabled\(\)/);
+    const trustGuard = major === 122 ? "!client_is_trusted_" : "!client_->IsTrusted()";
+    assert.equal(patch.split(`+  if (${trustGuard} || !maskpilot::IsEnabled() ||`).length - 1, 3,
+      "All-origin enumeration, read and write must reject untrusted debugger clients before storage access");
+    assert.match(patch, /GetLocalStorageUsage/);
+    assert.match(patch, /Storage limit exceeded/);
+    assert.match(patch, /set_disconnect_handler/);
+    assert.ok(!patch.includes("Page.navigate") && !patch.includes("Runtime.evaluate"));
   }
 });
 
@@ -193,7 +224,7 @@ test("version-scoped149 queue owns every candidate carrier without inheriting122
   const root = join(repoRoot, "browser", "chromium", "patchsets", "chromium-149");
   const names = readFileSync(join(root, "series"), "utf8").trim().split(/\r?\n/u);
   const manifest = JSON.parse(readFileSync(join(root, "patch-carriers.json"), "utf8"));
-  assert.equal(names.length, 53);
+  assert.equal(names.length, 54);
   assert.deepEqual(names, readdirSync(root).filter(name => name.endsWith(".patch")).sort());
   assert.deepEqual(manifest.records.flatMap(record => record.patchFiles).sort(), [...names].sort());
   const broker=readFileSync(join(root,"0035-maskpilot-windows-mapped-address-broker.patch"),"utf8");

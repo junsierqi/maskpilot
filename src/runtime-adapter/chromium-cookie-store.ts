@@ -1,5 +1,14 @@
 import { ChromiumCommandError, type ChromiumConnection } from "./chromium-connection.js";
-import { RuntimeCookieStoreUnavailableError } from "./model.js";
+import { RuntimeCookieStoreUnavailableError, RuntimeCookieEncodingUnsupportedError } from "./model.js";
+import { COOKIE_ENCODING_RUNTIME_CONTRACT } from "../browser-carriers/index.js";
+import { readChromiumMediaMetadataState } from "./chromium-media-metadata.js";
+
+export async function assertChromiumCookieEncodingReady(connection: ChromiumConnection): Promise<void> {
+  let supported: boolean;
+  try { supported = (await readChromiumMediaMetadataState(connection)).contracts.includes(COOKIE_ENCODING_RUNTIME_CONTRACT); }
+  catch (error) { throw new RuntimeCookieEncodingUnsupportedError("runtime", { cause: error }); }
+  if (!supported) throw new RuntimeCookieEncodingUnsupportedError("runtime");
+}
 
 export async function assertChromiumCookieStoreReady(connection: ChromiumConnection): Promise<"ready" | "memory-only"> {
   let response: unknown;

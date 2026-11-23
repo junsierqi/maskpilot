@@ -29,6 +29,11 @@ export interface BrowserCookie {
   readonly httpOnly?: boolean;
   readonly sameSite?: CookieSameSite;
   readonly expires?: number | string;
+  readonly partitionKey?: { readonly topLevelSite: string; readonly hasCrossSiteAncestor?: boolean };
+  readonly priority?: "Low" | "Medium" | "High";
+  readonly sameParty?: boolean;
+  readonly sourceScheme?: "Unset" | "NonSecure" | "Secure";
+  readonly sourcePort?: number;
 }
 
 export interface CookieSnapshot {

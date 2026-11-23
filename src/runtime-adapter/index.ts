@@ -29,6 +29,7 @@ export {
   RuntimeNativeShutdownError,
   RuntimeNativeConfigurationError,
   RuntimeCookieStoreUnavailableError,
+  RuntimeCookieEncodingUnsupportedError,
   RuntimeArtifactVerificationError,
   RuntimeLaunchBindingError,
 } from "./model.js";
@@ -58,4 +59,7 @@ export {
 
 export { probeChromiumPackage } from "./chromium-package-probe.js";
 export { verifyChromiumRuntimeArtifact } from "./chromium-runtime-artifact.js";
+export { capturePortableProfileStorage, restorePortableProfileStorage, validatePortableStorageCompatibility, describeProfileStorageRuntime, inspectPortableStorageCompatibility, type RuntimePortableStorage } from "./portable-profile-storage.js";
 export { captureNativeProfile, restoreNativeProfile, discardNativeProfileTransfer, validateNativeProfileCompatibility, parseNativeProfileSnapshot, NativeProfileTransferError, NATIVE_PROFILE_TRANSFER_MAX_BYTES, type NativeProfileSnapshot, type NativeProfileTransferRequest } from "./profile-transfer.js";
+
+export { PortableCookieCompatibilityError } from "./portable-cookies.js";

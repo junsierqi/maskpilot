@@ -7,6 +7,29 @@ import { connectChromiumWebSocket } from "./helpers/chromium-cdp.mjs";
 register();
 const {connectChromiumEndpoint,ChromiumCommandError,createChromiumReaderContext}=await import("../src/runtime-adapter/chromium-connection.ts");
 const {createChromiumConfigurationCleanup}=await import("../src/runtime-adapter/chromium-process.ts");
+const {RuntimeCookieEncodingUnsupportedError}=await import("../src/runtime-adapter/model.ts");
+
+test("only the correlated Native Cookie encoding refusal becomes a safe typed error", async () => {
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0 }); await once(server, "listening");
+  let connection;
+  server.on("connection", socket => socket.on("message", bytes => {
+    const request = JSON.parse(String(bytes));
+    socket.send(JSON.stringify({ id: request.id, error: {
+      code: request.params?.fixtureCase === "wrong-code" ? -32603 : -32000,
+      message: request.params?.fixtureCase === "private-message" ? "private-cookie-sentinel" : "Cookie encoding cannot be represented losslessly."
+    } }));
+  }));
+  try {
+    const origin = new URL(`http://127.0.0.1:${server.address().port}`);
+    connection = await connectChromiumEndpoint(origin, `ws://127.0.0.1:${server.address().port}/devtools/browser/encoding`, "browser");
+    await assert.rejects(connection.send("Storage.getCookies"), error => error instanceof RuntimeCookieEncodingUnsupportedError
+      && error.code === "MP_RUNTIME_COOKIE_ENCODING_UNSUPPORTED");
+    for (const [method, params] of [["Runtime.evaluate", {}], ["Storage.getCookies", { fixtureCase: "wrong-code" }], ["Storage.getCookies", { fixtureCase: "private-message" }]]) {
+      await assert.rejects(connection.send(method, params), error => error instanceof ChromiumCommandError
+        && !JSON.stringify(error).includes("private-cookie-sentinel") && !error.message.includes("private-cookie-sentinel"));
+    }
+  } finally { connection?.close(); for (const socket of server.clients) socket.terminate(); await new Promise(done => server.close(done)); }
+});
 
 function cleanupGate() {
   let resolve, reject;

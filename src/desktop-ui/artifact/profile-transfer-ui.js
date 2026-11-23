@@ -8,7 +8,12 @@
         case "source-changed": return text("sourceChanged");
         case "size-limit": return text("sizeLimit");
         case "unsupported-encryption": return text("unsupportedEncryption");
+        case "native-cookie-encoding-unsupported": return text("unsupportedCookieEncoding");
         case "profile-transfer-fingerprint-conflict": return text("fingerprintConflict");
+        case "profile-transfer-compatibility-review": return text("compatibilityChanged");
+        case "profile-transfer-portable-missing": return text("portableMissing");
+        case "profile-transfer-portable-runtime": return text("portableRuntime");
+        case "profile-transfer-receipt-unavailable": return text("receiptUnavailable");
         default: return text(fallback);
       }
     }
@@ -32,6 +37,7 @@
     }
     function invalidate() {
       preview = undefined;
+      const consent = field("compatibilityAck"); if (consent) { consent.checked = false; consent.required = false; consent.closest("label").hidden = true; }
       dialog.querySelector("[data-transfer-summary]").textContent = "";
       if (!source) dialog.querySelector("[data-transfer-submit]").disabled = true;
       message("");
@@ -58,6 +64,15 @@
         preview = result?.result;
         if (!preview?.engineProduct || !Number.isSafeInteger(preview.files)) throw Error("Invalid preview");
         dialog.querySelector("[data-transfer-summary]").textContent = text("summary").replace("{name}", preview.profileName).replace("{engine}", preview.engineProduct).replace("{files}", String(preview.files)).replace("{mib}", (preview.rawBytes / 1048576).toFixed(1));
+        const report = [];
+        if (preview.transferMode) report.push(text(preview.transferMode === "portable" ? "portableMode" : "nativeMode").replace("{target}", preview.targetEngineProduct));
+        if (preview.transferMode === "portable") report.push(text("portableCounts").replace("{applied}", String(preview.appliedCookies)).replace("{total}", String(preview.portableCookies)).replace("{areas}", String(preview.localStorageAreas)));
+        for (const issue of preview.skippedCookies ?? []) report.push(text("skippedCookie").replace("{area}", text(issue.area === "initialization" ? "initializationArea" : "cookiesArea")).replace("{index}", String(issue.index + 1)).replace("{reason}", text(issue.reason === "same-party" ? "samePartyReason" : "partitionReason")));
+        if (preview.notRestored?.length) report.push(text("notRestored").replace("{areas}", preview.notRestored.map(area => text("area." + area)).join(", ")));
+        if (preview.fingerprintIgnoredFields?.length) report.push(text("ignoredFields").replace("{fields}", preview.fingerprintIgnoredFields.join(", ")));
+        dialog.querySelector("[data-transfer-summary]").textContent += report.length ? "\n" + report.join("\n") : "";
+        const consent = field("compatibilityAck"); consent.checked = false; consent.required = Boolean(preview.requiresCompatibilityAcknowledgement); consent.closest("label").hidden = !consent.required;
+        if (consent.required && !/^[a-f0-9]{64}$/u.test(preview.compatibilityToken ?? "")) throw Error("Invalid compatibility preview");
         message(text("review"));
       } catch (error) { preview = undefined; message(failureText(error, "previewFailed")); }
       finally { busy(false); }
@@ -67,12 +82,12 @@
       const current = dialog;
       if (!importBody && (!field("password").reportValidity() || !field("ack").reportValidity())) return;
       if (source && field("password").value !== field("confirmPassword").value) { message(text("passwordMismatch")); field("confirmPassword").focus(); return; }
-      if (!source && !importBody && !preview) return;
+      if (!source && !importBody && (!preview || !field("compatibilityAck").reportValidity())) return;
       const exporting = Boolean(source);
       busy(true); message(text("working"));
       try {
         if (exporting) {
-          const result = (await requestJson(`/v1/profiles/${encodeURIComponent(source.id)}/export`, { method: "POST", body: JSON.stringify({ password: field("password").value }) }))?.result;
+          const result = (await requestJson(`/v1/profiles/${encodeURIComponent(source.id)}/export`, { method: "POST", body: JSON.stringify({ password: field("password").value, includePortable: field("includePortable").checked }) }))?.result;
           if (!result?.data || !/^[\w.-]+\.mpprofile$/u.test(result.filename)) throw Error("Invalid export");
           const binary = atob(result.data), bytes = Uint8Array.from(binary, char => char.charCodeAt(0));
           const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" })); bytes.fill(0);
@@ -84,7 +99,7 @@
             const hash = [...new Uint8Array(await window.crypto.subtle.digest("SHA-256", Uint8Array.from(atob(data), c => c.charCodeAt(0))))].map(x => x.toString(16).padStart(2, "0")).join("");
             const importId = attempts.get(hash) ?? window.crypto.randomUUID(); attempts.set(hash, importId);
             attemptHash = hash;
-            importBody = { ...body(), importId, ...(field("name").value.trim() ? { name: field("name").value.trim() } : {}) };
+            importBody = { ...body(), importId, ...(preview.compatibilityToken ? { compatibilityToken: preview.compatibilityToken } : {}), acceptCompatibilityWarnings: field("compatibilityAck").checked, ...(field("name").value.trim() ? { name: field("name").value.trim() } : {}) };
           }
           const result = await requestJson("/v1/profiles/import", { method: "POST", body: JSON.stringify(importBody) });
           if (!result?.result?.profile?.id) throw Error("Unconfirmed import");
@@ -115,8 +130,10 @@
           <label class="span-2">${escape(text("file"))}<input type="file" name="file" accept=".mpprofile" required></label>
           <label class="span-2">${escape(text("target"))}<select name="target" required><option value="">${escape(text("loading"))}</option></select></label>
           <label class="span-2">${escape(text("name"))}<input name="name" maxlength="4096"></label>`}
+        ${source ? `<label class="span-2 transfer-consent"><input type="checkbox" name="includePortable" checked><span>${escape(text("includePortable"))}</span></label><p class="span-2">${escape(text("includePortableHelp"))}</p>` : ""}
         <label class="span-2">${escape(text("password"))}<input type="password" name="password" minlength="12" maxlength="1024" autocomplete="new-password" required></label>
         ${source ? `<label class="span-2">${escape(text("confirmPassword"))}<input type="password" name="confirmPassword" autocomplete="new-password" required></label>` : `<button class="button secondary" type="button" data-transfer-preview>${escape(text("preview"))}</button>`}
+        ${source ? "" : `<label class="span-2 transfer-consent" hidden><input type="checkbox" name="compatibilityAck"><span>${escape(text("compatibilityAck"))}</span></label>`}
         <label class="span-2 transfer-consent"><input type="checkbox" name="ack" required><span>${escape(text("ack"))}</span></label></fieldset>
         <p data-transfer-summary></p><p role="status" aria-live="polite" data-transfer-message></p>
         <div class="transfer-footer"><button class="button secondary" type="button" data-transfer-close>${escape(text("close"))}</button>
@@ -125,7 +142,7 @@
       dialog.addEventListener("cancel", event => { event.preventDefault(); close(); });
       dialog.querySelector("[data-transfer-close]").addEventListener("click", close);
       dialog.querySelector("form").addEventListener("submit", submit);
-      dialog.querySelector("fieldset").addEventListener("input", event => { if (!pending && !importBody && event.target.name !== "ack") invalidate(); });
+      dialog.querySelector("fieldset").addEventListener("input", event => { if (!pending && !importBody && !["ack", "compatibilityAck"].includes(event.target.name)) invalidate(); });
       field("file")?.addEventListener("change", loadFile);
       dialog.querySelector("[data-transfer-preview]")?.addEventListener("click", inspect);
       if (!source) {

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { realpath, stat } from "node:fs/promises";
+import { lstat, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { inspectRuntimeProfileDirectory } from "./profile-directory.js";
@@ -22,6 +22,27 @@ export async function inspectChromiumProfile(input: {
     if (!(await stat(executable)).isFile()) return unavailable("directory-unavailable");
     directory = await inspectRuntimeProfileDirectory(input);
   } catch { return unavailable("directory-unavailable"); }
+  return inspectResolvedChromiumProfile(input.profileId, executable, directory, dependencies);
+}
+
+/** Used only after the caller verifies the exact transfer-stage ownership markers. */
+export async function inspectChromiumProfileAtDirectory(input: {
+  readonly profileId: string; readonly executablePath: string; readonly directory: string;
+}, dependencies: { readonly platform?: NodeJS.Platform; readonly readProcesses?: (name: string) => Promise<readonly ProcessMetadata[]> } = {}): Promise<RuntimeProfileInspection> {
+  const unavailable = (reason: RuntimeProfileInspection["reason"]): RuntimeProfileInspection => ({ state: "unavailable", source: "native-process-list", reason });
+  if ((dependencies.platform ?? process.platform) !== "win32") return unavailable("unsupported-platform");
+  try {
+    const executable = await realpath(resolve(input.executablePath));
+    const directory = await realpath(resolve(input.directory));
+    const info = await lstat(input.directory);
+    if (!(await stat(executable)).isFile() || !info.isDirectory() || info.isSymbolicLink()) return unavailable("directory-unavailable");
+    return inspectResolvedChromiumProfile(input.profileId, executable, directory, dependencies);
+  } catch { return unavailable("directory-unavailable"); }
+}
+
+async function inspectResolvedChromiumProfile(expectedProfileId: string, executable: string, directory: string,
+  dependencies: { readonly readProcesses?: (name: string) => Promise<readonly ProcessMetadata[]> }): Promise<RuntimeProfileInspection> {
+  const unavailable = (reason: RuntimeProfileInspection["reason"]): RuntimeProfileInspection => ({ state: "unavailable", source: "native-process-list", reason });
   try {
     const rows = await (dependencies.readProcesses ?? readWindowsProcesses)(basename(executable));
     if (!Array.isArray(rows) || rows.length > 10000) return unavailable("process-unavailable");
@@ -32,21 +53,21 @@ export async function inspectChromiumProfile(input: {
       if (switchValue(row.arguments, "type") !== undefined) continue;
       const profileId = switchValue(row.arguments, "maskpilot-profile-id"), path = switchValue(row.arguments, "user-data-dir");
       if (!path || !isAbsolute(path)) {
-        if (profileId === input.profileId) return unavailable("ambiguous-binding");
+        if (profileId === expectedProfileId) return unavailable("ambiguous-binding");
         continue;
       }
       let actualDirectory: string;
       try { actualDirectory = await realpath(path); }
       catch {
-        if (profileId === input.profileId || identity(resolve(path)) === identity(directory)) return unavailable("ambiguous-binding");
+        if (profileId === expectedProfileId || identity(resolve(path)) === identity(directory)) return unavailable("ambiguous-binding");
         continue;
       }
       if (identity(actualDirectory) !== identity(directory)) {
-        if (profileId === input.profileId) return unavailable("ambiguous-binding");
+        if (profileId === expectedProfileId) return unavailable("ambiguous-binding");
         continue;
       }
       const actualExecutable = await realpath(row.executablePath);
-      if (identity(actualExecutable) !== identity(executable) || profileId !== input.profileId) return unavailable("ambiguous-binding");
+      if (identity(actualExecutable) !== identity(executable) || profileId !== expectedProfileId) return unavailable("ambiguous-binding");
       active = true;
     }
     return { state: active ? "active" : "absent", source: "native-process-list" };

@@ -65,6 +65,15 @@ test("standalone acceptance exports preserve earlier artifacts and honest recove
   assert.match(acceptance, /quarantine the replacement and retain an explicit unavailable-original record/u);
 });
 
+test("portable migration acceptance requires native sending-scope evidence and preserves absent security dimensions", () => {
+  const acceptance = readFileSync("docs/engineering/04-testing-and-acceptance.md", "utf8");
+  assert.match(acceptance, /security dimension that the source or target cannot represent from an explicit false\/default value/u);
+  assert.match(acceptance, /Cookie counts or exported JSON equality cannot prove equivalent sending scope/u);
+  assert.match(acceptance, /actual same-site and cross-site requests and server-observed headers/u);
+  assert.match(acceptance, /never drop the attribute while keeping a broader Cookie/u);
+  assert.match(acceptance, /Preserve the original record in the protected backup and test both migration directions/u);
+});
+
 function parseTasks(markdown) {
   const currentTasks = markdown.slice(markdown.indexOf("## Current Tasks"));
   const taskMatches = [...currentTasks.matchAll(/^### (MP-\d{3}) .+$/gm)];
@@ -2851,4 +2860,22 @@ test("loopback development and acceptance rules distinguish proxy errors from pr
   assert.match(development, /Keep Local API tokens off proxy routes/u);
   assert.match(acceptance, /A proxy-generated failure establishes a tooling\/routing failure only/u);
   assert.match(acceptance, /Missing response metadata alone does not establish proxy origin/u);
+});
+
+
+test("native fault acceptance requires pre-armed cancellation release and pre-block activation evidence", () => {
+  const source = readProjectFile("docs", "engineering", "04-testing-and-acceptance.md");
+  assert.match(source, /register cancellation\/timeout teardown before arming intervention/u);
+  assert.match(source, /even if awaited product cleanup never returns/u);
+  assert.match(source, /Persist actual scoped activation receipts before blocking or refusing release/u);
+  assert.match(source, /cannot qualify a timed-out trial/u);
+});
+
+
+test("Cookie acceptance requires real matching scopes and exact Native producer identities", () => {
+  const source = readProjectFile("docs", "engineering", "04-testing-and-acceptance.md");
+  assert.match(source, /preserve exact empty,long,Unicode and Unicode-whitespace Cookie names/u);
+  assert.match(source, /a different port alone is insufficient because Cookies do not isolate by port/u);
+  assert.match(source, /actual empty Cookie header in a distinct matching scope/u);
+  assert.match(source, /without inferring creation-order preservation from a logical export/u);
 });

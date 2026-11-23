@@ -16,6 +16,8 @@ import { readChromiumMobileState, readChromiumNativeMobileModel } from "./chromi
 import { PROXY_AUTHENTICATION_RUNTIME_CONTRACT } from "../browser-carriers/chromium-proxy-auth.js";
 import { CHROMIUM_CAPABILITIES_METHOD } from "../browser-carriers/index.js";
 import { MANAGED_SESSION_COOKIES_RUNTIME_CONTRACT } from "../browser-carriers/index.js";
+import { PORTABLE_LOCAL_STORAGE_RUNTIME_CONTRACT } from "../browser-carriers/index.js";
+import { COOKIE_ENCODING_RUNTIME_CONTRACT } from "../browser-carriers/index.js";
 import { assertChromiumRuntimeConfigurationReady } from "./chromium-runtime-config.js";
 import { chromiumProcessEnvironment } from "./chromium-environment.js";
 import { waitForChromiumNativeShutdownResult } from "./chromium-native-lifecycle.js";
@@ -43,6 +45,14 @@ export async function probeChromiumPackage(executablePath: string): Promise<{ re
     await assertChromiumRuntimeConfigurationReady(connection, false);
     if (await assertChromiumCookieStoreReady(connection) !== "ready") throw new Error("Package probe requires a ready persistent Cookie store.");
     const capabilities = await readChromiumMediaMetadataState(connection);
+    if (capabilities.contracts.includes(COOKIE_ENCODING_RUNTIME_CONTRACT)) {
+      const state = await connection.send<{ cookies?: unknown }>("Storage.getCookies");
+      if (!Array.isArray(state.cookies) || state.cookies.length !== 0) throw new Error("Package probe requires its fresh empty checked Cookie store.");
+    }
+    if (capabilities.contracts.includes(PORTABLE_LOCAL_STORAGE_RUNTIME_CONTRACT)) {
+      const state = await connection.send<{ keys?: unknown }>("Storage.getMaskPilotLocalStorageKeys");
+      if (!Array.isArray(state.keys) || state.keys.length !== 0) throw new Error("Package probe requires its fresh empty portable store.");
+    }
     if (!capabilities.contracts.includes(MANAGED_SESSION_COOKIES_RUNTIME_CONTRACT)) {
       throw new Error("Package probe requires managed session Cookie restoration support.");
     }

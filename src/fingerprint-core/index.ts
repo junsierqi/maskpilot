@@ -92,6 +92,6 @@ export {
   resolveTimezone,
 } from "./validation.js";
 export { chromiumUserAgentMajor, chromiumUserAgentFullVersion } from "./user-agent.js";
-export { fingerprintSchemaMetadataFields } from "./schema-fields.js";
+export { fingerprintSchemaMetadataFields, projectPortableFingerprintSchema } from "./schema-fields.js";
 export { fingerprintRecordHash } from "./record-codec.js";
 export { serializeFingerprint, deserializeFingerprint, FingerprintRecordError } from "./record-codec.js";

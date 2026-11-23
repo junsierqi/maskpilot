@@ -1,6 +1,7 @@
 import type { RuntimeSession } from "./model.js";
 import { withChromiumConnection } from "./chromium-connection.js";
-import { assertChromiumCookieStoreReady } from "./chromium-cookie-store.js";
+import { assertChromiumCookieStoreReady, assertChromiumCookieEncodingReady } from "./chromium-cookie-store.js";
+import { portableCookieForNative, portableCookieFromNative } from "./portable-cookies.js";
 
 export interface RuntimeCookie {
   readonly name: string;
@@ -12,6 +13,11 @@ export interface RuntimeCookie {
   readonly httpOnly?: boolean;
   readonly sameSite?: "Strict" | "Lax" | "None";
   readonly expires?: number | string;
+  readonly partitionKey?: { readonly topLevelSite: string; readonly hasCrossSiteAncestor?: boolean };
+  readonly priority?: "Low" | "Medium" | "High";
+  readonly sameParty?: boolean;
+  readonly sourceScheme?: "Unset" | "NonSecure" | "Secure";
+  readonly sourcePort?: number;
 }
 
 export interface RuntimeCookieRequest {
@@ -30,23 +36,18 @@ export async function executeChromiumCookieOperation(session: RuntimeSession, re
     await assertChromiumCookieStoreReady(connection);
     if (request.operation === "import") {
       if (!request.cookies) throw new Error("Cookie import payload is unavailable.");
-      await connection.send("Storage.setCookies", { cookies: request.cookies });
+      const version = await connection.send<{ product: string }>("Browser.getVersion");
+      const major = Number(version.product.split("/")[1]?.split(".")[0]);
+      await connection.send("Storage.setCookies", { cookies: request.cookies.map(cookie => portableCookieForNative(cookie, major)) });
       return { cookies: [] };
     }
     if (request.operation === "clear") {
       await connection.send("Storage.clearCookies");
       return { cookies: [] };
     }
-    const result = await connection.send<{ cookies?: readonly (RuntimeCookie & { partitionKey?: unknown; session?: boolean })[] }>("Storage.getCookies");
+    await assertChromiumCookieEncodingReady(connection);
+    const result = await connection.send<{ cookies?: readonly import("./portable-cookies.js").NativeWireCookie[] }>("Storage.getCookies");
     if (!Array.isArray(result.cookies) || result.cookies.length > 500) throw new Error("Product browser Cookie export exceeds the supported batch limit or has an invalid shape.");
-    return { cookies: result.cookies.map((cookie) => {
-      if (cookie.partitionKey !== undefined) throw new Error("Partitioned Cookie export requires a partition-aware storage schema.");
-      if (typeof cookie.domain !== "string" || !cookie.domain) throw new Error("Product browser Cookie export has an invalid scope.");
-      const host = cookie.domain.includes(":") && !cookie.domain.startsWith("[") ? `[${cookie.domain}]` : cookie.domain;
-      const scope = cookie.domain.startsWith(".") ? { domain: cookie.domain } : { url: `${cookie.secure ? "https" : "http"}://${host}/` };
-      return { name: cookie.name, value: cookie.value, ...scope, path: cookie.path,
-        secure: cookie.secure, httpOnly: cookie.httpOnly, sameSite: cookie.sameSite,
-        ...(cookie.session || Number(cookie.expires) < 0 ? {} : { expires: cookie.expires }) };
-    }) };
+    return { cookies: result.cookies.map(portableCookieFromNative) };
   }, 4 * 1024 * 1024);
 }

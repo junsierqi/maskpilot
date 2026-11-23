@@ -21,6 +21,43 @@ if (!(Test-Path -LiteralPath $config.depotToolsDir)) {
   throw "depot_tools not found: $($config.depotToolsDir)"
 }
 
+$buildLauncher = Join-Path $config.depotToolsDir "autoninja.bat"
+if (!(Test-Path -LiteralPath $buildLauncher -PathType Leaf)) {
+  throw "Windows Chromium build launcher not found: $buildLauncher"
+}
+
+function Read-CompletedToolLog([string]$Path) {
+  $stream = [IO.File]::Open($Path, [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::ReadWrite)
+  try {
+    $reader = [IO.StreamReader]::new($stream)
+    try { return $reader.ReadToEnd() }
+    finally { $reader.Dispose() }
+  }
+  finally { $stream.Dispose() }
+}
+
+function Invoke-WindowsBuildLauncher([string]$Launcher, [string[]]$NativeArguments) {
+  if (!(Test-Path -LiteralPath $Launcher -PathType Leaf)) {
+    throw "Windows Chromium launcher not found: $Launcher"
+  }
+  $stdoutPath = [IO.Path]::GetTempFileName()
+  $stderrPath = [IO.Path]::GetTempFileName()
+  try {
+    $quoted = foreach ($argument in $NativeArguments) {
+      if ($argument -match '[\s"]' -or $argument.Length -eq 0) {
+        '"' + (($argument -replace '(\\*)"', '$1$1\"') -replace '(\\+)$', '$1$1') + '"'
+      } else { $argument }
+    }
+    $native = Start-Process -FilePath $Launcher -ArgumentList ($quoted -join ' ') -WindowStyle Hidden -Wait -PassThru -RedirectStandardOutput $stdoutPath -RedirectStandardError $stderrPath
+    [Console]::Out.Write((Read-CompletedToolLog $stdoutPath))
+    [Console]::Error.Write((Read-CompletedToolLog $stderrPath))
+    return $native.ExitCode
+  }
+  finally {
+    Remove-Item -LiteralPath $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
+  }
+}
+
 $previousPath = $env:PATH
 $previousToolchain = $env:DEPOT_TOOLS_WIN_TOOLCHAIN
 $locationPushed = $false
@@ -31,17 +68,17 @@ try {
   $locationPushed = $true
 
   if (!(Test-Path -LiteralPath $config.buildDir)) {
-    gn gen $config.buildDir --args="$($config.gnArgs)"
-    if ($LASTEXITCODE -ne 0) {
-      throw "Chromium GN generation failed with exit code $LASTEXITCODE."
+    $generationExitCode = Invoke-WindowsBuildLauncher (Join-Path $config.depotToolsDir "gn.bat") @("gen", $config.buildDir, "--args=$($config.gnArgs)")
+    if ($generationExitCode -ne 0) {
+      throw "Chromium GN generation failed with exit code $generationExitCode."
     }
   }
 
   $buildArgs = @("-C", $config.buildDir, "chrome")
   if ($Offline) { $buildArgs = @("--offline") + $buildArgs }
-  autoninja @buildArgs
-  if ($LASTEXITCODE -ne 0) {
-    throw "Chromium build failed with exit code $LASTEXITCODE."
+  $buildExitCode = Invoke-WindowsBuildLauncher $buildLauncher $buildArgs
+  if ($buildExitCode -ne 0) {
+    throw "Chromium build failed with exit code $buildExitCode."
   }
 }
 finally {
