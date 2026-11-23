@@ -83,6 +83,67 @@ Related Commits:
 
 ## Current Tasks
 
+### MP-098 Remove the unused native Desktop application menu
+
+Status: Done
+Primary Module: Desktop UI
+Affected Modules:
+- Desktop UI
+Source:
+- Maintainer requests removing the native File/Edit/View/Window menu above the application UI.
+
+Goal:
+Remove the Electron application menu from the formal Desktop window while preserving application navigation,ordinary text editing and the native title-bar close path. This is a scope switch to a separate tracked UI task; MP-097 remains In Progress without a release-seal claim.
+
+Classification:
+- File changes yes; semantic impact yes (visible shell behavior); track required yes because this changes Desktop UI behavior. Workspace and existing unrelated modifications inspected. Only electron-main.js and this ledger are planned; no Chromium change,download,Profile data mutation or unrelated cleanup. Current agent performs sequential role gates.
+
+Acceptance:
+- MP-098/A1: Formal root-launcher Desktop has no native File/Edit/View/Window menu on initial load or Alt input,and the title bar/application content remain available.
+- MP-098/A2: Existing in-app navigation and ordinary focused text editing work; the owned no-running-Profile window closes normally through its title bar and reopens without a native menu.
+
+Validation Matrix:
+- MP-098/A1: expected path: Windows root start-maskpilot.bat -> Electron bootstrap -> real BrowserWindow -> renderer; negative and invalid inputs: Alt must not reveal a hidden menu,menu removal takes no user data input; boundary cases: initial visible load and normal reopen; unavailable dependencies: missing Electron or blocked security dialog must retain explicit failed or unavailable evidence; state transitions: ready window to normal close to reopened window; rollback or cancellation: title-bar close remains available,scoped menu edit can be reverted; error reporting: existing host startup/sidecar failure feedback; observability: native AX/screenshot and ready/exit receipts; real product-path effects: formal Windows Desktop has no menu bar,observed with actual native keyboard and window input; module-specific requirements: Desktop UI control inventory,click-level interaction matrix,input and focus matrix,component consistency and formal entry-point validation,UI-only ownership.
+- MP-098/A2: expected path: native Profiles -> Settings -> Profiles navigation and focused search typing/selection/clear; negative and invalid inputs: unmatched synthetic search yields empty results and clearing restores the row; boundary cases: empty search,alternate view and same isolated workspace on reopen; unavailable dependencies: actual API readiness is required,no direct API/DOM replacement for native interaction; state transitions: populated list to empty filtered list to restored list,ready window to normal closed host to reopened retained Profile; rollback or cancellation: native title-bar close without Profile mutation or forced process termination; error reporting: existing API and shutdown feedback remain authoritative; observability: native UI actions,ready metadata and launcher exit receipts; real product-path effects: actual Windows Desktop pointer/keyboard actions and normal no-running-Profile close/reopen; module-specific requirements: Desktop UI control inventory,click-level interaction matrix,input and focus matrix,component consistency and formal entry-point validation,no business logic or running-Profile Quit claim.
+
+Discoveries:
+- MP-098/D1: Electron main creates a normal BrowserWindow without an explicit menu policy,so the visible menu is Electron's default shell menu. Installed Electron exposes Menu.setApplicationMenu(null),which removes the application menu rather than hiding it.
+
+Iterations:
+- MP-098/I1: Set the application menu to null after Electron readiness and before creating the formal window; validate through a separate isolated root-launcher instance without changing the existing blocked MP-097 window.
+- MP-098/I2: Initial closeout record checks retain47/48 failures for missing concrete Planner reference and role/path/type formatting. Corrected those ledger descriptions without changing product code or checker rules; closeout-ledger-check-3.log then records48/48. Real native observations and their original receipts remain unchanged.
+
+Role Gates:
+- Planner: Current agent reviewed AGENTS,docs index,charter,architecture,module boundaries,rules,acceptance,existing ledger,Electron main/root launcher,installed API declarations and relevant Desktop checks. Published current goal,classification,MP-098/A1,MP-098/A2 and matrix before implementation. Validator must use actual native Desktop actions; Reviewer must check scope,shortcut/navigation regressions and evidence equivalence; Closer must keep unverified items open if a security prompt prevents the formal path.
+- Implementer: Current agent added Menu.setApplicationMenu(null) after Electron readiness and before sidecar/window startup in the existing Electron entry file electron-main.js. This scoped file change for MP-098/A1 suppresses Electron's default application menu instead of hiding it; renderer controls,window close coordination and Profile/browser behavior are untouched. No new regression test mirrors the two-line low-impact change; actual native interaction and existing focused checks provide the evidence.
+- Validator: Current agent independently performed real product-path native Windows Desktop validation for MP-098/A1 and MP-098/A2 using two formal root-launcher runs. Actual CUA window292817206 has no menu before/after Alt,Settings navigation loads its real record,focused mp098-no-match search returns0/1,Control+A selects the exact text and Backspace restores1/1. Title-bar close produces launcher exit0; same-workspace window233312560 reopens with the same Profile and no menu,then a second title-bar close produces exit0. Initial covered screenshots were excluded until the exact owned windows were raised. Ready/exit receipts and native-desktop-result.json are retained under ignored runtime/mp-098; old window25760996 and its security prompt were untouched. Supporting existing source-only and fixture-only tests desktop-product-launch-path,desktop-window-policy and backlog-closeout pass60/60; both formal launcher typechecks and Electron binary preflights succeed. Current diff whitespace check is clean. This acceptance targets the current Windows shell,not Chromium fingerprint or running-Profile Quit.
+- Reviewer: Current agent reviewed the two-line Electron main diff,installed Menu API contract,formal startup/close handlers,native CUA observations and two exit0 receipts independently of the implementation claim. Scope remains Desktop UI shell only; no Core,Bridge,Carriers,Profile data or old blocked window changes. Removing the menu rather than auto-hiding it satisfies Alt behavior. Input/navigation and same-workspace reopen cover the actual affected user path; initial covered captures were excluded. Supporting tests and real native evidence cover MP-098/A1 and MP-098/A2 with no missing current-Windows acceptance. Existing MP-097 migration risks and security handoff remain outside this task. Recommend bounded task closeout; isolate the menu entry and its ledger record from all pre-existing uncommitted work.
+- Closer: Current agent reconciled Planner,Implementer,Validator and Reviewer evidence against MP-098/A1 and MP-098/A2 and the Desktop UI requirements in04. Both acceptance IDs map to actual formal native interactions,ready receipts and normal close/reopen exit0 evidence; supporting source-only and fixture-only checks pass60/60. Current Windows menu-removal scope satisfies the Done gate with no incomplete acceptance or residual functional risk identified. Closeout intent is the isolated fix(desktop): remove default application menu commit containing only the Electron entry change and this task record; prior MP-097 working changes and its In Progress status remain separate. Final handoff must state restart applicability,current-Windows validation,absence of remaining task items and the bounded technical change,without claiming migration release closure.
+
+Risks:
+- MP-098/R1: Default menu accelerators disappear with the native menu; ordinary text editing and native close must be verified independently.
+
+Residual Risks:
+- none
+
+Validation:
+- MP-098/A1: Passed. Validation type real product-path native Desktop; browser observation artifact runtime/mp-098/native-desktop-result.json records initialMenuAbsent=true,altDoesNotRevealMenu=true,reopenMenuAbsent=true for actual CUA Windows observations; UI artifact load result first-phase.json and reopen-phase.json each window-loaded with hasToken=true through start-maskpilot.bat. Source-only/fixture supporting checks pass60/60 and both formal launcher typechecks succeed.
+- MP-098/A2: Passed. Validation type real product-path native Desktop; user click result Profiles -> Settings -> Profiles loads the saved Settings record,synthetic search mp098-no-match returns0/1,Control+A selects the exact input and Backspace restores1/1. Window close result runtime/mp-098/first-exit.json and reopen-exit.json each code=0,signal=null after native title-bar clicks; reopened Profile profile-1 retains its original creation timestamp. Native observation details are in runtime/mp-098/native-desktop-result.json and the CUA conversation receipts.
+
+Unverified Items:
+- none
+
+Follow-up Tasks:
+- none.
+
+Related Architecture Docs:
+- docs/engineering/02-module-boundaries.md
+- docs/engineering/03-development-rules.md
+- docs/engineering/04-testing-and-acceptance.md
+
+Related Commits:
+- `fix(desktop): remove default application menu` (type: closeout); isolated MP-098 shell behavior and acceptance record.
+
 ### MP-097 Qualify and complete portable Profile transfer
 
 Status: In Progress

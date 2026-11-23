@@ -1,4 +1,4 @@
-import { app, BrowserWindow } from "electron";
+import { app, BrowserWindow, Menu } from "electron";
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -69,6 +69,7 @@ async function bootstrap() {
 
   try {
     await waitForElectronReady();
+    Menu.setApplicationMenu(null);
     localApiConnection = await startLocalApiSidecar();
     await writeDesktopPhase("local-api-ready", {
       localApiUrl: localApiConnection.url,
