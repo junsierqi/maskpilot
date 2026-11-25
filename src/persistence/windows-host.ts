@@ -132,7 +132,9 @@ class WindowsPersistenceHost {
     const id = randomUUID(); clearTimeout(this.idle); this.child.ref();
     for (const stream of [this.child.stdin, this.child.stdout, this.child.stderr]) if (stream instanceof Socket) stream.ref();
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => this.fail("deadline"), 15000);
+      // Installation maintenance validates and resets the complete packaged file tree.
+      const timeoutMs = operation === "secure-directory" && values.purpose === "installation" ? 180000 : 15000;
+      const timer = setTimeout(() => this.fail("deadline"), timeoutMs);
       this.pending.set(id, { resolve, reject, timer, operation });
       this.child.stdin.write(JSON.stringify({ id, operation, ...values }) + "\n", error => { if (error) this.fail("transport"); });
     });
