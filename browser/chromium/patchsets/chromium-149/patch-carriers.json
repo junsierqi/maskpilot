@@ -2032,6 +2032,61 @@
           "reason": "Bounded source,offline build and owned Native/API evidence passed under MP-097; complete qualification remains open for expanded formal Desktop,distinct-host A4 and retained historical reliability failures without established causes."
         }
       ]
+    },
+    {
+      "id": "chromium-149-native-profile-dictionaries",
+      "capability": "Owned Windows per-Profile mutable dictionary directory",
+      "inputOwner": "Browser Storage",
+      "bridgeGroup": "Runtime Bridge",
+      "runtimeAdapterImpact": "Existing owned Profile arguments retain their validated native data root; dictionary downloads do not mutate the installation. No new public argument or fingerprint field.",
+      "diagnosticsEvidence": [
+        "Exact installation inventory before and after actual owned spelling initialization",
+        "Independent ASCII and Unicode Profile dictionary directories and normal Stop/reopen",
+        "Child-directory collision preserves data; corrupt private fallback dictionary is consumed and refused without installation writes",
+        "Unconfigured Windows Chromium and other platforms preserve native path selection"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0055-maskpilot-owned-windows-dictionaries.patch"
+      ],
+      "reopenCondition": "Reopen for native dictionary paths,owned Profile binding,storage capture or distribution integrity changes.",
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 149,
+        "patchsetPath": "browser/chromium/patchsets/chromium-149/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "npm test",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured same-kernel complete queue reverse/forward verification",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "configured owned offline native build",
+          "required": true,
+          "status": "passed"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "actual owned per-Profile dictionary and immutable installation qualification",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Expanded formal Desktop controls and other operating systems",
+          "reason": "Actual owned Windows dictionary,invalid private fallback,installation immutability,storage/isolation and all four logical migration pairs passed; canonical712 and both distinct-Windows final whole-package/site/source-independent API paths passed under MP-097/F3. Expanded native Desktop clicks and other OS builds were not exercised by this API-first campaign; historical failure causes remain separately unestablished."
+        }
+      ]
     }
   ]
 }

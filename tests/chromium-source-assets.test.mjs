@@ -18,10 +18,10 @@ test("chromium 122 patch queue is migrated with an ordered series", () => {
     .filter(Boolean);
   const patchFiles = readdirSync(patchsetRoot).filter((name) => name.endsWith(".patch")).sort();
 
-  assert.equal(series.length, 48);
+  assert.equal(series.length, 49);
   assert.deepEqual(series, patchFiles);
   assert.equal(series[0], "0001-maskpilot-components-runtime-config.patch");
-  assert.deepEqual(series.slice(-12), [
+  assert.deepEqual(series.slice(-13), [
     "0043-maskpilot-native-allocation-alignment.patch",
     "0044-maskpilot-native-windows-storage-paths.patch",
     "0045-maskpilot-protected-proxy-launch.patch",
@@ -33,7 +33,8 @@ test("chromium 122 patch queue is migrated with an ordered series", () => {
     "0051-maskpilot-authenticated-native-shutdown.patch",
     "0052-maskpilot-native-storage-shutdown-result.patch",
     "0053-maskpilot-managed-session-cookie-restoration.patch",
-    "0054-maskpilot-portable-local-storage.patch"
+    "0054-maskpilot-portable-local-storage.patch",
+    "0055-maskpilot-owned-windows-dictionaries.patch"
   ]);
 });
 
@@ -224,7 +225,7 @@ test("version-scoped149 queue owns every candidate carrier without inheriting122
   const root = join(repoRoot, "browser", "chromium", "patchsets", "chromium-149");
   const names = readFileSync(join(root, "series"), "utf8").trim().split(/\r?\n/u);
   const manifest = JSON.parse(readFileSync(join(root, "patch-carriers.json"), "utf8"));
-  assert.equal(names.length, 54);
+  assert.equal(names.length, 55);
   assert.deepEqual(names, readdirSync(root).filter(name => name.endsWith(".patch")).sort());
   assert.deepEqual(manifest.records.flatMap(record => record.patchFiles).sort(), [...names].sort());
   const broker=readFileSync(join(root,"0035-maskpilot-windows-mapped-address-broker.patch"),"utf8");

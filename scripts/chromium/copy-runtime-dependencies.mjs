@@ -34,7 +34,7 @@ export function copyRuntimeDependencies(sourceDir, buildDir, targetDir, targetOs
   const gn = join(sourceDir, "buildtools", host);
   if (!existsSync(gn)) throw Error("Owned Chromium GN executable not found.");
   const result = spawnSync(gn, ["desc", resolve(buildDir), "//chrome:chrome", "runtime_deps", "--format=json"], {
-    cwd: sourceDir, encoding: "utf8", windowsHide: true, timeout: 60000, maxBuffer: 16 * 1024 * 1024
+    cwd: sourceDir, encoding: "utf8", windowsHide: true, timeout: 120000, maxBuffer: 16 * 1024 * 1024
   });
   if (result.error || result.status !== 0) throw Error("Chrome target runtime dependency query failed: " + (result.error?.message ?? result.stderr));
   const files = selectRuntimeDependencies(JSON.parse(result.stdout), buildDir, targetOs === "win" ? "chrome.exe" : "chrome");

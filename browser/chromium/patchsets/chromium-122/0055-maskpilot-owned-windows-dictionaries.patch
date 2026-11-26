@@ -1,0 +1,52 @@
+diff --git a/chrome/common/chrome_paths.cc b/chrome/common/chrome_paths.cc
+index 94843ce782e80..a6a76d2a8ad1e 100644
+--- a/chrome/common/chrome_paths.cc
++++ b/chrome/common/chrome_paths.cc
+@@ -35,6 +35,7 @@
+ #endif
+ 
+ #if BUILDFLAG(IS_WIN)
++#include "base/command_line.h"
+ #include "base/win/registry.h"
+ #endif
+ 
+@@ -324,7 +325,7 @@ bool PathProvider(int key, base::FilePath* result) {
+       cur = cur.Append(FILE_PATH_LITERAL("resources"));
+ #endif
+       break;
+-    case chrome::DIR_APP_DICTIONARIES:
++    case chrome::DIR_APP_DICTIONARIES: {
+ #if !BUILDFLAG(IS_WIN)
+       // On most platforms, we can't write into the directory where
+       // binaries are stored, so keep dictionaries in the user data dir.
+@@ -332,8 +333,20 @@ bool PathProvider(int key, base::FilePath* result) {
+         return false;
+       }
+ #else
+-      // TODO(crbug.com/1325862): Migrate Windows to use `DIR_USER_DATA` like
+-      // other platforms.
++      if (!base::CommandLine::ForCurrentProcess()
++               ->GetSwitchValueNative("maskpilot-profile-id")
++               .empty()) {
++        if (!base::PathService::Get(chrome::DIR_USER_DATA, &cur)) {
++          return false;
++        }
++        const auto dictionaries = cur.Append(FILE_PATH_LITERAL("Dictionaries"));
++        // Retain the private Profile root if the child cannot be created.
++        // A failed lookup must not make a consumer use a relative path.
++        if (base::CreateDirectory(dictionaries)) {
++          cur = dictionaries;
++        }
++        break;
++      }
+       if (!base::PathService::Get(base::DIR_EXE, &cur)) {
+         return false;
+       }
+@@ -341,6 +354,7 @@ bool PathProvider(int key, base::FilePath* result) {
+       cur = cur.Append(FILE_PATH_LITERAL("Dictionaries"));
+       create_dir = true;
+       break;
++    }
+     case chrome::DIR_INTERNAL_PLUGINS:
+       if (!GetInternalPluginsDirectory(&cur)) {
+         return false;
