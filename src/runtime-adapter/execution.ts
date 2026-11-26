@@ -3,6 +3,7 @@ import { failRuntimeSession, markRuntimeSessionRunning, runtimeEvent } from "./s
 import { type CarrierExecutorRegistry, createCarrierResult, type BrowserCarrierRuntimePort, type CarrierExecutionContext, executeCarrierRequirements } from "../browser-carriers/index.js";
 import { assertBrowserControlExecutionPlan, type ExecutionPlan, type BrowserControlExecutionPlan } from "../browser-bridge/index.js";
 import { ChromiumBrowserControlError } from "./browser-control.js";
+import { ChromiumCommandTimeoutError } from "./chromium-connection.js";
 
 export function createRuntimeExecutionBridge(input: {
   readonly adapter: RuntimeAdapter;
@@ -145,8 +146,8 @@ export function createRuntimeExecutionBridge(input: {
           result = { ...base, status: "failed", code: "MP_BROWSER_RUNTIME_UNAVAILABLE", message: "The Profile stopped during browser control; the action may have taken effect." };
         }
       } catch (error) {
-        result = { ...base, status: "failed", code: error instanceof ChromiumBrowserControlError ? error.code : "MP_BROWSER_RUNTIME_UNAVAILABLE",
-          message: error instanceof ChromiumBrowserControlError ? error.message : "Browser control could not complete in the owned Profile; the action may have taken effect.",
+        result = { ...base, status: "failed", code: error instanceof ChromiumBrowserControlError ? error.code : error instanceof ChromiumCommandTimeoutError ? "MP_BROWSER_ACTION_TIMEOUT" : "MP_BROWSER_RUNTIME_UNAVAILABLE",
+          message: error instanceof ChromiumBrowserControlError ? error.message : error instanceof ChromiumCommandTimeoutError ? "Browser control timed out; the action may have taken effect." : "Browser control could not complete in the owned Profile; the action may have taken effect.",
           ...(error instanceof ChromiumBrowserControlError && error.data ? { data: error.data } : {}) };
       }
       const carrierResult = createCarrierResult(plan.requirements[0], result.status === "completed" ? "applied" : "failed", {

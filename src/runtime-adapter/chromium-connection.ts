@@ -31,6 +31,17 @@ export class ChromiumCommandError extends Error {
   }
 }
 
+export class ChromiumCommandTimeoutError extends Error {
+  readonly method?: string;
+  constructor(method: string) {
+    super("Product browser runtime command timed out.");
+    this.name = "ChromiumCommandTimeoutError";
+    this.method = /^[A-Za-z]+\.[A-Za-z][A-Za-z0-9]{0,100}$/u.test(method) ? method : undefined;
+  }
+}
+
+export interface ChromiumCommandOptions { readonly timeoutMs: number; }
+
 export interface ChromiumPage {
   readonly id: string;
   readonly type: string;
@@ -40,7 +51,7 @@ export interface ChromiumPage {
 }
 
 export interface ChromiumConnection {
-  readonly send: <T = Record<string, unknown>>(method: string, params?: Record<string, unknown>) => Promise<T>;
+  readonly send: <T = Record<string, unknown>>(method: string, params?: Record<string, unknown>, options?: ChromiumCommandOptions) => Promise<T>;
   readonly evaluate: <T = unknown>(expression: string) => Promise<T>;
   readonly close: () => void;
   readonly isClosed: () => boolean;
@@ -242,14 +253,19 @@ export async function connectChromiumEndpoint(
       socket.addEventListener("error", () => { clearTimeout(timeout); reject(new Error("Product browser runtime connection failed.")); }, { once: true });
       socket.addEventListener("close", () => { clearTimeout(timeout); reject(new Error("Product browser closed the runtime connection.")); }, { once: true });
     });
-    const send: ChromiumConnection["send"] = (method, params = {}) => new Promise((complete, reject) => {
+    const send: ChromiumConnection["send"] = (method, params = {}, options) => new Promise((complete, reject) => {
+      const timeoutMs = options === undefined ? 4000 : options?.timeoutMs;
+      if (typeof timeoutMs !== "number" || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 10000) {
+        reject(new TypeError("Chromium command timeout must be an integer between 1 and 10000 milliseconds."));
+        return;
+      }
       if (terminalFailure) { reject(terminalFailure); return; }
       if (socket.readyState !== WebSocket.OPEN) {
         reject(new Error("Product browser runtime connection is unavailable."));
         return;
       }
       const id = ++nextId;
-      const timeout = setTimeout(() => { pending.delete(id); reject(new Error("Product browser runtime command timed out.")); }, 4000);
+      const timeout = setTimeout(() => { pending.delete(id); reject(new ChromiumCommandTimeoutError(method)); }, timeoutMs);
       pending.set(id, { method, complete: complete as (value: unknown) => void, reject, timeout });
       try { socket.send(JSON.stringify({ id, method, params })); }
       catch { rejectPending("Product browser runtime connection is unavailable."); }

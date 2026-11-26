@@ -1,7 +1,7 @@
 import { lstat, mkdir, opendir } from "node:fs/promises";
 import { join } from "node:path";
 import { assertBrowserControlExecutionPlan, type BrowserControlExecutionPlan } from "../browser-bridge/index.js";
-import { ChromiumCommandError, createChromiumReaderContext, listChromiumPages, withChromiumConnection, type ChromiumConnection } from "./chromium-connection.js";
+import { ChromiumCommandError, ChromiumCommandTimeoutError, createChromiumReaderContext, listChromiumPages, withChromiumConnection, type ChromiumConnection } from "./chromium-connection.js";
 import type { RuntimeSession, RuntimeControlResult } from "./model.js";
 
 export class ChromiumBrowserControlError extends Error {
@@ -153,7 +153,17 @@ async function screenshot(connection: ChromiumConnection, fullPage: boolean): Pr
   return { screenshot: { mimeType: "image/png", encoding: "base64", data: image.data } };
 }
 
-async function navigatePage(connection: ChromiumConnection, browser: ChromiumConnection, url: string): Promise<Record<string, unknown>> {
+async function navigatePage(pageConnection: ChromiumConnection, browser: ChromiumConnection, url: string): Promise<Record<string, unknown>> {
+  const deadline = Date.now() + 10000;
+  // The navigation handshake and loaded-document reads share one budget.
+  const connection: ChromiumConnection = {
+    ...pageConnection,
+    send<T>(method: string, params?: Record<string, unknown>) {
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) return Promise.reject(new ChromiumCommandTimeoutError(method));
+      return pageConnection.send<T>(method, params, { timeoutMs: Math.min(remaining, method === "Page.navigate" ? 10000 : 4000) });
+    }
+  };
   const before = await connection.send<{ frameTree?: { frame?: { id?: string } } }>("Page.getFrameTree");
   const frameId = before.frameTree?.frame?.id;
   let download: { url: string } | undefined;
@@ -164,31 +174,30 @@ async function navigatePage(connection: ChromiumConnection, browser: ChromiumCon
     const navigation = await connection.send<{ errorText?: string; loaderId?: string; frameId?: string; isDownload?: boolean }>("Page.navigate", { url });
     if (navigation.isDownload) return { navigation: { url: download?.url ?? url, status: "download" } };
     if (navigation.errorText === "net::ERR_ABORTED") {
-      const deadline = Date.now() + 1000;
-      while (!download && Date.now() < deadline) await pause(25);
+      const receiptDeadline = Math.min(deadline, Date.now() + 1000);
+      while (!download && Date.now() < receiptDeadline) await pause(Math.min(25, receiptDeadline - Date.now()));
       if (download) return { navigation: { url: download.url, status: "download" } };
     }
     if (navigation.errorText) {
       let nativePage = false;
       if (navigation.errorText !== "net::ERR_ABORTED" && /^net::ERR_[A-Z0-9_]+$/u.test(navigation.errorText)) {
-        const deadline = Date.now() + 1000;
+        const receiptDeadline = Math.min(deadline, Date.now() + 1000);
         do {
           const tree = await connection.send<{ frameTree?: { frame?: { id?: string; url?: string; unreachableUrl?: string } } }>("Page.getFrameTree");
           const frame = tree.frameTree?.frame;
           nativePage = Boolean(frame?.unreachableUrl && frame.url?.startsWith("chrome-error:") && frame.id === (navigation.frameId ?? frameId));
           if (nativePage) break;
           await pause(25);
-        } while (Date.now() < deadline);
+        } while (Date.now() < receiptDeadline);
       }
       throw new ChromiumBrowserControlError("Browser navigation failed.", "MP_BROWSER_NAVIGATION_FAILED",
         nativePage ? { navigation: { url, status: "error-page", errorCode: navigation.errorText } } : undefined);
     }
-    const deadline = Date.now() + 10000;
     while (Date.now() < deadline) {
       const tree = await connection.send<{ frameTree?: { frame?: { loaderId?: string } } }>("Page.getFrameTree");
       const ready = await readPage<string>(connection, "document.readyState");
       if ((!navigation.loaderId || tree.frameTree?.frame?.loaderId === navigation.loaderId) && ready === "complete") return { navigation: { url: await readPage<string>(connection, "location.href"), status: "completed" } };
-      await pause(50);
+      await pause(Math.min(50, Math.max(0, deadline - Date.now())));
     }
     throw new ChromiumBrowserControlError("Browser navigation timed out.", "MP_BROWSER_ACTION_TIMEOUT");
   } finally { unsubscribe?.(); }

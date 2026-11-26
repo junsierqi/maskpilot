@@ -4,7 +4,11 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import test from "node:test";
 
-test("Windows Chromium build CLI propagates native failures and preserves stage ordering", { skip: process.platform !== "win32", timeout: 30000 }, async () => {
+const subprocessTimeoutMs = 10000;
+// Nine sequential subprocess scenarios retain their individual bounds; allow setup and cleanup too.
+const fixtureTimeoutMs = 9 * subprocessTimeoutMs + 30000;
+
+test("Windows Chromium build CLI propagates native failures and preserves stage ordering", { skip: process.platform !== "win32", timeout: fixtureTimeoutMs }, async () => {
   const parent = resolve("runtime");
   await mkdir(parent, { recursive: true });
   const root = await mkdtemp(join(parent, "build-cli-"));
@@ -22,7 +26,7 @@ test("Windows Chromium build CLI propagates native failures and preserves stage 
   const run = async (gnExit, buildExit, ...args) => {
     await writeFile(trace, "");
     const result = spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "scripts/chromium/build-chromium.ps1", "-ConfigPath", relative(process.cwd(), config), ...args], {
-      encoding: "utf8", windowsHide: true, timeout: 10000,
+      encoding: "utf8", windowsHide: true, timeout: subprocessTimeoutMs,
       env: toolEnvironment(gnExit, buildExit)
     });
     return { ...result, trace: await readFile(trace, "utf8") };
@@ -77,7 +81,7 @@ if ($failed -ne ($env:MASKPILOT_BUILD_EXIT -ne '0')) { throw 'Unexpected build o
 `);
     for (const code of [0, 23]) {
       const state = spawnSync("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", probe], {
-        encoding: "utf8", windowsHide: true, timeout: 10000, env: toolEnvironment(0, code)
+        encoding: "utf8", windowsHide: true, timeout: subprocessTimeoutMs, env: toolEnvironment(0, code)
       });
       assert.equal(state.status, 0, state.stdout + state.stderr);
     }
