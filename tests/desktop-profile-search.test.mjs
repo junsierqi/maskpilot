@@ -83,6 +83,30 @@ test("renderer input/search dispatch updates only list visibility and feedback, 
   assert.equal(count.textContent, "0/0"); assert.equal(empty.hidden, true);
 });
 
+test("Profile checkbox changes retain the active list position and exact keyboard target", () => {
+  const handlers = {}, focused = [], view = { scrollTop: 520, scrollLeft: 28, scrollHeight: 2000, clientHeight: 600, scrollWidth: 1200, clientWidth: 800 };
+  const checkbox = { checked: true, getAttribute: () => "profile-149", addEventListener: (type, handler) => { handlers[type] = handler; }, focus: options => focused.push(options) };
+  const state = { activeView: "profiles", selectedId: "profile-122", selectedIds: ["profile-122"], selectedIdsView: "profiles", profileSearch: "Desktop" };
+  const document = {
+    querySelector: selector => selector.startsWith(".view.active") ? view : undefined,
+    querySelectorAll: selector => selector === "[data-profile-select]" ? [checkbox] : [], getElementById: () => undefined
+  };
+  let renders = 0;
+  const scope = { state, document, resourceNavigationSequence: 0, cssEscapeValue: value => value,
+    bindFingerprintSearch() {}, bindEvidenceSearch() {}, bindProfileSearch() {}, bindActionButtons() {}, bindCookieRowEvents() {},
+    render() { renders++; view.scrollTop = 0; view.scrollLeft = 0; } };
+  vm.runInNewContext(`${controller("captureActiveViewScroll")} ${controller("restoreActiveViewScroll")} ${controller("bindEvents")} bindEvents();`, scope);
+  for (const checked of [true, false]) {
+    checkbox.checked = checked;
+    handlers.change({ stopPropagation() {} });
+    assert.equal(view.scrollTop, 520); assert.equal(view.scrollLeft, 28);
+    assert.equal(state.selectedId, "profile-149"); assert.equal(state.profileSearch, "Desktop");
+    assert.deepEqual(Array.from(state.selectedIds), checked ? ["profile-122", "profile-149"] : ["profile-122"]);
+    assert.equal(focused.at(-1).preventScroll, true);
+  }
+  assert.equal(renders, 2);
+});
+
 test("ordinary actual view rendering restores the query and escaped localized filter state", () => {
   const scope = { window: {} }; vm.createContext(scope);
   for (const file of ["model.js", "locales.js", "views.js"]) vm.runInContext(readFileSync(`src/desktop-ui/artifact/${file}`, "utf8"), scope);

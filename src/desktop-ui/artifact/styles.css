@@ -2227,6 +2227,7 @@ tr:hover td {
 .profile-transfer-dialog fieldset { border: 0; padding: 0; margin: 20px 0; min-width: 0; }
 .profile-transfer-dialog p { overflow-wrap: anywhere; }
 .profile-transfer-dialog .transfer-consent { display: flex; align-items: flex-start; gap: 10px; font-weight: 400; line-height: 1.5; }
+.profile-transfer-dialog .transfer-consent[hidden] { display: none; }
 .profile-transfer-dialog .transfer-consent input[type="checkbox"] { width: 16px; height: 16px; min-height: 16px; min-width: 16px; flex: 0 0 16px; margin: 2px 0 0; padding: 0; }
 .transfer-footer { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-top: 20px; }
 

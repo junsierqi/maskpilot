@@ -499,6 +499,7 @@
       checkbox.addEventListener("change", (event) => {
         event.stopPropagation();
         const profileId = checkbox.getAttribute("data-profile-select");
+        const scroll = captureActiveViewScroll("profiles");
         resourceNavigationSequence++;
         state.selectedId = profileId;
         state.selectedIdsView = "profiles";
@@ -506,6 +507,8 @@
           ? Array.from(new Set([...state.selectedIds, profileId]))
           : state.selectedIds.filter((id) => id !== profileId);
         render();
+        restoreActiveViewScroll(scroll);
+        Array.from(document.querySelectorAll("[data-profile-select]")).find(input => input.getAttribute("data-profile-select") === profileId)?.focus({ preventScroll: true });
       });
     });
 
