@@ -1,3 +1,6 @@
+import { resolve } from "node:path";
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createServer as portServer } from "node:net";
@@ -90,8 +93,8 @@ test("owned native speech retains playback and queue behavior under real and emp
   finally {
     await cleanupNativeFixture({ root, prefix, failure, retainReason: uncertain ? "launch-outcome-unconfirmed" : undefined, operations: [
       async () => {
-        await mkdir("runtime/mp-078-speech-playback", { recursive: true });
-        await writeFile("runtime/mp-078-speech-playback/observations.json", JSON.stringify(observations, null, 2));
+        await mkdir(resolve(artifactDirectory("tests"), "mp-078-speech-playback"), { recursive: true });
+        await writeFile(resolve(artifactDirectory("tests"), "mp-078-speech-playback/observations.json"), JSON.stringify(observations, null, 2));
       },
       () => page?.close(), stop, () => api?.stop(),
       () => new Promise((done, reject) => { server.closeAllConnections(); server.close(error => error && error.code !== "ERR_SERVER_NOT_RUNNING" ? reject(error) : done()); })

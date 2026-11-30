@@ -1,3 +1,5 @@
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
@@ -64,7 +66,7 @@ for (const hostile of [false, true]) test(`owned native Windows sandbox diagnost
     assert.equal(ready, true, "Actual native sandbox WebUI must load.");
     const sandbox = await page.evaluate("(async()=>{const {sendWithPromise}=await import('chrome://resources/js/cr.js');return sendWithPromise('requestSandboxDiagnostics');})()");
     const processes = await browser.send("SystemInfo.getProcessInfo");
-    const artifact = join("runtime", "mp-094", `sandbox-native-${process.env.MASKPILOT_EXPECT_CHROMIUM_MAJOR}-${randomUUID()}.json`);
+    const artifact = join(artifactDirectory("tests"), "mp-094", `sandbox-native-${process.env.MASKPILOT_EXPECT_CHROMIUM_MAJOR}-${randomUUID()}.json`);
     await writeFile(artifact, JSON.stringify({ validationType: "real product-path native diagnostic inspection", product: version.Browser,
       entry: "authenticated Local API/Profile -> owned native chrome://sandbox -> native sandbox broker diagnostics",
       sandbox, processes, nativeArguments, hostileNativeFixtureControl: hostile, formalDesktopProven: false, sameAccountVMIsolationProven: false }, null, 2), { flag: "wx" });

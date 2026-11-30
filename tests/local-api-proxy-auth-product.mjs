@@ -1,3 +1,5 @@
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { runNativeObservationCommand } from "./helpers/native-command.mjs";
 import { createServer } from "node:http";
@@ -419,8 +421,8 @@ test("explicit direct Proxy intent bypasses inherited routes and survives immuta
       endpointEvidence: "controlled origin/proxy fixtures and target-correlated native NetLog", originVisits, proxyVisits, facts,
       formalDesktopProven: false, systemSettingsModified: false };
     await writeFile(join(root, "evidence.json"), JSON.stringify(evidence, null, 2));
-    await mkdir("runtime", { recursive: true });
-    await writeFile(join("runtime", `mp-078-direct-route-${basename(root)}-${process.pid}.json`), JSON.stringify(evidence, null, 2), { flag: "wx" });
+    await mkdir(artifactDirectory("tests"), { recursive: true });
+    await writeFile(join(artifactDirectory("tests"), `mp-078-direct-route-${basename(root)}-${process.pid}.json`), JSON.stringify(evidence, null, 2), { flag: "wx" });
   }
   async function stop(id) {
     if (!active.has(id)) return;

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { closeSync, lstatSync, openSync, readSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 function boundedBytes(path: string, maximum: number): Buffer {
@@ -22,8 +22,11 @@ function boundedBytes(path: string, maximum: number): Buffer {
 /** Build/package inputs are immutable names; reads never compile or repair code. */
 export function windowsPersistenceHostFiles(): { readonly source: string; readonly assembly: string; readonly manifest: string } {
   try {
-    const directory = join(dirname(fileURLToPath(import.meta.url)), "native");
-    const source = join(directory, "file-lease.cs"), manifest = join(directory, "host.json");
+    const entry = fileURLToPath(import.meta.url), moduleDirectory = dirname(entry);
+    const sourceDirectory = join(moduleDirectory, "native");
+    const sourceCheckout = extname(entry) === ".ts" && basename(moduleDirectory) === "persistence" && basename(dirname(moduleDirectory)) === "src";
+    const directory = sourceCheckout ? resolve(moduleDirectory, "../../artifacts/builds/persistence") : sourceDirectory;
+    const source = join(sourceDirectory, "file-lease.cs"), manifest = join(directory, "host.json");
     const record = JSON.parse(boundedBytes(manifest, 4096).toString("utf8")) as Record<string, unknown>;
     if (Object.keys(record).some(key => !["schemaVersion", "product", "fileName", "sourceSHA256", "assemblySHA256"].includes(key))
         || record.schemaVersion !== 1 || record.product !== "MaskPilot.Persistence.WindowsHost" || typeof record.fileName !== "string"

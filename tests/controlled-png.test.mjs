@@ -1,3 +1,4 @@
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { deflateSync } from "node:zlib";
 import test from "node:test";

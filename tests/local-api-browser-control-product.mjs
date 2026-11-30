@@ -1,3 +1,4 @@
+import "../scripts/artifacts/environment.mjs";
 import { cleanupNativeApiFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";

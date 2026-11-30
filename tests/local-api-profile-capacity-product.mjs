@@ -1,3 +1,6 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
@@ -21,8 +24,8 @@ test("current-host mixed owned122149 Profile concurrency and sustained owner-iso
 }, async () => {
   const prefix = "maskpilot-profile-capacity-", root = await mkdtemp(join(tmpdir(), prefix));
   const artifactId = `${Date.now()}-${process.pid}`;
-  const artifact = `runtime/capacity-observations/${artifactId}.json`;
-  const finalArtifact = `runtime/product-profile-capacity-${artifactId}.json`;
+  const artifact = artifactPath("tests", `capacity-observations/${artifactId}.json`);
+  const finalArtifact = artifactPath("tests", `product-profile-capacity-${artifactId}.json`);
   const report = { schemaVersion: 1, startedAt: new Date().toISOString(), validationType: "real product-path",
     entry: "Local API -> Profile Core -> Browser Bridge -> Runtime Adapter -> owned Chromium",
     configuration, scope: "current Windows host; controlled moderate headless page/storage/worker/Canvas workload; not arbitrary websites or Desktop click throughput",
@@ -148,7 +151,7 @@ test("current-host mixed owned122149 Profile concurrency and sustained owner-iso
     await checkpoint("phase-complete", { phase, active: running.size, actualSeconds: (performance.now() - start) / 1000 });
   }
   try {
-    await mkdir("runtime/capacity-observations", { recursive: true });
+    await mkdir(resolve(artifactDirectory("tests"), "capacity-observations"), { recursive: true });
     report.sourceInputs = await Promise.all(["tests/local-api-profile-capacity-product.mjs", "tests/helpers/profile-capacity-page.mjs", "tests/helpers/profile-capacity-observation.mjs"].map(async path => ({ path, sha256: createHash("sha256").update(await readFile(path)).digest("hex") })));
     await new Promise(done => server.listen(0, "127.0.0.1", done)); origin = `http://127.0.0.1:${server.address().port}`;
     api = await startLocalApi(root, { ipc: true }); await sample("baseline");

@@ -9,7 +9,9 @@ root="$(repo_root)"
 config_file="$(load_config_path "$root" "${1:-config/chromium/chromium-paths.local.json}")"
 
 build_dir="$(json_get "$config_file" buildDir)"
-dist_dir="$(json_get "$config_file" distDir)"
+dist_dir="$(node "$root/scripts/artifacts/paths.mjs" validate "$(json_get "$config_file" distDir)")"
+export TMPDIR="$(node "$root/scripts/artifacts/paths.mjs" directory scratch)"
+export TMP="$TMPDIR" TEMP="$TMPDIR" PYTHONDONTWRITEBYTECODE=1
 target_os="$(json_get "$config_file" targetOs)"
 
 if [[ "$target_os" == "win" ]]; then

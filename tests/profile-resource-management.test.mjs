@@ -1,3 +1,4 @@
+import "../scripts/artifacts/environment.mjs";
 import { cleanupNativeApiFixture } from "./helpers/native-fixture-cleanup.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, rm, readFile, writeFile, access } from "node:fs/promises";

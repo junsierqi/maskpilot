@@ -1,3 +1,5 @@
+import { artifactDirectory, resolveEngineeringOutput } from "../artifacts/paths.mjs";
+import "../artifacts/environment.mjs";
 import { spawn } from "node:child_process";
 import { startStunDependency } from "../../tests/helpers/stun-dependency.mjs";
 import { mkdir, mkdtemp, writeFile, lstat, readFile, realpath } from "node:fs/promises";
@@ -9,10 +11,12 @@ const args=process.argv.slice(2);
 if(!args.length)throw new Error("Native test runner requires explicit Node test arguments");
 const requestedArgumentSHA256 = createHash("sha256").update(JSON.stringify(args)).digest("hex");
 const selectedTests = await validateTestSelection(args);
-const evidenceParent = resolve("runtime/native-tests");
+const evidenceParent = artifactDirectory("evidence", "native-tests");
 await mkdir(evidenceParent, { recursive: true });
 const evidenceRoot = await mkdtemp(join(evidenceParent, "attempt-"));
-const before = await snapshotNativeEvidence(join(evidenceRoot, "before"));
+const evidenceSource = process.env.MASKPILOT_NATIVE_EVIDENCE_SOURCE
+  ? resolveEngineeringOutput(process.env.MASKPILOT_NATIVE_EVIDENCE_SOURCE) : artifactDirectory("tests");
+const before = await snapshotNativeEvidence(join(evidenceRoot, "before"), evidenceSource);
 console.log(JSON.stringify({ nativeEvidenceAttempt: evidenceRoot, before, selectedTests }));
 const dependency=await startStunDependency();
 let childOutcome;
@@ -43,7 +47,7 @@ try{
         process.stderr.write(selectionError + "\n"); process.exitCode ||= 1;
       }
     }
-    try { after = await snapshotNativeEvidence(join(evidenceRoot, "after")); }
+    try { after = await snapshotNativeEvidence(join(evidenceRoot, "after"), evidenceSource); }
     catch (error) {
       snapshotError = error instanceof Error ? error.message : String(error);
       process.stderr.write("Native evidence preservation failed: " + snapshotError + "\n");

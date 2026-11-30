@@ -1,3 +1,5 @@
+import { artifactDirectory } from "../artifacts/paths.mjs";
+import "../artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -7,8 +9,8 @@ import { startLocalApi } from "../../tests/helpers/local-api-process.mjs";
 
 assert.equal(process.platform, "win32");
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-await mkdir(join(repoRoot, "runtime"), { recursive: true });
-const root = await mkdtemp(join(repoRoot, "runtime", "desktop-startup-failure-"));
+await mkdir(join(artifactDirectory("tests")), { recursive: true });
+const root = await mkdtemp(join(artifactDirectory("tests"), "desktop-startup-failure-"));
 const appData = join(root, "app-data");
 const seed = await startLocalApi(appData);
 await seed.stop();

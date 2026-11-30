@@ -1,3 +1,5 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 ﻿import assert from "node:assert/strict";
 import { runNativeObservationCommand } from "./helpers/native-command.mjs";
 import { createServer } from "node:http";
@@ -139,7 +141,7 @@ async function fixture(prefix) {
     async restart(){await api.stop();api=await startLocalApi(root);},
     async close(failure){
       await cleanupNativeFixture({root,prefix,failure,retainReason:uncertain.size?"launch-outcome-unconfirmed":undefined,operations:[
-        () => writeFile(`runtime/mp-078-startup-observations-${process.pid}.json`,JSON.stringify({requests,lifecycle},null,2)),
+        () => writeFile(artifactPath("tests", `mp-078-startup-observations-${process.pid}.json`),JSON.stringify({requests,lifecycle},null,2)),
         () => faultWork,
         ...pages.map(page=>()=>page.close()),
         ...[...ids].map(id=>async()=>{

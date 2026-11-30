@@ -1,3 +1,5 @@
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -17,7 +19,7 @@ const powerShell = (code, env = {}) => spawnSync("powershell.exe", ["-NoProfile"
   encoding: "utf8", windowsHide: true, timeout: 20000, env: { ...process.env, ...env }
 });
 async function fixture() {
-  const parent = resolve("runtime"); await mkdir(parent, { recursive: true });
+  const parent = resolve(artifactDirectory("tests")); await mkdir(parent, { recursive: true });
   const root = await mkdtemp(join(parent, "chromium-packaging-"));
   assert.equal(dirname(root), parent); assert.ok(basename(root).startsWith("chromium-packaging-"));
   const build = join(root, "build files"), dist = join(root, "dist files"), elsewhere = join(root, "elsewhere"), config = join(root, "config.json");
@@ -237,6 +239,9 @@ test("target runtime inventory retains declared helper and generated assets and 
     const document = values => ({ "//chrome:chrome": { runtime_deps: values } });
     const dependencies = names.slice(0, 7);
     assert.deepEqual(selectRuntimeDependencies(document([...dependencies, "./chrome.exe"]), f.build, "chrome.exe"), names.slice(0, 5).sort());
+    await unlink(join(f.build, "initialexe/chrome.exe")); await unlink(join(f.build, "chrome.dll.pdb"));
+    assert.deepEqual(selectRuntimeDependencies(document(dependencies), f.build, "chrome.exe"), names.slice(0, 5).sort(), "Excluded linker intermediates and symbols are not runtime inputs");
+    for (const value of ["../outside.pdb", "initialexe/../../outside.pdb"]) assert.throws(() => selectRuntimeDependencies(document(["chrome.exe", value]), f.build, "chrome.exe"), /escaped the build root/);
     assert.throws(() => selectRuntimeDependencies({}, f.build, "chrome.exe"), /dependencies are missing/);
     assert.throws(() => selectRuntimeDependencies(document(["chrome.dll"]), f.build, "chrome.exe"), /omit the final executable/);
     for (const value of [null, "", "../outside", "/absolute", "C:/absolute", "locales\\en-US.pak"]) assert.throws(() => selectRuntimeDependencies(document(["chrome.exe", value]), f.build, "chrome.exe"));

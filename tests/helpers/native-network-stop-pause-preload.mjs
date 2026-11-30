@@ -1,3 +1,4 @@
+import "../../scripts/artifacts/environment.mjs";
 import assert from 'node:assert/strict';
 import {readFileSync,writeFileSync,realpathSync} from 'node:fs';
 import {writeFile} from 'node:fs/promises';

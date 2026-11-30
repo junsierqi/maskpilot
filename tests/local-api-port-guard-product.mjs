@@ -1,3 +1,4 @@
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { runNativeObservationCommand } from "./helpers/native-command.mjs";

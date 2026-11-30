@@ -5,6 +5,7 @@ import ts from "typescript";
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import { windowsPersistenceHostFiles } from "../../src/persistence/index.ts";
+import { engineeringTmpdir, resolveEngineeringOutput } from "../artifacts/paths.mjs";
 import { probeChromiumPackage, verifyChromiumRuntimeArtifact } from "../../src/runtime-adapter/index.ts";
 import { DESKTOP_MANIFEST, desktopFileInventory, isWithinDirectory, prepareDesktopChromiumDirectory, resolveDesktopCandidateOutput, verifyDesktopDistribution } from "../../apps/desktop/src/distribution.js";
 
@@ -20,6 +21,8 @@ for (const argument of args) {
 }
 if (process.platform !== "win32" || process.arch !== "x64") throw new Error("This candidate packager currently qualifies Windows x64 only.");
 if (!options.chromium || !options.output) throw new Error("Both --chromium and --output are required.");
+const requestedOutput = resolveEngineeringOutput(options.output);
+engineeringTmpdir();
 
 const nativeExecutable = await verifyChromiumRuntimeArtifact(resolve(options.chromium), [
   "cookie-store-state/v1", "media-metadata/v1", "gpu-constraints/v2", "android-mobile/v3", "windows-storage-path/v1", "windows-profile-directory/v1", "windows-network-sandbox/v1", "private-debugger-capability/v1", "native-shutdown-ack/v2", "proxy-credentials-dpapi/v1", "runtime-config-ownership/v1"
@@ -28,7 +31,7 @@ const nativeRoot = dirname(nativeExecutable);
 const nativeManifest = JSON.parse(await readFile(join(nativeRoot, "maskpilot-runtime.json"), "utf8"));
 if (nativeManifest.executable !== basename(nativeExecutable)) throw new Error("Desktop distribution requires the flat Windows owned runtime package.");
 const electronRoot = await realpath(join(repoRoot, "node_modules/electron/dist"));
-const destination = await resolveDesktopCandidateOutput(options.output, repoRoot, [nativeRoot, electronRoot,
+const destination = await resolveDesktopCandidateOutput(requestedOutput, repoRoot, [nativeRoot, electronRoot,
   ...["apps", "src", "scripts", "tests", "docs", "config", "browser", "node_modules", ".git"].map(path => join(repoRoot, path))]);
 await mkdir(dirname(destination), { recursive: true });
 const parent = await realpath(dirname(destination));
@@ -43,6 +46,9 @@ try {
   await cp(electronRoot, stage, { recursive: true, dereference: false,
     filter: path => basename(path) !== "default_app.asar" });
   await rename(join(stage, "electron.exe"), join(stage, "MaskPilot.exe"));
+  execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+    join(repoRoot, "scripts/desktop/set-windows-icon.ps1"), "-Executable", join(stage, "MaskPilot.exe"),
+    "-Icon", join(repoRoot, "apps/desktop/assets/maskpilot.ico")], { stdio: "inherit", windowsHide: true, timeout: 30000 });
   try { await rename(join(stage, "electron_wer.dll"), join(stage, "MaskPilot_wer.dll")); }
   catch (error) { if (error.code !== "ENOENT") throw error; }
   const appRoot = join(stage, "resources/app");
@@ -55,6 +61,7 @@ try {
     type: "module", private: true, main: "apps/desktop/src/electron-main.js"
   }, null, 2));
   await cp(join(repoRoot, "apps/desktop/src"), join(appRoot, "apps/desktop/src"), { recursive: true });
+  await cp(join(repoRoot, "apps/desktop/assets"), join(appRoot, "apps/desktop/assets"), { recursive: true });
   await cp(join(repoRoot, "src/desktop-ui/artifact"), join(appRoot, "renderer"), { recursive: true });
   await mkdir(runtimeRoot, { recursive: true });
   await writeFile(join(runtimeRoot, "package.json"), JSON.stringify({ name: "maskpilot-runtime", type: "module", private: true }));

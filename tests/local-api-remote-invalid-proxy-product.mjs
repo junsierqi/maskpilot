@@ -1,3 +1,5 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
@@ -15,7 +17,7 @@ const config = await loadRemoteNetworkObserver();
 for (const major of [122, 149]) test(`owned${major} malformed unauthenticated proxy input cannot become direct traffic`, { timeout: 120000 }, async () => {
   const prefix = "maskpilot-remote-invalid-", root = await mkdtemp(join(tmpdir(), prefix));
   const report = { validationType: "real product-path API admission and conditional owned Native rejection control", major, results: [] };
-  const artifact = `runtime/product-remote-invalid-${major}-${Date.now()}.json`;
+  const artifact = artifactPath("tests", `product-remote-invalid-${major}-${Date.now()}.json`);
   let api, page, failure; const running = new Set(), errors = [];
   try {
     api = await startLocalApi(root, { ipc: true });

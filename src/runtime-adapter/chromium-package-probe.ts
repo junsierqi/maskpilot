@@ -36,7 +36,7 @@ export async function probeChromiumPackage(executablePath: string): Promise<{ re
     const port = await getAvailablePort();
     child = spawn(resolve(executablePath), [...buildChromiumLaunchArgs({ profileId, userDataDir: join(directory, "profile"),
       cdpPort: port, runtimeConfigPath: configPath, startupUrl: "about:blank" }), "--headless=new"],
-      { windowsHide: true, stdio: ["ignore", "ignore", "pipe"], env: chromiumProcessEnvironment() });
+      { cwd: directory, windowsHide: true, stdio: ["ignore", "ignore", "pipe"], env: chromiumProcessEnvironment() });
     const spawnFailure = new Promise<never>((_, reject) => child!.once("error", reject));
     await Promise.race([waitForChromiumReady(child, port, { requireNativeShutdownResult: process.platform === "win32" }), spawnFailure]);
     const origin = new URL(`http://127.0.0.1:${port}`);

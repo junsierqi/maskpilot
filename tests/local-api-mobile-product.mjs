@@ -1,3 +1,6 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import { writeFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -247,6 +250,6 @@ test("owned mobile Profile startup, initial Cookies, native control, live diagno
     await stop(id);
     console.log(JSON.stringify({ validationType: "real product-path", entry: "Local API Profile -> Bridge/native readiness -> initial Cookies/startup -> native Browser Control/Diagnostics -> Stop/API reopen", major, scenarios: cases.length, firstAndNegotiatedModelHeaders: true, realTouchFocusText: true, liveIntentMismatchAndImmutableInput: true, nativeResetCompatibility: true, priorOwnedPackageRefusedBeforeTrafficAndCookieAck: true, mismatchedNativeModelRefusedBeforeTrafficAndCookieAck: true, supportingCdp: "engine and parser read only", formalDesktopProven: false, physicalPhoneProven: false }));
   } catch (error) { failure = error; throw error; }
-  finally { await cleanupNativeApiFixture({ root, prefix, api, failure, before: [async () => { await mkdir("runtime/mp-078-fingerprint/android-e3-trial-1", { recursive: true }); await writeFile(`runtime/mp-078-fingerprint/android-e3-trial-1/product-${major}-${stamp}-${process.pid}.json`, JSON.stringify(observations, null, 2), { flag: "wx" }); }],
+  finally { await cleanupNativeApiFixture({ root, prefix, api, failure, before: [async () => { await mkdir(resolve(artifactDirectory("tests"), "mp-078-fingerprint/android-e3-trial-1"), { recursive: true }); await writeFile(artifactPath("tests", `mp-078-fingerprint/android-e3-trial-1/product-${major}-${stamp}-${process.pid}.json`), JSON.stringify(observations, null, 2), { flag: "wx" }); }],
     after: [() => new Promise((done, reject) => { server.closeAllConnections(); server.close(error => error && error.code !== "ERR_SERVER_NOT_RUNNING" ? reject(error) : done()); })] }); }
 });

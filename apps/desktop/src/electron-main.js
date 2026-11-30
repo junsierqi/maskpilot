@@ -96,6 +96,7 @@ async function createWindow(connection) {
     minWidth: 900,
     minHeight: 640,
     title: "MaskPilot",
+    icon: join(currentDir, "../assets", process.platform === "win32" ? "maskpilot-caption.ico" : "maskpilot.png"),
     webPreferences: {
       preload: join(currentDir, "electron-preload.cjs"),
       contextIsolation: true,

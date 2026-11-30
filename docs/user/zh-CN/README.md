@@ -33,7 +33,7 @@ Profile 生命周期和代理操作的元数据会在操作确认时保存，不
 在已安装开发依赖、配置了已验证 MaskPilot 自有 Chromium 包的开发目录中执行：
 
 ```powershell
-npm run desktop:package-windows -- --chromium="<自有内核包>/chrome.exe" --output="<新输出目录>"
+npm run desktop:package-windows -- --chromium="<自有内核包>/chrome.exe" --output="artifacts/packages/<新候选包目录>"
 ```
 
 输出目录必须尚不存在。打包过程会校验完整运行文件，并实际运行暂存 Chromium 的契约探针，通过后才生成最终目录；构建失败会保留已有输出。请保持整个输出目录及其中的 `resources` 完整，运行 `MaskPilot.exe`。候选包包含 JavaScript 运行环境和自有浏览器，目标机器不需要安装 Node、npm 或保留开发源码。

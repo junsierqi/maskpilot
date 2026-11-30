@@ -1,3 +1,4 @@
+import "../scripts/artifacts/environment.mjs";
 import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rename, rm, rmdir } from "node:fs/promises";

@@ -1,3 +1,5 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
@@ -14,7 +16,7 @@ test("approved public echo observations distinguish actual proxy ingress from ex
   const endpoint = new URL(process.env.MASKPILOT_NETWORK_PROXY_URL);
   assert.equal(endpoint.protocol, "http:"); assert.ok(!endpoint.username && !endpoint.password);
   const root = await mkdtemp(join(tmpdir(), "maskpilot-public-route-")), id = basename(root) + "-profile";
-  const artifact = `runtime/product-public-route-${Date.now()}-${process.pid}.json`;
+  const artifact = artifactPath("tests", `product-public-route-${Date.now()}-${process.pid}.json`);
   const evidence = { validationType: "real product-path", observer: "local byte-forwarding HTTP CONNECT ingress plus normal-trust public HTTPS echo",
     destination: "https://api.ipify.org/?format=json", authority: "api.ipify.org:443", tunnels: [], samples: [], status: "running",
     limits: "No authoritative public DNS or STUN/TURN observer; no broader no-leak claim" };

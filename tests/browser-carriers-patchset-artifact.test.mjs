@@ -1,3 +1,4 @@
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,7 +32,8 @@ test("chromium patchset records include required ownership and evidence fields",
       "chromium-122-native-windows-network-sandbox": "Runtime Settings",
       "chromium-122-private-debugger-capability": "Runtime Settings",
       "chromium-122-authenticated-native-shutdown": "Runtime Settings",
-      "chromium-122-native-storage-shutdown": "Runtime Settings"
+      "chromium-122-native-storage-shutdown": "Runtime Settings",
+      "chromium-122-windows-application-icon": "Runtime Settings"
     };
     assert.equal(record.inputOwner, Object.hasOwn(owners, record.id) ? owners[record.id] : "Fingerprint Core");
     assert.equal(typeof record.capability, "string");

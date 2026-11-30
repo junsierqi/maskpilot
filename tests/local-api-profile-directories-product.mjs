@@ -1,3 +1,4 @@
+import "../scripts/artifacts/environment.mjs";
 import { createServer } from "node:http";
 import { connectChromiumPage } from "./helpers/chromium-cdp.mjs";
 import { assertNativeFixtureRootAbsent } from "./helpers/native-fixture-cleanup.mjs";

@@ -58,7 +58,7 @@ export async function createNetworkShutdownPause({ mainPid, networkPid, executab
     child.once("close", (code, signal) => resolve({ code, signal, events, invalid: invalid ?? false }));
   });
   const activated = Promise.race([activation, completed.then(result => {
-    throw Object.assign(new Error("The exact owned Network Service pause did not activate."), { result });
+    throw Object.assign(new Error("The exact owned Network Service pause did not activate: " + JSON.stringify(result)), { result });
   })]);
   // Callers may inspect completion after failed setup; activation still rejects when awaited.
   activated.catch(() => {});

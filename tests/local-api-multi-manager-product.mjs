@@ -1,3 +1,5 @@
+import { artifactPath, artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
@@ -24,7 +26,7 @@ for (const major of [122, 149]) test(`owned${major} shared-root managers preserv
   let failure;
   const record = async (phase, value) => {
     report.observations.push({ phase, ...value });
-    await publishAcceptanceJson(`runtime/product-multi-manager-${major}-${attempt}-${report.observations.length}.json`, report);
+    await publishAcceptanceJson(artifactPath("tests", `product-multi-manager-${major}-${attempt}-${report.observations.length}.json`), report, artifactDirectory("tests"));
     console.log(JSON.stringify({ major, phase }));
   };
   async function call(api, path, method = "GET", body, expected = 200) {
@@ -91,6 +93,6 @@ for (const major of [122, 149]) test(`owned${major} shared-root managers preserv
       await cleanupNativeApiFixture({ root, prefix, api: services[0], failure,
         before: [() => pages.forEach(page => page.close()), () => services[1]?.shutdown(), () => new Promise((done, reject) => server.close(error => error ? reject(error) : done()))],
         after: [() => services[1]?.stop()] }); report.cleanupAcknowledged = true;
-    } finally { await publishAcceptanceJson(`runtime/product-multi-manager-${major}-${attempt}-final.json`, report); console.log(JSON.stringify({ major, status: report.status, cleanupAcknowledged: report.cleanupAcknowledged })); }
+    } finally { await publishAcceptanceJson(artifactPath("tests", `product-multi-manager-${major}-${attempt}-final.json`), report, artifactDirectory("tests")); console.log(JSON.stringify({ major, status: report.status, cleanupAcknowledged: report.cleanupAcknowledged })); }
   }
 });

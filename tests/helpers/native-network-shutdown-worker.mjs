@@ -1,4 +1,4 @@
-import { writeFileSync, renameSync } from "node:fs";
+import { appendFileSync } from "node:fs";
 const path = process.argv.find(value => value.startsWith("--heartbeat=")).slice("--heartbeat=".length);
 let count = 0;
-setInterval(() => { writeFileSync(path + ".pending", String(++count)); renameSync(path + ".pending", path); }, 50);
+setInterval(() => { appendFileSync(path, String(++count) + "\n"); }, 50);

@@ -1,3 +1,4 @@
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
@@ -11,7 +12,7 @@ test("native test runner preserves child failure and rejects invalid dependencie
   const runner=resolve("scripts/chromium/run-native-tests.mjs");
   assert.equal(dirname(resolve(root)),resolve(tmpdir()));assert.ok(basename(root).startsWith("maskpilot-native-runner-"));
   try{
-    const env={...process.env};delete env.MASKPILOT_TEST_STUN_WSL_DISTRIBUTION;
+    const env={...process.env,MASKPILOT_NATIVE_EVIDENCE_SOURCE:join(root,"runtime")};delete env.MASKPILOT_TEST_STUN_WSL_DISTRIBUTION;
     await mkdir(join(root,"runtime"));
     const artifact=join(root,"runtime/product-runner.json");
     await writeFile(artifact,"before child");

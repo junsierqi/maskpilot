@@ -30,6 +30,8 @@ Documentation ownership and localization structure are indexed in [Documentation
 
 ## Development
 
+Engineering outputs are centralized under the ignored `artifacts/` root. Build, package, test, evidence, scratch and historical archive locations follow [Development Rules](docs/engineering/03-development-rules.md). Use `npm run artifacts:list` to inspect consolidated locations and `npm run artifacts:locate -- <original-path>` to resolve a retained historical artifact after relocation. Original observations keep their original provenance; the location catalog records the move. Catalogs and raw historical files may later be explicitly retired; location lookup applies only while those records are retained. Current configured compiler/runtime inputs remain normal outputs and are protected from historical cleanup.
+
 Baseline commands:
 
 ```text

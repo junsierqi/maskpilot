@@ -1,3 +1,5 @@
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
@@ -5,7 +7,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import test from "node:test";
 
 test("patch verification simulates ordered worktree queues without changing user files or index", { skip: process.platform !== "win32", timeout: 60000 }, async () => {
-  const parent = resolve("runtime");
+  const parent = resolve(artifactDirectory("tests"));
   await mkdir(parent, { recursive: true });
   const root = await mkdtemp(join(parent, "patch-verification-"));
   assert.equal(dirname(root), parent);

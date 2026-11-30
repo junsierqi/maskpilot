@@ -1,3 +1,4 @@
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, writeFile, readFile, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";

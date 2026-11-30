@@ -1,17 +1,38 @@
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, symlink, truncate, writeFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import test from "node:test";
 import { snapshotNativeEvidence } from "../scripts/testing/native-evidence.mjs";
 
 async function fixture(t) {
-  const parent = resolve("runtime/native-evidence-fixtures"); await mkdir(parent, { recursive: true });
+  const parent = resolve(artifactDirectory("tests"), "native-evidence-fixtures"); await mkdir(parent, { recursive: true });
   const root = await mkdtemp(join(parent, "owned-"));
   t.after(async () => { assert.equal(dirname(root), parent); await rm(root, { recursive: true, force: true }); });
   await mkdir(join(root, "attempts"));
   return root;
 }
+
+test("native snapshot resolves a repository-relative destination from another cwd", async t => {
+  const root = await fixture(t), target = join(root, "attempts/relative");
+  await writeFile(join(root, "product-relative.json"), "original observation");
+  const moduleUrl = new URL("../scripts/testing/native-evidence.mjs", import.meta.url).href;
+  const script = `import { snapshotNativeEvidence } from ${JSON.stringify(moduleUrl)};
+    console.log(JSON.stringify(await snapshotNativeEvidence(process.argv[1], process.argv[2])));`;
+  const run = () => spawnSync(process.execPath, ["--input-type=module", "-e", script, relative(process.cwd(), target), root], {
+    cwd: root, encoding: "utf8", windowsHide: true, timeout: 10000
+  });
+  const result = run();
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.equal(JSON.parse(result.stdout).directory, target);
+  assert.equal(await readFile(join(target, "files/product-relative.json"), "utf8"), "original observation");
+  const repeated = run();
+  assert.notEqual(repeated.status, 0);
+  assert.match(repeated.stderr, /EEXIST/u);
+});
 
 test("native evidence snapshots preserve overwritten bytes and hashes without touching unrelated files", async t => {
   const root = await fixture(t), path = join(root, "product-graphics-observations.json");
@@ -20,11 +41,16 @@ test("native evidence snapshots preserve overwritten bytes and hashes without to
   await writeFile(join(root, "mp-078-native.exe"), "not a data artifact");
   const nested = join(root, "mp-078-do-not-track"); await mkdir(nested);
   await writeFile(join(nested, "parser-1.json"), "first parser attempt");
+  await writeFile(join(root, "catalog-native-1.json"), "catalog observation");
+  await writeFile(join(root, "network-flush-1.json"), "flush observation");
+  await mkdir(join(root, "capacity-observations"));
+  await writeFile(join(root, "capacity-observations/phase-1.json"), "capacity observation");
   const first = await snapshotNativeEvidence(join(root, "attempts/before"), root);
-  assert.equal(first.files, 2);
+  assert.equal(first.files, 5);
   await writeFile(path, "second native attempt");
   const second = await snapshotNativeEvidence(join(root, "attempts/after"), root);
-  assert.equal(second.files, 2);
+  assert.equal(second.files, 5);
+  for (const [name, expected] of [["catalog-native-1.json", "catalog observation"], ["network-flush-1.json", "flush observation"], ["capacity-observations/phase-1.json", "capacity observation"]]) assert.equal(await readFile(join(first.directory, "files", name), "utf8"), expected);
   assert.equal(await readFile(join(first.directory, "files/product-graphics-observations.json"), "utf8"), "first native attempt");
   assert.equal(await readFile(join(second.directory, "files/product-graphics-observations.json"), "utf8"), "second native attempt");
   const manifest = JSON.parse(await readFile(join(first.directory, "snapshot.json"), "utf8"));
@@ -38,7 +64,7 @@ test("native evidence snapshots reject output overlap, linked artifacts and esca
   const root = await fixture(t), nested = join(root, "mp-078-do-not-track"); await mkdir(nested);
   await assert.rejects(snapshotNativeEvidence(join(nested, "snapshot"), root), /separate owned/);
   const external = join(dirname(root), "external-" + root.split(/[\\/]/u).at(-1)); await mkdir(external);
-  t.after(async () => { assert.equal(dirname(resolve(external)), resolve("runtime/native-evidence-fixtures")); await rm(external, { recursive: true, force: true }); });
+  t.after(async () => { assert.equal(dirname(resolve(external)), resolve(artifactDirectory("tests"), "native-evidence-fixtures")); await rm(external, { recursive: true, force: true }); });
   await symlink(external, join(root, "attempts/alias"), process.platform === "win32" ? "junction" : "dir");
   await assert.rejects(snapshotNativeEvidence(join(root, "attempts/alias/snapshot"), root), /separate owned/);
   await assert.rejects(snapshotNativeEvidence(join(external, "snapshot"), root), /separate owned/);

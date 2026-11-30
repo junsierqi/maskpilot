@@ -1,3 +1,5 @@
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createServer as createNetServer } from "node:net";
@@ -71,14 +73,14 @@ test("Profile GPU identity and Canvas remain coherent across native page and wor
       assert.equal(await connections.get(profile.id).evaluate("devicePixelRatio"), profile.dpr);
       const values = await observe(profile);
       observations[profile.id] = values;
-      await writeFile("runtime/product-graphics-observations.json", JSON.stringify(observations, null, 2));
+      await writeFile(resolve(artifactDirectory("tests"), "product-graphics-observations.json"), JSON.stringify(observations, null, 2));
       check(profile, values);
     }
     const pixelFormats={};
     for(const sample of ["sdr","hdr","special"]){
       const stable=await observeFormats(profiles[0],sample),native=await observeFormats(profiles[1],sample);
       pixelFormats[sample]={stable,native};observations.pixelFormats=pixelFormats;
-      await writeFile("runtime/product-graphics-observations.json",JSON.stringify(observations,null,2));
+      await writeFile(resolve(artifactDirectory("tests"), "product-graphics-observations.json"),JSON.stringify(observations,null,2));
       assertCanvasPixelFormats(stable,native,kernelMajor);
     }
     observations.pixelFormats=pixelFormats;
@@ -90,7 +92,7 @@ test("Profile GPU identity and Canvas remain coherent across native page and wor
         assert.deepEqual(snapshot.canvas.first, values.page.canvas.first, `${context} ${fillStyle} cross-context readback`);
       }
     }
-    await writeFile("runtime/product-graphics-observations.json", JSON.stringify(observations, null, 2));
+    await writeFile(resolve(artifactDirectory("tests"), "product-graphics-observations.json"), JSON.stringify(observations, null, 2));
     const nativeErrors = await connections.get(profiles[0].id).evaluate(`(${observeNativeCanvasErrors.toString()})(${server.address().port})`);
     assert.deepEqual(nativeErrors, { emptyDataUrl: "data:,", emptyBlob: true, emptyOffscreen: "IndexSizeError",
       taintedReadback: "SecurityError", taintedDataUrl: "SecurityError", taintedBlob: "SecurityError", malformedImageRejected: true,

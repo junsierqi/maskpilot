@@ -1,3 +1,4 @@
+import "../scripts/artifacts/environment.mjs";
 import { readRendererSource } from "./helpers/module-sources.mjs";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -20,13 +21,13 @@ const gitignoreSource = readFileSync(join(process.cwd(), ".gitignore"), "utf8");
 const testingAcceptanceSource = readFileSync(join(process.cwd(), "docs", "engineering", "04-testing-and-acceptance.md"), "utf8");
 
 test("desktop product commands exist", () => {
-  assert.equal(packageJson.scripts["local-api:start"], "npm run typecheck && node --import tsx scripts/local-api/start-local-api.ts");
+  assert.equal(packageJson.scripts["local-api:start"], "npm run typecheck && node --import ./scripts/artifacts/temporary-environment.mjs --import tsx scripts/local-api/start-local-api.ts");
   assert.equal(packageJson.scripts["desktop:install-electron"], "node node_modules/electron/install.js");
   assert.equal(packageJson.scripts["desktop:verify-electron"], "node scripts/desktop/verify-electron.mjs");
   assert.equal(packageJson.scripts["desktop:smoke"], "node scripts/desktop/electron-smoke.mjs");
   assert.equal(packageJson.scripts["desktop:interaction-smoke"], "node scripts/desktop/ui-interaction-smoke.mjs");
   assert.equal(packageJson.scripts["desktop:real-actions-smoke"], "node scripts/desktop/ui-real-profile-actions-smoke.mjs");
-  assert.equal(packageJson.scripts["desktop:electron"], "npm run typecheck && npm run desktop:verify-electron && electron apps/desktop");
+  assert.equal(packageJson.scripts["desktop:electron"], "npm run typecheck && npm run desktop:verify-electron && node --import ./scripts/artifacts/temporary-environment.mjs node_modules/electron/cli.js apps/desktop");
   assert.equal(Boolean(packageJson.devDependencies.electron), true);
   assert.equal(Boolean(packageJson.devDependencies.tsx), true);
   assert.equal(desktopPackageJson.main, "src/electron-main.js");

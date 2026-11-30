@@ -1,3 +1,7 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import { resolve } from "node:path";
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -61,7 +65,7 @@ test("owned native mobile parser rejects invalid groups atomically and transport
     console.log(JSON.stringify({validationType:"fixture-only actual owned native parser",entry:"verified owned native/raw bounded parser configuration -> actual document/worker/negotiated headers -> confirmed zero-exit shutdown",productProfileAdmissionProven:false,cases:cases.length,nativeViewportOrFormalDesktopProven:false}));
   }catch(error){failure=error;throw error;}
   finally{await cleanupNativeFixture({root,prefix,failure,operations:[
-    async()=>{await mkdir("runtime/mp-078-fingerprint/android-native-parser",{recursive:true});await writeFile(`runtime/mp-078-fingerprint/android-native-parser/parser-${process.pid}.json`,JSON.stringify(observations,null,2));},
+    async()=>{await mkdir(resolve(artifactDirectory("tests"), "mp-078-fingerprint/android-native-parser"),{recursive:true});await writeFile(artifactPath("tests", `mp-078-fingerprint/android-native-parser/parser-${process.pid}.json`),JSON.stringify(observations,null,2));},
     ...[...pages].map(page=>()=>page.close()),...[...owned.keys()].map(id=>()=>release(id)),()=>api?.shutdown(),()=>assertNativeFixtureRootAbsent(root),()=>api?.stop(),
     ()=>new Promise((done,reject)=>{server.closeAllConnections();server.close(error=>error&&error.code!=="ERR_SERVER_NOT_RUNNING"?reject(error):done());})
   ]});}

@@ -1,3 +1,5 @@
+import { artifactDirectory } from "../artifacts/paths.mjs";
+import { resolveEngineeringOutput } from "../artifacts/paths.mjs";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { copyFile, lstat, mkdir, readdir, realpath, writeFile } from "node:fs/promises";
@@ -6,7 +8,8 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 const evidenceDirectories = [
   "mp-078-do-not-track", "mp-078-gpu-constraints", "mp-078-media-metadata",
   "mp-078-permission-release", "mp-078-speech-playback",
-  "mp-078-fingerprint/android-native-parser", "mp-078-fingerprint/android-e3-trial-1"
+  "mp-078-fingerprint/android-native-parser", "mp-078-fingerprint/android-e3-trial-1",
+  "capacity-observations"
 ];
 const supported = name => /\.(?:json|png)$/u.test(name);
 const within = (root, path) => {
@@ -20,11 +23,13 @@ async function hash(path) {
 }
 
 /** Preserve exact available fixture bytes; never infer their original attempt. */
-export async function snapshotNativeEvidence(destination, runtimeRoot = resolve("runtime")) {
+export async function snapshotNativeEvidence(destination, runtimeRoot = resolve(artifactDirectory("tests"))) {
+  try { destination = resolveEngineeringOutput(destination); }
+  catch (cause) { throw new Error("Native evidence snapshots must use a separate owned managed output directory.", { cause }); }
   const root = await realpath(runtimeRoot);
   const parent = await realpath(dirname(resolve(destination)));
   const target = join(parent, basename(resolve(destination)));
-  if (!within(root, target) || target === root
+  if ((!within(root, target) && !within(artifactDirectory("evidence"), target)) || target === root
       || evidenceDirectories.some(path => within(join(root, path), target))) {
     throw new Error("Native evidence snapshots must use a separate owned runtime directory.");
   }
@@ -35,7 +40,7 @@ export async function snapshotNativeEvidence(destination, runtimeRoot = resolve(
     }
     for (const entry of await readdir(directory, { withFileTypes: true })) {
       const path = join(directory, entry.name);
-      if (top && !/^(?:mp-\d{3}-|product-)/u.test(entry.name)) continue;
+      if (top && !/^(?:mp-\d{3}-|product-|catalog-native-|network-flush-)/u.test(entry.name)) continue;
       if (entry.isSymbolicLink()) {
         if (supported(entry.name)) throw new Error("Native evidence cannot follow a linked artifact.");
         continue;

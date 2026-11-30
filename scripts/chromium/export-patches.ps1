@@ -5,6 +5,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "../..")
+. (Join-Path $PSScriptRoot '../artifacts/engineering-output.ps1')
 $fullConfigPath = Join-Path $repoRoot $ConfigPath
 
 if (!(Test-Path -LiteralPath $fullConfigPath)) {
@@ -13,7 +14,7 @@ if (!(Test-Path -LiteralPath $fullConfigPath)) {
 
 $config = Get-Content -LiteralPath $fullConfigPath -Raw | ConvertFrom-Json
 $sourceDir = Resolve-Path -LiteralPath $config.sourceDir
-$targetDir = if ($OutputDir) { $OutputDir } else { $config.patchDir }
+$targetDir = Get-EngineeringOutputPath $(if ($OutputDir) { $OutputDir } else { 'artifacts/evidence/patch-exports' })
 
 if (!(Test-Path -LiteralPath $targetDir)) {
   New-Item -ItemType Directory -Path $targetDir | Out-Null
@@ -25,8 +26,10 @@ $exportId = [System.Guid]::NewGuid().ToString("N")
 $patchFile = Join-Path $targetDir "maskpilot-$timestamp-$exportId.patch"
 $exportSucceeded = $false
 
+$previousTemporaryEnvironment = $null
 Push-Location $sourceDir
 try {
+  $previousTemporaryEnvironment = Set-EngineeringTemporaryEnvironment
   git diff --binary --output=$patchFile
   if ($LASTEXITCODE -ne 0) {
     throw "Chromium patch export failed with exit code $LASTEXITCODE."
@@ -35,6 +38,7 @@ try {
   Write-Host "Exported patch to $patchFile"
 }
 finally {
+  Restore-EngineeringTemporaryEnvironment $previousTemporaryEnvironment
   Pop-Location
   if (!$exportSucceeded) {
     Remove-Item -LiteralPath $patchFile -Force -ErrorAction SilentlyContinue

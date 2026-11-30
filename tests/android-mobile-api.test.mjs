@@ -1,3 +1,4 @@
+import "../scripts/artifacts/environment.mjs";
 import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile, stat, mkdir, readdir } from "node:fs/promises";

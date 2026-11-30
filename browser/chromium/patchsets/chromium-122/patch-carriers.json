@@ -1815,6 +1815,59 @@
           "reason": "Actual owned Windows dictionary,invalid private fallback,installation immutability,storage/isolation and all four logical migration pairs passed; canonical712 and both distinct-Windows final whole-package/site/source-independent API paths passed under MP-097/F3. Expanded native Desktop clicks and other OS builds were not exercised by this API-first campaign; historical failure causes remain separately unestablished."
         }
       ]
+    },
+    {
+      "id": "chromium-122-windows-application-icon",
+      "capability": "Windows application icon resources",
+      "inputOwner": "Runtime Settings",
+      "bridgeGroup": "Runtime Bridge",
+      "runtimeAdapterImpact": "Presentation resource only; no fingerprint field,process argument or Browser Storage behavior changes.",
+      "diagnosticsEvidence": [
+        "Version-specific icon patch inventory",
+        "Packaged Windows application icon resource inspection"
+      ],
+      "sourceImplementationLevel": "chromium-source",
+      "patchFiles": [
+        "0056-maskpilot-windows-application-icon.patch"
+      ],
+      "target": {
+        "browserFamily": "chromium",
+        "majorVersion": 122,
+        "patchsetPath": "browser/chromium/patchsets/chromium-122/"
+      },
+      "verification": [
+        {
+          "kind": "local-unit",
+          "command": "node --test tests/chromium-source-assets.test.mjs tests/desktop-application-icon.test.mjs",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "patch-apply",
+          "command": "configured same-kernel complete queue reverse/forward verification",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "chromium-build",
+          "command": "configured owned offline native build",
+          "required": true,
+          "status": "unverified"
+        },
+        {
+          "kind": "runtime-evidence",
+          "command": "actual owned Windows icon resource and visual qualification under MP-099",
+          "required": true,
+          "status": "unverified"
+        }
+      ],
+      "unverifiedFacts": [
+        {
+          "fact": "Full icon acceptance remains under MP-099",
+          "reason": "This inventory reconciliation records the existing presentation patch only; native icon/taskbar visual acceptance is not established by source inventory."
+        }
+      ],
+      "reopenCondition": "Reopen for Windows icon artwork,PE resource packaging or version-specific native icon patch changes."
     }
   ]
 }

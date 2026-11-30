@@ -1,3 +1,5 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import { cleanupNativeApiFixture, assertProfileStopAcknowledged } from "./helpers/native-fixture-cleanup.mjs";
 import assert from "node:assert/strict";
 import { createServer, isIP } from "node:net";
@@ -69,7 +71,7 @@ test("positive network case: approved HTTP proxy loads a public HTTPS diagnostic
       if (observed.readyState === "complete" && observed.httpStatus) break;
       await new Promise((complete) => setTimeout(complete, 250));
     } while (Date.now() < deadline);
-    const evidencePrefix = `runtime/product-network-positive-${process.pid}`;
+    const evidencePrefix = artifactPath("tests", `product-network-positive-${process.pid}`);
     await writeFile(`${evidencePrefix}.json`, JSON.stringify({ navigation, observed }, null, 2));
     const screenshot = await page.send("Page.captureScreenshot", { format: "png" });
     await writeFile(`${evidencePrefix}.png`, Buffer.from(screenshot.data, "base64"));

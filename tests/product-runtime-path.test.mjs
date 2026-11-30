@@ -1,3 +1,4 @@
+import "../scripts/artifacts/environment.mjs";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
 
@@ -7,7 +8,8 @@ test("selected Chromium package never falls back to an older available binary", 
     import {mkdir,mkdtemp,writeFile,rm} from "node:fs/promises";
     import {join,resolve,dirname,basename} from "node:path";
     import {resolveProductExecutablePath} from "./scripts/local-api/product-runtime-path.ts";
-    const parent=resolve("runtime");await mkdir(parent,{recursive:true});const root=await mkdtemp(join(parent,"runtime-selection-"));
+    import {artifactDirectory} from "./scripts/artifacts/paths.mjs";
+    const parent=artifactDirectory("tests");await mkdir(parent,{recursive:true});const root=await mkdtemp(join(parent,"runtime-selection-"));
     assert.equal(dirname(root),parent);assert.ok(basename(root).startsWith("runtime-selection-"));
     const config=join(root,"config/chromium/chromium-paths.local.json");
     const options={repoRoot:root,explicitPath:"",targetOs:"win"};

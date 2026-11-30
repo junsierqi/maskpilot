@@ -1,3 +1,5 @@
+import "../artifacts/environment.mjs";
+import { artifactDirectory } from "../artifacts/paths.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { lstat, mkdtemp, open, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
@@ -17,9 +19,10 @@ try {
 } catch { /* Explicit build repairs generated inputs; runtime reads never do. */ }
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const directory = join(root, "src/persistence/native");
+const sourceDirectory = join(root, "src/persistence/native");
+const directory = artifactDirectory("builds", "persistence");
 if (!(await lstat(directory)).isDirectory() || (await lstat(directory)).isSymbolicLink()) throw new Error("Native persistence source directory is invalid.");
-const source = join(directory, "file-lease.cs"), sourceInfo = await lstat(source);
+const source = join(sourceDirectory, "file-lease.cs"), sourceInfo = await lstat(source);
 if (!sourceInfo.isFile() || sourceInfo.isSymbolicLink() || sourceInfo.size > 65536) throw new Error("Native persistence source is invalid.");
 const sourceBytes = await readFile(source), hash = value => createHash("sha256").update(value).digest("hex");
 const sourceSHA256 = hash(sourceBytes), parent = await realpath(tmpdir());

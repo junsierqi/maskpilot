@@ -1,3 +1,5 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
@@ -24,7 +26,7 @@ assert.ok(process.env.MASKPILOT_TEST_REMOTE_DNS_CONTROL === undefined || control
 // These are actual API/owned-browser paths, while remote admin requests are fixture controls.
 for (const major of [122, 149]) test(`owned${major} remote routing, isolation, authentication and RTC enforcement`, { timeout: 360000 }, async () => {
   const prefix = "maskpilot-remote-network-", root = await mkdtemp(join(tmpdir(), prefix));
-  const artifact = `runtime/product-remote-network-${major}-${Date.now()}.json`;
+  const artifact = artifactPath("tests", `product-remote-network-${major}-${Date.now()}.json`);
   const report = { validationType: "real product-path", entry: "Local API/Profile Core/Bridge/owned Native", major,
     endpoints: remoteObserverPublicDescription(config), publicEgressProven: false, observations: [], status: "running" };
   report.dnsNegativeSetup = controlledDns ? "supplemental fixture-only native exclusion; default system/public DNS remains unverified" : "default system resolver; no fixture override";

@@ -1,3 +1,4 @@
+import { artifactDirectory } from "../../scripts/artifacts/paths.mjs";
 import { realpathSync } from "node:fs";
 import { lstat, readFile, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -20,7 +21,7 @@ export function registerPrivateDebuggerFixture(path) {
       if (dirname(canonical).toLowerCase() === temporary) { roots.add(canonical); install(); return; }
     } catch { /* The owning fixture root may not exist yet. */ }
   }
-  const runtime = resolve("runtime");
+  const runtime = resolve(artifactDirectory("tests"));
   const value = resolve(ordinary(path));
   if (value.startsWith(runtime + sep)) { roots.add(value); install(); }
 }

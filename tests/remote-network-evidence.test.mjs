@@ -1,3 +1,4 @@
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { assertRemoteEventWindow } from "./helpers/remote-network-observer.mjs";

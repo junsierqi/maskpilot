@@ -1,3 +1,5 @@
+import { artifactDirectory } from "../artifacts/paths.mjs";
+import "../artifacts/environment.mjs";
 import { acceptRuntimeSettings } from "./runtime-settings-acceptance.mjs";
 import { acceptResourceNavigation } from "./resource-navigation-acceptance.mjs";
 import { acceptWriteReceipts } from "./write-receipt-acceptance.mjs";
@@ -26,8 +28,8 @@ const fingerprintMode = process.argv.includes("--fingerprint-editor");
 const recoveryMode = process.argv.includes("--recovery");
 const diagnosticMode = process.argv.includes("--diagnostics");
 const evidenceMode = process.argv.includes("--evidence");
-const runtimeDir = join(repoRoot, "runtime", fingerprintMode ? "desktop-real-fingerprint-editor-smoke" : writeReceiptsMode ? "desktop-real-write-receipts-smoke" : resourcesMode ? "desktop-real-resource-navigation-smoke" : settingsMode ? "desktop-real-runtime-settings-smoke" : diagnosticMode ? "desktop-real-diagnostic-summary-smoke" : evidenceMode ? "desktop-real-operation-evidence-smoke" : recoveryMode ? "desktop-real-manager-recovery-smoke" : "desktop-real-shutdown-smoke");
-assert.equal(dirname(runtimeDir), join(repoRoot, "runtime"));
+const runtimeDir = join(artifactDirectory("tests"), fingerprintMode ? "desktop-real-fingerprint-editor-smoke" : writeReceiptsMode ? "desktop-real-write-receipts-smoke" : resourcesMode ? "desktop-real-resource-navigation-smoke" : settingsMode ? "desktop-real-runtime-settings-smoke" : diagnosticMode ? "desktop-real-diagnostic-summary-smoke" : evidenceMode ? "desktop-real-operation-evidence-smoke" : recoveryMode ? "desktop-real-manager-recovery-smoke" : "desktop-real-shutdown-smoke");
+assert.equal(dirname(runtimeDir), join(artifactDirectory("tests")));
 assert.equal(process.platform, "win32");
 const preflight = spawnSync(process.execPath, ["scripts/desktop/verify-electron.mjs"], { cwd: repoRoot, encoding: "utf8", windowsHide: true });
 assert.equal(preflight.status, 0, preflight.stderr || preflight.stdout);

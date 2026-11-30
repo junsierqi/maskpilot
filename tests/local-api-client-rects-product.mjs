@@ -1,3 +1,5 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
@@ -86,7 +88,7 @@ test("native ClientRects stable policy preserves geometry contracts and resource
     assert.ok(Object.values(row.contracts).every(Boolean), JSON.stringify(row.contracts));
     try { assertClientRectsHitTest(row); }
     catch (error) {
-      await writeFile(`runtime/mp-078-i36-hit-test-failure-${process.pid}.json`, JSON.stringify(reports, null, 2));
+      await writeFile(artifactPath("tests", `mp-078-i36-hit-test-failure-${process.pid}.json`), JSON.stringify(reports, null, 2));
       throw error;
     }
     return row;
@@ -174,7 +176,7 @@ test("native ClientRects stable policy preserves geometry contracts and resource
     await cleanupNativeFixture({ root, prefix: "maskpilot-client-rects-", failure, operations: [
       () => connection?.close(),
       ...[...running].map(id => () => stopOwnedProfile(api, root, id)),
-      () => writeFile(`runtime/mp-078-i36-rectangle-observations-${process.pid}.json`, JSON.stringify(reports, null, 2)),
+      () => writeFile(artifactPath("tests", `mp-078-i36-rectangle-observations-${process.pid}.json`), JSON.stringify(reports, null, 2)),
       () => api?.stop(), () => closeServer(server), () => closeServer(listener)
     ] });
   }
@@ -413,7 +415,7 @@ test("native font restrictions preserve installed metrics, fallback and session 
     await cleanupNativeFixture({ root, prefix: "maskpilot-font-text-", failure, operations: [
       () => page?.close(),
       ...(running ? [() => stopOwnedProfile(api, root, profile.id)] : []),
-      () => writeFile(`runtime/mp-078-i41-font-observations-${process.pid}.json`, JSON.stringify(observations, null, 2)),
+      () => writeFile(artifactPath("tests", `mp-078-i41-font-observations-${process.pid}.json`), JSON.stringify(observations, null, 2)),
       () => api?.stop(), () => closeServer(server), () => closeServer(listener)
     ] });
   }

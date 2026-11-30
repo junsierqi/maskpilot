@@ -1,3 +1,5 @@
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -5,7 +7,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import test from "node:test";
 
 async function fixture(action) {
-  const parent = resolve("runtime"); await mkdir(parent, { recursive: true });
+  const parent = resolve(artifactDirectory("tests")); await mkdir(parent, { recursive: true });
   const root = await mkdtemp(join(parent, "toolchain-cli-"));
   assert.equal(dirname(root), parent); assert.ok(basename(root).startsWith("toolchain-cli-"));
   const source = join(root, "source files"), depot = join(root, "depot tools"), patches = join(root, "patch files"), output = join(root, "export files");

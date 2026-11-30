@@ -1,3 +1,6 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { access, mkdtemp, mkdir, writeFile } from "node:fs/promises";
@@ -55,7 +58,7 @@ test("an owned package without DNT override cannot access configured startup bef
   } catch (error) { failure = error; throw error; }
   finally {
     await cleanupNativeFixture({ root, prefix, failure, retainReason: uncertain ? "launch-outcome-unconfirmed" : undefined, operations: [
-      async () => { await mkdir("runtime/mp-078-do-not-track", { recursive: true }); await writeFile(`runtime/mp-078-do-not-track/compatibility-${process.pid}.json`, JSON.stringify({ evidence, visits }, null, 2)); },
+      async () => { await mkdir(resolve(artifactDirectory("tests"), "mp-078-do-not-track"), { recursive: true }); await writeFile(artifactPath("tests", `mp-078-do-not-track/compatibility-${process.pid}.json`), JSON.stringify({ evidence, visits }, null, 2)); },
       () => page?.close(), stop, () => api?.stop(),
       () => new Promise((done, reject) => { server.closeAllConnections(); server.close(error => error && error.code !== "ERR_SERVER_NOT_RUNNING" ? reject(error) : done()); })
     ] });

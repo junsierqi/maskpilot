@@ -1,3 +1,7 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import { resolve } from "node:path";
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -70,7 +74,7 @@ test("native GPU parser rejects invalid constraints atomically and preserves nat
     } catch (error) { failure = error; throw error; }
     finally {
       await releaseNativeResources({ failure, operations: [
-        async () => { await mkdir("runtime/mp-078-gpu-constraints", { recursive: true }); await writeFile(`runtime/mp-078-gpu-constraints/parser-${process.pid}.json`, JSON.stringify(observations, null, 2)); },
+        async () => { await mkdir(resolve(artifactDirectory("tests"), "mp-078-gpu-constraints"), { recursive: true }); await writeFile(artifactPath("tests", `mp-078-gpu-constraints/parser-${process.pid}.json`), JSON.stringify(observations, null, 2)); },
         ...[...pages].map(page => () => page.close()), ...[...owned].map(id => () => release(id))
       ] });
     }

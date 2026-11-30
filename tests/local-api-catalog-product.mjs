@@ -1,3 +1,5 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdtemp, writeFile } from "node:fs/promises";
@@ -77,7 +79,7 @@ test("generated Windows macOS Linux and Android catalogs preserve native identit
         const actual = await page.evaluate(expression), hints = resolveClientHints(schema);
         evidence.push({ catalog, phase, engine, actual });
         // Preserve observations before assertions and independently from cleanup.
-        await writeFile(`runtime/catalog-native-${process.pid}.json`, JSON.stringify(evidence, null, 2));
+        await writeFile(artifactPath("tests", `catalog-native-${process.pid}.json`), JSON.stringify(evidence, null, 2));
         for (const context of [actual.main, actual.worker]) {
           assert.equal(context.userAgent, schema.browser.userAgent); assert.equal(context.platform, schema.hardware.platform);
           assert.equal(context.memory, schema.hardware.deviceMemory); assert.equal(context.hints.platform, hints.platform);
@@ -97,7 +99,7 @@ test("generated Windows macOS Linux and Android catalogs preserve native identit
         const failedRows = report.rows.filter(row => row.status === "failed");
         const fonts = report.rows.find(row => row.kind === "observed" && row.requirementId === "fontText.expectedFamilies");
         evidence.push({ catalog, phase, diagnosticReportId: report.reportId, acceptance: report.acceptance, failedRows, fonts });
-        await writeFile(`runtime/catalog-native-${process.pid}.json`, JSON.stringify(evidence, null, 2));
+        await writeFile(artifactPath("tests", `catalog-native-${process.pid}.json`), JSON.stringify(evidence, null, 2));
         assert.deepEqual(failedRows, [], `${catalog} default diagnostic requirements must not fail`);
         assert.equal(report.acceptance.failed, 0);
         assert.equal(fonts?.status, "passed", `${catalog} configured native fonts must be available`);
@@ -123,7 +125,7 @@ test("generated Windows macOS Linux and Android catalogs preserve native identit
     await cleanupNativeApiFixture({ root, prefix: "maskpilot-catalog-product-", api, failure, before: [
       () => page?.close(),
       ...[...running].map(id => () => stop(id)),
-      () => writeFile(`runtime/catalog-native-${process.pid}.json`, JSON.stringify(evidence, null, 2))
+      () => writeFile(artifactPath("tests", `catalog-native-${process.pid}.json`), JSON.stringify(evidence, null, 2))
     ], after: [async () => { server.closeAllConnections(); await new Promise((done, reject) => server.close(error => error && error.code !== "ERR_SERVER_NOT_RUNNING" ? reject(error) : done())); }] });
   }
 });

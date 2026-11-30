@@ -48,19 +48,28 @@ public static class PauseOwnedNetwork {
     if(command==null)throw new InvalidOperationException();return command;
   }
   public static int Main(string[] args) {
-    var handles=new List<SafeFileHandle>();var ids=new HashSet<int>();int resumed=0,exited=0;Exception failure=null;bool activated=false;
+    var handles=new List<SafeFileHandle>();var ids=new HashSet<int>();int resumed=0,exited=0;Exception failure=null;bool activated=false;string stage="arguments";
     try {
       if(args.Length!=6)throw new ArgumentException();
       int mainId=Int32.Parse(args[0]),childId=Int32.Parse(args[1]),hold=Int32.Parse(args[5]);
       if(mainId<=0||childId<=0||mainId==childId||hold<250||hold>12000)throw new ArgumentException();
       string expected=Path.GetFullPath(args[2]);
+      stage="process-images";
       using(var main=OpenProcess(0x101000u,false,mainId))using(var child=OpenProcess(0x101000u,false,childId)) {
-        if(main.IsInvalid||child.IsInvalid||!Alive(main)||!Alive(child)||!String.Equals(Image(main),expected,StringComparison.OrdinalIgnoreCase)||!String.Equals(Image(child),expected,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException();
+        stage="main-handle";if(main.IsInvalid)throw new System.ComponentModel.Win32Exception();
+        stage="child-handle";if(child.IsInvalid)throw new System.ComponentModel.Win32Exception();
+        stage="main-alive";if(!Alive(main))throw new InvalidOperationException();
+        stage="child-alive";if(!Alive(child))throw new InvalidOperationException();
+        stage="main-image";if(!String.Equals(Image(main),expected,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException();
+        stage="child-image";if(!String.Equals(Image(child),expected,StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException();
+        stage="main-command";
         int parent;var mainArgs=Arguments(Command(mainId,out parent));
         if(Switch(mainArgs,"type")!=null||Switch(mainArgs,"maskpilot-profile-id")!=args[3])throw new InvalidOperationException();
+        stage="main-directory";
         string directory=Switch(mainArgs,"user-data-dir");if(directory==null)throw new InvalidOperationException();
         string actual=DirectoryIdentity(directory),root=DirectoryIdentity(args[4]);
         if(!actual.Equals(root,StringComparison.OrdinalIgnoreCase)&&!actual.StartsWith(root+"\\",StringComparison.OrdinalIgnoreCase))throw new InvalidOperationException();
+        stage="child-command";
         var childArgs=Arguments(Command(childId,out parent));
         if(parent!=mainId||Switch(childArgs,"type")!="utility"||Switch(childArgs,"utility-sub-type")!="network.mojom.NetworkService"||!Alive(main)||!Alive(child))throw new InvalidOperationException();
         try {
@@ -69,15 +78,18 @@ public static class PauseOwnedNetwork {
             int before=handles.Count;
             using(var process=Process.GetProcessById(childId))foreach(ProcessThread thread in process.Threads)using(thread) {
               if(ids.Contains(thread.Id))continue;
+              stage="thread-open";
               var handle=OpenThread(0x802u,false,thread.Id);
               if(handle.IsInvalid){handle.Dispose();throw new InvalidOperationException();}
+              stage="thread-suspend";
               if(SuspendThread(handle)==UInt32.MaxValue){handle.Dispose();throw new System.ComponentModel.Win32Exception();}
               ids.Add(thread.Id);handles.Add(handle);
             }
             if(handles.Count==before){stable=true;break;}
           }
+          stage="stable-thread-set";
           if(!stable||handles.Count==0||!Alive(main)||!Alive(child))throw new InvalidOperationException();
-          activated=true;
+          activated=true;stage="paused";
           Console.WriteLine("{\"phase\":\"paused\",\"mainPid\":"+mainId+",\"childPid\":"+childId+",\"threads\":"+handles.Count+",\"holdMs\":"+hold+",\"at\":\""+DateTime.UtcNow.ToString("O")+"\"}");Console.Out.Flush();
           Thread.Sleep(hold);
         } finally {
@@ -90,7 +102,7 @@ public static class PauseOwnedNetwork {
       }
     } catch(Exception error){failure=error;}
     finally {foreach(var handle in handles)handle.Dispose();}
-    Console.WriteLine("{\"phase\":\"released\",\"activated\":"+(activated?"true":"false")+",\"suspended\":"+handles.Count+",\"resumed\":"+resumed+",\"alreadyExited\":"+exited+",\"error\":"+(failure==null?"null":"\""+failure.GetType().Name+"\"")+"}");
+    Console.WriteLine("{\"phase\":\"released\",\"activated\":"+(activated?"true":"false")+",\"suspended\":"+handles.Count+",\"resumed\":"+resumed+",\"alreadyExited\":"+exited+",\"error\":"+(failure==null?"null":"\""+failure.GetType().Name+"\"")+",\"errorStage\":"+(failure==null?"null":"\""+stage+"\"")+",\"nativeError\":"+(failure is System.ComponentModel.Win32Exception?((System.ComponentModel.Win32Exception)failure).NativeErrorCode:0)+"}");
     return failure==null?0:1;
   }
 }

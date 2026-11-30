@@ -1,3 +1,5 @@
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -9,7 +11,7 @@ const subprocessTimeoutMs = 10000;
 const fixtureTimeoutMs = 9 * subprocessTimeoutMs + 30000;
 
 test("Windows Chromium build CLI propagates native failures and preserves stage ordering", { skip: process.platform !== "win32", timeout: fixtureTimeoutMs }, async () => {
-  const parent = resolve("runtime");
+  const parent = resolve(artifactDirectory("tests"));
   await mkdir(parent, { recursive: true });
   const root = await mkdtemp(join(parent, "build-cli-"));
   assert.equal(dirname(root), parent);

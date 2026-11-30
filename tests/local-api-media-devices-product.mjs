@@ -1,3 +1,5 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -148,7 +150,7 @@ test("Profile media empty filters actual native enumeration and retains permissi
       workerNotApplicable: true, combinedMediaPolicies: true, resourceRollback: true, isolatedRunningSnapshotsAndPersistentRelaunch: true, formalDesktopWorkflowProven: false }));
   } catch(error){failure=error;throw error;}finally {
     await cleanupNativeFixture({root,prefix:"maskpilot-media-devices-product-",failure,operations:[
-      ()=>writeFile(`runtime/mp-078-i24-media-observations-${process.pid}.json`,JSON.stringify(observations,null,2)),
+      ()=>writeFile(artifactPath("tests", `mp-078-i24-media-observations-${process.pid}.json`),JSON.stringify(observations,null,2)),
       ...[...connections.values()].map(connection=>()=>connection.close()),
       ...[...running].map(id=>async()=>{
         assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`,{method:"POST",body:{}}),id);
@@ -172,6 +174,7 @@ test("native media parser preserves baseline except exact empty and forwards med
       import {createExecutionPlan} from "./src/browser-bridge/index.ts";import {createChromiumProcessRuntimeAdapter} from "./tests/helpers/native-runtime-adapter.mjs";
       import {connectChromiumPage,connectChromiumWebSocket,navigateChromiumFixture} from "./tests/helpers/chromium-cdp.mjs";
       import {releaseNativeResources,assertNativeProfileAbsent} from "./tests/helpers/native-fixture-cleanup.mjs";
+      import {artifactPath} from "./scripts/artifacts/paths.mjs";
       const root=process.env.MASKPILOT_MEDIA_PARSER_ROOT,probe=${JSON.stringify(deviceProbe.toString())};
       const server=createServer((_request,response)=>{response.writeHead(200,{"Content-Type":"text/html"});response.end("<!doctype html><title>Native device parser</title>");});
       await new Promise(done=>server.listen(0,"127.0.0.1",done));
@@ -218,7 +221,7 @@ test("native media parser preserves baseline except exact empty and forwards med
           ]});
         }
       }}catch(error){failure=error;throw error;}finally{await releaseNativeResources({failure,operations:[
-        ()=>writeFile('runtime/mp-078-i24-media-parser-'+process.pid+'.json',JSON.stringify(observations,null,2)),
+        ()=>writeFile(artifactPath('tests','mp-078-i24-media-parser-'+process.pid+'.json'),JSON.stringify(observations,null,2)),
         ()=>new Promise(done=>server.close(done))
       ]});}
       console.log(JSON.stringify({validationType:"real product-path",entry:"Runtime Adapter native parser",provesLocalApiWorkflow:false,nativeInputs:cases.length,

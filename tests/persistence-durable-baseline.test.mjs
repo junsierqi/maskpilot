@@ -1,3 +1,4 @@
+import "../scripts/artifacts/environment.mjs";
 import { readModuleSource } from "./helpers/module-sources.mjs";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

@@ -7,6 +7,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "../..")
+. (Join-Path $PSScriptRoot '../artifacts/engineering-output.ps1')
 $fullConfigPath = Join-Path $repoRoot $ConfigPath
 
 if (!(Test-Path -LiteralPath $fullConfigPath)) {
@@ -41,7 +42,7 @@ try {
     }
   }
 
-  $tempIndex = Join-Path ([System.IO.Path]::GetTempPath()) ("maskpilot-chromium-index-" + [System.Guid]::NewGuid().ToString("N"))
+  $tempIndex = Join-Path (Get-EngineeringScratchDirectory) ("maskpilot-chromium-index-" + [System.Guid]::NewGuid().ToString("N"))
   $previousIndex = $env:GIT_INDEX_FILE
   $env:GIT_INDEX_FILE = $tempIndex
 

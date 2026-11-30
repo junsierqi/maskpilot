@@ -1,3 +1,6 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { execFileSync } from "node:child_process";
@@ -108,7 +111,7 @@ test("Windows rendering defaults preserve explicit Runtime Settings across nativ
   finally {
     await cleanupNativeFixture({ root, prefix: "maskpilot-rendering-product-", failure, operations: [
       ...[...(running ? [profile.id] : [])].map(id => () => stopOwnedProfile(api, root, id)),
-      () => writeFile(`runtime/mp-078-rendering-lifetime-${process.pid}.json`, JSON.stringify(lifetime, null, 2)),
+      () => writeFile(artifactPath("tests", `mp-078-rendering-lifetime-${process.pid}.json`), JSON.stringify(lifetime, null, 2)),
       () => api?.stop(), () => closeServer(listener)
     ] });
   }
@@ -211,7 +214,7 @@ test("Profile native screen and CSS device metrics isolate headless and headful 
       const screenshot = await api.request(`/v1/profiles/${profile.id}/browser-control`, { method: "POST", body: { action: "screenshot", fullPage: false } });
       assert.equal(screenshot.status, 200);
       const pixels = Buffer.from(screenshot.body.screenshot.data, "base64");
-      const capturePath = `runtime/product-display-capture-${process.pid}-${profile.id}`;
+      const capturePath = artifactPath("tests", `product-display-capture-${process.pid}-${profile.id}`);
       await writeFile(capturePath + ".png", pixels, { flag: "wx" });
       const afterCapture = await observer.send("Page.getLayoutMetrics");
       await writeFile(capturePath + ".json", JSON.stringify({ validationType: "real product-path API capture with supporting native layout reads",
@@ -270,7 +273,7 @@ test("Profile native screen and CSS device metrics isolate headless and headful 
   finally {
     await cleanupNativeFixture({ root, prefix: "maskpilot-display-product-", failure, retainReason: uncertain.size ? "launch-outcome-unconfirmed" : undefined, operations: [
       ...[...observers.values()].map(observer => () => observer.close()),
-      () => writeFile("runtime/mp-078-i16-display-observations.json", JSON.stringify(Object.fromEntries(observations), null, 2)),
+      () => writeFile(resolve(artifactDirectory("tests"), "mp-078-i16-display-observations.json"), JSON.stringify(Object.fromEntries(observations), null, 2)),
       ...[...new Set([...running, ...uncertain])].map(id => () => stop(id)), () => api?.stop(),
       () => closeServer(server)
     ] });

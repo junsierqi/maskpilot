@@ -7,7 +7,9 @@ source "$script_dir/_common.sh"
 
 root="$(repo_root)"
 config_file="$(load_config_path "$root" "${1:-config/chromium/chromium-paths.local.json}")"
-output_dir="${2:-$(json_get "$config_file" patchDir)}"
+output_dir="$(node "$root/scripts/artifacts/paths.mjs" validate "${2:-artifacts/evidence/patch-exports}")"
+export TMPDIR="$(node "$root/scripts/artifacts/paths.mjs" directory scratch)"
+export TMP="$TMPDIR" TEMP="$TMPDIR" PYTHONDONTWRITEBYTECODE=1
 source_dir="$(json_get "$config_file" sourceDir)"
 
 if [[ ! -d "$source_dir" ]]; then
@@ -16,10 +18,12 @@ if [[ ! -d "$source_dir" ]]; then
 fi
 
 ensure_dir "$output_dir"
-timestamp="$(date +%Y%m%d-%H%M%S)"
-patch_file="$output_dir/maskpilot-$timestamp.patch"
+patch_file="$(node -e 'const fs=require("node:fs"),path=require("node:path");const root=fs.mkdtempSync(path.join(process.argv[1],"attempt-"));process.stdout.write(path.join(root,"maskpilot.patch"));' "$output_dir")"
 
 cd "$source_dir"
-git diff --binary > "$patch_file"
+if ! git diff --binary --output="$patch_file"; then
+  rm -f -- "$patch_file"
+  exit 1
+fi
 echo "Exported patch to $patch_file"
 

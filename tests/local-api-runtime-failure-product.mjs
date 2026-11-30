@@ -1,3 +1,5 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createServer as createPortServer } from "node:net";
@@ -133,7 +135,7 @@ test(`${closeMode} permits native Network Service flush beyond a premature cutof
   });
   let api, page, browser, control, failure, running = false;
   const gatedStop = deadlineFailure && closeMode.startsWith("profile-stop");
-  const save = () => writeFile(`runtime/network-flush-${closeMode}-${process.pid}.json`, JSON.stringify(evidence, null, 2));
+  const save = () => writeFile(artifactPath("tests", `network-flush-${closeMode}-${process.pid}.json`), JSON.stringify(evidence, null, 2));
   const startApi = async () => {
     if (!gatedStop) return startLocalApi(root, { ipc: true });
     const priorOptions = process.env.NODE_OPTIONS, priorRoot = process.env.MASKPILOT_STOP_PAUSE_ROOT;

@@ -1,3 +1,5 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
@@ -16,7 +18,7 @@ assert.ok(config.bind6, "An observed remote IPv6 proxy is required");
 for (const major of [122, 149]) test(`owned${major} raw and bracketed IPv6 proxy resources route actual traffic`, { timeout: 120000 }, async () => {
   const prefix = "maskpilot-remote-ipv6-", root = await mkdtemp(join(tmpdir(), prefix));
   const report = { validationType: "real product-path", major, publicEgressProven: false, results: [] };
-  const artifact = `runtime/product-remote-ipv6-${major}-${Date.now()}.json`;
+  const artifact = artifactPath("tests", `product-remote-ipv6-${major}-${Date.now()}.json`);
   let api, page, failure; const running = new Set(), errors = [];
   const call = async (path, method, body, status = 200) => {
     const value = await api.request(path, { method, body }); assert.equal(value.status, status, `API ${path}`); return value.body;

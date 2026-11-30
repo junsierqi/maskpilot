@@ -1,3 +1,6 @@
+import { artifactPath } from "../../scripts/artifacts/paths.mjs";
+import { resolve } from "node:path";
+import { artifactDirectory } from "../../scripts/artifacts/paths.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createServer as createPortServer } from "node:net";
@@ -78,7 +81,7 @@ export async function withGpuConstraintsFixture(kind, probeSource, run) {
   } catch (error) { failure = error; throw error; }
   finally {
     await cleanupNativeFixture({ root, prefix, failure, retainReason: uncertain.size ? "launch-outcome-unconfirmed" : undefined, operations: [
-      async () => { await mkdir("runtime/mp-078-gpu-constraints", { recursive: true }); await writeFile(`runtime/mp-078-gpu-constraints/${kind}-${process.pid}.json`, JSON.stringify({ observations, visits }, null, 2)); },
+      async () => { await mkdir(resolve(artifactDirectory("tests"), "mp-078-gpu-constraints"), { recursive: true }); await writeFile(artifactPath("tests", `mp-078-gpu-constraints/${kind}-${process.pid}.json`), JSON.stringify({ observations, visits }, null, 2)); },
       ...[...pages.values()].map(page => () => page.close()),
       ...[...new Set([...running, ...uncertain])].map(id => () => stop({ id })),
       () => api?.stop(),

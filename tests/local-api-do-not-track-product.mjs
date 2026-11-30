@@ -1,3 +1,7 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import { resolve } from "node:path";
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
@@ -226,7 +230,7 @@ test("native Do Not Track keeps first-request/getter/context headers coherent ac
   } catch (error) { failure = error; throw error; }
   finally {
     await cleanupNativeFixture({ root, prefix, failure, retainReason: uncertain.size ? "launch-outcome-unconfirmed" : undefined, operations: [
-      async () => { await mkdir("runtime/mp-078-do-not-track", { recursive: true }); await writeFile(`runtime/mp-078-do-not-track/observations-${process.pid}.json`, JSON.stringify({ observations, requests, lifetime }, null, 2)); },
+      async () => { await mkdir(resolve(artifactDirectory("tests"), "mp-078-do-not-track"), { recursive: true }); await writeFile(artifactPath("tests", `mp-078-do-not-track/observations-${process.pid}.json`), JSON.stringify({ observations, requests, lifetime }, null, 2)); },
       ...[...pages].map(page => () => page.close()), ...ids.map(id => () => stop(id)), () => api?.stop(),
       ...servers.map(server => () => new Promise((done, reject) => { server.closeAllConnections(); server.close(error => error && error.code !== "ERR_SERVER_NOT_RUNNING" ? reject(error) : done()); }))
     ] });
@@ -293,7 +297,7 @@ test("native Do Not Track parser keeps absent and invalid wire inputs native wit
   } catch (error) { failure = error; throw error; }
   finally {
     await cleanupNativeFixture({ root, prefix, failure, retainReason: owned.size ? "native-parser-release-unconfirmed" : undefined, operations: [
-      async () => { await mkdir("runtime/mp-078-do-not-track", { recursive: true }); await writeFile(`runtime/mp-078-do-not-track/parser-${process.pid}.json`, JSON.stringify({ observations, requests }, null, 2)); },
+      async () => { await mkdir(resolve(artifactDirectory("tests"), "mp-078-do-not-track"), { recursive: true }); await writeFile(artifactPath("tests", `mp-078-do-not-track/parser-${process.pid}.json`), JSON.stringify({ observations, requests }, null, 2)); },
       ...[...pages].map(page => () => page.close()), ...[...owned].map(id => () => release(id)), () => api?.stop(),
       () => new Promise((done, reject) => { server.closeAllConnections(); server.close(error => error && error.code !== "ERR_SERVER_NOT_RUNNING" ? reject(error) : done()); })
     ] });

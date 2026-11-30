@@ -1,7 +1,7 @@
 node_modules/
 dist/
 coverage/
-artifacts/
+/artifacts/
 runtime/
 *.log
 *.tsbuildinfo
@@ -17,3 +17,4 @@ browser/chromium/upstream/*
 !browser/chromium/dist/.gitkeep
 !browser/chromium/patches/.gitkeep
 !browser/chromium/upstream/.gitkeep
+config/chromium/inputs/

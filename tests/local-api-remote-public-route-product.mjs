@@ -1,3 +1,5 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, writeFile } from "node:fs/promises";
@@ -23,7 +25,7 @@ for (const path of Object.values(paths)) assert.ok(path, "Both owned executable 
 
 for (const major of [122, 149]) test(`owned${major} remote public HTTPS egress and independently sourced mapped HTTP ingress`, { timeout: 240000 }, async () => {
   const prefix = "maskpilot-remote-public-", root = await mkdtemp(join(tmpdir(), prefix)), id = "public-route";
-  const artifact = `runtime/product-remote-public-${major}-${Date.now()}.json`;
+  const artifact = artifactPath("tests", `product-remote-public-${major}-${Date.now()}.json`);
   const report = { validationType: "real product-path", entry: "Local API/Profile Core/Bridge/owned Chromium",
     major, status: "running", observations: [], limits: "No authoritative public DNS,external UDP observer or formal Desktop acceptance" };
   let api, page, running = false, failure;

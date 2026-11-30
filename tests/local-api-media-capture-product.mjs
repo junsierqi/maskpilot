@@ -1,3 +1,5 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createServer as portServer } from "node:net";
@@ -212,7 +214,7 @@ test("native camera and microphone permissions govern synthetic capture across c
   finally {
     await cleanupNativeFixture({ root, prefix: "maskpilot-capture-permissions-", failure,
       retainReason: uncertain.size ? "launch-outcome-unconfirmed" : undefined, operations: [
-        () => writeFile(`runtime/mp-078-i37-capture-observations-${process.pid}.json`, JSON.stringify(observations, null, 2)),
+        () => writeFile(artifactPath("tests", `mp-078-i37-capture-observations-${process.pid}.json`), JSON.stringify(observations, null, 2)),
         ...profiles.map(profile => () => profile.page?.close()),
         ...profiles.map(profile => () => (running.has(profile.id) || uncertain.has(profile.id)) ? stop(profile) : undefined),
         () => api?.stop(),
@@ -421,7 +423,7 @@ test("native synthetic audio delivers PCM across media policies and owned lifecy
   finally {
     await cleanupNativeFixture({ root, prefix: "maskpilot-synthetic-audio-", failure,
       retainReason: uncertain ? "launch-outcome-unconfirmed" : undefined, operations: [
-        () => writeFile(`runtime/mp-078-i39-synthetic-audio-observations-${process.pid}.json`, JSON.stringify(observations, null, 2)),
+        () => writeFile(artifactPath("tests", `mp-078-i39-synthetic-audio-observations-${process.pid}.json`), JSON.stringify(observations, null, 2)),
         () => page?.close(), () => (running || uncertain) ? stop() : undefined, () => api?.stop(),
         () => new Promise((done, reject) => { server.closeAllConnections(); server.close(error => error && error.code !== "ERR_SERVER_NOT_RUNNING" ? reject(error) : done()); })
       ] });

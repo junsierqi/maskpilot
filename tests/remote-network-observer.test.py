@@ -6,9 +6,17 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 import struct
 import tempfile
+import sys
 import threading
 import unittest
 import zlib
+
+sys.dont_write_bytecode = True
+_scratch = Path(__file__).resolve().parents[1] / 'artifacts' / 'scratch'
+_scratch.mkdir(parents=True, exist_ok=True)
+if _scratch.is_symlink() or _scratch.resolve() != _scratch:
+    raise RuntimeError('Engineering temporary output cannot traverse linked roots')
+tempfile.tempdir = str(_scratch)
 
 spec = importlib.util.spec_from_file_location('observer', Path(__file__).parent / 'helpers/remote-network-observer.py')
 observer = importlib.util.module_from_spec(spec)

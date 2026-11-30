@@ -1,3 +1,5 @@
+import "../artifacts/environment.mjs";
+import { resolveEngineeringOutput } from "../artifacts/paths.mjs";
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { lstat, readdir, realpath, stat, writeFile } from "node:fs/promises";
@@ -7,7 +9,7 @@ import { probeChromiumPackage, verifyChromiumRuntimeArtifact } from "../../src/r
 
 const [directoryValue, executableValue] = process.argv.slice(2);
 if (!directoryValue || !executableValue) throw new Error("Package directory and executable are required.");
-const directory = await realpath(resolve(directoryValue));
+const directory = await realpath(resolveEngineeringOutput(directoryValue));
 const executable = await realpath(resolve(executableValue));
 const executableRelative = relative(directory, executable).split(sep).join("/");
 if (executableRelative.startsWith("../") || executableRelative === ".." || resolve(directory, executableRelative) !== executable) {

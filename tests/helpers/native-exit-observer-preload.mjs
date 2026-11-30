@@ -1,3 +1,4 @@
+import "../../scripts/artifacts/environment.mjs";
 import childProcess from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { realpathSync, writeFileSync } from "node:fs";

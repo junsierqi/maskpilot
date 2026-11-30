@@ -5,7 +5,7 @@
 From a configured development checkout with dependencies installed and a verified MaskPilot-owned Chromium package, build a Windows x64 candidate with:
 
 ```powershell
-npm run desktop:package-windows -- --chromium="<owned-package>/chrome.exe" --output="<new-output-directory>"
+npm run desktop:package-windows -- --chromium="<owned-package>/chrome.exe" --output="artifacts/packages/<new-candidate>"
 ```
 
 The output directory must not already exist. Packaging checks the complete runtime inventory and runs the staged Chromium contract probe before publishing the directory. A failed build preserves existing output. Keep the entire output directory together, including `resources`; launch `MaskPilot.exe` from that directory. The candidate includes its JavaScript runtime and owned browser and does not require Node, npm or the development checkout on the target machine.

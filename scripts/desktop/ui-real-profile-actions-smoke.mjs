@@ -1,3 +1,5 @@
+import { artifactDirectory } from "../artifacts/paths.mjs";
+import "../artifacts/environment.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -12,7 +14,7 @@ import { verifyCookieSnapshotRename } from "./cookie-snapshot-acceptance.mjs";
 import { verifyCookieTransfer } from "./cookie-transfer-acceptance.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const runtimeDir = resolve(repoRoot, "runtime", "desktop-real-profile-actions-smoke");
+const runtimeDir = resolve(artifactDirectory("tests"), "desktop-real-profile-actions-smoke");
 const appData = join(runtimeDir, "app-data");
 const electronUserData = join(runtimeDir, "electron-user-data");
 const readyFile = join(runtimeDir, "desktop-ready.json");

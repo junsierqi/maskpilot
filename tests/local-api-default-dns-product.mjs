@@ -1,3 +1,5 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
@@ -16,7 +18,7 @@ assert.equal(process.env.MASKPILOT_DEFAULT_DNS_RUN, "1", "DNS investigation requ
 for (const major of [122, 149]) test(`owned${major} records default DNS timing separately from controlled exclusion`, { timeout: 180000 }, async () => {
   const executable = process.env[`MASKPILOT_CAPACITY_CHROMIUM_${major}`]; assert.ok(executable);
   const prefix = "maskpilot-default-dns-", root = await mkdtemp(join(tmpdir(), prefix));
-  const artifact = `runtime/product-default-dns-${major}-${randomUUID()}.json`;
+  const artifact = artifactPath("tests", `product-default-dns-${major}-${randomUUID()}.json`);
   const report = { major, validationType: "real product-path investigation", observations: [], status: "running",
     limits: "Default DNS timeout remains a failure observation; fixture exclusion cannot prove default/public DNS or no leaks." };
   const server = createServer((_request, response) => response.end("<!doctype html><title>DNS recovery</title>"));

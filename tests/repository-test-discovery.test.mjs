@@ -1,3 +1,4 @@
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, writeFile, rm } from "node:fs/promises";
@@ -18,6 +19,10 @@ test("repository command includes canonical nested tests and excludes scratch co
   const put = async (path, contents) => { await mkdir(dirname(join(root, path)), { recursive: true }); await writeFile(join(root, path), contents); };
   try {
     await put(entry, source);
+    for (const name of ["paths.mjs", "environment.mjs"]) {
+      const dependency = `scripts/artifacts/${name}`;
+      await put(dependency, await readFile(dependency, "utf8"));
+    }
     await put("tests/owned.test.mjs", 'import test from "node:test";test("canonical-only",()=>{});');
     await put("tests/nested/also.test.mjs", 'import test from "node:test";test("nested-owned",()=>{});');
     await put("tests/helpers/fixture-only.mjs", 'throw Error("FIXTURE_MUST_NOT_RUN");');

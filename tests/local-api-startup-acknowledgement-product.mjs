@@ -1,3 +1,5 @@
+import { artifactPath, artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
@@ -32,7 +34,7 @@ for (const major of [122, 149]) test(`owned${major} separates page execution fro
     else response.end("<p>Ready</p>");
   });
   const save = async phase => {
-    await publishAcceptanceJson(`runtime/product-startup-ack-${major}-${attempt}-${++serial}.json`, { ...report, phase });
+    await publishAcceptanceJson(artifactPath("tests", `product-startup-ack-${major}-${attempt}-${++serial}.json`), { ...report, phase }, artifactDirectory("tests"));
   };
   const call = async (path, method = "GET", body, expected = 200) => {
     const response = await api.request(path, { method, body });

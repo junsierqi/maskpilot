@@ -1,3 +1,5 @@
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -7,7 +9,7 @@ import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 
 test("authenticated Fingerprint Delete rejects bound templates and persists unused deletion without cascades", {timeout:30000}, async () => {
-  const root = resolve("runtime/mp-077-ui/fingerprint-delete-api", randomUUID());
+  const root = resolve(artifactDirectory("tests"), "mp-077-ui/fingerprint-delete-api", randomUUID());
   await mkdir(root, {recursive:true}); let api;
   try {
     api = await startLocalApi(root, {ipc:true});
@@ -56,7 +58,7 @@ test("Fingerprint Delete requires both write scopes and fails closed for missing
 });
 
 test("independent API processes serialize Fingerprint deletion against canonical Profile rebinding", {timeout:30000}, async () => {
-  const root=resolve("runtime/mp-077-ui/fingerprint-delete-race",randomUUID());
+  const root=resolve(artifactDirectory("tests"), "mp-077-ui/fingerprint-delete-race", randomUUID());
   await mkdir(root,{recursive:true}); let first,second;
   try {
     first=await startLocalApi(root,{ipc:true}); second=await startLocalApi(root,{ipc:true});

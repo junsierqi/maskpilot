@@ -1,3 +1,6 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
@@ -25,8 +28,8 @@ async function stopPermissionProfile(api, root, id) {
 }
 
 async function archivePermissionCase(name, observations) {
-  await mkdir("runtime/mp-078-permission-release", { recursive: true });
-  await writeFile(`runtime/mp-078-permission-release/${name}-${process.pid}.json`, JSON.stringify(observations, null, 2));
+  await mkdir(resolve(artifactDirectory("tests"), "mp-078-permission-release"), { recursive: true });
+  await writeFile(artifactPath("tests", `mp-078-permission-release/${name}-${process.pid}.json`), JSON.stringify(observations, null, 2));
 }
 
 test("Profile permission expectations apply native origin-scoped state and restore defaults", { timeout: 120000 }, async () => {

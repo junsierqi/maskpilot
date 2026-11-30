@@ -5,6 +5,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = Resolve-Path (Join-Path $PSScriptRoot "../..")
+. (Join-Path $PSScriptRoot '../artifacts/engineering-output.ps1')
 $fullConfigPath = Join-Path $repoRoot $ConfigPath
 
 if (!(Test-Path -LiteralPath $fullConfigPath)) {
@@ -12,6 +13,7 @@ if (!(Test-Path -LiteralPath $fullConfigPath)) {
 }
 
 $config = Get-Content -LiteralPath $fullConfigPath -Raw | ConvertFrom-Json
+$config.buildDir = Get-EngineeringOutputPath $config.buildDir
 
 if (!(Test-Path -LiteralPath $config.sourceDir)) {
   throw "Chromium source dir not found: $($config.sourceDir)"
@@ -40,8 +42,9 @@ function Invoke-WindowsBuildLauncher([string]$Launcher, [string[]]$NativeArgumen
   if (!(Test-Path -LiteralPath $Launcher -PathType Leaf)) {
     throw "Windows Chromium launcher not found: $Launcher"
   }
-  $stdoutPath = [IO.Path]::GetTempFileName()
-  $stderrPath = [IO.Path]::GetTempFileName()
+  $stdoutPath = New-EngineeringTemporaryFile
+  $stderrPath = New-EngineeringTemporaryFile
+  $previousTemporaryEnvironment = Set-EngineeringTemporaryEnvironment
   try {
     $quoted = foreach ($argument in $NativeArguments) {
       if ($argument -match '[\s"]' -or $argument.Length -eq 0) {
@@ -54,6 +57,7 @@ function Invoke-WindowsBuildLauncher([string]$Launcher, [string[]]$NativeArgumen
     return $native.ExitCode
   }
   finally {
+    Restore-EngineeringTemporaryEnvironment $previousTemporaryEnvironment
     Remove-Item -LiteralPath $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
   }
 }

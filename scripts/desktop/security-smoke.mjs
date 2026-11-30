@@ -1,3 +1,5 @@
+import { artifactDirectory } from "../artifacts/paths.mjs";
+import "../artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -5,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { runBoundedNativeCommand } from "../../tests/helpers/native-command.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const evidenceRoot = join(repoRoot, "runtime", "desktop-security");
+const evidenceRoot = join(artifactDirectory("tests"), "desktop-security");
 await mkdir(evidenceRoot, { recursive: true });
 const root = await mkdtemp(join(evidenceRoot, "attempt-"));
 const resultPath = join(root, "result.json");

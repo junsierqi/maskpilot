@@ -1,3 +1,5 @@
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -7,7 +9,7 @@ import test from "node:test";
 import { startLocalApi } from "./helpers/local-api-process.mjs";
 
 test("authenticated Profile Delete preserves all resources, archived Cookies and browser data across restart", { timeout: 30000 }, async () => {
-  const root = resolve("runtime", "mp-077-ui", "profile-delete-api", randomUUID());
+  const root = resolve(artifactDirectory("tests"), "mp-077-ui", "profile-delete-api", randomUUID());
   await mkdir(root, { recursive: true }); let api;
   try {
     api = await startLocalApi(root, { ipc: true });

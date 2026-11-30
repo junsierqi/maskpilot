@@ -1,3 +1,4 @@
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { createSocket } from "node:dgram";
 import test from "node:test";

@@ -1,3 +1,5 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { createServer as createPortServer } from "node:net";
@@ -132,7 +134,7 @@ test("initial Cookies persist before launch apply only to their owner and do not
     await cleanupNativeFixture({root,prefix:"maskpilot-initial-product-",failure,operations:[
       ...pages.map(page=>()=>page.close()),
       ...[...running].map(id=>()=>stopOwned(id)),
-      ()=>writeFile(`runtime/mp-078-initial-cookie-observations-${process.pid}.json`,JSON.stringify(observations,null,2)),
+      ()=>writeFile(artifactPath("tests", `mp-078-initial-cookie-observations-${process.pid}.json`),JSON.stringify(observations,null,2)),
       ()=>api?.stop(),()=>new Promise(resolve=>echo.close(resolve))
     ]});
   }

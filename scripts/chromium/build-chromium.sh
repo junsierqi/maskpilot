@@ -9,7 +9,9 @@ root="$(repo_root)"
 config_file="$(load_config_path "$root" "${1:-config/chromium/chromium-paths.local.json}")"
 
 source_dir="$(json_get "$config_file" sourceDir)"
-build_dir="$(json_get "$config_file" buildDir)"
+build_dir="$(node "$root/scripts/artifacts/paths.mjs" validate "$(json_get "$config_file" buildDir)")"
+export TMPDIR="$(node "$root/scripts/artifacts/paths.mjs" directory scratch)"
+export TMP="$TMPDIR" TEMP="$TMPDIR" PYTHONDONTWRITEBYTECODE=1
 depot_tools_dir="$(json_get "$config_file" depotToolsDir)"
 gn_args="$(json_get "$config_file" gnArgs)"
 

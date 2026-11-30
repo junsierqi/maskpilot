@@ -1,3 +1,5 @@
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
@@ -7,7 +9,7 @@ import { promisify } from "node:util";
 import { DESKTOP_MANIFEST, desktopFileInventory, isWithinDirectory, parseDesktopManifest, prepareDesktopChromiumDirectory, resolveDesktopCandidateOutput, verifyDesktopDistribution } from "../apps/desktop/src/distribution.js";
 
 async function fixture(t) {
-  const parent = resolve("runtime/mp-093/distribution-unit");
+  const parent = resolve(artifactDirectory("tests"), "mp-093/distribution-unit");
   await mkdir(parent, { recursive: true });
   const root = await mkdtemp(join(parent, "owned-"));
   t.after(async () => { assert.equal(dirname(root), parent); await rm(root, { recursive: true, force: true }); });

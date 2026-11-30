@@ -1,3 +1,6 @@
+import { resolve } from "node:path";
+import { artifactDirectory } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import {mkdtemp,writeFile,mkdir} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -73,7 +76,7 @@ async function nativeBackendInventory() {
 }
 test("owned native Android early contexts, touch gestures and read-only lifetime preserve actual browser state", {timeout:180000}, async()=>{
 const major=process.env.MASKPILOT_EXPECT_CHROMIUM_MAJOR;assert.ok(["122","149"].includes(major));
-const directory="runtime/mp-078-fingerprint/android-context-native";await mkdir(directory,{recursive:true});
+const directory=resolve(artifactDirectory("tests"), "mp-078-fingerprint/android-context-native");await mkdir(directory,{recursive:true});
 const attempt=String(Date.now()),output=join(directory,`context-${major}-${attempt}-${process.pid}.json`);
 const prefix="maskpilot-mobile-graph-",root=await mkdtemp(join(tmpdir(),prefix));
 const id=`mobile-graph-${major}-${process.pid}`,sid=`${id}-session`,nonce=`${process.pid}-${attempt}`;

@@ -1,3 +1,5 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
@@ -26,7 +28,7 @@ const errorRecord = error => ({ name: error?.name, message: error?.message, code
 
 test("bounded mixed owned122149 CPU and committed-memory pressure preserves owner state and normal release", { timeout: (seconds + count * 120 + 300) * 1000 }, async () => {
   const prefix = "maskpilot-profile-pressure-", root = await mkdtemp(join(tmpdir(), prefix));
-  const artifact = `runtime/product-profile-pressure-${Date.now()}-${process.pid}.json`;
+  const artifact = artifactPath("tests", `product-profile-pressure-${Date.now()}-${process.pid}.json`);
   const report = { validationType: "real product-path", entry: "Local API Profile lifecycle and owned native page/Worker", root,
     configuration: { count, seconds, bytesPerOwner, workersPerOwner: 1, paths }, status: "running", startedAt: new Date().toISOString(), observations: [], receipts: [], auxiliaryRequests: [] };
   const profiles = [], admitted = new Set(); let api, failure, observerFailure, origin;

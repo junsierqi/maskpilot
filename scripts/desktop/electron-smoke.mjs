@@ -1,3 +1,5 @@
+import "../artifacts/environment.mjs";
+import { artifactDirectory, resolveEngineeringOutput } from "../artifacts/paths.mjs";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readFile, rm } from "node:fs/promises";
@@ -5,7 +7,7 @@ import { dirname, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 const timeoutMs = Number(process.env.MASKPILOT_DESKTOP_SMOKE_TIMEOUT_MS ?? 30000);
-const appData = process.env.MASKPILOT_APP_DATA ?? "runtime/desktop-smoke";
+const appData = resolveEngineeringOutput(process.env.MASKPILOT_APP_DATA ?? artifactDirectory("tests", "desktop-smoke"));
 const electronUserData = resolve(appData, "electron-user-data");
 const readyFile = resolve(appData, "desktop-ready.json");
 const phaseFile = resolve(appData, "desktop-phase.json");

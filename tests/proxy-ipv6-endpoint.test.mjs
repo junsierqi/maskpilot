@@ -1,3 +1,4 @@
+import "../scripts/artifacts/environment.mjs";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
 

@@ -1,3 +1,4 @@
+import "../artifacts/environment.mjs";
 import { readdir } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

@@ -1,3 +1,5 @@
+import { artifactPath } from "../scripts/artifacts/paths.mjs";
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createServer } from "node:http";
@@ -230,7 +232,7 @@ test("optional hardware visibility uses native bindings across contexts and Prof
       physicalHardwareOrChooserOrFormalDesktopProven: false }));
   } catch(error){failure=error;throw error;}finally {
     await cleanupNativeFixture({root,prefix:"maskpilot-optional-hardware-",failure,operations:[
-      ()=>writeFile(`runtime/mp-078-i38-hardware-observations-${process.pid}.json`,JSON.stringify(observations,null,2)),
+      ()=>writeFile(artifactPath("tests", `mp-078-i38-hardware-observations-${process.pid}.json`),JSON.stringify(observations,null,2)),
       ...profiles.map(profile=>()=>profile.page?.close()),
       ...[...running].map(id=>async()=>assertProfileStopAcknowledged(await api.request(`/v1/profiles/${id}/stop`,{method:"POST",body:{}}),id)),
       ()=>api?.stop(),()=>new Promise(done=>server.close(done))
@@ -253,6 +255,7 @@ test("native optional hardware parser applies only exact hidden including media-
       import {createChromiumProcessRuntimeAdapter} from "./tests/helpers/native-runtime-adapter.mjs";
       import {connectChromiumPage,navigateChromiumFixture} from "./tests/helpers/chromium-cdp.mjs";
       import {releaseNativeResources,assertNativeProfileAbsent} from "./tests/helpers/native-fixture-cleanup.mjs";
+      import {artifactPath} from "./scripts/artifacts/paths.mjs";
       const root=process.env.MASKPILOT_HARDWARE_PARSER_ROOT,probe=${JSON.stringify(hardwareInventory.toString())};
       const server=createServer((_request,response)=>{response.writeHead(200,{"content-type":"text/html"});
         response.end('<!doctype html><title>Native hardware parser</title><script>window.hardwareEarly=('+probe+')()</script>');});
@@ -301,7 +304,7 @@ test("native optional hardware parser applies only exact hidden including media-
           ]});
         }
       }}catch(error){failure=error;throw error;}finally{await releaseNativeResources({failure,operations:[
-        ()=>writeFile('runtime/mp-078-i38-native-parser-'+process.pid+'.json',JSON.stringify(observations,null,2)),
+        ()=>writeFile(artifactPath('tests','mp-078-i38-native-parser-'+process.pid+'.json'),JSON.stringify(observations,null,2)),
         ()=>new Promise(done=>server.close(done))
       ]});}
       console.log(JSON.stringify({validationType:'real product-path',entry:'Runtime Adapter native parser',provesLocalApiWorkflow:false,
@@ -404,7 +407,7 @@ test("native renderer snapshots are authoritative and never append the full file
       delayedControlledDocumentLoaded: true, nativeNavigationErrorRejectedAndRecovered: true }));
   } catch(error){failure=error;throw error;}finally {
     await cleanupNativeFixture({root,prefix:"maskpilot-renderer-snapshot-",failure,operations:[
-      ()=>writeFile(`runtime/mp-078-i38-snapshot-observations-${process.pid}.json`,JSON.stringify(observations,null,2)),
+      ()=>writeFile(artifactPath("tests", `mp-078-i38-snapshot-observations-${process.pid}.json`),JSON.stringify(observations,null,2)),
       ()=>api?.stop(),()=>new Promise(done=>server.close(done))
     ]});
   }

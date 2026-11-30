@@ -1,7 +1,36 @@
+import "../scripts/artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import test from "node:test";
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { register } from "tsx/esm/api";
+import { createArtifactAttempt } from "../scripts/artifacts/paths.mjs";
+
+test("source persistence reads managed dependencies and refuses an obsolete source-side bundle", { skip: process.platform !== "win32" }, async () => {
+  register();
+  const { windowsPersistenceHostFiles } = await import("../src/persistence/index.ts");
+  const actual = windowsPersistenceHostFiles();
+  const root = createArtifactAttempt("tests", "source-persistence-layout");
+  const directory = path.join(root, "src/persistence"), native = path.join(directory, "native");
+  try {
+    fs.mkdirSync(native, { recursive: true });
+    fs.writeFileSync(path.join(root, "package.json"), JSON.stringify({ type: "module" }));
+    fs.copyFileSync("src/persistence/windows-assembly.ts", path.join(directory, "windows-assembly.ts"));
+    for (const file of Object.values(actual)) fs.copyFileSync(file, path.join(native, path.basename(file)));
+    const inspect = (await import(pathToFileURL(path.join(directory, "windows-assembly.ts")).href)).windowsPersistenceHostFiles;
+    assert.throws(inspect, /missing, corrupt or incompatible/);
+    const managed = path.join(root, "artifacts/builds/persistence");
+    fs.mkdirSync(managed, { recursive: true });
+    for (const file of [actual.manifest, actual.assembly]) fs.copyFileSync(file, path.join(managed, path.basename(file)));
+    assert.equal(inspect().assembly, path.join(managed, path.basename(actual.assembly)));
+    assert.equal(inspect().source, path.join(native, "file-lease.cs"));
+    fs.writeFileSync(path.join(managed, "host.json"), "{corrupt");
+    assert.throws(inspect, /missing, corrupt or incompatible/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
 
 test("native persistence dependencies reject missing or altered code before ownership without runtime compilation", { skip: process.platform !== "win32", timeout: 45000 }, async () => {
   const script = `

@@ -5,6 +5,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
+. (Join-Path $PSScriptRoot '../artifacts/engineering-output.ps1')
 $nodeExecutable = (Get-Command node.exe -CommandType Application -ErrorAction Stop).Source
 
 function Read-CompletedToolLog([string]$Path) {
@@ -18,8 +19,9 @@ function Read-CompletedToolLog([string]$Path) {
 }
 
 function Invoke-PackageNode([string[]]$NativeArguments) {
-  $stdoutPath = [IO.Path]::GetTempFileName()
-  $stderrPath = [IO.Path]::GetTempFileName()
+  $stdoutPath = New-EngineeringTemporaryFile
+  $stderrPath = New-EngineeringTemporaryFile
+  $previousTemporaryEnvironment = Set-EngineeringTemporaryEnvironment
   try {
     $quoted = foreach ($argument in $NativeArguments) {
       if ($argument -match '[\s"]' -or $argument.Length -eq 0) {
@@ -32,6 +34,7 @@ function Invoke-PackageNode([string[]]$NativeArguments) {
     return $native.ExitCode
   }
   finally {
+    Restore-EngineeringTemporaryEnvironment $previousTemporaryEnvironment
     Remove-Item -LiteralPath $stdoutPath, $stderrPath -Force -ErrorAction SilentlyContinue
   }
 }
@@ -50,7 +53,7 @@ if (!(Test-Path -LiteralPath $fullConfigPath)) {
 
 $config = Get-Content -LiteralPath $fullConfigPath -Raw | ConvertFrom-Json
 $config.buildDir = Resolve-RepositoryPath $config.buildDir
-$config.distDir = Resolve-RepositoryPath $config.distDir
+$config.distDir = Get-EngineeringOutputPath $config.distDir
 
 function Assert-PackageTarget([string]$Target) {
   $Target = [IO.Path]::GetFullPath($Target)

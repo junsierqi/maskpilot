@@ -1,3 +1,5 @@
+import { artifactDirectory } from "../artifacts/paths.mjs";
+import "../artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -9,8 +11,8 @@ import { fileURLToPath } from "node:url";
 import { createNativeDesktopControls, closeWindowsWithUserAction } from "./native-desktop-controls.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const runtimeDir = resolve(repoRoot, "runtime", "desktop-real-profile-batch-smoke");
-assert.equal(dirname(runtimeDir), resolve(repoRoot, "runtime"));
+const runtimeDir = resolve(artifactDirectory("tests"), "desktop-real-profile-batch-smoke");
+assert.equal(dirname(runtimeDir), resolve(artifactDirectory("tests")));
 assert.equal(process.platform, "win32", "Formal normal window close currently requires Windows WM_CLOSE.");
 const preflight = spawnSync(process.execPath, ["scripts/desktop/verify-electron.mjs"], { cwd: repoRoot, encoding: "utf8", windowsHide: true });
 assert.equal(preflight.status, 0, preflight.stderr || preflight.stdout);

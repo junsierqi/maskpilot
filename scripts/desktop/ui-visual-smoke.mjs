@@ -1,3 +1,5 @@
+import { artifactDirectory } from "../artifacts/paths.mjs";
+import "../artifacts/environment.mjs";
 import { renderArtifactScripts } from "./artifact-scripts.mjs";
 import { fixtureFingerprintSchema } from "./fingerprint-schema-fixture.mjs";
 import { spawnSync } from "node:child_process";
@@ -7,7 +9,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const runtimeDir = resolve(repoRoot, "runtime", "desktop-ui-visual-smoke");
+const runtimeDir = resolve(artifactDirectory("tests"), "desktop-ui-visual-smoke");
 const harnessPath = join(runtimeDir, "harness.html");
 const mainPath = join(runtimeDir, "electron-main.mjs");
 const resultPath = join(runtimeDir, "result.json");

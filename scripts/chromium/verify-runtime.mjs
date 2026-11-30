@@ -1,3 +1,6 @@
+import { resolve } from "node:path";
+import { artifactDirectory } from "../artifacts/paths.mjs";
+import "../artifacts/environment.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -334,7 +337,7 @@ try {
   }
 } catch (error) {
   try {
-    const evidenceRoot = join(process.cwd(), "runtime", "chromium-runtime-failures");
+    const evidenceRoot = join(artifactDirectory("tests"), "chromium-runtime-failures");
     await mkdir(evidenceRoot, { recursive: true });
     const evidencePath = join(evidenceRoot, `native-failure-${Date.now()}-${process.pid}.json`);
     await writeFile(evidencePath, JSON.stringify({ validationType: "owned direct native verification; controlled observations, not physical media",
