@@ -85,7 +85,7 @@ Related Commits:
 
 ### MP-104 Review and commit current local engineering changes
 
-Status: In Progress
+Status: Done
 Primary Module: Governance
 Affected Modules:
 - Diagnostics Center
@@ -111,6 +111,8 @@ Discoveries:
 - MP-104/D2: Evidence publisher calls resolveEngineeringOutput but discards its returned absolute path,then resolves from process.cwd. A repository-relative destination can therefore fail from another directory despite the documented repository-root resolution contract. Reproduce with an actual child before correcting.
 
 Iterations:
+- MP-104/I10 Final ledger qualification: Post-Done format attempts a1-a3 each return47/48 for generic commit phrasing,a residual-boundary sentence missing a concrete cause keyword,and the word later in historical commit references. Corrected only those descriptions without changing tests,acceptance,commit identities or engineering code. Attempt a4 returns48/48,exit0,fail=0,cancelled=0,skip=0 with the literal checked input hash unchanged. Full outputs remain final-ledger-check.json and final-ledger-check-a2/a3/a4.json under artifacts/evidence/mp104-review-BilKba.
+- MP-104/I9 Closeout format check: First post-Done ledger check returns47/48 because Related Commits prose contains the reserved generic phrase implementation commit. Reworded that prose to recorded tree readback while retaining the actual956795f identity and typed records. No validation assertion,task acceptance or code changed;the failed check remains artifacts/evidence/mp104-review-BilKba/final-ledger-check.json.
 - MP-104/I8 Progress commit intent: Commit the reviewed engineering implementation after Validator/Reviewer evidence and staged gates. Keep MP-104 In Progress until the actual commit exists and its tree is read back;this is an implementation Progress commit,not a completed audit handoff. A later ledger-only closeout reconciles that actual result. MP-099 remains In Progress for its concrete visual dependency.
 - MP-104/I7 Planner refresh: Complete staged whitespace validation identifies only extra EOF blank lines in the previously untracked Windows icon writer and icon test. Continue current A1/A3 with mechanically non-semantic removal of those two EOF blanks,record exact before/after byte hashes and normalized equality,and run guarded icon/source/output controls. Canonical742/742 remains the pre-formatting result;no behavior assertion is changed and no third broad run is needed for blank-only formatting. Gate operated as designed,so governance update needed no.
 - MP-104/I6 Validation progress: Current owned122/149 Runtime Adapter package-integrity/native probes both return14 contracts and normal persistent shutdown complete,with Chrome/122.0.6261.112 and Chrome/149.0.7827.115. Receipt artifacts/evidence/mp104-review-BilKba/current-native-probes.json identifies actual observations. Initial probe setup guessed a flat executable path and failed ENOENT before launch;directory inspection established win64-dev and the corrected caller passed without product changes. These are isolated native probes rather than formal Desktop/icon pixels.
@@ -123,28 +125,30 @@ Role Gates:
 
 - Implementer: Current agent MP-104/I5 updated all three discarded canonical-path callers and added pre-mutation batch migration overlap checks. Actual alternate-cwd export,snapshot and environment controls each fail with ENOENT before correction and pass afterward. Disposable two-file migration reproduces success with first bytes overwritten;the guarded new negative case fails on old code. Current preflight rejects duplicate targets,nested targets,repeated sources and Windows case aliases before journal creation,with both original byte strings intact. Guarded five-file controls return27/27,exit0 and preserve existing successful relocation,permissions,live-process/link/outside-root refusal and exclusive publication. First canonical741/741 precedes the batch guard;final canonical742/742 follows the corrected behavior. Final staged whitespace checking also removes only two EOF blank lines with normalized equality and25/25 guarded follow-up controls. No Chromium source/compiler tree,product fingerprint or installed Profile setting changed.
 
-- Validator: Current agent MP-104/V2 performed source-only,fixture-only and manual inspection validation for MP-104/A1,MP-104/A2 and the pre-commit portion of MP-104/A3. Final canonical npm test returns742/742,exit0,fail=0,cancelled=0,skip=0 against752 frozen inputs. Later staged checking identifies two EOF-only blank lines;exact before/after normalization proves no content change and guarded actual icon/resource/output controls subsequently return25/25. Guarded migration/output suite returns27/27. Current staged whitespace check returns0 and scope is exactly354 intended engineering files. Runtime Adapter owned-package integrity/native launch probes return Chrome/122.0.6261.112 and Chrome/149.0.7827.115,each14 contracts and native persistent shutdown complete;these real product-path observations do not establish formal icon pixels. Complete40093-file compiler inventory remains identical. Original red/bootstrap failures and final command receipts remain attributed in artifacts/evidence/mp104-review-BilKba. Actual local commit readback remains the final A3 condition.
+- Validator: Current agent MP-104/V3 performed source-only,fixture-only and manual inspection validation for MP-104/A1,MP-104/A2 and MP-104/A3. Final canonical npm test returns742/742,exit0,fail=0,cancelled=0,skip=0 against752 frozen inputs. Later staged checking identifies two EOF-only blank lines;exact before/after normalization proves no content change and guarded actual icon/resource/output controls subsequently return25/25. Guarded migration/output suite returns27/27. Current staged whitespace check returns0 and scope is exactly354 intended engineering files. Runtime Adapter owned-package integrity/native launch probes return Chrome/122.0.6261.112 and Chrome/149.0.7827.115,each14 contracts and native persistent shutdown complete;these real product-path observations do not establish formal icon pixels. Complete40093-file compiler inventory remains identical. Original red/bootstrap failures and final command receipts remain attributed in artifacts/evidence/mp104-review-BilKba. Actual local commit956795f04afc0907c76f877dbda9d7ac4bd49e0c contains exactly354 reviewed paths,with tracked working tree clean and only unrelated .idea-to-code history remaining. Commit readback is artifacts/evidence/mp104-review-BilKba/implementation-commit-readback.json.
 
-- Reviewer: Current agent MP-104/R1 reviewed staged scope,boundaries,risks,missing coverage and validation after V2. Current354-path index contains the reviewed tooling,presentation assets and supporting checks;750 frozen inputs match and only two recorded EOF blank removals differ from the canonical snapshot. Actual staged whitespace is clean and working files match the index. Canonical742/742,guarded27/27,post-formatting25/25 and both actual owned native probes qualify the named paths. Source/persisted-dependency reads retain hash verification and no obsolete fallback;native probe cwd is owned. Migration plan conflicts now fail before journal publication or source moves;negative controls preserve originals and prior positive access/relocation checks remain intact. Output validation,protected compiler trees,live-process refusal,link boundaries and native test failure propagation are retained. Current icon resources/metadata remain presentation Progress under MP-099 rather than completed physical visual acceptance. Local/generated/credential exclusions are explicit. No blocking defect remains in the reviewed implementation. Original failed reproductions/bootstrap/staged whitespace results stay attributed. No source download,Chromium compilation,user-data deletion or agent delegation occurred.
+- Reviewer: Current agent MP-104/R2 reviewed staged scope,boundaries,risks,missing coverage and validation after V2. Current354-path index contains the reviewed tooling,presentation assets and supporting checks;750 frozen inputs match and only two recorded EOF blank removals differ from the canonical snapshot. Actual staged whitespace is clean and working files match the index. Canonical742/742,guarded27/27,post-formatting25/25 and both actual owned native probes qualify the named paths. Source/persisted-dependency reads retain hash verification and no obsolete fallback;native probe cwd is owned. Migration plan conflicts now fail before journal publication or source moves;negative controls preserve originals and prior positive access/relocation checks remain intact. Output validation,protected compiler trees,live-process refusal,link boundaries and native test failure propagation are retained. Current icon resources/metadata remain presentation Progress under MP-099 rather than completed physical visual acceptance. Local/generated/credential exclusions are explicit. No blocking defect remains in the reviewed implementation. Original failed reproductions/bootstrap/staged whitespace results stay attributed. No source download,Chromium compilation,user-data deletion or agent delegation occurred. Actual implementation commit956795f04afc0907c76f877dbda9d7ac4bd49e0c matches all354 intended paths;post-commit review finds only the current ledger reconciliation and unrelated untracked history. V3 maps all audit acceptance IDs to observed results,while parent visual acceptance stays open. The remaining closeout diff is ledger-only.
+
+- Closer: Current agent MP-104/C1 reconciled Planner,Implementer,Validator V3 and Reviewer R2 evidence against MP-104/A1 through MP-104/A3 and the Done gate. The requested audit identified and corrected actual canonical-path consumption and migration-plan data-loss defects,with retained failing controls and passing final qualification. All354 intended files exist in actual implementation commit956795f04afc0907c76f877dbda9d7ac4bd49e0c and tracked code matches that reviewed commit. Canonical742/742,guarded27/27,EOF-only25/25,ledger48/48 and both current owned native probes support their named scopes;compiler inventory is unchanged. Audit acceptance is satisfied without promoting incomplete MP-099 physical visual acceptance or broader release closure. Final guarded post-Done ledger validation returns48/48,exit0 in final-ledger-check-a4.json. Current closeout intent is ledger-only,with source implementation already recorded in the actual validated tree. No push,Chromium checkout/build change or user-data deletion occurred in this review.
 
 Risks:
 - MP-104/R1: Broad prior uncommitted work contains both accepted tooling and presentation with incomplete physical visual acceptance.
 
 Residual Risks:
-- Formal browser/taskbar icon pixels and122 headful visual scope remain open under MP-099 because this audit does not supply those physical observations. The current commit will record that presentation work as Progress.
-- Migration tooling is local engineering maintenance rather than an operating-system security boundary against malicious same-account filesystem mutation.
+- Formal browser/taskbar icon pixels and122 headful visual scope remain open under MP-099 because this audit does not supply those physical observations. The implementation commit records that presentation work as Progress.
+- Concurrent malicious same-account filesystem mutation remains a limitation because engineering preflight does not provide an operating-system security boundary or transaction across the full filesystem.
 - Historical raw evidence retired under MP-103 remains unavailable for replay because the maintainer requested its removal. Current audit evidence is a new managed attempt.
 
 Validation:
 - MP-104/A1: Passed. Source-only and manual inspection of354 intended files distinguishes329 tracked diffs and25 new engineering files from unrelated local history. Reviewed behavior-changing helpers,packaging,persistence loading,native test controls and icon resources plus mechanical output/import substitutions. Credential-pattern inspection returns zero findings and local/generated paths are excluded. Inventory is artifacts/evidence/mp104-review-BilKba/intended-submission.json.
 - MP-104/A2: Passed. Fixture-only guarded five-file controls return27/27,exit0 in artifacts/evidence/mp104-review-BilKba/focused-result.json. Actual alternate-cwd children publish the expected export/snapshot bytes and consume all five canonical environment overrides. Existing destination,escape and link refusals preserve originals. Duplicate,nested,repeated-source and Windows case-alias migration plans refuse before journal creation and preserve both byte strings. Initial two-file overwrite and red regression are retained in duplicate-migration-reproduction.json and migration-red.json in the same attempt.
-- MP-104/A3: In Progress. Canonical npm test returns742/742,exit0 with frozen implementation inputs and unchanged compiler inventory;subsequent two EOF-only blank removals retain normalized equality and guarded25/25 in artifacts/evidence/mp104-review-BilKba/reconciliation.json. Staged whitespace returns0 and354 intended paths match;actual commit readback remains required.
+- MP-104/A3: Passed. Source-only and manual inspection of actual implementation commit956795f04afc0907c76f877dbda9d7ac4bd49e0c verifies354 exact reviewed paths,clean tracked working files and exclusion of unrelated local history/generated/configuration inputs. Canonical npm test returns742/742,exit0;guarded27/27,post-formatting25/25 and pre-commit ledger48/48 return0. Frozen inputs retain750 exact hashes plus two proven EOF-only blank removals. Compiler inventory remains identical. Receipts are artifacts/evidence/mp104-review-BilKba/reconciliation.json,final-staged-audit.json and implementation-commit-readback.json. Parent MP-099 stays In Progress with its original visual limitations.
 
 Unverified Items:
-- MP-104/U1: Actual staged index and local commit readback are not yet available. Product/source validation has terminal passing results.
+- none
 
 Follow-up Tasks:
-- MP-104/F1: Finish review,validation and explicit local commit.
+- none
 
 Related Architecture Docs:
 - docs/engineering/03-development-rules.md
@@ -152,7 +156,8 @@ Related Architecture Docs:
 - docs/engineering/02-module-boundaries.md
 
 Related Commits:
-- Prepared: `chore: centralize outputs and harden artifact tooling MP-104` (type: implementation). Progress until actual commit readback and Closer reconciliation;MP-099 presentation acceptance remains In Progress.
+- 956795f04afc0907c76f877dbda9d7ac4bd49e0c (type: implementation). Reviewed354-file engineering snapshot;parent MP-099 remains In Progress.
+- Prepared: `docs: close local change review MP-104` (type: closeout). Ledger-only reconciliation after recorded tree readback.
 
 ### MP-103 Retire historical artifacts within the managed output root
 
@@ -236,6 +241,7 @@ Related Architecture Docs:
 - docs/engineering/02-module-boundaries.md
 
 Related Commits:
+- 956795f04afc0907c76f877dbda9d7ac4bd49e0c (type: implementation). Reviewed engineering files committed under MP-104;original closeout observations retain their historical attribution.
 - Proposed only: `chore: retire bounded historical artifacts and qualify fresh tests MP-103` (type: closeout). No commit or push performed.
 
 ### MP-102 Centralize engineering outputs inside the repository
@@ -334,6 +340,7 @@ Related Architecture Docs:
 - docs/engineering/chromium-bridge-architecture.md
 
 Related Commits:
+- 956795f04afc0907c76f877dbda9d7ac4bd49e0c (type: implementation). Reviewed engineering files committed under MP-104;original closeout observations retain their historical attribution.
 - Proposed only: `build: centralize repository-owned engineering outputs MP-102` (type: closeout). No commit or push performed.
 
 ### MP-101 Remove disposable caches from the selected historical test roots
@@ -532,7 +539,7 @@ Related Architecture Docs:
 - docs/engineering/chromium-bridge-architecture.md
 
 Related Commits:
-- Prepared under MP-104: `chore: centralize outputs and harden artifact tooling MP-104` (type: implementation). Progress only;MP-099 remains In Progress for its stated visual acceptance.
+- 956795f04afc0907c76f877dbda9d7ac4bd49e0c (type: implementation). Progress only under MP-104 review;MP-099 remains In Progress for its stated visual acceptance.
 
 
 ### MP-098 Remove the unused native Desktop application menu
