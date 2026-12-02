@@ -83,6 +83,67 @@ Related Commits:
 
 ## Current Tasks
 
+### MP-105 Clarify plaintext Cookie transfer and live editor actions
+
+Status: In Progress
+Primary Module: Desktop UI
+Affected Modules:
+- Browser Storage
+Source:
+- Maintainer requires independent Cookie interchange without encryption and authorizes demonstrated UX improvements.
+
+Goal:
+Retain existing plaintext Cookie JSON,Netscape and Set-Cookie interchange without a password. Clarify live browser actions versus local snapshot editing and document their actual effects. Preserve protected persistence and encrypted whole-Profile packages. No Chromium source/build modification or new transfer architecture.
+
+Acceptance:
+- MP-105/A1: Independent Cookie conversion retains plaintext supported formats without a password and rejects unsupported lossy inputs without mutating stored data.
+- MP-105/A2: English and Chinese live Cookie action labels explain read-to-editor versus write-to-browser behavior,and help text distinguishes draft changes,archive Save and encrypted whole-Profile packages.
+
+Validation Matrix:
+- MP-105/A1: expected path: existing owner conversion API with plain Cookie text; negative and invalid inputs: malformed and lossy conversion refusal; boundary cases: scope,flags,expiry and supported formats; unavailable dependencies: live runtime remains explicitly required for browser operations; state transitions: conversion leaves archive unchanged until Save; rollback or cancellation: failed conversion preserves input; error reporting: existing typed field errors retained; observability: owner response text and unchanged persisted records; real product-path effects: actual existing Local API conversion path only; module-specific requirements: Browser Storage import,export and clear remain distinct,persistence,isolation,invalid input,unavailable dependencies and sensitive-value handling retain existing owner policies.
+- MP-105/A2: expected path: Cookie manager labels and help explain existing actions; negative and invalid inputs: no password requirement or false file-saved claim in Cookie interchange; boundary cases: both locales and snapshot/live context; unavailable dependencies: current CUA inventory has no windows and browser host unavailable; state transitions: labels describe existing draft and browser transitions; rollback or cancellation: existing cancellation and input preservation unchanged; error reporting: existing operation feedback retained; observability: actual renderer controls plus named missing native observation; real product-path effects: formal Desktop wording requires native observation before final acceptance; module-specific requirements: Desktop UI control inventory,input/focus and click matrix stay unchanged,renderer consistency checks support but do not replace formal entry-point observation.
+
+Discoveries:
+- MP-105/D1: Cookie transfer is already plaintext. The ambiguous live buttons currently say only Import/Export although Export reads browser Cookies,saves a new archive snapshot and fills the editor rather than acknowledging a downloaded file. Existing generic live success text can be mistaken for archive Save. No encryption algorithm removal is justified.
+
+Iterations:
+- MP-105/I1: Change only localized action/help copy and existing localized user guides. Keep public schema,Core transfer implementation,Profile password flow,persistence protection and existing request dispatch untouched.
+
+Role Gates:
+- Planner: Current agent MP-105/P1 confirms file changes yes,semantic impact yes for user-visible wording,track required yes. Latest task expands from read-only assessment to authorized bounded optimization. Workspace tracked-clean with unrelated .idea-to-code preserved. Relevant governance00-04,index,ledger,Core Cookie conversion,renderer actions/views/locales and tests reviewed. Product path is existing Desktop Cookie manager to Browser Storage owner API and live Runtime Adapter. Required validation types source-only,fixture-only and real product-path where available. Prior current inventory reports zero native windows and browser host unavailable,so formal Desktop wording acceptance remains open rather than inferred. Sequential Implementer,Validator,Reviewer and Closer in this session,no agents. No downloads,Chromium changes or speculative new feature.
+
+- Implementer: Current agent MP-105/I2 updated both localized live action labels,manager/transfer help and existing user guides. Confirmed owner export reads all live Cookies and durably saves a snapshot,so wording includes that Save and avoids a false downloaded-file claim. Import wording names the running browser;archive Save is described as local only. Independent transfer stays plaintext/no-password,with whole-Profile encryption and protected persistence unchanged. No public schema,Core behavior,renderer action dispatch or Chromium file changed. Validate actual current owner/renderer checks and an isolated copy of the maintained interaction harness;the latter uses the real renderer with fixture-only API responses and cannot close formal native observation.
+
+- Validator: Current agent MP-105/V1 performed source-only,fixture-only,DOM-only and real product-path API validation for MP-105/A1 and supporting MP-105/A2. Guarded five-file checks return101/101,exit0. Actual Cookie owner API reports conversionNoWrites=true,invalidSaveNoWrites=true,stoppedNativeImport=503,archiveRestart=true and nativeCookieEffectsProven=false. Isolated maintained interaction harness returns MASKPILOT_DESKTOP_UI_INTERACTION_SMOKE_OK,exit0,using actual renderer code and fixture-only API responses. English/Chinese copy and guides retain plaintext transfer versus encrypted Profile distinction. Formal native Desktop observation remains unavailable and A2 is not accepted from supporting renderer evidence. No test assertions or product behavior changed.
+
+- Reviewer: Current agent MP-105/R1 reviewed all four paths after V1. Changes stay in Desktop localized presentation,user guides and task evidence. Owner export genuinely saves a snapshot;wording describes this and avoids downloaded-file acknowledgement. Import versus archive Save and plaintext versus whole-Profile encryption are explicit. Core/Bridge/native/private persistence code,action handlers and Profile password fields are unchanged.101/101 plus the isolated maintained renderer harness support current semantics and existing interactions;they cannot establish formal native visual/focus acceptance. No speculative defect,lossy conversion relaxation or source/build operation was introduced. Recommend implementation Progress with A2 open.
+
+- Closer: Current agent MP-105/C1 reconciled Planner,Implementer,Validator and Reviewer evidence. A1 plaintext conversion is qualified at its actual API route;bounded labels/help optimization and supporting101/101 plus renderer interaction evidence are recorded. A2 formal native Desktop observation remains unavailable,so MP-105 stays In Progress with its concrete dependency and no completed UX or release claim. Commit intent implementation Progress for the four reviewed files,following the standing maintainer authorization to submit reviewed corrections. No commit is treated as Done. No Chromium checkout/build or private storage protection changed.
+
+Risks:
+- MP-105/R1: Generic action wording conflates live browser reads with saved files and local archive persistence.
+
+Residual Risks:
+- Actual native Desktop text and focus observation requires a controllable application window.
+
+Validation:
+- MP-105/A1: Passed. Real product-path authenticated Local API Cookie transfer returns200 for plain Set-Cookie to JSON,retains httpOnly=true and sameSite=Strict,and leaves archive bytes identical during conversion. Invalid/lossy inputs return400;invalid token401;stopped native import503;archive data survives normal API restart. Guarded101/101 exit0 evidence is artifacts/tests/mp105-interactions-6AiFwa/focused.json. Native Cookie effects are outside this conversion-only observation.
+- MP-105/A2: Partial. Source-only localized wording review and DOM-only actual-renderer interaction fixture return0 with MASKPILOT_DESKTOP_UI_INTERACTION_SMOKE_OK. Real renderer result is artifacts/tests/mp105-interactions-6AiFwa/output/result.json. Cookie/whole-Profile UI regression is included in guarded101/101. Formal native wording/layout/focus observation remains unavailable because CUA lists no windows and browser host is unavailable.
+
+Unverified Items:
+- MP-105/U1: Formal Desktop wording/visual observation requires native windows;current CUA listWindows returns an empty array and browser host is unavailable.
+
+Follow-up Tasks:
+- MP-105/F1: Complete actual native Desktop observation when the control surface is available.
+
+Related Architecture Docs:
+- docs/engineering/02-module-boundaries.md
+- docs/engineering/03-development-rules.md
+- docs/engineering/04-testing-and-acceptance.md
+
+Related Commits:
+- Prepared: `fix(desktop): clarify plaintext Cookie transfer actions MP-105` (type: implementation). Progress only;formal Desktop acceptance remains open.
+
 ### MP-104 Review and commit current local engineering changes
 
 Status: Done

@@ -1,5 +1,13 @@
 # MaskPilot User Documentation
 
+## Plaintext Cookie interchange
+
+Independent Cookie interchange uses plaintext JSON, Netscape or Set-Cookie text without a password. JSON preserves supported Cookie fields; lossy conversions are rejected. Host-only Set-Cookie requires its origin URL.
+
+Choose a Profile and snapshot in the Cookie manager, then paste or copy transfer text. Save Changes saves the local snapshot; writing editor Cookies to the browser is a separate live action. Reading browser Cookies saves a snapshot rather than downloading a file. Search filters displayed rows, not the exported website scope.
+
+Whole-Profile packages remain password-encrypted. Plaintext Cookie interchange does not disable private-data protection inside application persistence.
+
 ## Windows Desktop candidate
 
 From a configured development checkout with dependencies installed and a verified MaskPilot-owned Chromium package, build a Windows x64 candidate with:
