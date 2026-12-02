@@ -10,7 +10,11 @@ repo_root() {
 load_config_path() {
   local root="$1"
   local config_path="${2:-config/chromium/chromium-paths.local.json}"
-  local full_path="$root/$config_path"
+  local full_path
+  case "$config_path" in
+    /*|[A-Za-z]:/*) full_path="$config_path" ;;
+    *) full_path="$root/$config_path" ;;
+  esac
 
   if [[ ! -f "$full_path" ]]; then
     cat >&2 <<EOF

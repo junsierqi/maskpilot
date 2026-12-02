@@ -1,0 +1,71 @@
+name: Lightweight platform checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: platform-checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Checks (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2022, macos-15]
+    defaults:
+      run:
+        shell: bash
+    env:
+      MASKPILOT_REPOSITORY_TEST_CONCURRENCY: '2'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Confine engineering temporary output
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import { artifactDirectory } from './scripts/artifacts/paths.mjs';
+          const directory = artifactDirectory('scratch');
+          artifactDirectory('evidence', 'ci');
+          for (const key of ['TMP', 'TEMP', 'TMPDIR']) {
+            fs.appendFileSync(process.env.GITHUB_ENV, `${key}=${directory}\n`);
+          }
+          NODE
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Check script syntax without executing builds
+        run: |
+          set -euo pipefail
+          node scripts/testing/check-script-syntax.mjs 2>&1 | tee artifacts/evidence/ci/syntax.log
+      - name: Typecheck and declared test scope
+        run: |
+          set -euo pipefail
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            npm test 2>&1 | tee artifacts/evidence/ci/repository.log
+          else
+            npm run typecheck 2>&1 | tee artifacts/evidence/ci/typecheck.log
+            node scripts/testing/run-portable-tests.mjs 2>&1 | tee artifacts/evidence/ci/portable.log
+          fi
+      - name: Retain check logs only
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: platform-checks-${{ matrix.os }}
+          path: artifacts/evidence/ci/*.log
+          if-no-files-found: ignore
+          retention-days: 7

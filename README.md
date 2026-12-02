@@ -30,6 +30,8 @@ Documentation ownership and localization structure are indexed in [Documentation
 
 ## Development
 
+Lightweight platform CI uses ordinary Windows, Linux and macOS GitHub runners for locked dependency installation, script syntax and TypeScript checks. Windows runs the complete canonical `npm test`; Linux/macOS run the explicit input-hashed portable logic inventory in `scripts/testing/run-portable-tests.mjs`. This separate suite does not remove canonical tests or claim protected file-store, native browser or formal Desktop acceptance. Run `node scripts/testing/check-script-syntax.mjs` locally to parse maintained JavaScript, Bash and Windows PowerShell scripts without executing them; PowerShell parsing runs in the Windows matrix job. These checks do not fetch or compile Chromium. Native Linux/macOS builds and packaging require separately provisioned owned kernels, platform protection and signing dependencies; mobile applications are separate work.
+
 Engineering outputs are centralized under the ignored `artifacts/` root. Build, package, test, evidence, scratch and historical archive locations follow [Development Rules](docs/engineering/03-development-rules.md). Use `npm run artifacts:list` to inspect consolidated locations and `npm run artifacts:locate -- <original-path>` to resolve a retained historical artifact after relocation. Original observations keep their original provenance; the location catalog records the move. Catalogs and raw historical files may later be explicitly retired; location lookup applies only while those records are retained. Current configured compiler/runtime inputs remain normal outputs and are protected from historical cleanup.
 
 Baseline commands:

@@ -83,6 +83,75 @@ Related Commits:
 
 ## Current Tasks
 
+### MP-106 Establish lightweight platform CI and desktop readiness checks
+
+Status: In Progress
+Primary Module: Governance
+Affected Modules:
+- Diagnostics Center
+- Runtime Settings
+Source:
+- Maintainer authorizes work possible now on cross-platform lightweight CI and Linux/macOS desktop preparation,with external native build dependencies deferred until provisioned.
+
+Goal:
+Add and qualify ordinary Windows/Linux/macOS GitHub Actions typechecks,canonical repository tests and script syntax checks without Chromium download or compilation. Reproduce and repair actual portable tooling defects. Inspect current desktop/native packaging and record concrete remaining dependencies without claiming Linux/macOS products or mobile support. Preserve existing compiler trees,user data and unrelated local history. GitHub workflow execution on ordinary runners is authorized;paid/dedicated runners and Chromium acquisition remain excluded.
+
+Acceptance:
+- MP-106/A1: A read-only-permission workflow runs typechecks and script syntax on standard Windows,Linux and macOS runners,full canonical tests on Windows and an explicit portable-logic inventory on Linux/macOS,with bounded concurrency/time,propagated failures and separate platform results.
+- MP-106/A2: Maintained script syntax checks reject real invalid inputs and unavailable tools without executing builds,and shell configuration resolution handles repository-relative and absolute config paths from an alternate working directory.
+- MP-106/A3: Current Linux/macOS desktop readiness and missing native prerequisites are recorded from actual code inspection,with Windows-only protection/package paths kept explicit and no plaintext or third-party-browser fallback.
+
+Validation Matrix:
+- MP-106/A1: expected path: ordinary three-platform workflow to canonical checks; negative and invalid inputs: failed checks retain failing job status; boundary cases: clean dependency installation and private runner resource budgets; unavailable dependencies: permissions,billing or queued runners remain explicit failures; state transitions: reviewed workflow to actual platform jobs; rollback or cancellation: per-ref cancellation and fixed job timeout; error reporting: child nonzero status preserved through logging; observability: job URL,status,full logs and bounded CI evidence; real product-path effects: no native browser or desktop release acceptance,engineering checks only; module-specific requirements: Governance workflow scope and Diagnostics Center evidence source/log attribution remain explicit.
+- MP-106/A2: expected path: static syntax check and shell config resolution; negative and invalid inputs: malformed script,missing config and missing parser; boundary cases: absolute/relative paths,spaces and alternate cwd; unavailable dependencies: syntax tools fail explicitly rather than silently skipping their required host; state transitions: readonly discovery to syntax result; rollback or cancellation: no source or build writes; error reporting: original parser failure and native status retained; observability: discovered file counts and executable fixture results; real product-path effects: no product behavior change,configuration tooling only; module-specific requirements: Runtime Settings local path policy validation and default behavior are preserved,settings persistence and runtime integration are unchanged.
+- MP-106/A3: expected path: inspect current platform config,packaging and protection owners; negative and invalid inputs: unsupported platform must not bypass integrity or secret protection; boundary cases: Electron shell versus owned native browser and mobile simulation versus mobile app; unavailable dependencies: exact native build/SDK/signing/runtime prerequisites recorded; state transitions: readiness facts to bounded follow-up; rollback or cancellation: no machine or compiler change; error reporting: unavailable platform remains explicit; observability: code paths and recorded unavailable facts; real product-path effects: no product behavior change,this criterion records readiness facts rather than accepting a native release; module-specific requirements: Governance scope and Diagnostics Center acceptance summary distinguish source inspection from actual platform evidence.
+
+Discoveries:
+- MP-106/D1: No workflow exists. Current Desktop candidate producer explicitly admits Windows x64 only. Linux/macOS config templates exist but are not native acceptance. Windows DPAPI provider rejects unsupported hosts;desktop porting cannot silently replace it with plaintext.
+- MP-106/D2: Shell load_config_path currently prefixes repository root even for an absolute input;confirm with a disposable Bash control before repair.
+- MP-106/D3: GitHub connector is disconnected. Existing local Git credential supplies authenticated GitHub REST access without printing or persisting credentials. Current remote Actions history is empty. Official action v6 refs were resolved through authenticated API for immutable pins.
+
+Iterations:
+- MP-106/I6 Progress publication intent: Submit the eight reviewed workflow/tooling/README/ledger files and push to trigger the authorized ordinary CI matrix. Keep MP-106 In Progress until actual hosted results and final role reconciliation. The existing full repository command is unchanged;portable scope is explicitly named and input-hashed rather than represented as native platform acceptance. Commit type implementation Progress,not completed delivery.
+- MP-106/I5 Planner refresh: Pre-publication review reproduces duplicate portable inputs through tests/probe.test.mjs and tests/./probe.test.mjs;input-alias-reproduction.json records both accepted. Continue A2 input-boundary correction: reject dot/empty components and canonical path duplicates before child launch,including Windows case aliases. Add executable negative controls,retain ordinary selected body and nonzero propagation checks. Current frozen full run must finish before editing its inputs;final focused controls and actual remote Windows canonical validate the correction. No test removal or product change.
+- MP-106/I4 Planner scope refresh: Source inspection confirms record-protection.ts unconditionally calls Windows DPAPI for secret-bearing file records and the Desktop packager admits win32-x64 only. Initial all-platform canonical workflow would conflate deliberately unavailable product paths with portable logic. Before publishing,correct the lightweight scope: preserve full canonical Windows regression and add an explicitly named,hash-inventoried portable logic suite for all platforms,without removing or changing any canonical test/assertion. Linux/macOS typecheck and syntax remain complete for their declared inputs. Record selected files and do not describe portable results as whole-platform persistence/native/desktop acceptance. No product security fallback or OS support is implemented. This is an acceptance-path correction under the same task,not a change to repository test discovery.
+- MP-106/I2: Actual Bash control first returns1/2 with missing absolute path because repository root is prefixed twice. The bounded shell fix admits POSIX absolute and drive/slash paths. Initial corrected control still fails on expected missing config because the function exits its shell;use a subshell to inspect that existing refusal without changing it. Current negative/parser/config controls return2/2. Invalid JavaScript,Bash,PowerShell and unavailable required parser paths fail;valid throwing scripts parse without execution.
+- MP-106/I1: Implement three-platform ordinary-runner workflow and maintained static script checker,add executable negative controls,reproduce shell path handling,then validate locally and through actual GitHub jobs. Audit non-Windows packaging/protection boundaries without speculative product changes. Use existing ledger for native build prerequisites,not a new planning document.
+
+Role Gates:
+- Planner: Current agent MP-106/P1 confirms file changes yes,semantic impact yes,track required yes for CI/tooling behavior. Latest request switches from Cookie wording to authorized CI and desktop preparation. Workspace tracked-clean except unrelated .idea-to-code. Required index,charter,architecture,module boundaries,rules,acceptance and ledger plus relevant scripts/tests/configuration read. Product path affected only at engineering checks/configuration,not fingerprint execution. Validation types source-only,fixture-only and actual GitHub workflow execution are named;native product acceptance remains unavailable without corresponding builds. Perform Implementer,Validator,Reviewer and Closer sequentially,no delegation. Preserve Chromium source/output and selected122149 scope,no downloads or paid runner launch. Record literal input hashes and keep failures visible before any completion claim.
+
+- Implementer: Current agent MP-106/I3 added standard-runner three-platform workflow with immutable official action pins,Node24,locked install,canonical npm test,independent job outcomes,30-minute timeout,per-ref cancellation and read-only repository permissions. Only bounded CI logs are retained;no source-fetch/build command or privileged PR trigger exists. Added maintained JavaScript/Bash/Windows PowerShell syntax checking and executable parser-failure/no-execution/config controls. Fixed the demonstrated absolute shell configuration path defect without touching Chromium source or current build output. Existing README explains lightweight versus native acceptance. Current local syntax and full hosted qualification remain to finish.
+
+- Validator: Current agent MP-106/V2 performed source-only and fixture-only checks for MP-106/A2 and preparation for MP-106/A1. Typecheck returns0,guarded tooling/ledger50/50 and explicit27-file portable logic85/85 pass. Full local canonical745/745 returns0 before the final input-alias tightening;actual duplicate-dot alias reproduction and red control then qualify the defect,corrected final portable85/85 returns0. Script syntax parses395 JavaScript,8 Bash and13 PowerShell files without execution;the two new portable runner files parse through their actual guarded suite. Frozen757 implementation inputs are reconciled with exactly the three planned post-canonical changes: workflow output-parent confinement,portable input guard and its negative controls. Entire40093-file compiler inventory matches. Receipts and final freeze are under artifacts/evidence/mp106-ci-d0aNly. Actual hosted Windows canonical and Linux/macOS portable outcomes remain open;no product native acceptance is claimed. MP-106/A3 maps current source inspection to its recorded readiness facts.
+
+- Reviewer: Current agent MP-106/R1 reviewed all eight implementation paths,workflow permissions,action pins,job budgets,source boundaries and missing acceptance after V2. Standard-only matrix has read-only contents permission,credential persistence disabled,no privileged PR trigger,no secrets and no Chromium fetch/build step. Full project history is needed for existing ledger commit validation;it is not a Chromium acquisition. Only bounded CI logs are uploaded. Windows preserves canonical discovery;Linux/macOS portable coverage is explicit27-file input inventory,not a hidden exclusion or full product claim. Parser checks do not execute scripts;input guards reject actual alias/missing/pattern/escape failures and preserve child nonzero results. The absolute shell config defect has a failing reproduction and passing controls. Current source inventory/compiler comparison and staged whitespace are checked before publication. Native platform DPAPI/distribution/build dependencies remain recorded. Approve implementation Progress for actual hosted qualification,not task Done or platform release.
+
+Risks:
+- MP-106/R1: Clean hosted machines can expose real OS/dependency assumptions hidden by the local Windows environment.
+
+Residual Risks:
+- Native platform acceptance requires corresponding owned Chromium builds and platform environments.
+
+Validation:
+- MP-106/A1: Pending actual hosted workflow results.
+- MP-106/A2: Bounded local pass. Executable config/parser controls2/2 and final portable85/85 return0,with malformed scripts/missing parsers/missing config/duplicate aliases rejected and actual positive bodies observed. Full local canonical745/745 precedes final alias tightening;hosted checks will qualify that final snapshot. Complete compiler inventory is unchanged.
+- MP-106/A3: Passed. Source-only inspection of scripts/desktop/package-windows.mjs verifies explicit Windows x64 admission. src/persistence/record-protection.ts uses Windows DPAPI and windows-host.ts refuses unsupported hosts. Linux/macOS config templates and shell wrappers exist but do not establish native builds. Missing prerequisites are owned122149 platform sources/builds,platform-native secret protection,Desktop distribution packaging and native lifecycle/isolation/persistence checks;macOS distribution additionally requires signing/notarization for its chosen delivery. Android app and iOS remain separate deferred scope.
+
+Unverified Items:
+- Native Linux/macOS builds,desktop packages,signing and platform behavior have no current native acceptance environment.
+
+Follow-up Tasks:
+- MP-106/F1: Provision explicit owned122149 Linux/Mac build inputs and qualify native desktop paths when those dependencies exist.
+
+Related Architecture Docs:
+- docs/engineering/02-module-boundaries.md
+- docs/engineering/03-development-rules.md
+- docs/engineering/04-testing-and-acceptance.md
+
+Related Commits:
+- Prepared: `ci: qualify lightweight platform checks MP-106` (type: implementation). Progress until actual workflow observations and role reconciliation.
+
 ### MP-105 Clarify plaintext Cookie transfer and live editor actions
 
 Status: In Progress
