@@ -1,4 +1,4 @@
-$script:MaskPilotEngineeringNode = (Get-Command node.exe -CommandType Application -ErrorAction Stop).Source
+$script:MaskPilotEngineeringNode = (Get-Command node.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
 $script:MaskPilotEngineeringPaths = Join-Path $PSScriptRoot 'paths.mjs'
 $script:MaskPilotEngineeringScratch = $null
 function Invoke-EngineeringPathCli([string[]]$NativeArguments) {

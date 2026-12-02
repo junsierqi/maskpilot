@@ -48,6 +48,11 @@ jobs:
           NODE
       - name: Install locked dependencies
         run: npm ci
+      - name: Install and verify Windows Desktop test dependency
+        if: runner.os == 'Windows'
+        run: |
+          npm run desktop:install-electron
+          npm run desktop:verify-electron
       - name: Check script syntax without executing builds
         run: |
           set -euo pipefail

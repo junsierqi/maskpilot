@@ -1,6 +1,6 @@
 param([Parameter(Mandatory=$true)][string]$SourceList)
 $ErrorActionPreference='Stop'
-$sources=Get-Content -LiteralPath $SourceList -Raw|ConvertFrom-Json
+$sources=Get-Content -LiteralPath $SourceList -Raw -Encoding UTF8|ConvertFrom-Json
 $names=@('chrome.exe','MaskPilot.exe','electron.exe','node.exe','gn.exe','ninja.exe','siso.exe','clang-cl.exe','cl.exe','link.exe','lld-link.exe','python.exe','python3.exe','ssh.exe','scp.exe','sftp.exe','plink.exe','putty.exe','robocopy.exe')
 foreach($item in @(Get-CimInstance Win32_Process | Where-Object {$_.Name -in $names})){
     if(!$item.ExecutablePath -or !$item.CommandLine){

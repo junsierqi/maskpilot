@@ -22,6 +22,8 @@ if (process.argv[2] === "provider-unavailable") {
 async function security(path, action = "read") {
   const script = String.raw`
 $ErrorActionPreference='Stop'
+[Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $r=[Console]::In.ReadToEnd()|ConvertFrom-Json
 $path=[string]$r.path
 $directory=[IO.Directory]::Exists($path)

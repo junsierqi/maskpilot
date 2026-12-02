@@ -136,10 +136,14 @@ test("standalone package dependency, manifest, protection and icon writers refus
 });
 
 test("PowerShell output guard resolves spaces under restricted executable extensions", {skip:process.platform!=="win32"}, () => {
+  const fixture=mkdtempSync(join(artifactDirectory("tests"),"node-path-order-")),first=join(fixture,"first node"),second=join(fixture,"second node");
+  symlinkSync(dirname(process.execPath),first,"junction");symlinkSync(dirname(process.execPath),second,"junction");
   const output=join(artifactDirectory("tests"),"guard consumer","build output"),script=resolve("scripts/artifacts/engineering-output.ps1");
-  const code=". $env:MP_GUARD_SCRIPT; $value=Get-EngineeringOutputPath $env:MP_GUARD_OUTPUT; if($env:PATHEXT -cne '.CPL'){throw 'Caller extensions changed'}; [Console]::Out.Write($value)";
-  const result=spawnSync("powershell.exe",["-NoProfile","-NonInteractive","-EncodedCommand",Buffer.from(code,"utf16le").toString("base64")],{env:{...process.env,PATHEXT:".CPL",MP_GUARD_SCRIPT:script,MP_GUARD_OUTPUT:output},windowsHide:true,encoding:"utf8",timeout:10000});
+  const code="$ErrorActionPreference='Stop'; if(@(Get-Command node.exe -CommandType Application).Count -lt 2){throw 'Multiple Node control missing'}; $before=$env:PATH; . $env:MP_GUARD_SCRIPT; if($script:MaskPilotEngineeringNode -isnot [string] -or $script:MaskPilotEngineeringNode -ine $env:MP_FIRST_NODE){throw 'First Node was not selected'}; $value=Get-EngineeringOutputPath $env:MP_GUARD_OUTPUT; if($env:PATHEXT -cne '.CPL' -or $env:PATH -cne $before){throw 'Caller environment changed'}; [Console]::Out.Write($value)";
+  try {
+  const result=spawnSync("powershell.exe",["-NoProfile","-NonInteractive","-EncodedCommand",Buffer.from(code,"utf16le").toString("base64")],{env:{...process.env,PATH:first+';'+second+';'+process.env.PATH,PATHEXT:".CPL",MP_FIRST_NODE:join(first,"node.exe"),MP_GUARD_SCRIPT:script,MP_GUARD_OUTPUT:output},windowsHide:true,encoding:"utf8",timeout:10000});
   assert.equal(result.status,0,result.stderr);assert.equal(result.stdout,output);
+  }finally{rmSync(fixture,{recursive:true,force:true})}
 });
 
 
