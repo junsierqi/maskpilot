@@ -5,7 +5,6 @@ import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { parseRuntimeArtifactManifest, RUNTIME_ARTIFACT_MANIFEST } from "../browser-carriers/index.js";
 import { RuntimeArtifactVerificationError } from "./model.js";
 
-const verifiedArtifacts = new Map<string, string>();
 interface VerifiedArtifact { readonly executable: string; readonly contracts: readonly string[]; }
 const pendingArtifacts = new Map<string, Promise<VerifiedArtifact>>();
 const manifestLimit = 2 * 1024 * 1024;
@@ -114,17 +113,14 @@ async function verify(executablePath: string): Promise<VerifiedArtifact> {
       signatures.set(path, stateFromInfo(info));
     }
   });
-  const signature = `${manifestSignature}\n${entries.map(([path]) => `${path}:${signatures.get(path)!.signature}`).join("\n")}`;
-  const key = identity(executable);
-  if (verifiedArtifacts.get(key) === signature) return { executable, contracts: manifest.contracts };
+  // File timestamps can collide across same-size writes. Completed verification
+  // must rehash content; only concurrent in-flight verification is coalesced.
   await parallelEntries(entries, async ([path, expected]) => {
     const target = resolve(root, path);
     if (await artifactHash(target, signatures.get(path)!.size) !== expected) throw new Error("Native package files do not match their verified artifact manifest.");
     if (await fileSignature(target) !== signatures.get(path)!.signature) throw new Error("Native package changed during verification.");
   });
   if (await fileSignature(manifestPath) !== manifestSignature) throw new Error("Native artifact manifest changed during verification.");
-  if (verifiedArtifacts.size >= 32) verifiedArtifacts.delete(verifiedArtifacts.keys().next().value!);
-  verifiedArtifacts.set(key, signature);
   return { executable, contracts: manifest.contracts };
 }
 

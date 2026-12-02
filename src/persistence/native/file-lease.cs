@@ -244,9 +244,11 @@ public static class MaskPilotPrivateDirectory {
       string binding;using(var sha=SHA256.Create())binding="maskpilot.private-directory/v2:"+Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(root.ToUpperInvariant()+":"+i.Volume+":"+i.IndexHigh+":"+i.IndexLow+":"+policy)));
       if(cache&&purpose=="data"&&IsPrivate(sd,users)&&Cached(root,binding,owners))return;
       if(purpose=="data")InvalidateCache(root,owners);
-      Apply(h,policy);int count=1;var pinned=new List<Pinned>();
+      int count=1;var pinned=new List<Pinned>();
       try {
         foreach(Entry entry in Names(h))Gather(root+"\\"+entry.Name,root,owners,1,entry.Directory,ref count,pinned);
+        // Parent ACL publication can propagate to children, so finish preflight first.
+        Apply(h,policy);
         foreach(Pinned entry in pinned)Apply(entry.Handle,"D:",false);
         var paths=new HashSet<string>(StringComparer.Ordinal);foreach(Pinned entry in pinned)paths.Add(entry.Path);
         foreach(Entry entry in Names(h))if(!paths.Contains(root+"\\"+entry.Name))throw new InvalidDataException();

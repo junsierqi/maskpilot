@@ -129,10 +129,11 @@ test("actual Windows protection handles long Unicode roots and refuses busy migr
     assert.ok(long.length > 260); await mkdir(long, { recursive: true });
     const data = join(long, "state.bin"); await writeFile(data, "retained Unicode state");
     await protectWindowsDirectory(long); assertPrivate(await security(long)); assertPrivate(await security(data), false, true);
+    await security(root, "broaden");
     const busy = join(root, "busy"); await mkdir(busy); const busyFile = join(busy, "state.bin"); await writeFile(busyFile, "busy retained state");
     const held = await open(busyFile, "r");
-    const before = await security(busyFile);
-    try { await assert.rejects(protectWindowsDirectory(busy), error => error.code === "EBUSY"); assert.deepEqual(await security(busyFile), before); }
+    const before = await security(busyFile), beforeDirectory = await security(busy);
+    try { await assert.rejects(protectWindowsDirectory(busy), error => error.code === "EBUSY"); assert.deepEqual(await security(busyFile), before); assert.deepEqual(await security(busy), beforeDirectory); }
     finally { await held.close(); }
     assert.equal(await readFile(busyFile, "utf8"), "busy retained state");
     await protectWindowsDirectory(busy); assertPrivate(await security(busyFile), false, true);

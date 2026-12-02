@@ -95,8 +95,12 @@ test("first private maintenance preserves populated native storage and refuses b
     assert.equal(api.child.exitCode, 0); console.log(JSON.stringify(evidence[0]));
   } catch (error) { failure = error; throw error; }
   finally {
-    await writeFile(join(artifactDirectory("tests"), "mp-094", `directory-private-native-${process.env.MASKPILOT_EXPECT_CHROMIUM_MAJOR}-${Date.now()}.json`), JSON.stringify(evidence, null, 2));
-    await cleanupNativeApiFixture({ root, prefix, api, failure, before: [() => held?.close(), () => page?.close()],
+    let evidenceError;
+    try {
+      await writeFile(join(artifactDirectory("tests", "directory-privacy"), `directory-private-native-${process.env.MASKPILOT_EXPECT_CHROMIUM_MAJOR}-${Date.now()}.json`), JSON.stringify(evidence, null, 2));
+    } catch (error) { evidenceError = error; }
+    await cleanupNativeApiFixture({ root, prefix, api, failure: failure ?? evidenceError, before: [() => held?.close(), () => page?.close()],
       after: [() => { server.closeAllConnections(); return new Promise((done, reject) => server.close(error => error ? reject(error) : done())); }] });
+    if (evidenceError) throw failure ? new AggregateError([failure, evidenceError], "Native validation and evidence publication failed.") : evidenceError;
   }
 });
